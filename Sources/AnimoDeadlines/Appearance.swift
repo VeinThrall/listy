@@ -83,7 +83,7 @@ enum Backgrounds {
         panel.prompt = "Use as background"
         guard panel.runModal() == .OK, let src = panel.url else { return nil }
         do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             let ext = src.pathExtension.isEmpty ? "img" : src.pathExtension.lowercased()
             let name = "background-\(Int(Date().timeIntervalSince1970)).\(ext)"
             try FileManager.default.copyItem(at: src, to: imageURL(name))
