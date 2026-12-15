@@ -265,7 +265,8 @@ struct CookView: View {
         }
         .foregroundStyle(cream)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(RadialGradient(colors: [Color(hex: 0x2B1E14), Color(hex: 0x15100C)], center: UnitPoint(x: 0.5, y: 0.3), startRadius: 0, endRadius: 700))
+        .background(RadialGradient(colors: [Color(hex: 0x2B1E14), Color(hex: 0x15100C)], center: UnitPoint(x: 0.5, y: 0.3), startRadius: 0, endRadius: 700)
+            .ignoresSafeArea())
         .onAppear { customText = "\(cook.minutes)" }
         .onChange(of: cook.minutes) { _, m in customText = "\(m)" }
     }
@@ -445,7 +446,8 @@ struct TicketSlip: View {
                     .lineLimit(1)
                 Text(group.title)
                     .font(.system(size: big ? 19 : 15, weight: .bold, design: .monospaced))
-                    .lineLimit(1)
+                    .lineLimit(big ? 2 : 1)
+                    .fixedSize(horizontal: false, vertical: true)
                 if !meta.isEmpty {
                     Text(meta).font(.system(size: big ? 12 : 11, design: .monospaced)).opacity(0.75)
                 }

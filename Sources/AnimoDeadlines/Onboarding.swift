@@ -54,7 +54,7 @@ struct OnboardingView: View {
                 .padding(.horizontal, Space.xxl)
                 .padding(.vertical, Space.l)
         }
-        .frame(width: 760, height: 700)
+        .frame(width: 720, height: 580)
         .interactiveDismissDisabled()
     }
 

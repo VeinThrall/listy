@@ -335,7 +335,6 @@ struct ReportView: View {
                 .font(.caption).foregroundStyle(.secondary)
         }
         .card(padding: Space.xl)
-        .frame(width: 400, alignment: .leading)
 
     }
 

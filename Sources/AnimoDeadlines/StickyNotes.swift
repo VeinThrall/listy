@@ -438,7 +438,8 @@ struct NoteCard: View {
                 .opacity(0.6)
             }
             content
-            Spacer(minLength: 0)
+                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
+                .clipped()
         }
         .foregroundStyle(s.ink)
         .padding(.horizontal, size)
@@ -478,14 +479,13 @@ struct NoteCard: View {
     private var content: some View {
         switch note.content {
         case .upNext:
-            lines(Array(kitchen.open.prefix(5)), empty: "All clear. Nothing due.")
+            lines(kitchen.open, empty: "All clear. Nothing due.")
         case .today:
-            let list = kitchen.today + kitchen.tomorrow
-            lines(Array(list.prefix(5)), empty: "Nothing due today or tomorrow.")
+            lines(kitchen.today + kitchen.tomorrow, empty: "Nothing due today or tomorrow.")
         case .exams:
             examsView
         case .anytime:
-            lines(Array(kitchen.anytime.prefix(5)), empty: "No open activities without a date.", showWhen: false)
+            lines(kitchen.anytime, empty: "No open activities without a date.", showWhen: false)
         case .week:
             weekView
         case .focus:
@@ -495,8 +495,21 @@ struct NoteCard: View {
         }
     }
 
-    private func lines(_ list: [DeadlineGroup], empty: String, showWhen: Bool = true) -> some View {
-        VStack(alignment: .leading, spacing: size * 0.45) {
+    /// As many items as fit on the paper (up to six), then "+3 more", so nothing is ever cut off mid-line.
+    private func lines(_ all: [DeadlineGroup], empty: String, showWhen: Bool = true) -> some View {
+        ViewThatFits(in: .vertical) {
+            lineList(all, limit: 6, empty: empty, showWhen: showWhen)
+            lineList(all, limit: 5, empty: empty, showWhen: showWhen)
+            lineList(all, limit: 4, empty: empty, showWhen: showWhen)
+            lineList(all, limit: 3, empty: empty, showWhen: showWhen)
+            lineList(all, limit: 2, empty: empty, showWhen: showWhen)
+            lineList(all, limit: 1, empty: empty, showWhen: showWhen)
+        }
+    }
+
+    private func lineList(_ all: [DeadlineGroup], limit: Int, empty: String, showWhen: Bool) -> some View {
+        let list = Array(all.prefix(limit))
+        return VStack(alignment: .leading, spacing: size * 0.45) {
             if list.isEmpty {
                 Text(empty).font(s.font.font(size)).opacity(0.75)
             }
@@ -516,7 +529,11 @@ struct NoteCard: View {
                     }
                 }
             }
+            if all.count > list.count {
+                Text("+\(all.count - list.count) more").font(s.font.font(size * 0.78, bold: true)).opacity(0.55)
+            }
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var examsView: some View {
@@ -528,16 +545,29 @@ struct NoteCard: View {
                     Text(days == 1 ? "day to go" : "days to go").font(s.font.font(size * 0.9)).opacity(0.75)
                 }
                 Text(metaLine(first.course, first.title)).font(s.font.font(size, bold: true)).lineLimit(2)
-                ForEach(Array(kitchen.exams.dropFirst().prefix(3))) { g in
-                    Text(metaLine(g.course, g.title) + " · " + fmt.string(g.start, "MMM d"))
-                        .font(s.font.font(size * 0.8))
-                        .opacity(0.75)
-                        .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
+                ViewThatFits(in: .vertical) {
+                    laterExams(3)
+                    laterExams(2)
+                    laterExams(1)
+                    Color.clear.frame(height: 0)
                 }
             } else {
                 Text("No quizzes or exams coming up.").font(s.font.font(size)).opacity(0.75)
             }
         }
+    }
+
+    private func laterExams(_ n: Int) -> some View {
+        VStack(alignment: .leading, spacing: size * 0.5) {
+            ForEach(Array(kitchen.exams.dropFirst().prefix(n))) { g in
+                Text(metaLine(g.course, g.title) + " · " + fmt.string(g.start, "MMM d"))
+                    .font(s.font.font(size * 0.8))
+                    .opacity(0.75)
+                    .lineLimit(1)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var weekView: some View {

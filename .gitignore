@@ -3,3 +3,21 @@ build/
 .swiftpm/
 *.xcodeproj
 DerivedData/
+
+# Your data never belongs in this repository. The app keeps it on your Mac
+# (~/Library/Application Support/AnimoDeadlines) or in your own iCloud Drive.
+# These patterns stop anyone from committing a copy by mistake.
+completed.json
+tickets.json
+manual-tasks.json
+notes.json
+config.json
+*.ics
+*.ical
+Prep packs/
+Animo Deadlines Prep/
+Prep sheet.md
+*.token
+*.cookies
+.env
+.env.*

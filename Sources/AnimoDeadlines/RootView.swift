@@ -85,6 +85,7 @@ struct RootView: View {
         .navigationSubtitle(engine.subtitle)
         .preferredColorScheme(store.config.appearance.scheme)
         .toolbar { toolbar }
+        .toolbar(cook.showing ? .hidden : .visible, for: .windowToolbar)
         .sheet(item: $taskList) { k in
             TaskListSheet(kind: k)
                 .environmentObject(engine)
