@@ -314,6 +314,32 @@ struct CheckButton: View {
     }
 }
 
+/// One line in the Served, Held, Pending and Missed lists: a soft card with a symbol, the task, and one action.
+struct TaskListRow<Action: View>: View {
+    let symbol: String
+    let tint: Color
+    let title: String
+    var struck = false
+    var metaTint: Color?
+    let meta: String
+    @ViewBuilder var action: () -> Action
+
+    var body: some View {
+        HStack(alignment: .center, spacing: Space.m) {
+            Image(systemName: symbol).font(.system(size: 16, weight: .semibold)).foregroundStyle(tint).frame(width: 22)
+            VStack(alignment: .leading, spacing: Space.xxs) {
+                Text(title).font(.rounded(14, .semibold)).strikethrough(struck).lineLimit(2)
+                Text(meta).font(.caption).foregroundStyle(metaTint ?? Color.secondary).lineLimit(1)
+            }
+            Spacer(minLength: Space.s)
+            action()
+        }
+        .padding(.horizontal, Space.m)
+        .padding(.vertical, Space.s + 2)
+        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
+    }
+}
+
 enum TaskListKind: String, Identifiable {
     case completed, pending, missing, held
     var id: String { rawValue }
@@ -390,85 +416,81 @@ struct TaskListSheet: View {
         let cal = store.calendar
         let fmt = Fmt(tz: store.timeZone)
         let o = Overview.compute(groups: engine.groups, completions: completions, config: store.config, cal: cal)
-        VStack(alignment: .leading, spacing: 12) {
-            Text(title).font(.title2.bold())
-            Text(subtitle(o, fmt)).foregroundStyle(.secondary)
-            List {
-                if kind == .completed {
-                    let auto = engine.groups.filter { $0.isTask && completions.isAutoDone($0) }
-                    if completions.history.isEmpty && auto.isEmpty {
-                        Text("Nothing served yet. Press Serve on a ticket when you finish it.").foregroundStyle(.secondary)
-                    }
-                    ForEach(completions.history) { t in
-                        HStack(alignment: .firstTextBaseline) {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.ink)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(t.title).strikethrough()
-                                Text(metaLine(t.course, "Due " + fmt.string(t.due, "MMM d"), "Done " + fmt.string(t.completedAt, "MMM d, h:mm a")))
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Button("Back to rail") { completions.undo(t.id) }
-                        }
-                    }
-                    ForEach(auto) { g in
-                        HStack(alignment: .firstTextBaseline) {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.ink)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(g.title).strikethrough()
-                                Text(metaLine(g.course, "Due " + fmt.string(g.start, "MMM d"), "Turned in on " + g.lead.source.shortLabel))
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                } else if kind == .held {
-                    let items = engine.groups.filter { $0.isTask && !completions.isDone($0) && completions.isParked($0) }
-                    if items.isEmpty {
-                        Text("Nothing on hold. Use Hold or Void on a ticket to take it off the rail for a while.").foregroundStyle(.secondary)
-                    }
-                    ForEach(items) { g in
-                        HStack(alignment: .center, spacing: 10) {
-                            Image(systemName: completions.isVoided(g) ? "xmark.circle" : "pause.circle")
-                                .foregroundStyle(completions.isVoided(g) ? Color.secondary : Theme.gold)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(g.title)
-                                Text(metaLine(g.course, "Due " + fmt.string(g.start, g.allDay ? "EEE MMM d" : "EEE MMM d, h:mm a"), heldNote(g, fmt)))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Button("Back to rail") { completions.release(g.taskKey) }
-                        }
-                    }
-                } else {
-                    let items = kind == .pending ? o.pending : Rail.missed(groups: engine.groups, completions: completions, cal: cal)
-                    if items.isEmpty {
-                        Text(kind == .pending ? "Nothing pending in this range." : "Nothing missing. Nice work.").foregroundStyle(.secondary)
-                    }
-                    ForEach(items) { g in
-                        HStack(alignment: .center, spacing: 10) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(g.title)
-                                Text(metaLine(g.course, "Due " + fmt.string(g.start, g.allDay ? "EEE MMM d" : "EEE MMM d, h:mm a")))
-                                    .font(.caption)
-                                    .foregroundStyle(kind == .missing ? Theme.red : Color.secondary)
-                            }
-                            Spacer()
-                            Button("Serve ✓") { completions.toggle(g, cal: cal) }
-                                .tint(Theme.green)
-                        }
-                    }
-                }
+        VStack(alignment: .leading, spacing: Space.l) {
+            VStack(alignment: .leading, spacing: Space.xs) {
+                Text(title).font(.rounded(22, .bold))
+                Text(subtitle(o, fmt)).font(.callout).foregroundStyle(.secondary)
             }
-            .frame(minHeight: 300)
-            HStack {
-                Text("Saved on this Mac only. Nothing is changed in Canvas or Classroom.").font(.caption).foregroundStyle(.secondary)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: Space.s) {
+                    rows(o: o, cal: cal, fmt: fmt)
+                }
+                .padding(.vertical, Space.xs)
+            }
+            .frame(maxHeight: .infinity)
+            HStack(spacing: Space.m) {
+                Label(store.config.dataLocation == .iCloud ? "Saved in your iCloud Drive. Nothing is changed in AnimoSpace or Classroom."
+                                                           : "Saved on this Mac. Nothing is changed in AnimoSpace or Classroom.",
+                      systemImage: "lock.fill")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+                Button("Done") { dismiss() }
+                    .buttonStyle(PillButtonStyle(prominent: true))
+                    .keyboardShortcut(.defaultAction)
             }
         }
-        .padding(24)
-        .frame(width: 520, height: 520)
+        .padding(Space.xl)
+        .frame(width: 540, height: 540)
+    }
+
+    @ViewBuilder
+    func rows(o: OverviewResult, cal: Calendar, fmt: Fmt) -> some View {
+        switch kind {
+        case .completed:
+            let auto = engine.groups.filter { $0.isTask && completions.isAutoDone($0) }
+            if completions.history.isEmpty && auto.isEmpty {
+                EmptyState(symbol: "checkmark.circle", title: "Nothing served yet", message: "Press Serve on a ticket when you finish it.")
+            }
+            ForEach(completions.history) { t in
+                TaskListRow(symbol: "checkmark.circle.fill", tint: Theme.ink, title: t.title, struck: true,
+                            meta: metaLine(t.course, "Due " + fmt.string(t.due, "MMM d"), "Done " + fmt.string(t.completedAt, "MMM d, h:mm a"))) {
+                    Button("Back to rail") { completions.undo(t.id) }.buttonStyle(PillButtonStyle())
+                }
+            }
+            ForEach(auto) { g in
+                TaskListRow(symbol: "checkmark.circle.fill", tint: Theme.ink, title: g.title, struck: true,
+                            meta: metaLine(g.course, "Due " + fmt.string(g.start, "MMM d"), "Turned in on " + g.lead.source.shortLabel)) {
+                    EmptyView()
+                }
+            }
+        case .held:
+            let items = engine.groups.filter { $0.isTask && !completions.isDone($0) && completions.isParked($0) }
+            if items.isEmpty {
+                EmptyState(symbol: "pause.circle", title: "Nothing on hold", message: "Use Hold or Void on a ticket to take it off the rail for a while.")
+            }
+            ForEach(items) { g in
+                TaskListRow(symbol: completions.isVoided(g) ? "xmark.circle" : "pause.circle.fill",
+                            tint: completions.isVoided(g) ? Color.secondary : Theme.gold, title: g.title,
+                            meta: metaLine(g.course, "Due " + fmt.string(g.start, g.allDay ? "EEE MMM d" : "EEE MMM d, h:mm a"), heldNote(g, fmt))) {
+                    Button("Back to rail") { completions.release(g.taskKey) }.buttonStyle(PillButtonStyle())
+                }
+            }
+        case .pending, .missing:
+            let items = kind == .pending ? o.pending : Rail.missed(groups: engine.groups, completions: completions, cal: cal)
+            if items.isEmpty {
+                EmptyState(symbol: kind == .pending ? "tray" : "hand.thumbsup",
+                           title: kind == .pending ? "Nothing pending" : "Nothing missed",
+                           message: kind == .pending ? "Nothing is waiting in this range." : "Nice work. Everything past due has been served.")
+            }
+            ForEach(items) { g in
+                TaskListRow(symbol: kind == .missing ? "exclamationmark.circle.fill" : "circle", tint: kind == .missing ? Theme.red : Color.secondary,
+                            title: g.title, metaTint: kind == .missing ? Theme.red : nil,
+                            meta: metaLine(g.course, "Due " + fmt.string(g.start, g.allDay ? "EEE MMM d" : "EEE MMM d, h:mm a"))) {
+                    Button("Serve ✓") { completions.toggle(g, cal: cal) }.buttonStyle(PillButtonStyle(prominent: true))
+                }
+            }
+        }
     }
 
     var title: String {
