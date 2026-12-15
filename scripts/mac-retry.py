@@ -168,6 +168,9 @@ def watch(workflow, ref, hours, round_no=1):
     retries = 0
     dispatched_at = 0.0
     last_note = ""
+    pending = None      # (run id, attempt) we just asked GitHub to re-run, until GitHub shows the new attempt
+    pending_since = 0.0
+    refused = 0
     while time.time() < deadline:
         code, c = call("GET", f"/repos/{REPO}/commits/{ref}")
         if code == 200 and c.get("sha") != sha:
@@ -197,6 +200,9 @@ def watch(workflow, ref, hours, round_no=1):
                 last_note = note
             time.sleep(60)
             continue
+        if pending == (run["id"], run.get("run_attempt")) and time.time() - pending_since < 600:
+            time.sleep(60)  # GitHub hasn't shown the re-run yet; don't ask twice
+            continue
         stuck = [j for j in jobs if never_started(j)]
         if not stuck:
             lines = [f"- **{j['name']}**: {j.get('conclusion')} on {j.get('runner_name') or 'no runner'}" for j in jobs]
@@ -205,14 +211,24 @@ def watch(workflow, ref, hours, round_no=1):
                 log("  " + line)
             summary(f"### {workflow} on {ref}: {run.get('conclusion')}\n\nRun: {run.get('html_url')}\n\nRetries: {retries}\n\n" + "\n".join(lines))
             return
+        ok = True
         for j in stuck:
             code, d = call("POST", f"/repos/{REPO}/actions/jobs/{j['id']}/rerun", {})
             log(f"{j['name']} never got a Mac ({', '.join(j.get('labels') or [])}); re-running it:", code, d.get("message", ""))
             if code not in (200, 201, 204):
-                # A run can only be retried so many times; then start a fresh one instead.
+                ok = False
+                break
+        if ok:
+            refused = 0
+            pending, pending_since = (run["id"], run.get("run_attempt")), time.time()
+        else:
+            refused += 1
+            if refused >= 3:
+                # GitHub keeps refusing to re-run this run (too many attempts): start a fresh run instead.
                 code, d = call("POST", f"/repos/{REPO}/actions/workflows/{workflow}/dispatches", {"ref": ref})
                 log("started a fresh run instead:", code, d.get("message", ""))
-                break
+                refused = 0
+                dispatched_at = time.time()
         retries += 1
         last_note = ""
         time.sleep(90)
