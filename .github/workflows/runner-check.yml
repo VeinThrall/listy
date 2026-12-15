@@ -1,5 +1,6 @@
 # Mac retry: keeps a Mac workflow trying until GitHub has a free Mac for it (see scripts/mac-retry.py).
 # It runs on Linux, which GitHub always has, and re-runs only Mac jobs that never got a machine.
+# After 5.5 hours without a Mac it starts its next round itself, for about a day in all.
 # Start it from the Actions tab on the branch to test: dev for ui-preview.yml, main for release.yml.
 name: Mac retry
 
@@ -10,8 +11,15 @@ on:
         description: "Workflow to keep trying (ui-preview.yml on dev, release.yml on main)"
         default: ui-preview.yml
       hours:
-        description: "Give up after this many hours (at most 5.5)"
+        description: "Hours per round (at most 5.5)"
         default: "5.5"
+      round:
+        description: "Round number (it starts the next round itself, up to 4)"
+        default: "1"
+      probe:
+        description: "Also try each kind of Mac once and report which ones GitHub starts"
+        type: boolean
+        default: false
 
 permissions:
   actions: write
@@ -33,6 +41,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/mac-retry.py diag
 
+  probe:
+    name: Try a Mac
+    if: ${{ inputs.probe }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-latest, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - run: echo "Got macOS $(sw_vers -productVersion) $(uname -m) for ${{ matrix.os }} at $(date -u)"
+
   retry:
     name: Keep trying until the Mac jobs get a Mac
     runs-on: ubuntu-latest
@@ -44,4 +64,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           WORKFLOW: ${{ inputs.workflow }}
           HOURS: ${{ inputs.hours }}
-        run: python3 scripts/mac-retry.py watch "$WORKFLOW" "$GITHUB_REF_NAME" "$(python3 -c 'import sys; print(min(5.5, max(0.1, float(sys.argv[1] or 5.5))))' "${HOURS:-5.5}")"
+          ROUND: ${{ inputs.round }}
+        run: python3 scripts/mac-retry.py watch "$WORKFLOW" "$GITHUB_REF_NAME" "$(python3 -c 'import sys; print(min(5.5, max(0.1, float(sys.argv[1] or 5.5))))' "${HOURS:-5.5}")" "${ROUND:-1}"

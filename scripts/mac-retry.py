@@ -8,7 +8,8 @@ happen as soon as a Mac is free. It never changes code and never re-runs a job t
 if a job ran and failed, that result stands.
 
   mac-retry.py diag                    what GitHub's status page says about Actions right now
-  mac-retry.py watch WORKFLOW REF HOURS  keep WORKFLOW (on branch REF) trying for up to HOURS
+  mac-retry.py watch WORKFLOW REF HOURS [ROUND]  keep WORKFLOW (on branch REF) trying for up to HOURS;
+                                         if no Mac came, start the next round itself (at most MAX_ROUNDS)
 
 Uses GITHUB_TOKEN (needs actions: write). Prints a short log and a summary for the run page.
 """
@@ -22,6 +23,7 @@ import urllib.error
 import urllib.request
 
 API = "https://api.github.com"
+MAX_ROUNDS = 4  # 4 rounds of 5.5 hours: about a day of trying, then it stops on its own
 REPO = os.environ.get("GITHUB_REPOSITORY", "")
 TOKEN = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN", "")
 
@@ -156,7 +158,7 @@ def latest_run(workflow, ref, sha):
     return runs[0] if runs else None
 
 
-def watch(workflow, ref, hours):
+def watch(workflow, ref, hours, round_no=1):
     if not re.fullmatch(r"[A-Za-z0-9_.-]+\.ya?ml", workflow) or not re.fullmatch(r"[A-Za-z0-9_./-]+", ref):
         log("not a workflow file name or branch:", workflow, ref)
         sys.exit(2)
@@ -214,8 +216,12 @@ def watch(workflow, ref, hours):
         retries += 1
         last_note = ""
         time.sleep(90)
-    log(f"Gave up after {hours} hours: GitHub had no free Mac for {workflow} ({retries} retries).")
-    summary(f"### {workflow} on {ref}: no free Mac in {hours} hours ({retries} retries)")
+    log(f"No free Mac for {workflow} in {hours} hours ({retries} retries), round {round_no} of {MAX_ROUNDS}.")
+    summary(f"### {workflow} on {ref}: no free Mac in {hours} hours ({retries} retries), round {round_no} of {MAX_ROUNDS}")
+    if round_no < MAX_ROUNDS:
+        code, d = call("POST", f"/repos/{REPO}/actions/workflows/runner-check.yml/dispatches",
+                       {"ref": ref, "inputs": {"workflow": workflow, "hours": str(hours), "round": str(round_no + 1)}})
+        log(f"Started round {round_no + 1}:", code, d.get("message", ""))
 
 
 if __name__ == "__main__":
@@ -223,7 +229,8 @@ if __name__ == "__main__":
         diag()
         others()
     elif len(sys.argv) >= 5 and sys.argv[1] == "watch":
-        watch(sys.argv[2], sys.argv[3], float(sys.argv[4]))
+        rounds = sys.argv[5] if len(sys.argv) >= 6 else "1"
+        watch(sys.argv[2], sys.argv[3], float(sys.argv[4]), int(rounds) if rounds.isdigit() else 1)
     else:
         print(__doc__)
         sys.exit(2)
