@@ -357,7 +357,16 @@ Siri phrases and the widget's serve buttons need the **Xcode build** (see above)
 
 ## Checks
 
-`swift test` runs the app's own tests on a Mac (Quick add, Canvas feed and Gmail parsing, grouping duplicates, Classroom dates, stations and colors, reports, reminders, sign-in security, settings that survive updates). **CHECKS.txt** lists the checks run on the source, bundle files, icon, scripts and installer before this version was packed.
+Nothing is published until it passes on real Macs. Every change goes through the GitHub build, which:
+
+1. runs the app's tests (`swift test`, 42 tests) and builds one app for Apple silicon and Intel;
+2. on **macOS 15 (Apple silicon)**, **macOS 15 (Intel)** and **macOS 26 (Apple silicon)**, runs `scripts/verify-mac.sh`, which
+   - opens and verifies the .dmg, and inspects the app the way macOS does (Info.plist, version, icon, privacy manifest, signature, both processor types, macOS 14 minimum, Apple-only frameworks),
+   - installs it, runs its built-in self-test (137 checks) three times, and opens it three times, checking that its window appears, that it keeps running, and that it quits cleanly with no crash reports,
+   - installs, updates and removes it with the one-file installer, checking the Dock icon, Desktop shortcut and disk image;
+3. publishes the release only if every check passed on every Mac.
+
+You can run the self-test yourself: `"/Applications/Animo Deadlines.app/Contents/MacOS/AnimoDeadlines" --self-test`. It changes nothing on your Mac.
 
 ## Project layout
 
