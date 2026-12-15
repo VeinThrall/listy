@@ -1,6 +1,6 @@
 # Mac retry: keeps a Mac workflow trying until GitHub has a free Mac for it (see scripts/mac-retry.py).
 # It runs on Linux, which GitHub always has, and re-runs only Mac jobs that never got a machine.
-# After 5.5 hours without a Mac it starts its next round itself, for about a day in all.
+# After 5.5 hours without a Mac it starts its next round itself, for about a day and a half in all.
 # Start it from the Actions tab on the branch to test: dev for ui-preview.yml, main for release.yml.
 name: Mac retry
 
@@ -14,7 +14,7 @@ on:
         description: "Hours per round (at most 5.5)"
         default: "5.5"
       round:
-        description: "Round number (it starts the next round itself, up to 4)"
+        description: "Round number (it starts the next round itself, up to 7)"
         default: "1"
       probe:
         description: "Also try each kind of Mac once and report which ones GitHub starts"

@@ -20,6 +20,13 @@ name: Build Mac app
 
 on:
   workflow_dispatch:
+    inputs:
+      build_mac:
+        description: "Mac to build on (if GitHub has none of the usual kind free)"
+        default: macos-15-intel
+      macs:
+        description: "Macs to install and check the app on, as a JSON list"
+        default: '["macos-15", "macos-15-intel", "macos-26"]'
   push:
     branches: [main]
     tags: ["v*"]
@@ -30,7 +37,7 @@ permissions:
 jobs:
   build:
     # Built on Intel: GitHub's Apple-silicon Macs are often full. The app is still universal (Apple silicon + Intel).
-    runs-on: macos-15-intel
+    runs-on: ${{ inputs.build_mac || 'macos-15-intel' }}
     env:
       HAS_SIGNING: ${{ secrets.MAC_CERT_P12 != '' }}
     steps:
@@ -99,7 +106,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mac: [macos-15, macos-15-intel, macos-26]
+        mac: ${{ fromJSON(inputs.macs || '["macos-15", "macos-15-intel", "macos-26"]') }}
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 40
     steps:
@@ -112,6 +119,19 @@ jobs:
         run: swift test
       - name: Install, open and check the app on this Mac
         run: ./scripts/verify-mac.sh build/Listy.dmg "build/Install Listy.command" "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Support/Info.plist)"
+      - name: Screenshots in both school colors, dark mode and the new notes (for review; never blocks the release)
+        if: always() && matrix.mac == 'macos-15'
+        continue-on-error: true
+        timeout-minutes: 15
+        run: |
+          MNT="$RUNNER_TEMP/shots-mnt"
+          mkdir -p "$MNT" build/shots
+          hdiutil attach build/Listy.dmg -nobrowse -readonly -mountpoint "$MNT" >/dev/null
+          rm -rf build/shots/Listy.app
+          cp -R "$MNT/Listy.app" build/shots/Listy.app
+          hdiutil detach "$MNT" >/dev/null || true
+          ./scripts/screenshots.sh build/shots/Listy.app build/shots
+          pkill -x Listy || true
       - name: Keep the report and screenshots
         if: always()
         uses: actions/upload-artifact@v4
@@ -139,4 +159,4 @@ jobs:
             build/Install Listy.command
           body: |
             Download **Listy.dmg**, open it, and drag Listy onto Applications.
-            Needs macOS 14 Sonoma or later. Checked on macOS 15 and macOS 26, on Apple silicon and Intel, before publishing.
+            Needs macOS 14 Sonoma or later. Installed, opened and checked before publishing on GitHub's Macs: ${{ join(fromJSON(inputs.macs || '["macos-15", "macos-15-intel", "macos-26"]'), ', ') }}.

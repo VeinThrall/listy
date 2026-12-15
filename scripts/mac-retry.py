@@ -23,7 +23,7 @@ import urllib.error
 import urllib.request
 
 API = "https://api.github.com"
-MAX_ROUNDS = 4  # 4 rounds of 5.5 hours: about a day of trying, then it stops on its own
+MAX_ROUNDS = 7  # 7 rounds of 5.5 hours: about a day and a half of trying, then it stops on its own
 REPO = os.environ.get("GITHUB_REPOSITORY", "")
 TOKEN = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN", "")
 
