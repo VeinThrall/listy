@@ -176,6 +176,7 @@ open "animodeadlines://open"
 t "The animodeadlines:// link opens the app" wait_for 30 app_running
 t "Quits after opening by link" stop_app
 eq "No crash reports" "$(crash_reports)" "$before_crashes"
+[ "$(crash_reports)" != "$before_crashes" ] && python3 "$(dirname "$0")/crashdump.py" | tee -a "$REPORT"
 
 # ---------------------------------------------------------------------------------------------------------
 section "5b. Every screen opens (sample data, no accounts), and sticky notes reach the desktop"
@@ -216,6 +217,7 @@ sleep 3
 snap "sticky-notes"
 t "Sticky notes: quits cleanly" stop_app
 eq "No crash reports while opening every screen" "$(crash_reports)" "$before_crashes"
+[ "$(crash_reports)" != "$before_crashes" ] && python3 "$(dirname "$0")/crashdump.py" | tee -a "$REPORT"
 eq "Sample data never touches your real data folder" \
    "$(ls -A "$HOME/Library/Application Support/AnimoDeadlines" 2>/dev/null | sort | tr '\n' ' ')" "$data_before"
 if [ -d "$HOME/Library/Application Support/AnimoDeadlines" ]; then

@@ -21,3 +21,23 @@ jobs:
         run: '"build/Animo Deadlines.app/Contents/MacOS/AnimoDeadlines" --self-test'
       - name: Screenshots of every page (demo data)
         run: ./scripts/screenshots.sh "build/Animo Deadlines.app"
+
+  intel:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the app
+        run: ./scripts/build-app.sh
+      - name: Self-test
+        run: '"build/Animo Deadlines.app/Contents/MacOS/AnimoDeadlines" --self-test | tail -3'
+      - name: Open the sticky notes screens and report any crash
+        run: |
+          APP="build/Animo Deadlines.app"
+          for args in "--demo --demo-page notes" "--demo --demo-page notes --demo-notes" "--demo --demo-page today"; do
+            open -n "$APP" --args $args
+            sleep 12
+            if pgrep -x AnimoDeadlines >/dev/null; then echo "RUNNING with $args"; else echo "STOPPED with $args"; fi
+            pkill -x AnimoDeadlines; sleep 2
+          done
+          python3 scripts/crashdump.py
