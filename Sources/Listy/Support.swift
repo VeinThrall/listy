@@ -235,6 +235,10 @@ struct Config: Codable, Equatable {
     var hideDockIcon: Bool = false
     var reminderLead: ReminderLead = .off
     var soundEffects: Bool = true
+    /// How loud the app's sounds are, from 0 to 1.
+    var soundVolume: Double = 0.7
+    /// Your school's colors for the whole app.
+    var school: SchoolTheme = .dlsu
     var stations: [StationDef] = StationDef.defaults
     var reportDay: ReportDay = .sunday
     var dailyReport: Bool = true
@@ -274,7 +278,7 @@ struct Config: Codable, Equatable {
     init() {}
 
     enum CodingKeys: String, CodingKey {
-        case timeZoneID, refreshMinutes, daysAhead, daysBack, onboardingDone, appearance, backgroundID, backgroundImageName, backgroundDim, overviewRange, termStart, termEnd, keepInMenuBar, hideDockIcon, reminderLead, soundEffects, stations, reportDay, dailyReport, dailyReportMinute, examHeadsUpDays, examHeadsUpMinute, cookMinutes, dataLocation, notesOnDesktop, autoPrep, canvasEnabled, canvasMode, canvasBaseURL, classroomEnabled, googleClientID, googleGrantedScopes, googleEmail, gmailEnabled, gmailQuery, gmailMax, googleCalendarEnabled, googleCalendarIDs, googleWriteEnabled, googleMirrorCalendarID, googleICSFallback, appleEnabled, appleCalendarIDs, appleWriteEnabled, appleMirrorCalendarID
+        case timeZoneID, refreshMinutes, daysAhead, daysBack, onboardingDone, appearance, backgroundID, backgroundImageName, backgroundDim, overviewRange, termStart, termEnd, keepInMenuBar, hideDockIcon, reminderLead, soundEffects, soundVolume, school, stations, reportDay, dailyReport, dailyReportMinute, examHeadsUpDays, examHeadsUpMinute, cookMinutes, dataLocation, notesOnDesktop, autoPrep, canvasEnabled, canvasMode, canvasBaseURL, classroomEnabled, googleClientID, googleGrantedScopes, googleEmail, gmailEnabled, gmailQuery, gmailMax, googleCalendarEnabled, googleCalendarIDs, googleWriteEnabled, googleMirrorCalendarID, googleICSFallback, appleEnabled, appleCalendarIDs, appleWriteEnabled, appleMirrorCalendarID
     }
 
     // Missing keys fall back to defaults, so adding settings in an update never resets the user's setup.
@@ -297,6 +301,8 @@ struct Config: Codable, Equatable {
         hideDockIcon = (try? c.decodeIfPresent(Bool.self, forKey: .hideDockIcon)) ?? d.hideDockIcon
         reminderLead = (try? c.decodeIfPresent(ReminderLead.self, forKey: .reminderLead)) ?? d.reminderLead
         soundEffects = (try? c.decodeIfPresent(Bool.self, forKey: .soundEffects)) ?? d.soundEffects
+        soundVolume = min(1, max(0, (try? c.decodeIfPresent(Double.self, forKey: .soundVolume)) ?? d.soundVolume))
+        school = (try? c.decodeIfPresent(SchoolTheme.self, forKey: .school)) ?? d.school
         stations = (try? c.decodeIfPresent([StationDef].self, forKey: .stations)) ?? d.stations
         reportDay = (try? c.decodeIfPresent(ReportDay.self, forKey: .reportDay)) ?? d.reportDay
         dailyReport = (try? c.decodeIfPresent(Bool.self, forKey: .dailyReport)) ?? d.dailyReport
@@ -333,7 +339,7 @@ struct Config: Codable, Equatable {
 final class ConfigStore: ObservableObject {
     @Published var config: Config {
         didSet {
-            Storage.current = config.dataLocation
+            apply()
             save()
         }
     }
@@ -350,7 +356,15 @@ final class ConfigStore: ObservableObject {
         } else {
             config = Config()
         }
+        apply()
+    }
+
+    /// Settings that the rest of the app reads directly: where data lives, school colors and sounds.
+    private func apply() {
         Storage.current = config.dataLocation
+        Theme.school = config.school
+        Sounds.enabled = config.soundEffects
+        Sounds.volume = Float(config.soundVolume)
     }
 
     private func save() {

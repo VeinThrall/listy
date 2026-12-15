@@ -519,6 +519,7 @@ final class SyncEngine: ObservableObject {
     }
 
     func saveManual(_ t: ManualTask) {
+        let isNew = !manualTasks.contains { $0.id == t.id }
         if let i = manualTasks.firstIndex(where: { $0.id == t.id }) {
             manualTasks[i] = t
         } else {
@@ -526,6 +527,7 @@ final class SyncEngine: ObservableObject {
         }
         ManualTaskFile.save(manualTasks)
         regroup()
+        if isNew { Sounds.play(.add) }
     }
 
     func deleteManual(id: String) {

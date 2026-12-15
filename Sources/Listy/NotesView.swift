@@ -9,13 +9,13 @@ struct StickyNotesView: View {
         HStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.xl) {
-                    PageHeader(title: "Sticky Notes",
-                               subtitle: "Little notes that live on your desktop, behind your windows. Drag them anywhere.") {
-                        Toggle("Show on desktop", isOn: $store.config.notesOnDesktop)
+                    PageHeader(title: "Sticky Notes", subtitle: "On your desktop, behind your windows.") {
+                        Toggle("On desktop", isOn: $store.config.notesOnDesktop)
                             .toggleStyle(.switch)
-                            .tint(Theme.green)
+                            .controlSize(.small)
+                            .onChange(of: store.config.notesOnDesktop) { _, on in Sounds.play(on ? .toggleOn : .toggleOff) }
                     }
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 220, maximum: 280), spacing: Space.l, alignment: .top)],
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 200, maximum: 260), spacing: Space.l, alignment: .top)],
                               alignment: .leading, spacing: Space.l) {
                         ForEach(notes.notes) { n in
                             NoteTile(note: n, selected: n.id == notes.selected) { notes.selected = n.id }
@@ -35,7 +35,7 @@ struct StickyNotesView: View {
                     EmptyState(symbol: "note.text", title: "Pick a note", message: "Choose a note to change how it looks and what it shows.")
                 }
             }
-            .frame(width: 320)
+            .frame(width: 340)
             .frame(maxHeight: .infinity)
             .background(Color.primary.opacity(0.02))
         }
@@ -58,9 +58,10 @@ struct NoteTile: View {
                 .onTapGesture(perform: pick)
             HStack(spacing: Space.s) {
                 Image(systemName: note.content.symbol).foregroundStyle(.secondary)
-                Text(note.content.title).font(.rounded(13, .semibold))
+                Text(note.content.title).font(.system(size: 13, weight: .medium))
                 Spacer()
                 Button {
+                    Sounds.play(note.onDesktop ? .toggleOff : .toggleOn)
                     notes.update(note.id) { $0.onDesktop.toggle() }
                 } label: {
                     Image(systemName: note.onDesktop ? "eye.fill" : "eye.slash")
@@ -101,16 +102,21 @@ struct NewNoteTile: View {
     }
 }
 
-/// Everything about one note: what it shows and how it looks.
+/// Everything about one note, in five short sections: what it shows, the paper, the text, finishing touches,
+/// and where it lives.
 struct NoteInspector: View {
     @Binding var note: StickyNote
     @EnvironmentObject var notes: NotesStore
-    @State private var customColor = false
+    @State private var customPaper = false
+    @State private var customSecond = false
+    @State private var customInk = false
     @State private var confirmDelete = false
+
+    private static let stickers = ["📌", "⭐️", "📚", "✏️", "☕️", "🌿", "🎯", "💚", "❤️"]
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Space.l) {
+            VStack(alignment: .leading, spacing: Space.xl) {
                 group("Shows") {
                     Picker("Shows", selection: $note.content) {
                         ForEach(NoteContent.allCases) { c in Label(c.title, systemImage: c.symbol).tag(c) }
@@ -122,115 +128,208 @@ struct NoteInspector: View {
                             .frame(height: 90)
                             .scrollContentBackground(.hidden)
                             .padding(Space.xs)
-                            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: Radius.s))
+                            .background(Theme.fill, in: RoundedRectangle(cornerRadius: Radius.s))
+                    }
+                    if [.upNext, .today, .anytime].contains(note.content) {
+                        Stepper("Up to \(note.style.maxItems) items", value: $note.style.maxItems, in: 1...8)
+                        Toggle("Course and time", isOn: $note.style.details)
                     }
                 }
 
                 group("Paper") {
-                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(30), spacing: Space.s), count: 6), alignment: .leading, spacing: Space.s) {
-                        ForEach(NoteStyle.papers, id: \.self) { hex in swatch(hex) }
-                        Button { customColor = true } label: {
-                            Circle()
-                                .fill(AngularGradient(colors: ColorChooser.rainbow.map { Color(hex: $0) }, center: .center))
-                                .overlay(Image(systemName: "plus").font(.system(size: 10, weight: .heavy)).foregroundStyle(.white))
-                                .frame(width: 26, height: 26)
-                        }
-                        .buttonStyle(.plain)
-                        .help("Any color")
-                        .popover(isPresented: $customColor) { ColorChooser(color: $note.style.paper, name: "Note") }
+                    swatchGrid(NoteStyle.papers, selected: note.style.paper, custom: $customPaper) { note.style.paper = $0 }
+                        .popover(isPresented: $customPaper) { ColorChooser(color: $note.style.paper, name: "Note") }
+                    Picker("Finish", selection: $note.style.finish) {
+                        ForEach(NoteFinish.allCases) { f in Text(f.title).tag(f) }
                     }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    if note.style.finish == .gradient {
+                        HStack {
+                            Text("Second color").font(.callout)
+                            Spacer()
+                            Button("Auto") { note.style.paper2 = nil }
+                                .buttonStyle(PillButtonStyle(prominent: note.style.paper2 == nil))
+                            Button { customSecond = true } label: {
+                                Circle().fill(Color(hex: note.style.gradientEnd)).frame(width: 22, height: 22)
+                                    .overlay(Circle().strokeBorder(Theme.hairline))
+                            }
+                            .buttonStyle(.plain)
+                            .popover(isPresented: $customSecond) { ColorChooser(color: secondBinding, name: "Second color") }
+                        }
+                    }
+                    Picker("Pattern", selection: $note.style.pattern) {
+                        ForEach(NotePattern.allCases) { p in Text(p.title).tag(p) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    slider("See-through", value: $note.style.seeThrough, range: 0...0.8, show: "\(Int(note.style.seeThrough * 100))%")
                 }
 
-                group("Font") {
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: Space.s), GridItem(.flexible(), spacing: Space.s)], spacing: Space.s) {
+                group("Text") {
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: Space.s), GridItem(.flexible(), spacing: Space.s),
+                                        GridItem(.flexible(), spacing: Space.s)], spacing: Space.s) {
                         ForEach(NoteFont.allCases) { f in
                             let on = note.style.font == f
                             Button { note.style.font = f } label: {
                                 Text(f.title)
-                                    .font(f.font(14))
+                                    .font(f.font(12))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.7)
                                     .frame(maxWidth: .infinity)
-                                    .frame(height: 34)
-                                    .background(on ? Theme.mint : Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: Radius.s))
-                                    .overlay(RoundedRectangle(cornerRadius: Radius.s).strokeBorder(on ? Theme.green : Color.clear, lineWidth: 1.5))
+                                    .frame(height: 30)
+                                    .background(on ? Theme.accentSoft : Theme.fill, in: RoundedRectangle(cornerRadius: Radius.s))
+                                    .overlay(RoundedRectangle(cornerRadius: Radius.s).strokeBorder(on ? Theme.accent : Color.clear, lineWidth: 1.5))
                                     .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    slider("Size", value: $note.style.size, range: 11...22, show: "\(Int(note.style.size)) pt")
+                    HStack(spacing: Space.s) {
+                        Text("Color").font(.callout)
+                        Spacer()
+                        Button("Auto") { note.style.inkColor = nil }
+                            .buttonStyle(PillButtonStyle(prominent: note.style.inkColor == nil))
+                        ForEach(NoteStyle.inks, id: \.self) { hex in
+                            Button { note.style.inkColor = hex } label: {
+                                Circle().fill(Color(hex: hex)).frame(width: 18, height: 18)
+                                    .overlay(Circle().strokeBorder(Theme.hairline))
+                                    .overlay(Circle().strokeBorder(note.style.inkColor == hex ? Theme.accent : Color.clear, lineWidth: 2).padding(-3))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        Button { customInk = true } label: { rainbowDot(18) }
+                            .buttonStyle(.plain)
+                            .help("Any color")
+                            .popover(isPresented: $customInk) { ColorChooser(color: inkBinding, name: "Text") }
+                    }
+                    HStack(spacing: Space.m) {
+                        Picker("Align", selection: $note.style.align) {
+                            ForEach(NoteAlign.allCases) { a in Image(systemName: a.symbol).tag(a).help(a.title) }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(width: 84)
+                        Picker("Spacing", selection: $note.style.spacing) {
+                            ForEach(NoteSpacing.allCases) { sp in Text(sp.title).tag(sp) }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                    }
+                    if [.upNext, .today, .anytime].contains(note.content) && note.style.align == .leading {
+                        Picker("Bullets", selection: $note.style.bullet) {
+                            ForEach(NoteBullet.allCases) { b in Text(b.title).tag(b) }
+                        }
+                        .pickerStyle(.segmented)
+                    }
+                }
+
+                group("Finishing touches") {
+                    slider("Corners", value: $note.style.corner, range: 0...24, show: "\(Int(note.style.corner))")
+                    slider("Tilt", value: $note.style.tilt, range: -6...6, show: String(format: "%.1f°", note.style.tilt))
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: Space.s) {
+                        Toggle("Tape", isOn: $note.style.tape)
+                        Toggle("Shadow", isOn: $note.style.shadow)
+                        Toggle("Title", isOn: $note.style.header)
+                        Toggle("Border", isOn: $note.style.border)
+                    }
+                    HStack(spacing: Space.xs) {
+                        Text("Sticker").font(.callout)
+                        Spacer(minLength: Space.s)
+                        ForEach(Self.stickers, id: \.self) { e in
+                            Button { note.style.sticker = note.style.sticker == e ? "" : e } label: {
+                                Text(e).font(.system(size: 15))
+                                    .frame(width: 24, height: 24)
+                                    .background(note.style.sticker == e ? Theme.accentSoft : Color.clear, in: Circle())
                             }
                             .buttonStyle(.plain)
                         }
                     }
                 }
 
-                group("Look") {
-                    slider("Text size", value: $note.style.size, range: 11...22, show: "\(Int(note.style.size)) pt")
-                    slider("Corners", value: $note.style.corner, range: 0...24, show: "\(Int(note.style.corner))")
-                    slider("See-through", value: $note.style.seeThrough, range: 0...0.8, show: "\(Int(note.style.seeThrough * 100))%")
-                    slider("Tilt", value: $note.style.tilt, range: -6...6, show: String(format: "%.1f°", note.style.tilt))
-                    Picker("Pattern", selection: $note.style.pattern) {
-                        ForEach(NotePattern.allCases) { p in Text(p.title).tag(p) }
-                    }
-                    .pickerStyle(.segmented)
-                    Toggle("Tape on top", isOn: $note.style.tape)
-                    Toggle("Shadow", isOn: $note.style.shadow)
-                    Toggle("Title at the top", isOn: $note.style.header)
-                }
-
-                group("Where") {
+                group("Place") {
                     Picker("Where", selection: $note.style.placement) {
                         ForEach(NotePlacement.allCases) { p in Text(p.title).tag(p) }
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
-                    Toggle("Show this note", isOn: $note.onDesktop)
-                    Text("Notes on the desktop sit behind your windows, like widgets. Drag one to move it; drag an edge to resize it. Right-click a note for more.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    HStack {
+                        Text("Size").font(.callout)
+                        Spacer()
+                        ForEach(NotesStore.sizes, id: \.self) { preset in
+                            Button(preset.name) { notes.setSize(note.id, preset.size) }
+                                .buttonStyle(PillButtonStyle())
+                        }
+                    }
+                    Toggle("Show on the desktop", isOn: $note.onDesktop)
                 }
 
                 HStack {
                     Button("Duplicate") { notes.duplicate(note.id) }
                         .buttonStyle(PillButtonStyle())
                     Spacer()
-                    Button("Delete note") { confirmDelete = true }
-                        .buttonStyle(PillButtonStyle(tint: Theme.red))
+                    Button("Delete") { confirmDelete = true }
+                        .buttonStyle(PillButtonStyle(tint: Theme.late))
                 }
             }
             .padding(Space.xl)
         }
+        .toggleStyle(.switch)
+        .controlSize(.small)
         .confirmationDialog("Delete this note?", isPresented: $confirmDelete) {
             Button("Delete", role: .destructive) { notes.remove(note.id) }
             Button("Cancel", role: .cancel) {}
         }
     }
 
+    var secondBinding: Binding<UInt32> {
+        Binding(get: { note.style.gradientEnd }, set: { note.style.paper2 = $0 })
+    }
+
+    var inkBinding: Binding<UInt32> {
+        Binding(get: { note.style.inkColor ?? (StationColor.isDark(note.style.paper) ? 0xFFFFFF : 0x2A2722) },
+                set: { note.style.inkColor = $0 })
+    }
+
     func group<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: Space.s) {
-            Text(title.uppercased()).font(.system(size: 11, weight: .bold, design: .rounded)).tracking(0.8).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: Space.m) {
+            Text(title).font(.system(size: 13, weight: .semibold))
             content()
         }
     }
 
-    func swatch(_ hex: UInt32) -> some View {
-        let on = note.style.paper == hex
-        return Button { note.style.paper = hex } label: {
-            Circle()
-                .fill(Color(hex: hex))
-                .overlay(Circle().strokeBorder(Color.primary.opacity(0.15)))
-                .overlay(Circle().strokeBorder(on ? Theme.green : Color.clear, lineWidth: 2.5).padding(-3))
-                .frame(width: 26, height: 26)
+    func rainbowDot(_ d: CGFloat) -> some View {
+        Circle()
+            .fill(AngularGradient(colors: ColorChooser.rainbow.map { Color(hex: $0) }, center: .center))
+            .overlay(Image(systemName: "plus").font(.system(size: d * 0.38, weight: .heavy)).foregroundStyle(.white))
+            .frame(width: d, height: d)
+    }
+
+    func swatchGrid(_ colors: [UInt32], selected: UInt32, custom: Binding<Bool>, pick: @escaping (UInt32) -> Void) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.fixed(26), spacing: Space.s), count: 7), alignment: .leading, spacing: Space.s) {
+            ForEach(colors, id: \.self) { hex in
+                Button { pick(hex) } label: {
+                    Circle()
+                        .fill(Color(hex: hex))
+                        .overlay(Circle().strokeBorder(Theme.hairline))
+                        .overlay(Circle().strokeBorder(selected == hex ? Theme.accent : Color.clear, lineWidth: 2).padding(-3))
+                        .frame(width: 24, height: 24)
+                }
+                .buttonStyle(.plain)
+                .help(String(format: "#%06X", hex))
+            }
+            Button { custom.wrappedValue = true } label: { rainbowDot(24) }
+                .buttonStyle(.plain)
+                .help("Any color")
         }
-        .buttonStyle(.plain)
-        .help(String(format: "#%06X", hex))
     }
 
     func slider(_ label: String, value: Binding<Double>, range: ClosedRange<Double>, show: String) -> some View {
-        VStack(alignment: .leading, spacing: Space.xxs) {
-            HStack {
-                Text(label).font(.callout)
-                Spacer()
-                Text(show).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-            }
+        HStack(spacing: Space.m) {
+            Text(label).font(.callout).frame(width: 84, alignment: .leading)
             Slider(value: value, in: range)
-                .tint(Theme.green)
+            Text(show).font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width: 40, alignment: .trailing)
         }
     }
 }

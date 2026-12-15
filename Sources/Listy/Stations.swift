@@ -33,18 +33,18 @@ struct StationDef: Codable, Identifiable, Hashable {
     }
 
     static let defaults: [StationDef] = [
-        StationDef(id: "exam", name: "Exam", color: 0xFFD9DF, keywords: ["exam", "midterm", "finals"]),
-        StationDef(id: "quiz", name: "Quiz", color: 0xD6E9FF, keywords: ["quiz"]),
-        StationDef(id: "assignment", name: "Assignment", color: 0xFBFAF5, keywords: ["assignment"]),
-        StationDef(id: "discussion", name: "Discussion", color: 0xD9F2D2, keywords: ["discussion", "forum"]),
-        StationDef(id: "deadline", name: "Deadline", color: 0xFFF0A3, keywords: ["deadline"]),
-        StationDef(id: "other", name: "Other", color: 0xE9E2FF, catchAll: true)
+        StationDef(id: "exam", name: "Exam", color: 0xF6DDE0, keywords: ["exam", "midterm", "finals"]),
+        StationDef(id: "quiz", name: "Quiz", color: 0xDDE7F4, keywords: ["quiz"]),
+        StationDef(id: "assignment", name: "Assignment", color: 0xFAF8F3, keywords: ["assignment"]),
+        StationDef(id: "discussion", name: "Discussion", color: 0xDDEEDF, keywords: ["discussion", "forum"]),
+        StationDef(id: "deadline", name: "Deadline", color: 0xF8EDCF, keywords: ["deadline"]),
+        StationDef(id: "other", name: "Other", color: 0xE9E5F2, catchAll: true)
     ]
 
     /// Paper colors offered in Settings. Any other color can be picked with the color well.
     static let swatches: [UInt32] = [
-        0xFBFAF5, 0xFFD9DF, 0xFFD8B8, 0xFFF0A3, 0xD9F2D2, 0xC9EFE6,
-        0xD6E9FF, 0xE9E2FF, 0xF6D6F0, 0xE6E1D8, 0xC9CED3, 0x3A4750
+        0xFAF8F3, 0xF6DDE0, 0xF7E1CF, 0xF8EDCF, 0xDDEEDF, 0xD7ECE7,
+        0xDDE7F4, 0xE9E5F2, 0xF1E0EC, 0xE8E4DC, 0xD5D9DE, 0x3A4750
     ]
 }
 
@@ -161,7 +161,7 @@ struct StationSettings: View {
             } header: {
                 Text("Stations")
             } footer: {
-                HelpText("A ticket goes to the first station, top to bottom, whose name matches its type (Exam, Quiz, Assignment…) or whose words appear in its title. Anything else goes to the last station. Use the arrows to change the order.")
+                HelpText("Tickets go to the first station whose name or words match. The rest go to the last one.")
             }
 
             Section("Preview") {
@@ -365,26 +365,25 @@ struct ColorChooser: View {
                 let st = StationDef(name: name, color: color)
                 HStack(spacing: 6) {
                     Circle().fill(st.ink).frame(width: 7, height: 7)
-                    Text(name.uppercased()).lineLimit(1)
+                    Text(name).lineLimit(1)
                 }
-                .font(Rail.cond(13, .bold))
+                .font(.system(size: 12, weight: .medium))
                 .padding(.horizontal, 10)
                 .frame(height: 24)
                 .foregroundStyle(st.text)
                 .background(st.paper, in: Capsule())
                 .overlay(Capsule().stroke(st.ink))
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("#014 · \(name.uppercased())").font(Rail.cond(12, .bold)).lineLimit(1)
-                    Text("Sample task").font(.system(size: 12, weight: .bold, design: .monospaced))
-                    Line().stroke(st.text.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [3, 3])).frame(height: 1)
-                    Text("DUE TUE DEC 15").font(.system(size: 10, design: .monospaced))
+                    Text(name.uppercased()).font(.system(size: 9, weight: .semibold)).tracking(0.7).opacity(0.55).lineLimit(1)
+                    Text("Sample task").font(.system(size: 12, weight: .semibold))
+                    Text("Tue Dec 15").font(.system(size: 10)).opacity(0.6)
                 }
                 .padding(EdgeInsets(top: 12, leading: 10, bottom: 16, trailing: 10))
                 .frame(width: 140, alignment: .leading)
                 .foregroundStyle(st.text)
                 .background(st.paper, in: TicketShape(tooth: 4))
-                .overlay(alignment: .top) { Rectangle().fill(st.ink).frame(height: 4) }
-                .shadow(color: .black.opacity(0.15), radius: 4, y: 2)
+                .overlay(alignment: .top) { Rectangle().fill(st.ink).frame(height: 3) }
+                .shadow(color: .black.opacity(0.1), radius: 4, y: 2)
                 Spacer(minLength: 0)
                 Button("Done") { dismiss() }
                     .buttonStyle(.borderedProminent)
@@ -553,9 +552,9 @@ struct StationPreview: View {
                     ForEach(list) { st in
                         HStack(spacing: 6) {
                             Circle().fill(st.ink).frame(width: 8, height: 8)
-                            Text(st.name.uppercased())
+                            Text(st.name)
                         }
-                        .font(Rail.cond(14, .semibold))
+                        .font(.system(size: 12, weight: .medium))
                         .padding(.horizontal, 12)
                         .frame(height: 26)
                         .foregroundStyle(st.text)

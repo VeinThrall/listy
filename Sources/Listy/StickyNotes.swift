@@ -69,6 +69,41 @@ enum NotePattern: String, Codable, CaseIterable, Identifiable {
     var title: String { rawValue.capitalized }
 }
 
+/// How the paper looks: plain paper, a soft two-color gradient, or frosted glass that shows the desktop through it.
+enum NoteFinish: String, Codable, CaseIterable, Identifiable {
+    case paper, gradient, glass
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+}
+
+enum NoteAlign: String, Codable, CaseIterable, Identifiable {
+    case leading, center
+    var id: String { rawValue }
+    var title: String { self == .leading ? "Left" : "Center" }
+    var symbol: String { self == .leading ? "text.alignleft" : "text.aligncenter" }
+}
+
+/// Room between lines.
+enum NoteSpacing: String, Codable, CaseIterable, Identifiable {
+    case compact, regular, airy
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+    var factor: CGFloat {
+        switch self {
+        case .compact: return 0.28
+        case .regular: return 0.45
+        case .airy: return 0.75
+        }
+    }
+}
+
+/// What marks each item in a list.
+enum NoteBullet: String, Codable, CaseIterable, Identifiable {
+    case dot, circle, dash, blank
+    var id: String { rawValue }
+    var title: String { self == .blank ? "None" : rawValue.capitalized }
+}
+
 enum NotePlacement: String, Codable, CaseIterable, Identifiable {
     /// Behind your windows, like a widget on the desktop.
     case desktop
@@ -90,6 +125,22 @@ struct NoteStyle: Codable, Hashable {
     var shadow: Bool = true
     var header: Bool = true
     var placement: NotePlacement = .desktop
+    /// Your own text color; nil picks dark or light ink to suit the paper.
+    var inkColor: UInt32?
+    var align: NoteAlign = .leading
+    var spacing: NoteSpacing = .regular
+    /// The most items a list note shows (it shows fewer if they don't fit).
+    var maxItems: Int = 6
+    /// Course and time under each item.
+    var details: Bool = true
+    var bullet: NoteBullet = .dot
+    var finish: NoteFinish = .paper
+    /// The second color of a gradient; nil uses a deeper shade of the paper.
+    var paper2: UInt32?
+    /// A hairline edge around the note.
+    var border: Bool = false
+    /// An emoji or a couple of letters in the corner.
+    var sticker: String = ""
 
     init() {}
 
@@ -116,12 +167,37 @@ struct NoteStyle: Codable, Hashable {
         shadow = (try? c.decodeIfPresent(Bool.self, forKey: .shadow)) ?? d.shadow
         header = (try? c.decodeIfPresent(Bool.self, forKey: .header)) ?? d.header
         placement = (try? c.decodeIfPresent(NotePlacement.self, forKey: .placement)) ?? d.placement
+        inkColor = try? c.decodeIfPresent(UInt32.self, forKey: .inkColor)
+        align = (try? c.decodeIfPresent(NoteAlign.self, forKey: .align)) ?? d.align
+        spacing = (try? c.decodeIfPresent(NoteSpacing.self, forKey: .spacing)) ?? d.spacing
+        maxItems = min(8, max(1, (try? c.decodeIfPresent(Int.self, forKey: .maxItems)) ?? d.maxItems))
+        details = (try? c.decodeIfPresent(Bool.self, forKey: .details)) ?? d.details
+        bullet = (try? c.decodeIfPresent(NoteBullet.self, forKey: .bullet)) ?? d.bullet
+        finish = (try? c.decodeIfPresent(NoteFinish.self, forKey: .finish)) ?? d.finish
+        paper2 = try? c.decodeIfPresent(UInt32.self, forKey: .paper2)
+        border = (try? c.decodeIfPresent(Bool.self, forKey: .border)) ?? d.border
+        sticker = String(((try? c.decodeIfPresent(String.self, forKey: .sticker)) ?? d.sticker).prefix(4))
     }
 
-    var ink: Color { StationColor.isDark(paper) ? .white : Color(hex: 0x2A2722) }
+    /// The text color: yours, or dark ink on light paper and white on dark paper.
+    var ink: Color {
+        if let inkColor { return Color(hex: inkColor) }
+        return StationColor.isDark(paper) ? .white : Color(hex: 0x2A2722)
+    }
 
-    /// Paper colors offered first. Any other color can be picked with the custom color button.
-    static let papers: [UInt32] = [0xFFF0A3, 0xFFD9DF, 0xD6E9FF, 0xD9F2D2, 0xE9E2FF, 0xFFD8B8, 0xFBFAF5, 0xC9EFE6, 0x2B2D42, 0x1E3A2F]
+    /// The gradient's second color: yours, or the paper's color turned a little warmer and deeper.
+    var gradientEnd: UInt32 {
+        if let paper2 { return paper2 }
+        let (h, sat, l) = StationColor.hsl(paper)
+        return StationColor.fromHSL((h + 24).truncatingRemainder(dividingBy: 360), min(1, sat * 1.05), max(0.08, l - 0.07))
+    }
+
+    /// Paper colors offered first: soft pastels, two darks, and the DLSU and UP colors.
+    /// Any other color can be picked with the custom color button.
+    static let papers: [UInt32] = [0xFFF1B8, 0xF9DCE1, 0xDCE8F7, 0xDCEFD9, 0xE7E1F7, 0xFBE1CC,
+                                   0xFAF8F3, 0xD5EEE6, 0x2C3038, 0x1F3A2E, 0x00703C, 0x7B1113]
+    /// Text colors offered for "your own" ink.
+    static let inks: [UInt32] = [0x2A2722, 0x5B5346, 0x1F3A5F, 0x00703C, 0x7B1113, 0xFFFFFF]
 }
 
 struct NoteFrame: Codable, Hashable {
@@ -168,9 +244,9 @@ struct StickyNote: Codable, Identifiable, Hashable {
     /// The notes you start with: one on the desktop, two more ready in the gallery.
     static var starters: [StickyNote] {
         [
-            StickyNote(content: .upNext, style: NoteStyle(paper: 0xFFF0A3, font: .handwritten, tilt: -1.5, pattern: .lines)),
-            StickyNote(content: .exams, style: NoteStyle(paper: 0xFFD9DF, font: .rounded, tilt: 1.2, pattern: .plain), onDesktop: false),
-            StickyNote(content: .text, style: NoteStyle(paper: 0xD6E9FF, font: .marker, tilt: -0.8, pattern: .grid, tape: false),
+            StickyNote(content: .upNext, style: NoteStyle(paper: 0xFFF1B8, font: .handwritten, tilt: -1.5, pattern: .lines)),
+            StickyNote(content: .exams, style: NoteStyle(paper: 0xF9DCE1, font: .rounded, tilt: 1.2, pattern: .plain), onDesktop: false),
+            StickyNote(content: .text, style: NoteStyle(paper: 0xDCE8F7, font: .marker, tilt: -0.8, pattern: .grid, tape: false),
                        onDesktop: false, text: "Drink water ☺︎\nOne ticket at a time.")
         ]
     }
@@ -207,11 +283,12 @@ final class NotesStore: ObservableObject {
 
     @discardableResult
     func add(_ content: NoteContent) -> StickyNote {
-        let paper = NoteStyle.papers[notes.count % 6]
+        let paper = NoteStyle.papers[notes.count % 8]
         var n = StickyNote(content: content, style: NoteStyle(paper: paper, tilt: Double((notes.count % 3) - 1) * 1.2))
         if content == .text { n.text = "Write anything here." }
         notes.append(n)
         selected = n.id
+        Sounds.play(.note)
         return n
     }
 
@@ -233,6 +310,24 @@ final class NotesStore: ObservableObject {
         let f = NoteFrame(r)
         if notes[i].frame != f { notes[i].frame = f }
     }
+
+    /// The note's size on the desktop, keeping its top-left corner where it is.
+    func setSize(_ id: String, _ size: NSSize) {
+        guard let i = notes.firstIndex(where: { $0.id == id }) else { return }
+        let old = notes[i].frame?.rect ?? NoteWindows.defaultRect(index: i)
+        notes[i].frame = NoteFrame(NSRect(x: old.minX, y: old.maxY - size.height, width: size.width, height: size.height))
+    }
+
+    struct SizePreset: Hashable {
+        let name: String
+        let width: CGFloat
+        let height: CGFloat
+        var size: NSSize { NSSize(width: width, height: height) }
+    }
+
+    static let sizes: [SizePreset] = [SizePreset(name: "S", width: 210, height: 180),
+                                      SizePreset(name: "M", width: 260, height: 230),
+                                      SizePreset(name: "L", width: 320, height: 300)]
 
     func update(_ id: String, _ change: (inout StickyNote) -> Void) {
         guard let i = notes.firstIndex(where: { $0.id == id }) else { return }
@@ -308,17 +403,17 @@ final class NoteWindows {
         }
     }
 
+    /// Where a new note goes: the top-right of the screen, each one a little lower.
+    static func defaultRect(index: Int) -> NSRect {
+        let size = NSSize(width: 260, height: 230)
+        let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        return NSRect(x: screen.maxX - size.width - 40 - CGFloat(index) * 24,
+                      y: screen.maxY - size.height - 40 - CGFloat(index) * 260,
+                      width: size.width, height: size.height)
+    }
+
     private func open(_ note: StickyNote, index: Int) {
-        let size = NSSize(width: 250, height: 230)
-        let rect: NSRect
-        if let f = note.frame {
-            rect = f.rect
-        } else {
-            let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-            rect = NSRect(x: screen.maxX - size.width - 40 - CGFloat(index) * 24,
-                          y: screen.maxY - size.height - 40 - CGFloat(index) * 260,
-                          width: size.width, height: size.height)
-        }
+        let rect = note.frame?.rect ?? Self.defaultRect(index: index)
         let p = NotePanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel, .resizable], backing: .buffered, defer: false)
         p.isOpaque = false
         p.backgroundColor = .clear
@@ -351,10 +446,26 @@ final class NoteWindows {
 /// The paper: its color, a pattern, and an optional strip of tape.
 struct NotePaper: View {
     let style: NoteStyle
+    /// On the desktop, frosted glass blurs the desktop behind the note.
+    var live = false
 
     var body: some View {
         ZStack(alignment: .top) {
-            Color(hex: style.paper).opacity(1 - style.seeThrough * 0.85)
+            switch style.finish {
+            case .paper:
+                Color(hex: style.paper).opacity(1 - style.seeThrough * 0.85)
+            case .gradient:
+                LinearGradient(colors: [Color(hex: style.paper), Color(hex: style.gradientEnd)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                    .opacity(1 - style.seeThrough * 0.85)
+            case .glass:
+                if live {
+                    BehindWindowBlur()
+                } else {
+                    Rectangle().fill(.regularMaterial)
+                }
+                Color(hex: style.paper).opacity(0.42 * (1 - style.seeThrough * 0.8))
+            }
             switch style.pattern {
             case .plain:
                 EmptyView()
@@ -367,6 +478,19 @@ struct NotePaper: View {
             }
         }
     }
+}
+
+/// The blur behind a frosted-glass note: whatever is behind the note's window (your desktop picture).
+struct BehindWindowBlur: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let v = NSVisualEffectView()
+        v.material = .hudWindow
+        v.blendingMode = .behindWindow
+        v.state = .active
+        return v
+    }
+
+    func updateNSView(_ v: NSVisualEffectView, context: Context) {}
 }
 
 /// Ruled lines, a grid or dots, drawn as a plain shape (no Canvas), so it renders the same on every Mac,
@@ -438,21 +562,26 @@ struct NoteCard: View {
     private var s: NoteStyle { note.style }
     private var size: CGFloat { CGFloat(s.size) }
 
+    private var hAlign: HorizontalAlignment { s.align == .center ? .center : .leading }
+    private var frameAlign: Alignment { s.align == .center ? .top : .topLeading }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: size * 0.6) {
+        VStack(alignment: hAlign, spacing: size * 0.6) {
             if s.header {
                 HStack(spacing: Space.xs) {
-                    Image(systemName: note.content.symbol).font(.system(size: size * 0.7, weight: .bold))
+                    Image(systemName: note.content.symbol).font(.system(size: size * 0.68, weight: .semibold))
                     Text(note.content.title.uppercased())
-                        .font(.system(size: size * 0.7, weight: .heavy, design: .rounded))
-                        .tracking(1.2)
+                        .font(.system(size: size * 0.66, weight: .semibold))
+                        .tracking(0.9)
                     Spacer(minLength: 0)
-                    if let n = badge { Text(n).font(.system(size: size * 0.7, weight: .bold, design: .rounded)) }
+                    if let n = badge { Text(n).font(.system(size: size * 0.68, weight: .semibold).monospacedDigit()) }
+                    if !s.sticker.isEmpty { Text(s.sticker).font(.system(size: size * 1.1)) }
                 }
-                .opacity(0.6)
+                .opacity(0.62)
             }
             content
-                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
+                .multilineTextAlignment(s.align == .center ? .center : .leading)
+                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: frameAlign)
                 .clipped()
         }
         .foregroundStyle(s.ink)
@@ -460,8 +589,18 @@ struct NoteCard: View {
         .padding(.top, s.tape ? size * 1.4 : size)
         .padding(.bottom, size)
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
-        .background(NotePaper(style: s))
+        .background(NotePaper(style: s, live: live))
         .clipShape(RoundedRectangle(cornerRadius: s.corner, style: .continuous))
+        .overlay {
+            if s.border {
+                RoundedRectangle(cornerRadius: s.corner, style: .continuous).strokeBorder(s.ink.opacity(0.16), lineWidth: 1)
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if !s.header && !s.sticker.isEmpty {
+                Text(s.sticker).font(.system(size: size * 1.6)).padding(size * 0.5)
+            }
+        }
         .overlay(alignment: .top) {
             if s.tape {
                 Rectangle()
@@ -473,7 +612,8 @@ struct NoteCard: View {
             }
         }
         .rotationEffect(.degrees(s.tilt))
-        .shadow(color: .black.opacity(s.shadow ? 0.22 : 0), radius: 10, x: 0, y: 6)
+        .shadow(color: .black.opacity(s.shadow ? 0.10 : 0), radius: 2, x: 0, y: 1)
+        .shadow(color: .black.opacity(s.shadow ? 0.16 : 0), radius: 12, x: 0, y: 7)
         .padding(14)
     }
 
@@ -509,36 +649,51 @@ struct NoteCard: View {
         }
     }
 
-    /// As many items as fit on the paper (up to six), then "+3 more", so nothing is ever cut off mid-line.
+    /// As many items as fit on the paper (up to your limit), then "+3 more", so nothing is ever cut off mid-line.
     private func lines(_ all: [DeadlineGroup], empty: String, showWhen: Bool = true) -> some View {
-        ViewThatFits(in: .vertical) {
-            lineList(all, limit: 6, empty: empty, showWhen: showWhen)
-            lineList(all, limit: 5, empty: empty, showWhen: showWhen)
-            lineList(all, limit: 4, empty: empty, showWhen: showWhen)
-            lineList(all, limit: 3, empty: empty, showWhen: showWhen)
-            lineList(all, limit: 2, empty: empty, showWhen: showWhen)
+        let m = min(8, max(1, s.maxItems))
+        return ViewThatFits(in: .vertical) {
+            lineList(all, limit: min(m, 8), empty: empty, showWhen: showWhen)
+            lineList(all, limit: min(m, 7), empty: empty, showWhen: showWhen)
+            lineList(all, limit: min(m, 6), empty: empty, showWhen: showWhen)
+            lineList(all, limit: min(m, 5), empty: empty, showWhen: showWhen)
+            lineList(all, limit: min(m, 4), empty: empty, showWhen: showWhen)
+            lineList(all, limit: min(m, 3), empty: empty, showWhen: showWhen)
+            lineList(all, limit: min(m, 2), empty: empty, showWhen: showWhen)
             lineList(all, limit: 1, empty: empty, showWhen: showWhen)
+        }
+    }
+
+    @ViewBuilder
+    private var bulletMark: some View {
+        switch s.bullet {
+        case .dot: Circle().fill(s.ink.opacity(0.5)).frame(width: size * 0.32, height: size * 0.32)
+        case .circle: Circle().strokeBorder(s.ink.opacity(0.5), lineWidth: 1.2).frame(width: size * 0.62, height: size * 0.62)
+        case .dash: Capsule().fill(s.ink.opacity(0.5)).frame(width: size * 0.5, height: 1.5)
+        case .blank: EmptyView()
         }
     }
 
     private func lineList(_ all: [DeadlineGroup], limit: Int, empty: String, showWhen: Bool) -> some View {
         let list = Array(all.prefix(limit))
-        return VStack(alignment: .leading, spacing: size * 0.45) {
+        return VStack(alignment: hAlign, spacing: size * s.spacing.factor) {
             if list.isEmpty {
                 Text(empty).font(s.font.font(size)).opacity(0.75)
             }
             ForEach(list) { g in
                 HStack(alignment: .firstTextBaseline, spacing: size * 0.4) {
-                    Circle().fill(s.ink.opacity(0.55)).frame(width: size * 0.35, height: size * 0.35)
-                    VStack(alignment: .leading, spacing: 1) {
+                    if s.align == .leading { bulletMark }
+                    VStack(alignment: hAlign, spacing: 1) {
                         Text(g.title).font(s.font.font(size, bold: true)).lineLimit(2)
-                        if showWhen {
-                            Text(metaLine(g.course, Countdown.text(to: g.due(cal: cal))))
-                                .font(s.font.font(size * 0.78))
-                                .opacity(0.7)
-                                .lineLimit(1)
-                        } else if let c = g.course {
-                            Text(c).font(s.font.font(size * 0.78)).opacity(0.7)
+                        if s.details {
+                            if showWhen {
+                                Text(metaLine(g.course, Countdown.text(to: g.due(cal: cal))))
+                                    .font(s.font.font(size * 0.78))
+                                    .opacity(0.68)
+                                    .lineLimit(1)
+                            } else if let c = g.course {
+                                Text(c).font(s.font.font(size * 0.78)).opacity(0.68)
+                            }
                         }
                     }
                 }
@@ -551,11 +706,11 @@ struct NoteCard: View {
     }
 
     private var examsView: some View {
-        VStack(alignment: .leading, spacing: size * 0.5) {
+        VStack(alignment: hAlign, spacing: size * 0.5) {
             if let first = kitchen.exams.first {
                 let days = max(0, cal.dateComponents([.day], from: cal.startOfDay(for: Date()), to: cal.startOfDay(for: first.start)).day ?? 0)
                 HStack(alignment: .firstTextBaseline, spacing: size * 0.4) {
-                    Text("\(days)").font(.system(size: size * 3, weight: .heavy, design: .rounded))
+                    Text("\(days)").font(.system(size: size * 3, weight: .semibold, design: .rounded))
                     Text(days == 1 ? "day to go" : "days to go").font(s.font.font(size * 0.9)).opacity(0.75)
                 }
                 Text(metaLine(first.course, first.title)).font(s.font.font(size, bold: true)).lineLimit(2)

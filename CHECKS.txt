@@ -13,209 +13,252 @@ on macOS 15 (Apple silicon), macOS 15 (Intel) and macOS 26. See scripts/verify-m
   7  PASS    Swift source     Argument labels match the app's own functions
   8  PASS    Swift source     Argument labels match the app's own initialisers
   9  PASS    Swift source     No SwiftUI block has more than 10 children
- 10  PASS    Swift source     Brackets balance in Sources/AnimoDeadlines/App.swift
- 11  PASS    Swift source     Brackets balance in Sources/AnimoDeadlines/Appearance.swift
- 12  PASS    Swift source     Brackets balance in Sources/AnimoDeadlines/AppleCalendar.swift
- 13  PASS    Swift source     Brackets balance in Sources/AnimoDeadlines/Background.swift
- 14  PASS    Swift source     Brackets balance in Sources/AnimoDeadlines/CalendarViews.swift
- 15  PASS    Swift source     Brackets balance in Sources/AnimoDeadlines/CanvasClient.swift
- 16  PASS    Swift source     Brackets balance in Sources/AnimoDeadlines/Classroom.swift
- 17  PASS    Swift source     Brackets balance in Sources/AnimoDeadlines/ContentView.swift
- 18  PASS    Swift source     Brackets balance in Sources/AnimoDeadlines/Cook.swift
- 19  PASS    Swift source     Brackets balance in Sources/AnimoDeadlines/DetailViews.swift
- 20  PASS    Swift source     Brackets balance in Sources/AnimoDeadlines/Gmail.swift
- 21  PASS    Swift source     Brackets balance in Sources/AnimoDeadlines/GoogleAuth.swift
- 22  PASS    Swift source     Brackets balance in Sources/AnimoDeadlines/GoogleCalendar.swift
- 23  PASS    Swift source     Brackets balance in Sources/AnimoDeadlines/ICS.swift
- 24  PASS    Swift source     Brackets balance in Sources/AnimoDeadlines/ManualTasks.swift
- 25  PASS    Swift source     Brackets balance in Sources/AnimoDeadlines/Models.swift
- 26  PASS    Swift source     Brackets balance in Sources/AnimoDeadlines/Onboarding.swift
- 27  PASS    Swift source     Brackets balance in Sources/AnimoDeadlines/QuickAdd.swift
- 28  PASS    Swift source     Brackets balance in Sources/AnimoDeadlines/Rail.swift
- 29  PASS    Swift source     Brackets balance in Sources/AnimoDeadlines/Reports.swift
- 30  PASS    Swift source     Brackets balance in Sources/AnimoDeadlines/SelfTest.swift
- 31  PASS    Swift source     Brackets balance in Sources/AnimoDeadlines/SettingsViews.swift
- 32  PASS    Swift source     Brackets balance in Sources/AnimoDeadlines/Siri.swift
- 33  PASS    Swift source     Brackets balance in Sources/AnimoDeadlines/Sounds.swift
- 34  PASS    Swift source     Brackets balance in Sources/AnimoDeadlines/Stations.swift
- 35  PASS    Swift source     Brackets balance in Sources/AnimoDeadlines/Support.swift
- 36  PASS    Swift source     Brackets balance in Sources/AnimoDeadlines/SyncEngine.swift
- 37  PASS    Swift source     Brackets balance in Sources/AnimoDeadlines/Tasks.swift
- 38  PASS    Swift source     Brackets balance in Sources/AnimoDeadlines/Theme.swift
- 39  PASS    Swift source     Brackets balance in Sources/AnimoDeadlines/WidgetSnapshot.swift
- 40  PASS    Swift source     Brackets balance in Tests/AnimoDeadlinesTests/AppLogicTests.swift
- 41  PASS    Swift source     Brackets balance in Tests/AnimoDeadlinesTests/QuickAddTests.swift
- 42  PASS    Swift source     Brackets balance in Widget/AnimoWidget.swift
- 43  PASS    Apple APIs       No APIs newer than macOS 14 (the minimum)
- 44  PASS    Apple APIs       No deprecated NSApp.activate(ignoringOtherApps:)
- 45  PASS    Apple APIs       No private or undocumented APIs (no dlopen, NSClassFromString, valueForKey hacks)
- 46  PASS    Apple APIs       Notification delegate callbacks are nonisolated
- 47  PASS    Apple APIs       App Intents use constant metadata (static let)
- 48  PASS    Apple APIs       Only https links are opened from source data
- 49  PASS    Apple APIs       Secrets go to the Keychain, this device only
- 50  PASS    Apple APIs       Calendar uses the macOS 14 full-access request
- 51  PASS    Apple APIs       Widget adopts containerBackground (required on macOS 14)
- 52  PASS    Apple APIs       Swift package targets macOS 14
- 53  PASS    App bundle       AnimoDeadlines.entitlements is a valid property list
- 54  PASS    App bundle       App-Info.plist is a valid property list
- 55  PASS    App bundle       Info.plist is a valid property list
- 56  PASS    App bundle       PrivacyInfo.xcprivacy is a valid property list
- 57  PASS    App bundle       Release.entitlements is a valid property list
- 58  PASS    App bundle       Widget-Info.plist is a valid property list
- 59  PASS    App bundle       Widget.entitlements is a valid property list
- 60  PASS    App bundle       Info.plist CFBundleIdentifier = local.animodeadlines.app
- 61  PASS    App bundle       Info.plist CFBundleExecutable = AnimoDeadlines
- 62  PASS    App bundle       Info.plist CFBundlePackageType = APPL
- 63  PASS    App bundle       Info.plist CFBundleInfoDictionaryVersion = 6.0
- 64  PASS    App bundle       Info.plist CFBundleIconFile = AppIcon
- 65  PASS    App bundle       Info.plist LSMinimumSystemVersion = 14.0
- 66  PASS    App bundle       Info.plist NSPrincipalClass = NSApplication
- 67  PASS    App bundle       Info.plist has NSCalendarsFullAccessUsageDescription
- 68  PASS    App bundle       Info.plist has NSCalendarsUsageDescription
- 69  PASS    App bundle       Info.plist has CFBundleShortVersionString
- 70  PASS    App bundle       Info.plist has CFBundleVersion
- 71  PASS    App bundle       Info.plist has LSApplicationCategoryType
- 72  PASS    App bundle       Info.plist registers the animodeadlines:// link the widget opens
- 73  PASS    App bundle       App-Info.plist has CFBundleInfoDictionaryVersion
- 74  PASS    App bundle       Widget-Info.plist has CFBundleInfoDictionaryVersion
- 75  PASS    App bundle       Privacy manifest: no tracking, no data collected
- 76  PASS    App bundle       Privacy manifest declares UserDefaults with reason CA92.1
- 77  PASS    App bundle       No other required-reason APIs left undeclared
- 78  PASS    App bundle       Release entitlements allow Calendar under the hardened runtime
- 79  PASS    App bundle       Release entitlements ask for nothing else
- 80  PASS    App bundle       Widget extension is sandboxed
- 81  PASS    App bundle       Xcode project uses a valid SWIFT_VERSION (5.0)
- 82  PASS    App bundle       Xcode project turns on the hardened runtime
- 83  PASS    App bundle       Xcode project bundles the icon and privacy manifest
- 84  PASS    App icon         AppIcon.icns has a valid header and length
- 85  PASS    App icon         AppIcon.icns has the 16×16 image
- 86  PASS    App icon         AppIcon.icns has the 32×32 image
- 87  PASS    App icon         AppIcon.icns has the 128×128 image
- 88  PASS    App icon         AppIcon.icns has the 256×256 image
- 89  PASS    App icon         AppIcon.icns has the 512×512 image
- 90  PASS    App icon         AppIcon.icns has the 1024×1024 image
- 91  PASS    Scripts          Install Animo Deadlines.command has valid shell syntax
- 92  PASS    Scripts          Install Animo Deadlines.command is executable
- 93  PASS    Scripts          Uninstall Animo Deadlines.command has valid shell syntax
- 94  PASS    Scripts          Uninstall Animo Deadlines.command is executable
- 95  PASS    Scripts          build/Install Animo Deadlines.command has valid shell syntax
- 96  PASS    Scripts          build/Install Animo Deadlines.command is executable
- 97  PASS    Scripts          scripts/build-app.sh has valid shell syntax
- 98  PASS    Scripts          scripts/build-app.sh is executable
- 99  PASS    Scripts          scripts/installer-header.sh has valid shell syntax
-100  PASS    Scripts          scripts/installer-header.sh is executable
-101  PASS    Scripts          scripts/make-dmg.sh has valid shell syntax
-102  PASS    Scripts          scripts/make-dmg.sh is executable
-103  PASS    Scripts          scripts/make-installer.sh has valid shell syntax
-104  PASS    Scripts          scripts/make-installer.sh is executable
-105  PASS    Scripts          scripts/verify-mac.sh has valid shell syntax
-106  PASS    Scripts          scripts/verify-mac.sh is executable
-107  PASS    Scripts          No $variable runs into a non-ASCII character (old macOS bash misreads it)
-108  PASS    Scripts          Installer body runs as one function
-109  PASS    Scripts          GitHub release workflow is valid YAML
-110  PASS    Scripts          Release workflow runs the tests before building
-111  PASS    Scripts          App build verifies its own signature
-112  PASS    Scripts          Developer ID build signs with the hardened runtime and a timestamp
-113  PASS    Installer        fresh install exits cleanly
-114  PASS    Installer        fresh install puts the app in Applications
-115  PASS    Installer        app bundle has its program
-116  PASS    Installer        app bundle has a valid Info.plist
-117  PASS    Installer        app bundle has its icon
-118  PASS    Installer        app bundle has its privacy manifest
-119  PASS    Installer        app bundle has PkgInfo
-120  PASS    Installer        app is signed and the signature verified
-121  PASS    Installer        download warning flag removed
-122  PASS    Installer        Desktop shortcut points at the app
-123  PASS    Installer        Dock tile added once
-124  PASS    Installer        Dock tile URL is percent-encoded
-125  PASS    Installer        Dock restarted to show the tile
-126  PASS    Installer        DMG saved on the Desktop
-127  PASS    Installer        DMG built with hdiutil from the app
-128  PASS    Installer        app opened at the end
-129  PASS    Installer        version is shown
-130  PASS    Installer        install keeps the source for faster updates
-131  PASS    Installer        installer payload matches the project
-132  PASS    Installer        update exits cleanly
-133  PASS    Installer        update keeps saved tasks
-134  PASS    Installer        update keeps the build cache
-135  PASS    Installer        update does not ask about shortcuts again
-136  PASS    Installer        update leaves one Dock tile
-137  PASS    Installer        remove exits cleanly
-138  PASS    Installer        remove deletes the app
-139  PASS    Installer        remove deletes saved data
-140  PASS    Installer        remove deletes the Desktop shortcut
-141  PASS    Installer        remove takes the tile out of the Dock
-142  PASS    Installer        remove clears Keychain items
-143  PASS    Installer        cancel changes nothing
-144  PASS    Installer        "Desktop only" adds the Desktop shortcut
-145  PASS    Installer        "Desktop only" leaves the Dock alone
-146  PASS    Installer        "No shortcuts" adds none
-147  PASS    Installer        "No shortcuts" still installs
-148  PASS    Installer        existing Desktop file is kept
-149  PASS    Installer        failed build exits with an error
-150  PASS    Installer        failed build retried once from clean
-151  PASS    Installer        real error line copied to the clipboard
-152  PASS    Installer        summary "Build failed" line left out
-153  PASS    Installer        paths shortened in copied errors
-154  PASS    Installer        full log saved on the Desktop
-155  PASS    Installer        nothing installed after a failed build
-156  PASS    Installer        stale build cache: clean retry installs the app
-157  PASS    Installer        macOS 13 is turned away with a clear message
-158  PASS    Installer        missing Command Line Tools starts Apple's installer
-159  PASS    Installer        Command Line Tools install requested
-160  PASS    Installer        Swift 5.8 is turned away with update steps
-161  PASS    Installer        unaccepted Xcode license is explained
-162  PASS    Installer        low disk space is caught before building
-163  PASS    Installer        Swift 6 builds and installs
-164  PASS    Installer        running app is asked to quit before replacing it
-165  PASS    Installer        damaged installer says so
-166  PASS    Installer        uninstaller removes the app
-167  PASS    Installer        uninstaller removes the Desktop shortcut
-168  PASS    Installer        uninstaller removes the Dock tile
-169  PASS    Installer        uninstaller cancel keeps the app
-170  PASS    Installer        unattended install finishes
-171  PASS    Installer        unattended install shows no dialogs
-172  PASS    Installer        unattended install adds the shortcuts it was told to
-173  PASS    Installer        unattended update finishes without dialogs
-174  PASS    Installer        unattended uninstall removes everything
-175  PASS    Installer        folder installer installs the app
-176  PASS    Quick add        Quick add reads "FDNACCT quiz fri 3pm"
-177  PASS    Quick add        Quick add reads "Finish lab report tomorrow"
-178  PASS    Quick add        Quick add reads "fdnecon reading log every friday 11:59pm"
-179  PASS    Quick add        Quick add reads "Midterm review dec 18 at 9am"
-180  PASS    Quick add        Quick add reads "Pay org fee 12/20"
-181  PASS    Quick add        Quick add reads "NSTP101 reflection due next mon 5 pm"
-182  PASS    Quick add        Quick add reads "Call mom 9am"
-183  PASS    Quick add        Quick add reads "Call mom 5pm"
-184  PASS    Quick add        Quick add reads "Gym daily 7am"
-185  PASS    Quick add        Quick add reads "submit forum post in 3 days"
-186  PASS    Quick add        Quick add reads "Thesis draft jan 5"
-187  PASS    Quick add        Quick add reads "study tonight"
-188  PASS    Quick add        Quick add reads "study tonight 11pm"
-189  PASS    Quick add        Quick add reads "exam prep"
-190  PASS    Quick add        Quick add reads "Agenda map 3p"
-191  PASS    Quick add        Quick add reads "Sun"
-192  PASS    Quick add        Quick add reads "Group meeting on wed at noon"
-193  PASS    Quick add        Quick add reads "Rent monthly 15th dec"
-194  PASS    Quick add        Quick add reads "quizzes for fdnmanp 2:30pm thu"
-195  PASS    Quick add        Quick add reads "Feb 30 thing"
-196  PASS    Quick add        Quick add reads "Return books by friday"
-197  PASS    Quick add        Quick add reads "exam 13:30 dec 21"
-198  PASS    Quick add        Quick add reads "(empty)"
-199  PASS    Quick add        Quick add reads "Essay 11pm"
-200  PASS    Quick add        Quick add reads "FDNACCT Quiz 4 next week"
-201  PASS    Source readers   Canvas email: "has changed to: Dec 9 at 1pm"
-202  PASS    Source readers   Canvas email: "due: Dec 10 at 11:59pm"
-203  PASS    Source readers   Canvas email with no due line finds nothing
-204  PASS    Source readers   Course code from a Canvas sender
-205  PASS    Source readers   Course code with digits (NSTP101)
-206  PASS    Source readers   AnimoSpace assignment link found in an email
-207  PASS    Source readers   File preview links are not mistaken for assignments
-208  PASS    Source readers   Feed title split into task and course
-209  PASS    Source readers   Feed link turned into the assignment page
-210  PASS    Source readers   Calendar links: webcal:// is read over https
-211  PASS    Source readers   Calendar feed refuses plain http
-212  PASS    Source readers   Canvas copies are only changed when they carry the app's tag
-213  PASS    Source readers   Gmail is read-only (gmail.readonly scope only)
+ 10  PASS    Swift source     Brackets balance in Sources/Listy/App.swift
+ 11  PASS    Swift source     Brackets balance in Sources/Listy/Appearance.swift
+ 12  PASS    Swift source     Brackets balance in Sources/Listy/AppleCalendar.swift
+ 13  PASS    Swift source     Brackets balance in Sources/Listy/Background.swift
+ 14  PASS    Swift source     Brackets balance in Sources/Listy/CalendarViews.swift
+ 15  PASS    Swift source     Brackets balance in Sources/Listy/CanvasClient.swift
+ 16  PASS    Swift source     Brackets balance in Sources/Listy/CanvasLibrary.swift
+ 17  PASS    Swift source     Brackets balance in Sources/Listy/CanvasSession.swift
+ 18  PASS    Swift source     Brackets balance in Sources/Listy/Classroom.swift
+ 19  PASS    Swift source     Brackets balance in Sources/Listy/ConnectionsView.swift
+ 20  PASS    Swift source     Brackets balance in Sources/Listy/Cook.swift
+ 21  PASS    Swift source     Brackets balance in Sources/Listy/Demo.swift
+ 22  PASS    Swift source     Brackets balance in Sources/Listy/DetailViews.swift
+ 23  PASS    Swift source     Brackets balance in Sources/Listy/Gmail.swift
+ 24  PASS    Swift source     Brackets balance in Sources/Listy/GoogleAuth.swift
+ 25  PASS    Swift source     Brackets balance in Sources/Listy/GoogleCalendar.swift
+ 26  PASS    Swift source     Brackets balance in Sources/Listy/ICS.swift
+ 27  PASS    Swift source     Brackets balance in Sources/Listy/Kitchen.swift
+ 28  PASS    Swift source     Brackets balance in Sources/Listy/ManualTasks.swift
+ 29  PASS    Swift source     Brackets balance in Sources/Listy/Migration.swift
+ 30  PASS    Swift source     Brackets balance in Sources/Listy/Models.swift
+ 31  PASS    Swift source     Brackets balance in Sources/Listy/NotesView.swift
+ 32  PASS    Swift source     Brackets balance in Sources/Listy/Onboarding.swift
+ 33  PASS    Swift source     Brackets balance in Sources/Listy/Prep.swift
+ 34  PASS    Swift source     Brackets balance in Sources/Listy/PrepView.swift
+ 35  PASS    Swift source     Brackets balance in Sources/Listy/QuickAdd.swift
+ 36  PASS    Swift source     Brackets balance in Sources/Listy/Rail.swift
+ 37  PASS    Swift source     Brackets balance in Sources/Listy/Reports.swift
+ 38  PASS    Swift source     Brackets balance in Sources/Listy/RootView.swift
+ 39  PASS    Swift source     Brackets balance in Sources/Listy/SelfTest.swift
+ 40  PASS    Swift source     Brackets balance in Sources/Listy/SettingsViews.swift
+ 41  PASS    Swift source     Brackets balance in Sources/Listy/Siri.swift
+ 42  PASS    Swift source     Brackets balance in Sources/Listy/Sounds.swift
+ 43  PASS    Swift source     Brackets balance in Sources/Listy/Stations.swift
+ 44  PASS    Swift source     Brackets balance in Sources/Listy/StickyNotes.swift
+ 45  PASS    Swift source     Brackets balance in Sources/Listy/Storage.swift
+ 46  PASS    Swift source     Brackets balance in Sources/Listy/Support.swift
+ 47  PASS    Swift source     Brackets balance in Sources/Listy/SyncEngine.swift
+ 48  PASS    Swift source     Brackets balance in Sources/Listy/Tasks.swift
+ 49  PASS    Swift source     Brackets balance in Sources/Listy/Theme.swift
+ 50  PASS    Swift source     Brackets balance in Sources/Listy/TodayView.swift
+ 51  PASS    Swift source     Brackets balance in Sources/Listy/WidgetSnapshot.swift
+ 52  PASS    Swift source     Brackets balance in Tests/ListyTests/AppLogicTests.swift
+ 53  PASS    Swift source     Brackets balance in Tests/ListyTests/FeatureTests.swift
+ 54  PASS    Swift source     Brackets balance in Tests/ListyTests/QuickAddTests.swift
+ 55  PASS    Swift source     Brackets balance in Widget/ListyWidget.swift
+ 56  PASS    Apple APIs       No APIs newer than macOS 14 (the minimum)
+ 57  PASS    Apple APIs       No deprecated NSApp.activate(ignoringOtherApps:)
+ 58  PASS    Apple APIs       No private or undocumented APIs (no dlopen, NSClassFromString, valueForKey hacks)
+ 59  PASS    Apple APIs       Notification delegate callbacks are nonisolated
+ 60  PASS    Apple APIs       App Intents use constant metadata (static let)
+ 61  PASS    Apple APIs       Only https links are opened from source data
+ 62  PASS    Apple APIs       Secrets go to the Keychain, this device only
+ 63  PASS    Apple APIs       Calendar uses the macOS 14 full-access request
+ 64  PASS    Apple APIs       Widget adopts containerBackground (required on macOS 14)
+ 65  PASS    Apple APIs       Swift package targets macOS 14
+ 66  PASS    App bundle       App-Info.plist is a valid property list
+ 67  PASS    App bundle       Info.plist is a valid property list
+ 68  PASS    App bundle       Listy.entitlements is a valid property list
+ 69  PASS    App bundle       PrivacyInfo.xcprivacy is a valid property list
+ 70  PASS    App bundle       Release.entitlements is a valid property list
+ 71  PASS    App bundle       Widget-Info.plist is a valid property list
+ 72  PASS    App bundle       Widget.entitlements is a valid property list
+ 73  PASS    App bundle       Info.plist CFBundleIdentifier = local.listy.app
+ 74  PASS    App bundle       Info.plist CFBundleExecutable = Listy
+ 75  PASS    App bundle       Info.plist CFBundlePackageType = APPL
+ 76  PASS    App bundle       Info.plist CFBundleInfoDictionaryVersion = 6.0
+ 77  PASS    App bundle       Info.plist CFBundleIconFile = AppIcon
+ 78  PASS    App bundle       Info.plist LSMinimumSystemVersion = 14.0
+ 79  PASS    App bundle       Info.plist NSPrincipalClass = NSApplication
+ 80  PASS    App bundle       Info.plist has NSCalendarsFullAccessUsageDescription
+ 81  PASS    App bundle       Info.plist has NSCalendarsUsageDescription
+ 82  PASS    App bundle       Info.plist has CFBundleShortVersionString
+ 83  PASS    App bundle       Info.plist has CFBundleVersion
+ 84  PASS    App bundle       Info.plist has LSApplicationCategoryType
+ 85  PASS    App bundle       Info.plist registers the listy:// link the widget opens
+ 86  PASS    App bundle       App-Info.plist has CFBundleInfoDictionaryVersion
+ 87  PASS    App bundle       Widget-Info.plist has CFBundleInfoDictionaryVersion
+ 88  PASS    App bundle       Privacy manifest: no tracking, no data collected
+ 89  PASS    App bundle       Privacy manifest declares UserDefaults with reason CA92.1
+ 90  PASS    App bundle       File dates are declared in the privacy manifest (C617.1, files the app itself made)
+ 91  PASS    App bundle       No other required-reason APIs left undeclared
+ 92  PASS    Sounds           All 14 interface sounds are in the project
+ 93  PASS    Sounds           Every sound is a Core Audio file (CAF)
+ 94  PASS    Sounds           Every sound is small (under 600 KB)
+ 95  PASS    Sounds           The app knows every sound file by name
+ 96  PASS    Sounds           The build copies the sounds into the app
+ 97  PASS    Sounds           The Xcode project bundles the sounds
+ 98  PASS    Sounds           The recipe for the sounds is kept (scripts/make-sounds.py)
+ 99  PASS    Privacy          The app only talks to AnimoSpace and Google (no other web addresses in the code)
+100  PASS    Privacy          No analytics, tracking or crash-reporting libraries
+101  PASS    Privacy          Nothing in the code mentions github.com (no uploads to GitHub)
+102  PASS    Privacy          Data folder is created private to you (700)
+103  PASS    Privacy          Data files are written private to you (600)
+104  PASS    Privacy          Data lives in Application Support or your own iCloud Drive only
+105  PASS    Privacy          AnimoSpace announcements, files and recordings lists are kept in memory only
+106  PASS    Privacy          AnimoSpace sign-in is kept in the Keychain
+107  PASS    Privacy          AnimoSpace is only read (no POST, PUT or DELETE)
+108  PASS    Privacy          .gitignore keeps data files out of the repository
+109  PASS    Privacy          No data files are committed to GitHub
+110  PASS    Privacy          Demo mode uses a throwaway folder
+111  PASS    App bundle       Release entitlements allow Calendar under the hardened runtime
+112  PASS    App bundle       Release entitlements ask for nothing else
+113  PASS    App bundle       Widget extension is sandboxed
+114  PASS    App bundle       Xcode project uses a valid SWIFT_VERSION (5.0)
+115  PASS    App bundle       Xcode project turns on the hardened runtime
+116  PASS    App bundle       Xcode project bundles the icon and privacy manifest
+117  PASS    App icon         AppIcon.icns has a valid header and length
+118  PASS    App icon         AppIcon.icns has the 16×16 image
+119  PASS    App icon         AppIcon.icns has the 32×32 image
+120  PASS    App icon         AppIcon.icns has the 128×128 image
+121  PASS    App icon         AppIcon.icns has the 256×256 image
+122  PASS    App icon         AppIcon.icns has the 512×512 image
+123  PASS    App icon         AppIcon.icns has the 1024×1024 image
+124  PASS    Scripts          Install Listy.command has valid shell syntax
+125  PASS    Scripts          Install Listy.command is executable
+126  PASS    Scripts          Uninstall Listy.command has valid shell syntax
+127  PASS    Scripts          Uninstall Listy.command is executable
+128  PASS    Scripts          build/Install Listy.command has valid shell syntax
+129  PASS    Scripts          build/Install Listy.command is executable
+130  PASS    Scripts          scripts/build-app.sh has valid shell syntax
+131  PASS    Scripts          scripts/build-app.sh is executable
+132  PASS    Scripts          scripts/installer-header.sh has valid shell syntax
+133  PASS    Scripts          scripts/installer-header.sh is executable
+134  PASS    Scripts          scripts/make-dmg.sh has valid shell syntax
+135  PASS    Scripts          scripts/make-dmg.sh is executable
+136  PASS    Scripts          scripts/make-installer.sh has valid shell syntax
+137  PASS    Scripts          scripts/make-installer.sh is executable
+138  PASS    Scripts          scripts/screenshots.sh has valid shell syntax
+139  PASS    Scripts          scripts/screenshots.sh is executable
+140  PASS    Scripts          scripts/verify-mac.sh has valid shell syntax
+141  PASS    Scripts          scripts/verify-mac.sh is executable
+142  PASS    Scripts          No $variable runs into a non-ASCII character (old macOS bash misreads it)
+143  PASS    Scripts          Installer body runs as one function
+144  PASS    Scripts          GitHub release workflow is valid YAML
+145  PASS    Scripts          Release workflow runs the tests before building
+146  PASS    Scripts          App build verifies its own signature
+147  PASS    Scripts          Developer ID build signs with the hardened runtime and a timestamp
+148  PASS    Installer        fresh install exits cleanly
+149  PASS    Installer        fresh install puts the app in Applications
+150  PASS    Installer        app bundle has its program
+151  PASS    Installer        app bundle has a valid Info.plist
+152  PASS    Installer        app bundle has its icon
+153  PASS    Installer        app bundle has its privacy manifest
+154  PASS    Installer        app bundle has PkgInfo
+155  PASS    Installer        app is signed and the signature verified
+156  PASS    Installer        download warning flag removed
+157  PASS    Installer        Desktop shortcut points at the app
+158  PASS    Installer        Dock tile added once
+159  PASS    Installer        Dock tile URL is a valid file URL (no raw spaces)
+160  PASS    Installer        Dock restarted to show the tile
+161  PASS    Installer        DMG saved on the Desktop
+162  PASS    Installer        DMG built with hdiutil from the app
+163  PASS    Installer        app opened at the end
+164  PASS    Installer        version is shown
+165  PASS    Installer        install keeps the source for faster updates
+166  PASS    Installer        installer payload matches the project
+167  PASS    Installer        update exits cleanly
+168  PASS    Installer        update keeps saved tasks
+169  PASS    Installer        update keeps the build cache
+170  PASS    Installer        update does not ask about shortcuts again
+171  PASS    Installer        update leaves one Dock tile
+172  PASS    Installer        remove exits cleanly
+173  PASS    Installer        remove deletes the app
+174  PASS    Installer        remove deletes saved data
+175  PASS    Installer        remove deletes the Desktop shortcut
+176  PASS    Installer        remove takes the tile out of the Dock
+177  PASS    Installer        remove clears Keychain items
+178  PASS    Installer        cancel changes nothing
+179  PASS    Installer        "Desktop only" adds the Desktop shortcut
+180  PASS    Installer        "Desktop only" leaves the Dock alone
+181  PASS    Installer        "No shortcuts" adds none
+182  PASS    Installer        "No shortcuts" still installs
+183  PASS    Installer        existing Desktop file is kept
+184  PASS    Installer        failed build exits with an error
+185  PASS    Installer        failed build retried once from clean
+186  PASS    Installer        real error line copied to the clipboard
+187  PASS    Installer        summary "Build failed" line left out
+188  PASS    Installer        paths shortened in copied errors
+189  PASS    Installer        full log saved on the Desktop
+190  PASS    Installer        nothing installed after a failed build
+191  PASS    Installer        stale build cache: clean retry installs the app
+192  PASS    Installer        macOS 13 is turned away with a clear message
+193  PASS    Installer        missing Command Line Tools starts Apple's installer
+194  PASS    Installer        Command Line Tools install requested
+195  PASS    Installer        Swift 5.8 is turned away with update steps
+196  PASS    Installer        unaccepted Xcode license is explained
+197  PASS    Installer        low disk space is caught before building
+198  PASS    Installer        Swift 6 builds and installs
+199  PASS    Installer        running app is asked to quit before replacing it
+200  PASS    Installer        damaged installer says so
+201  PASS    Installer        uninstaller removes the app
+202  PASS    Installer        uninstaller removes the Desktop shortcut
+203  PASS    Installer        uninstaller removes the Dock tile
+204  PASS    Installer        uninstaller cancel keeps the app
+205  PASS    Installer        unattended install finishes
+206  PASS    Installer        unattended install shows no dialogs
+207  PASS    Installer        unattended install adds the shortcuts it was told to
+208  PASS    Installer        unattended update finishes without dialogs
+209  PASS    Installer        unattended uninstall removes everything
+210  PASS    Installer        folder installer installs the app
+211  PASS    Installer        update from Animo Deadlines exits cleanly
+212  PASS    Installer        update from Animo Deadlines offers Update (sees the old app)
+213  PASS    Installer        the old Animo Deadlines app is gone
+214  PASS    Installer        Listy is installed
+215  PASS    Installer        your data moves to Listy's folder
+216  PASS    Installer        the old app is asked to quit too
+217  PASS    Installer        the old Desktop shortcut became a Listy one
+218  PASS    Installer        the old Dock tile became a Listy one, other tiles untouched
+219  PASS    Quick add        Quick add reads "FDNACCT quiz fri 3pm"
+220  PASS    Quick add        Quick add reads "Finish lab report tomorrow"
+221  PASS    Quick add        Quick add reads "fdnecon reading log every friday 11:59pm"
+222  PASS    Quick add        Quick add reads "Midterm review dec 18 at 9am"
+223  PASS    Quick add        Quick add reads "Pay org fee 12/20"
+224  PASS    Quick add        Quick add reads "NSTP101 reflection due next mon 5 pm"
+225  PASS    Quick add        Quick add reads "Call mom 9am"
+226  PASS    Quick add        Quick add reads "Call mom 5pm"
+227  PASS    Quick add        Quick add reads "Gym daily 7am"
+228  PASS    Quick add        Quick add reads "submit forum post in 3 days"
+229  PASS    Quick add        Quick add reads "Thesis draft jan 5"
+230  PASS    Quick add        Quick add reads "study tonight"
+231  PASS    Quick add        Quick add reads "study tonight 11pm"
+232  PASS    Quick add        Quick add reads "exam prep"
+233  PASS    Quick add        Quick add reads "Agenda map 3p"
+234  PASS    Quick add        Quick add reads "Sun"
+235  PASS    Quick add        Quick add reads "Group meeting on wed at noon"
+236  PASS    Quick add        Quick add reads "Rent monthly 15th dec"
+237  PASS    Quick add        Quick add reads "quizzes for fdnmanp 2:30pm thu"
+238  PASS    Quick add        Quick add reads "Feb 30 thing"
+239  PASS    Quick add        Quick add reads "Return books by friday"
+240  PASS    Quick add        Quick add reads "exam 13:30 dec 21"
+241  PASS    Quick add        Quick add reads "(empty)"
+242  PASS    Quick add        Quick add reads "Essay 11pm"
+243  PASS    Quick add        Quick add reads "FDNACCT Quiz 4 next week"
+244  PASS    Source readers   Canvas email: "has changed to: Dec 9 at 1pm"
+245  PASS    Source readers   Canvas email: "due: Dec 10 at 11:59pm"
+246  PASS    Source readers   Canvas email with no due line finds nothing
+247  PASS    Source readers   Course code from a Canvas sender
+248  PASS    Source readers   Course code with digits (NSTP101)
+249  PASS    Source readers   AnimoSpace assignment link found in an email
+250  PASS    Source readers   File preview links are not mistaken for assignments
+251  PASS    Source readers   Feed title split into task and course
+252  PASS    Source readers   Feed link turned into the assignment page
+253  PASS    Source readers   Calendar links: webcal:// is read over https
+254  PASS    Source readers   Calendar feed refuses plain http
+255  PASS    Source readers   Canvas copies are only changed when they carry the app's tag
+256  PASS    Source readers   Gmail is read-only (gmail.readonly scope only)
 
-213 of 213 checks passed
+256 of 256 checks passed
