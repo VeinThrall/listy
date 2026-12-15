@@ -190,7 +190,8 @@ final class ResumeOnce: @unchecked Sendable {
 }
 
 /// Listens once on 127.0.0.1 for Google's redirect, then shuts down.
-final class LoopbackServer {
+/// Everything it does runs on the main queue, which is what makes sharing it between closures safe.
+final class LoopbackServer: @unchecked Sendable {
     private var listener: NWListener?
     private var continuation: CheckedContinuation<[String: String], Error>?
     private var pending: [String: String]?
