@@ -58,6 +58,8 @@ struct SourceEntry: Identifiable, Hashable {
     /// For your own repeating tasks: the series this date belongs to, and how often it repeats.
     var seriesID: String?
     var repeatRule: RepeatRule?
+    /// No due date (an open-ended activity). `start` then only records when it was found.
+    var undated: Bool = false
 
     init(id: String, source: SourceKind, title: String, start: Date) {
         self.id = id
@@ -83,6 +85,8 @@ struct DeadlineGroup: Identifiable, Hashable {
     var done: Bool { entries.contains { $0.done } }
     var series: String? { entries.compactMap { $0.seriesID }.first }
     var repeatRule: RepeatRule? { entries.compactMap { $0.repeatRule }.first }
+    /// An activity with no due date: it lives in the "No due date" lists, never on a calendar day.
+    var undated: Bool { lead.undated }
 
     var sources: [SourceKind] {
         var seen: [SourceKind] = []

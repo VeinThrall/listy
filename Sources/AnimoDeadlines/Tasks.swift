@@ -73,24 +73,24 @@ final class CompletionStore: ObservableObject {
     /// Called after every change, so widgets and reminders follow your ticks.
     var onChange: (@MainActor () -> Void)?
 
-    /// Steps, holds, voids and cooked time, saved in Application Support/AnimoDeadlines/tickets.json.
+    /// Steps, holds, voids and cooked time, saved in tickets.json in your data folder.
     @Published private(set) var extras = TicketExtras()
+    /// Demo mode doesn't touch your saved settings.
+    let demo: Bool
 
-    private var url: URL { Backgrounds.folder.appendingPathComponent("completed.json") }
-    private var extrasURL: URL { Backgrounds.folder.appendingPathComponent("tickets.json") }
+    init(demo: Bool = false) {
+        self.demo = demo
+        reload()
+    }
 
-    init() {
-        let dec = JSONDecoder()
-        dec.dateDecodingStrategy = .iso8601
-        if let d = try? Data(contentsOf: url), let list = try? dec.decode([CompletedTask].self, from: d) {
-            for t in list { items[t.id] = t }
-        }
-        if let raw = UserDefaults.standard.dictionary(forKey: firedKey) as? [String: Double] {
+    /// Reads everything again from the data folder (after it moves between this Mac and iCloud Drive).
+    func reload() {
+        items = [:]
+        for t in Storage.load([CompletedTask].self, from: "completed.json") ?? [] { items[t.id] = t }
+        if !demo, let raw = UserDefaults.standard.dictionary(forKey: firedKey) as? [String: Double] {
             fired = raw.mapValues { Date(timeIntervalSince1970: $0) }
         }
-        if let d = try? Data(contentsOf: extrasURL), let x = try? dec.decode(TicketExtras.self, from: d) {
-            extras = x
-        }
+        extras = Storage.load(TicketExtras.self, from: "tickets.json") ?? TicketExtras()
     }
 
     // MARK: Steps
@@ -165,11 +165,7 @@ final class CompletionStore: ObservableObject {
     }
 
     private func saveExtras(notify: Bool = false) {
-        let enc = JSONEncoder()
-        enc.dateEncodingStrategy = .iso8601
-        enc.outputFormatting = [.prettyPrinted]
-        try? FileManager.default.createDirectory(at: Backgrounds.folder, withIntermediateDirectories: true)
-        try? enc.encode(extras).write(to: extrasURL, options: .atomic)
+        Storage.save(extras, to: "tickets.json")
         if notify { onChange?() }
     }
 
@@ -187,6 +183,7 @@ final class CompletionStore: ObservableObject {
     }
 
     private func saveFired() {
+        guard !demo else { return }
         UserDefaults.standard.set(fired.mapValues { $0.timeIntervalSince1970 }, forKey: firedKey)
     }
 
@@ -221,15 +218,8 @@ final class CompletionStore: ObservableObject {
     var history: [CompletedTask] { items.values.sorted { $0.completedAt > $1.completedAt } }
 
     private func save() {
-        let enc = JSONEncoder()
-        enc.dateEncodingStrategy = .iso8601
-        enc.outputFormatting = [.prettyPrinted]
-        do {
-            try FileManager.default.createDirectory(at: Backgrounds.folder, withIntermediateDirectories: true)
-            try enc.encode(Array(items.values)).write(to: url, options: .atomic)
-        } catch {
-            // Keeping the in-memory state is enough until the next successful save.
-        }
+        // If saving fails, the in-memory state is kept until the next successful save.
+        Storage.save(Array(items.values), to: "completed.json")
         onChange?()
     }
 }

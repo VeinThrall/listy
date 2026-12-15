@@ -106,7 +106,20 @@ struct ClassroomClient {
             }
             let course = CourseCode.guess(c.name)
             for w in work {
-                guard let due = Self.dueDate(w.dueDate, w.dueTime, tz: tz), due.date >= from, due.date <= to else { continue }
+                guard let due = Self.dueDate(w.dueDate, w.dueTime, tz: tz) else {
+                    // Classwork with no due date: kept for the "No due date" list unless you've turned it in.
+                    if (w.state ?? "PUBLISHED") == "PUBLISHED", !turnedIn.contains(w.id) {
+                        var e = SourceEntry(id: "classroom:\(c.id):\(w.id)", source: .classroom, title: w.title ?? "Untitled", start: Date())
+                        e.undated = true
+                        e.course = course
+                        e.kind = Self.kind(w)
+                        e.webURL = w.alternateLink.flatMap { URL(string: $0) }
+                        e.detail = [c.name, c.section].compactMap { $0 }.joined(separator: " · ")
+                        out.append(e)
+                    }
+                    continue
+                }
+                guard due.date >= from, due.date <= to else { continue }
                 var e = SourceEntry(id: "classroom:\(c.id):\(w.id)", source: .classroom, title: w.title ?? "Untitled", start: due.date)
                 e.allDay = due.allDay
                 e.course = course

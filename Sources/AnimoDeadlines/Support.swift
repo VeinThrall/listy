@@ -6,6 +6,8 @@ import CryptoKit
 
 enum SecretKey: String {
     case canvasToken, canvasFeedURL, googleClientSecret, googleRefreshToken, googleICSURL
+    /// Your AnimoSpace sign-in, kept so you don't have to sign in every time. Only on this Mac.
+    case canvasSession
 }
 
 enum Keychain {
@@ -121,11 +123,28 @@ enum DayDate {
 
 struct Fmt {
     let tz: TimeZone
-    func string(_ d: Date, _ format: String) -> String {
+
+    /// Making a date formatter is slow, and lists format hundreds of dates, so each format is made once and reused.
+    private static var cache: [String: DateFormatter] = [:]
+    private static let lock = NSLock()
+
+    private func formatter(_ format: String) -> DateFormatter {
+        let key = tz.identifier + "|" + format
+        Self.lock.lock()
+        defer { Self.lock.unlock() }
+        if let f = Self.cache[key] { return f }
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_PH")
         f.timeZone = tz
         f.dateFormat = format
+        Self.cache[key] = f
+        return f
+    }
+
+    func string(_ d: Date, _ format: String) -> String {
+        let f = formatter(format)
+        Self.lock.lock()
+        defer { Self.lock.unlock() }
         return f.string(from: d)
     }
     func time(_ d: Date) -> String { string(d, "h:mm a") }
@@ -190,6 +209,8 @@ func safeLink(_ u: URL?) -> URL? {
 // MARK: - Settings
 
 enum CanvasMode: String, Codable, CaseIterable, Hashable {
+    /// Sign in with your school account inside the app (recommended): everything, including undated work and files.
+    case signIn
     case apiToken, icsFeed
 }
 
@@ -220,8 +241,12 @@ struct Config: Codable, Equatable {
     var examHeadsUpMinute: Int = 9 * 60
     /// Where the Get cooking timer starts.
     var cookMinutes: Int = 50
+    /// Where tasks, ticks and sticky notes are kept.
+    var dataLocation: DataLocation = .thisMac
+    /// Sticky notes on the desktop.
+    var notesOnDesktop: Bool = true
     var canvasEnabled: Bool = false
-    var canvasMode: CanvasMode = .icsFeed
+    var canvasMode: CanvasMode = .signIn
     var canvasBaseURL: String = "https://dlsu.instructure.com"
     var classroomEnabled: Bool = false
     var googleClientID: String = ""
@@ -243,7 +268,7 @@ struct Config: Codable, Equatable {
     init() {}
 
     enum CodingKeys: String, CodingKey {
-        case timeZoneID, refreshMinutes, daysAhead, daysBack, onboardingDone, appearance, backgroundID, backgroundImageName, backgroundDim, overviewRange, termStart, termEnd, keepInMenuBar, hideDockIcon, reminderLead, soundEffects, stations, reportDay, dailyReport, dailyReportMinute, examHeadsUpDays, examHeadsUpMinute, cookMinutes, canvasEnabled, canvasMode, canvasBaseURL, classroomEnabled, googleClientID, googleGrantedScopes, googleEmail, gmailEnabled, gmailQuery, gmailMax, googleCalendarEnabled, googleCalendarIDs, googleWriteEnabled, googleMirrorCalendarID, googleICSFallback, appleEnabled, appleCalendarIDs, appleWriteEnabled, appleMirrorCalendarID
+        case timeZoneID, refreshMinutes, daysAhead, daysBack, onboardingDone, appearance, backgroundID, backgroundImageName, backgroundDim, overviewRange, termStart, termEnd, keepInMenuBar, hideDockIcon, reminderLead, soundEffects, stations, reportDay, dailyReport, dailyReportMinute, examHeadsUpDays, examHeadsUpMinute, cookMinutes, dataLocation, notesOnDesktop, canvasEnabled, canvasMode, canvasBaseURL, classroomEnabled, googleClientID, googleGrantedScopes, googleEmail, gmailEnabled, gmailQuery, gmailMax, googleCalendarEnabled, googleCalendarIDs, googleWriteEnabled, googleMirrorCalendarID, googleICSFallback, appleEnabled, appleCalendarIDs, appleWriteEnabled, appleMirrorCalendarID
     }
 
     // Missing keys fall back to defaults, so adding settings in an update never resets the user's setup.
@@ -273,6 +298,8 @@ struct Config: Codable, Equatable {
         examHeadsUpDays = (try? c.decodeIfPresent(Int.self, forKey: .examHeadsUpDays)) ?? d.examHeadsUpDays
         examHeadsUpMinute = (try? c.decodeIfPresent(Int.self, forKey: .examHeadsUpMinute)) ?? d.examHeadsUpMinute
         cookMinutes = (try? c.decodeIfPresent(Int.self, forKey: .cookMinutes)) ?? d.cookMinutes
+        dataLocation = (try? c.decodeIfPresent(DataLocation.self, forKey: .dataLocation)) ?? d.dataLocation
+        notesOnDesktop = (try? c.decodeIfPresent(Bool.self, forKey: .notesOnDesktop)) ?? d.notesOnDesktop
         canvasEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .canvasEnabled)) ?? d.canvasEnabled
         canvasMode = (try? c.decodeIfPresent(CanvasMode.self, forKey: .canvasMode)) ?? d.canvasMode
         canvasBaseURL = (try? c.decodeIfPresent(String.self, forKey: .canvasBaseURL)) ?? d.canvasBaseURL
@@ -298,19 +325,29 @@ struct Config: Codable, Equatable {
 @MainActor
 final class ConfigStore: ObservableObject {
     @Published var config: Config {
-        didSet { save() }
+        didSet {
+            Storage.current = config.dataLocation
+            save()
+        }
     }
+    /// Demo mode keeps its settings apart from yours and never saves them.
+    let demo: Bool
 
-    init() {
-        if let d = UserDefaults.standard.data(forKey: "config"),
-           let c = try? JSONDecoder().decode(Config.self, from: d) {
+    init(demo: Bool = false, initial: Config? = nil) {
+        self.demo = demo
+        if let initial {
+            config = initial
+        } else if !demo, let d = UserDefaults.standard.data(forKey: "config"),
+                  let c = try? JSONDecoder().decode(Config.self, from: d) {
             config = c
         } else {
             config = Config()
         }
+        Storage.current = config.dataLocation
     }
 
     private func save() {
+        guard !demo else { return }
         if let d = try? JSONEncoder().encode(config) {
             UserDefaults.standard.set(d, forKey: "config")
         }

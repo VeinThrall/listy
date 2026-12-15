@@ -1,0 +1,598 @@
+import SwiftUI
+import AppKit
+import Combine
+
+// MARK: - What a note is
+
+enum NoteContent: String, Codable, CaseIterable, Identifiable {
+    case upNext, today, exams, anytime, week, focus, text
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .upNext: return "Up next"
+        case .today: return "Today & tomorrow"
+        case .exams: return "Exams countdown"
+        case .anytime: return "No due date"
+        case .week: return "This week"
+        case .focus: return "Focus timer"
+        case .text: return "My note"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .upNext: return "list.bullet"
+        case .today: return "sun.max"
+        case .exams: return "graduationcap"
+        case .anytime: return "infinity"
+        case .week: return "chart.pie"
+        case .focus: return "flame"
+        case .text: return "pencil"
+        }
+    }
+}
+
+enum NoteFont: String, Codable, CaseIterable, Identifiable {
+    case rounded, serif, mono, handwritten, marker, chalk
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .rounded: return "Rounded"
+        case .serif: return "Serif"
+        case .mono: return "Typewriter"
+        case .handwritten: return "Handwritten"
+        case .marker: return "Marker"
+        case .chalk: return "Chalk"
+        }
+    }
+
+    /// Fonts that come with every Mac, so nothing has to be downloaded.
+    func font(_ size: CGFloat, bold: Bool = false) -> Font {
+        switch self {
+        case .rounded: return .system(size: size, weight: bold ? .bold : .medium, design: .rounded)
+        case .serif: return .system(size: size, weight: bold ? .bold : .regular, design: .serif)
+        case .mono: return .system(size: size * 0.92, weight: bold ? .bold : .regular, design: .monospaced)
+        case .handwritten: return .custom(bold ? "Noteworthy-Bold" : "Noteworthy-Light", size: size * 1.08)
+        case .marker: return .custom(bold ? "MarkerFelt-Wide" : "MarkerFelt-Thin", size: size * 1.05)
+        case .chalk: return .custom(bold ? "ChalkboardSE-Bold" : "ChalkboardSE-Regular", size: size * 0.95)
+        }
+    }
+}
+
+enum NotePattern: String, Codable, CaseIterable, Identifiable {
+    case plain, lines, grid, dots
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+}
+
+enum NotePlacement: String, Codable, CaseIterable, Identifiable {
+    /// Behind your windows, like a widget on the desktop.
+    case desktop
+    /// Floating above other windows.
+    case onTop
+    var id: String { rawValue }
+    var title: String { self == .desktop ? "On the desktop" : "Always on top" }
+}
+
+struct NoteStyle: Codable, Hashable {
+    var paper: UInt32 = 0xFFF0A3
+    var font: NoteFont = .rounded
+    var size: Double = 14
+    var corner: Double = 6
+    var seeThrough: Double = 0
+    var tilt: Double = -1.5
+    var pattern: NotePattern = .plain
+    var tape: Bool = true
+    var shadow: Bool = true
+    var header: Bool = true
+    var placement: NotePlacement = .desktop
+
+    init() {}
+
+    init(paper: UInt32, font: NoteFont = .rounded, tilt: Double = -1.5, pattern: NotePattern = .plain, tape: Bool = true) {
+        self.paper = paper
+        self.font = font
+        self.tilt = tilt
+        self.pattern = pattern
+        self.tape = tape
+    }
+
+    // Missing values fall back to the defaults, so notes saved by older versions still load.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = NoteStyle()
+        paper = (try? c.decodeIfPresent(UInt32.self, forKey: .paper)) ?? d.paper
+        font = (try? c.decodeIfPresent(NoteFont.self, forKey: .font)) ?? d.font
+        size = (try? c.decodeIfPresent(Double.self, forKey: .size)) ?? d.size
+        corner = (try? c.decodeIfPresent(Double.self, forKey: .corner)) ?? d.corner
+        seeThrough = (try? c.decodeIfPresent(Double.self, forKey: .seeThrough)) ?? d.seeThrough
+        tilt = (try? c.decodeIfPresent(Double.self, forKey: .tilt)) ?? d.tilt
+        pattern = (try? c.decodeIfPresent(NotePattern.self, forKey: .pattern)) ?? d.pattern
+        tape = (try? c.decodeIfPresent(Bool.self, forKey: .tape)) ?? d.tape
+        shadow = (try? c.decodeIfPresent(Bool.self, forKey: .shadow)) ?? d.shadow
+        header = (try? c.decodeIfPresent(Bool.self, forKey: .header)) ?? d.header
+        placement = (try? c.decodeIfPresent(NotePlacement.self, forKey: .placement)) ?? d.placement
+    }
+
+    var ink: Color { StationColor.isDark(paper) ? .white : Color(hex: 0x2A2722) }
+
+    /// Paper colors offered first. Any other color can be picked with the custom color button.
+    static let papers: [UInt32] = [0xFFF0A3, 0xFFD9DF, 0xD6E9FF, 0xD9F2D2, 0xE9E2FF, 0xFFD8B8, 0xFBFAF5, 0xC9EFE6, 0x2B2D42, 0x1E3A2F]
+}
+
+struct NoteFrame: Codable, Hashable {
+    var x: Double
+    var y: Double
+    var width: Double
+    var height: Double
+
+    var rect: NSRect { NSRect(x: x, y: y, width: width, height: height) }
+
+    init(_ r: NSRect) {
+        x = r.origin.x
+        y = r.origin.y
+        width = r.size.width
+        height = r.size.height
+    }
+}
+
+struct StickyNote: Codable, Identifiable, Hashable {
+    var id: String = UUID().uuidString
+    var content: NoteContent = .upNext
+    var text: String = ""
+    var style = NoteStyle()
+    var onDesktop: Bool = true
+    var frame: NoteFrame?
+
+    init(content: NoteContent, style: NoteStyle = NoteStyle(), onDesktop: Bool = true, text: String = "") {
+        self.content = content
+        self.style = style
+        self.onDesktop = onDesktop
+        self.text = text
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? c.decodeIfPresent(String.self, forKey: .id)) ?? UUID().uuidString
+        content = (try? c.decodeIfPresent(NoteContent.self, forKey: .content)) ?? .upNext
+        text = (try? c.decodeIfPresent(String.self, forKey: .text)) ?? ""
+        style = (try? c.decodeIfPresent(NoteStyle.self, forKey: .style)) ?? NoteStyle()
+        onDesktop = (try? c.decodeIfPresent(Bool.self, forKey: .onDesktop)) ?? true
+        frame = try? c.decodeIfPresent(NoteFrame.self, forKey: .frame)
+    }
+
+    /// The notes you start with: one on the desktop, two more ready in the gallery.
+    static var starters: [StickyNote] {
+        [
+            StickyNote(content: .upNext, style: NoteStyle(paper: 0xFFF0A3, font: .handwritten, tilt: -1.5, pattern: .lines)),
+            StickyNote(content: .exams, style: NoteStyle(paper: 0xFFD9DF, font: .rounded, tilt: 1.2, pattern: .plain), onDesktop: false),
+            StickyNote(content: .text, style: NoteStyle(paper: 0xD6E9FF, font: .marker, tilt: -0.8, pattern: .grid, tape: false),
+                       onDesktop: false, text: "Drink water ☺︎\nOne ticket at a time.")
+        ]
+    }
+}
+
+// MARK: - Keeping notes
+
+@MainActor
+final class NotesStore: ObservableObject {
+    @Published var notes: [StickyNote] {
+        didSet { scheduleSave() }
+    }
+    @Published var selected: String?
+    private var saveTask: Task<Void, Never>?
+
+    init() {
+        notes = Storage.load([StickyNote].self, from: "notes.json") ?? StickyNote.starters
+        selected = notes.first?.id
+    }
+
+    func reload() {
+        notes = Storage.load([StickyNote].self, from: "notes.json") ?? notes
+    }
+
+    func binding(_ id: String) -> Binding<StickyNote>? {
+        guard let note = notes.first(where: { $0.id == id }) else { return nil }
+        return Binding(
+            get: { self.notes.first { $0.id == id } ?? note },
+            set: { new in
+                if let i = self.notes.firstIndex(where: { $0.id == id }) { self.notes[i] = new }
+            }
+        )
+    }
+
+    @discardableResult
+    func add(_ content: NoteContent) -> StickyNote {
+        let paper = NoteStyle.papers[notes.count % 6]
+        var n = StickyNote(content: content, style: NoteStyle(paper: paper, tilt: Double((notes.count % 3) - 1) * 1.2))
+        if content == .text { n.text = "Write anything here." }
+        notes.append(n)
+        selected = n.id
+        return n
+    }
+
+    func duplicate(_ id: String) {
+        guard var n = notes.first(where: { $0.id == id }) else { return }
+        n.id = UUID().uuidString
+        if let f = n.frame { n.frame = NoteFrame(f.rect.offsetBy(dx: 24, dy: -24)) }
+        notes.append(n)
+        selected = n.id
+    }
+
+    func remove(_ id: String) {
+        notes.removeAll { $0.id == id }
+        if selected == id { selected = notes.first?.id }
+    }
+
+    func setFrame(_ id: String, _ r: NSRect) {
+        guard let i = notes.firstIndex(where: { $0.id == id }) else { return }
+        let f = NoteFrame(r)
+        if notes[i].frame != f { notes[i].frame = f }
+    }
+
+    func update(_ id: String, _ change: (inout StickyNote) -> Void) {
+        guard let i = notes.firstIndex(where: { $0.id == id }) else { return }
+        change(&notes[i])
+    }
+
+    private func scheduleSave() {
+        saveTask?.cancel()
+        saveTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard let self, !Task.isCancelled else { return }
+            Storage.save(self.notes, to: "notes.json")
+        }
+    }
+}
+
+// MARK: - Notes on the desktop
+
+/// A note window that can take typing (for "My note") without bringing the whole app forward.
+final class NotePanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
+
+/// Shows each note marked "on the desktop" in its own borderless window, behind your other windows
+/// (or above them, if you choose). Positions are remembered.
+@MainActor
+final class NoteWindows {
+    private var panels: [String: NotePanel] = [:]
+    private var placements: [String: NotePlacement] = [:]
+    private var watch: AnyCancellable?
+    private var observers: [NSObjectProtocol] = []
+    private let notes: NotesStore
+    private let store: ConfigStore
+    private let wrap: (AnyView) -> AnyView
+
+    /// `wrap` adds the app's shared data to each note's view.
+    init(notes: NotesStore, store: ConfigStore, wrap: @escaping (AnyView) -> AnyView) {
+        self.notes = notes
+        self.store = store
+        self.wrap = wrap
+    }
+
+    func start() {
+        watch = notes.$notes
+            .combineLatest(store.$config.map(\.notesOnDesktop).removeDuplicates())
+            .receive(on: RunLoop.main)
+            .sink { [weak self] list, enabled in self?.sync(list, enabled: enabled) }
+    }
+
+    static let desktopLevel = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
+
+    private func sync(_ list: [StickyNote], enabled: Bool) {
+        let wanted = enabled ? list.filter(\.onDesktop) : []
+        let ids = Set(wanted.map(\.id))
+        for (id, panel) in panels where !ids.contains(id) {
+            panel.orderOut(nil)
+            panels[id] = nil
+            placements[id] = nil
+        }
+        for (i, note) in wanted.enumerated() {
+            if let panel = panels[note.id] {
+                if placements[note.id] != note.style.placement {
+                    panel.level = note.style.placement == .desktop ? Self.desktopLevel : .floating
+                    placements[note.id] = note.style.placement
+                }
+                if let f = note.frame, !panel.inLiveResize, panel.frame.size != f.rect.size {
+                    panel.setFrame(f.rect, display: true)
+                }
+            } else {
+                open(note, index: i)
+            }
+        }
+    }
+
+    private func open(_ note: StickyNote, index: Int) {
+        let size = NSSize(width: 250, height: 230)
+        let rect: NSRect
+        if let f = note.frame {
+            rect = f.rect
+        } else {
+            let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+            rect = NSRect(x: screen.maxX - size.width - 40 - CGFloat(index) * 24,
+                          y: screen.maxY - size.height - 40 - CGFloat(index) * 260,
+                          width: size.width, height: size.height)
+        }
+        let p = NotePanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel, .resizable], backing: .buffered, defer: false)
+        p.isOpaque = false
+        p.backgroundColor = .clear
+        p.hasShadow = false
+        p.isMovableByWindowBackground = true
+        p.hidesOnDeactivate = false
+        p.isReleasedWhenClosed = false
+        p.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
+        p.level = note.style.placement == .desktop ? Self.desktopLevel : .floating
+        p.minSize = NSSize(width: 170, height: 140)
+        p.title = "Sticky note: \(note.content.title)"
+        p.contentView = NSHostingView(rootView: wrap(AnyView(DesktopNote(id: note.id))))
+        p.orderFrontRegardless()
+        panels[note.id] = p
+        placements[note.id] = note.style.placement
+        let id = note.id
+        for name in [NSWindow.didMoveNotification, NSWindow.didEndLiveResizeNotification] {
+            observers.append(NotificationCenter.default.addObserver(forName: name, object: p, queue: .main) { [weak self, weak p] _ in
+                Task { @MainActor in
+                    guard let self, let p else { return }
+                    self.notes.setFrame(id, p.frame)
+                }
+            })
+        }
+    }
+}
+
+// MARK: - Drawing a note
+
+/// The paper: its color, a pattern, and an optional strip of tape.
+struct NotePaper: View {
+    let style: NoteStyle
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            Color(hex: style.paper).opacity(1 - style.seeThrough * 0.85)
+            if style.pattern != .plain {
+                Canvas { ctx, size in
+                    var path = Path()
+                    let step: CGFloat = 22
+                    switch style.pattern {
+                    case .lines:
+                        var y: CGFloat = 40
+                        while y < size.height { path.move(to: CGPoint(x: 12, y: y)); path.addLine(to: CGPoint(x: size.width - 12, y: y)); y += step }
+                        ctx.stroke(path, with: .color(style.ink.opacity(0.14)), lineWidth: 1)
+                    case .grid:
+                        var x: CGFloat = step / 2
+                        while x < size.width { path.move(to: CGPoint(x: x, y: 0)); path.addLine(to: CGPoint(x: x, y: size.height)); x += step }
+                        var y: CGFloat = step / 2
+                        while y < size.height { path.move(to: CGPoint(x: 0, y: y)); path.addLine(to: CGPoint(x: size.width, y: y)); y += step }
+                        ctx.stroke(path, with: .color(style.ink.opacity(0.09)), lineWidth: 1)
+                    case .dots:
+                        var y: CGFloat = step / 2
+                        while y < size.height {
+                            var x: CGFloat = step / 2
+                            while x < size.width {
+                                ctx.fill(Path(ellipseIn: CGRect(x: x - 1.2, y: y - 1.2, width: 2.4, height: 2.4)), with: .color(style.ink.opacity(0.18)))
+                                x += step
+                            }
+                            y += step
+                        }
+                    case .plain:
+                        break
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A note on the desktop: the shared drawing plus right-click options.
+struct DesktopNote: View {
+    let id: String
+    @EnvironmentObject var notes: NotesStore
+    @EnvironmentObject var store: ConfigStore
+
+    var body: some View {
+        if let note = notes.notes.first(where: { $0.id == id }) {
+            NoteCard(note: note, live: true)
+                .contextMenu {
+                    Button("Customize this note…") { AppModel.shared.showNote(id) }
+                    Button(note.style.placement == .desktop ? "Keep on top of windows" : "Put back on the desktop") {
+                        notes.update(id) { $0.style.placement = $0.style.placement == .desktop ? .onTop : .desktop }
+                    }
+                    Divider()
+                    Button("Hide this note") { notes.update(id) { $0.onDesktop = false } }
+                    Button("Hide all notes") { store.config.notesOnDesktop = false }
+                }
+        }
+    }
+}
+
+/// How a note looks, on the desktop and in the gallery.
+struct NoteCard: View {
+    let note: StickyNote
+    /// On the desktop (true) or a preview in the gallery (false).
+    var live = false
+    @EnvironmentObject var kitchen: Kitchen
+    @EnvironmentObject var store: ConfigStore
+    @EnvironmentObject var notes: NotesStore
+    @EnvironmentObject var cook: CookTimer
+
+    private var s: NoteStyle { note.style }
+    private var size: CGFloat { CGFloat(s.size) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: size * 0.6) {
+            if s.header {
+                HStack(spacing: Space.xs) {
+                    Image(systemName: note.content.symbol).font(.system(size: size * 0.7, weight: .bold))
+                    Text(note.content.title.uppercased())
+                        .font(.system(size: size * 0.7, weight: .heavy, design: .rounded))
+                        .tracking(1.2)
+                    Spacer(minLength: 0)
+                    if let n = badge { Text(n).font(.system(size: size * 0.7, weight: .bold, design: .rounded)) }
+                }
+                .opacity(0.6)
+            }
+            content
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(s.ink)
+        .padding(.horizontal, size)
+        .padding(.top, s.tape ? size * 1.4 : size)
+        .padding(.bottom, size)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(NotePaper(style: s))
+        .clipShape(RoundedRectangle(cornerRadius: s.corner, style: .continuous))
+        .overlay(alignment: .top) {
+            if s.tape {
+                Rectangle()
+                    .fill(Color.white.opacity(0.55))
+                    .overlay(Rectangle().stroke(Color.black.opacity(0.05)))
+                    .frame(width: 64, height: 18)
+                    .rotationEffect(.degrees(-3))
+                    .offset(y: -6)
+            }
+        }
+        .rotationEffect(.degrees(s.tilt))
+        .shadow(color: .black.opacity(s.shadow ? 0.22 : 0), radius: 10, x: 0, y: 6)
+        .padding(14)
+    }
+
+    private var cal: Calendar { store.calendar }
+    private var fmt: Fmt { Fmt(tz: store.timeZone) }
+
+    private var badge: String? {
+        switch note.content {
+        case .upNext: return kitchen.open.isEmpty ? nil : "\(kitchen.open.count)"
+        case .exams: return kitchen.exams.isEmpty ? nil : "\(kitchen.exams.count)"
+        case .anytime: return kitchen.anytime.isEmpty ? nil : "\(kitchen.anytime.count)"
+        default: return nil
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch note.content {
+        case .upNext:
+            lines(Array(kitchen.open.prefix(5)), empty: "All clear. Nothing due.")
+        case .today:
+            let list = kitchen.today + kitchen.tomorrow
+            lines(Array(list.prefix(5)), empty: "Nothing due today or tomorrow.")
+        case .exams:
+            examsView
+        case .anytime:
+            lines(Array(kitchen.anytime.prefix(5)), empty: "No open activities without a date.", showWhen: false)
+        case .week:
+            weekView
+        case .focus:
+            focusView
+        case .text:
+            textView
+        }
+    }
+
+    private func lines(_ list: [DeadlineGroup], empty: String, showWhen: Bool = true) -> some View {
+        VStack(alignment: .leading, spacing: size * 0.45) {
+            if list.isEmpty {
+                Text(empty).font(s.font.font(size)).opacity(0.75)
+            }
+            ForEach(list) { g in
+                HStack(alignment: .firstTextBaseline, spacing: size * 0.4) {
+                    Circle().fill(s.ink.opacity(0.55)).frame(width: size * 0.35, height: size * 0.35)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(g.title).font(s.font.font(size, bold: true)).lineLimit(2)
+                        if showWhen {
+                            Text(metaLine(g.course, Countdown.text(to: g.due(cal: cal))))
+                                .font(s.font.font(size * 0.78))
+                                .opacity(0.7)
+                                .lineLimit(1)
+                        } else if let c = g.course {
+                            Text(c).font(s.font.font(size * 0.78)).opacity(0.7)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var examsView: some View {
+        VStack(alignment: .leading, spacing: size * 0.5) {
+            if let first = kitchen.exams.first {
+                let days = max(0, cal.dateComponents([.day], from: cal.startOfDay(for: Date()), to: cal.startOfDay(for: first.start)).day ?? 0)
+                HStack(alignment: .firstTextBaseline, spacing: size * 0.4) {
+                    Text("\(days)").font(.system(size: size * 3, weight: .heavy, design: .rounded))
+                    Text(days == 1 ? "day to go" : "days to go").font(s.font.font(size * 0.9)).opacity(0.75)
+                }
+                Text(metaLine(first.course, first.title)).font(s.font.font(size, bold: true)).lineLimit(2)
+                ForEach(Array(kitchen.exams.dropFirst().prefix(3))) { g in
+                    Text(metaLine(g.course, g.title) + " · " + fmt.string(g.start, "MMM d"))
+                        .font(s.font.font(size * 0.8))
+                        .opacity(0.75)
+                        .lineLimit(1)
+                }
+            } else {
+                Text("No quizzes or exams coming up.").font(s.font.font(size)).opacity(0.75)
+            }
+        }
+    }
+
+    private var weekView: some View {
+        let o = kitchen.overview
+        let done = Double(o.completed.count), total = Double(max(o.total, 1))
+        return HStack(spacing: size) {
+            ZStack {
+                Circle().stroke(s.ink.opacity(0.15), lineWidth: size * 0.5)
+                Circle().trim(from: 0, to: done / total)
+                    .stroke(s.ink.opacity(0.8), style: StrokeStyle(lineWidth: size * 0.5, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                Text("\(o.completed.count)/\(o.total)").font(.system(size: size, weight: .bold, design: .rounded))
+            }
+            .frame(width: size * 5, height: size * 5)
+            VStack(alignment: .leading, spacing: size * 0.3) {
+                Text("\(o.pending.count) to do").font(s.font.font(size, bold: true))
+                Text("\(o.missing.count) missed").font(s.font.font(size * 0.85)).opacity(0.75)
+                Text(store.config.overviewRange.title).font(s.font.font(size * 0.75)).opacity(0.6)
+            }
+        }
+    }
+
+    private var focusView: some View {
+        VStack(alignment: .leading, spacing: size * 0.4) {
+            Text(CookTimer.clock(cook.isIdle ? cook.total : cook.left))
+                .font(.system(size: size * 2.6, weight: .heavy, design: .rounded).monospacedDigit())
+            Text(cook.ticketTitle ?? (cook.running ? "Focusing" : "Ready when you are"))
+                .font(s.font.font(size * 0.85))
+                .opacity(0.75)
+                .lineLimit(1)
+            if live {
+                Button(cook.running ? "Pause" : "Start") {
+                    if cook.running { cook.pause() } else { cook.start() }
+                }
+                    .buttonStyle(.plain)
+                    .font(.system(size: size * 0.85, weight: .bold, design: .rounded))
+                    .padding(.horizontal, size * 0.8)
+                    .padding(.vertical, size * 0.25)
+                    .background(s.ink.opacity(0.12), in: Capsule())
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var textView: some View {
+        if live, let b = notes.binding(note.id) {
+            TextEditor(text: b.text)
+                .font(s.font.font(size))
+                .scrollContentBackground(.hidden)
+                .background(Color.clear)
+                .foregroundStyle(s.ink)
+        } else {
+            Text(note.text.isEmpty ? "Write anything here." : note.text)
+                .font(s.font.font(size))
+                .lineLimit(8)
+        }
+    }
+}

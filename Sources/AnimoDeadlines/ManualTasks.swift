@@ -16,6 +16,10 @@ struct ManualTask: Codable, Identifiable, Hashable {
     var note: String?
     /// How often it repeats. Nil for a one-off task. (Optional so task files from earlier versions still load.)
     var repeatRule: RepeatRule?
+    /// True for a task with no due date. (Optional so task files from earlier versions still load.)
+    var noDueDate: Bool?
+
+    var isUndated: Bool { noDueDate == true }
 
     /// The series id inside an occurrence id like "manual:…@2026-12-18".
     static func seriesID(of id: String) -> String {
@@ -30,6 +34,11 @@ struct ManualTask: Codable, Identifiable, Hashable {
 
     /// One entry per date. A repeating task gets an entry for every date up to `until`; each date is served on its own.
     func entries(stations: [StationDef], until: Date, cal: Calendar) -> [SourceEntry] {
+        if isUndated {
+            var e = entry(stations: stations, at: due, id: id)
+            e.undated = true
+            return [e]
+        }
         guard let rule = repeatRule else { return [entry(stations: stations, at: due, id: id)] }
         let f = DateFormatter()
         f.calendar = cal
@@ -66,21 +75,14 @@ struct ManualTask: Codable, Identifiable, Hashable {
 }
 
 enum ManualTaskFile {
-    static var url: URL { Backgrounds.folder.appendingPathComponent("manual-tasks.json") }
+    static let name = "manual-tasks.json"
 
     static func load() -> [ManualTask] {
-        let dec = JSONDecoder()
-        dec.dateDecodingStrategy = .iso8601
-        guard let d = try? Data(contentsOf: url), let list = try? dec.decode([ManualTask].self, from: d) else { return [] }
-        return list
+        Storage.load([ManualTask].self, from: name) ?? []
     }
 
     static func save(_ list: [ManualTask]) {
-        let enc = JSONEncoder()
-        enc.dateEncodingStrategy = .iso8601
-        enc.outputFormatting = [.prettyPrinted]
-        try? FileManager.default.createDirectory(at: Backgrounds.folder, withIntermediateDirectories: true)
-        try? enc.encode(list).write(to: url, options: .atomic)
+        Storage.save(list, to: name)
     }
 }
 

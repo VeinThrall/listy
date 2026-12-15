@@ -1,0 +1,21 @@
+# Quick check for work in progress on the dev branch: builds the app on a Mac, runs its self-test,
+# and takes screenshots of every page in demo mode (sample data only). Publishes nothing.
+name: UI preview
+
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+jobs:
+  preview:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the app
+        run: ./scripts/build-app.sh
+      - name: Self-test
+        run: '"build/Animo Deadlines.app/Contents/MacOS/AnimoDeadlines" --self-test'
+      - name: Screenshots of every page (demo data)
+        run: ./scripts/screenshots.sh "build/Animo Deadlines.app"

@@ -1,0 +1,298 @@
+import SwiftUI
+import WebKit
+
+/// Signing in to AnimoSpace with your normal school account, inside the app.
+///
+/// You sign in on the real AnimoSpace / school sign-in page (its address is shown at the top). Once you're in,
+/// the app reads AnimoSpace through the same read-only API the website itself uses. It never posts, submits,
+/// or changes anything. Your sign-in is kept in this Mac's Keychain only, and Sign out removes it.
+@MainActor
+final class CanvasSession: ObservableObject {
+    enum State: Equatable {
+        case signedOut
+        case checking
+        case signedIn(String)
+        case expired
+    }
+
+    @Published private(set) var state: State = .signedOut
+    @Published var showingSignIn = false
+    let store: ConfigStore
+    let demo: Bool
+    private(set) var cookies: String?
+
+    init(store: ConfigStore, demo: Bool = false) {
+        self.store = store
+        self.demo = demo
+        if demo {
+            state = .signedIn("Demo Student")
+            return
+        }
+        cookies = Keychain.get(.canvasSession)
+        state = cookies == nil ? .signedOut : .checking
+    }
+
+    var base: URL? {
+        guard let u = URL(string: store.config.canvasBaseURL.trimmed), u.scheme == "https", u.host != nil else { return nil }
+        return u
+    }
+
+    var isSignedIn: Bool {
+        if case .signedIn = state { return true }
+        return false
+    }
+
+    var displayName: String? {
+        if case .signedIn(let n) = state { return n }
+        return nil
+    }
+
+    var statusText: String {
+        switch state {
+        case .signedOut: return "Not signed in"
+        case .checking: return "Checking your sign-in…"
+        case .signedIn(let n): return "Signed in as \(n)"
+        case .expired: return "Signed out by AnimoSpace. Sign in again."
+        }
+    }
+
+    /// A reader for AnimoSpace, while you're signed in.
+    func client() -> CanvasClient? {
+        guard let base, let cookies, state != .signedOut, state != .expired else { return nil }
+        return CanvasClient(base: base, auth: .session(cookies: cookies))
+    }
+
+    struct Me: Decodable {
+        let name: String?
+        let short_name: String?
+    }
+
+    struct Profile: Decodable {
+        struct Cal: Decodable { let ics: String? }
+        let calendar: Cal?
+    }
+
+    /// Checks that the saved sign-in still works. If AnimoSpace ended it, tries once to sign in again quietly
+    /// (works when your school sign-in remembers you); otherwise asks you to sign in again.
+    func verify() async {
+        guard !demo else { return }
+        guard let base, let cookies else {
+            state = .signedOut
+            return
+        }
+        let c = CanvasClient(base: base, auth: .session(cookies: cookies))
+        do {
+            let me = try await c.getOne(Me.self, path: "api/v1/users/self")
+            state = .signedIn(me.short_name ?? me.name ?? "you")
+        } catch let e as HTTPError where e.status == 401 || e.status == 403 {
+            if await SilentSignIn.run(base: base, session: self) { return }
+            state = .expired
+        } catch {
+            // Offline or AnimoSpace busy: keep the sign-in and try again at the next sync.
+            if state == .checking { state = .signedIn("you") }
+        }
+    }
+
+    /// Takes over the sign-in made in the sign-in window. Only cookies for the AnimoSpace address are kept.
+    @discardableResult
+    func adopt(_ all: [HTTPCookie]) async -> Bool {
+        guard let base, let host = base.host else { return false }
+        let mine = all.filter { cookie in
+            let domain = cookie.domain.hasPrefix(".") ? String(cookie.domain.dropFirst()) : cookie.domain
+            return host == domain || host.hasSuffix("." + domain)
+        }
+        guard !mine.isEmpty else { return false }
+        let header = mine.map { "\($0.name)=\($0.value)" }.joined(separator: "; ")
+        let c = CanvasClient(base: base, auth: .session(cookies: header))
+        guard let me = try? await c.getOne(Me.self, path: "api/v1/users/self") else { return false }
+        cookies = header
+        Keychain.set(header, for: .canvasSession)
+        state = .signedIn(me.short_name ?? me.name ?? "you")
+        // Your calendar feed link, found for you: a backup if the sign-in ever ends.
+        if let p = try? await c.getOne(Profile.self, path: "api/v1/users/self/profile"),
+           let ics = p.calendar?.ics, ics.hasPrefix("https://") {
+            Keychain.set(ics, for: .canvasFeedURL)
+        }
+        if store.config.canvasMode != .signIn { store.config.canvasMode = .signIn }
+        if !store.config.canvasEnabled { store.config.canvasEnabled = true }
+        return true
+    }
+
+    /// Removes your AnimoSpace sign-in from this Mac, including the sign-in window's cookies.
+    func signOut() async {
+        Keychain.set(nil, for: .canvasSession)
+        cookies = nil
+        state = .signedOut
+        let ds = WKWebsiteDataStore.default()
+        let records = await ds.dataRecords(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes())
+        let host = base?.host ?? "instructure.com"
+        let matching = records.filter { host.hasSuffix($0.displayName) || $0.displayName.hasSuffix("instructure.com") }
+        await ds.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), for: matching)
+    }
+}
+
+// MARK: - The sign-in window
+
+struct CanvasSignInSheet: View {
+    @EnvironmentObject var session: CanvasSession
+    @Environment(\.dismiss) private var dismiss
+    @State private var address = ""
+    @State private var secure = true
+    @State private var working = false
+    @State private var note: String?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: Space.s) {
+                Image(systemName: secure ? "lock.fill" : "lock.open")
+                    .foregroundStyle(secure ? Theme.green : Theme.red)
+                Text(address.isEmpty ? "Loading…" : address)
+                    .font(.callout.monospaced())
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help("The page you're signing in on")
+                Spacer()
+                if working { ProgressView().controlSize(.small) }
+                Button("Cancel") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+            }
+            .padding(.horizontal, Space.l)
+            .frame(height: 44)
+            Divider()
+            if let base = session.base {
+                WebSignIn(start: base.appendingPathComponent("login"), host: base.host ?? "", address: $address, secure: $secure) { cookies in
+                    guard !working else { return }
+                    working = true
+                    Task {
+                        let ok = await session.adopt(cookies)
+                        working = false
+                        if ok {
+                            dismiss()
+                        } else {
+                            note = "Almost there: finish signing in on the page above."
+                        }
+                    }
+                }
+            } else {
+                EmptyState(symbol: "exclamationmark.triangle", title: "Check the AnimoSpace address",
+                           message: "It should start with https://, like https://dlsu.instructure.com. Fix it in Connections → Other ways to connect.")
+                    .frame(maxHeight: .infinity)
+            }
+            Divider()
+            HStack(spacing: Space.s) {
+                Image(systemName: "hand.raised.fill").foregroundStyle(Theme.green)
+                Text(note ?? "Sign in with your school account. Animo Deadlines only reads AnimoSpace. It can't post, submit or change anything, and your sign-in stays on this Mac.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, Space.l)
+            .padding(.vertical, Space.m)
+        }
+        .frame(width: 600, height: 720)
+    }
+}
+
+/// The real sign-in page, in a web view. Reports the cookies once AnimoSpace itself has loaded (not the login page).
+struct WebSignIn: NSViewRepresentable {
+    let start: URL
+    let host: String
+    @Binding var address: String
+    @Binding var secure: Bool
+    let onSignedIn: ([HTTPCookie]) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .default()
+        let view = WKWebView(frame: .zero, configuration: config)
+        view.navigationDelegate = context.coordinator
+        view.load(URLRequest(url: start))
+        return view
+    }
+
+    func updateNSView(_ view: WKWebView, context: Context) {
+        context.coordinator.parent = self
+    }
+
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        var parent: WebSignIn
+
+        init(_ parent: WebSignIn) {
+            self.parent = parent
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            guard let url = webView.url else { return }
+            parent.address = url.host ?? url.absoluteString
+            parent.secure = url.scheme == "https"
+            guard url.host == parent.host, !url.path.hasPrefix("/login") else { return }
+            let store = webView.configuration.websiteDataStore.httpCookieStore
+            let report = parent.onSignedIn
+            Task { @MainActor in
+                let cookies = await store.allCookies()
+                report(cookies)
+            }
+        }
+    }
+}
+
+/// Signs in again without showing anything, when your school sign-in still remembers you. Gives up after 20 seconds.
+@MainActor
+final class SilentSignIn: NSObject, WKNavigationDelegate {
+    private var web: WKWebView?
+    private var waiting: CheckedContinuation<[HTTPCookie]?, Never>?
+    private let host: String
+
+    private init(host: String) {
+        self.host = host
+    }
+
+    static func run(base: URL, session: CanvasSession) async -> Bool {
+        let s = SilentSignIn(host: base.host ?? "")
+        guard let cookies = await s.load(base) else { return false }
+        return await session.adopt(cookies)
+    }
+
+    private func load(_ url: URL) async -> [HTTPCookie]? {
+        await withCheckedContinuation { (c: CheckedContinuation<[HTTPCookie]?, Never>) in
+            waiting = c
+            let config = WKWebViewConfiguration()
+            config.websiteDataStore = .default()
+            let w = WKWebView(frame: NSRect(x: 0, y: 0, width: 900, height: 700), configuration: config)
+            w.navigationDelegate = self
+            web = w
+            w.load(URLRequest(url: url))
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 20_000_000_000)
+                self?.finish(nil)
+            }
+        }
+    }
+
+    private func finish(_ cookies: [HTTPCookie]?) {
+        guard let c = waiting else { return }
+        waiting = nil
+        web?.stopLoading()
+        web = nil
+        c.resume(returning: cookies)
+    }
+
+    nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        Task { @MainActor [weak self] in
+            guard let self, let url = webView.url, url.host == self.host, !url.path.hasPrefix("/login") else { return }
+            let cookies = await webView.configuration.websiteDataStore.httpCookieStore.allCookies()
+            self.finish(cookies)
+        }
+    }
+
+    nonisolated func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        Task { @MainActor [weak self] in self?.finish(nil) }
+    }
+
+    nonisolated func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        Task { @MainActor [weak self] in self?.finish(nil) }
+    }
+}

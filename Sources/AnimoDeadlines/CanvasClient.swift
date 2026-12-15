@@ -1,9 +1,27 @@
 import Foundation
 
-/// Reads AnimoSpace (Canvas) with a personal access token. GET requests only.
+/// How the app proves who you are to AnimoSpace.
+enum CanvasAuth {
+    /// A personal access token (schools that allow them).
+    case token(String)
+    /// Your normal school sign-in, made inside the app. Read-only use of the same API the AnimoSpace website uses.
+    case session(cookies: String)
+}
+
+/// Reads AnimoSpace (Canvas). GET requests only: it never changes anything in Canvas.
 struct CanvasClient {
     let base: URL
-    let token: String
+    let auth: CanvasAuth
+
+    init(base: URL, token: String) {
+        self.base = base
+        self.auth = .token(token)
+    }
+
+    init(base: URL, auth: CanvasAuth) {
+        self.base = base
+        self.auth = auth
+    }
 
     struct FlexID: Decodable, Hashable {
         let value: String
@@ -56,14 +74,37 @@ struct CanvasClient {
         "assessment_request": "Peer review"
     ]
 
-    private func authorized(_ url: URL) -> URLRequest {
+    func authorized(_ url: URL) -> URLRequest {
         var r = URLRequest(url: url)
-        r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        switch auth {
+        case .token(let t):
+            r.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization")
+        case .session(let cookies):
+            r.setValue(cookies, forHTTPHeaderField: "Cookie")
+            r.httpShouldHandleCookies = false
+        }
         r.setValue("application/json", forHTTPHeaderField: "Accept")
         return r
     }
 
-    private func getAll<T: Decodable>(_ type: T.Type, path: String, query: [URLQueryItem]) async throws -> [T] {
+    /// Canvas puts `while(1);` before JSON when you're signed in through the website, to stop other sites reading it.
+    static func unguard(_ d: Data) -> Data {
+        let prefix = Data("while(1);".utf8)
+        return d.starts(with: prefix) ? d.dropFirst(prefix.count) : d
+    }
+
+    /// One object (not a list).
+    func getOne<T: Decodable>(_ type: T.Type, path: String, query: [URLQueryItem] = []) async throws -> T {
+        guard var comps = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false) else {
+            throw AppError.setup("The Canvas address looks wrong.")
+        }
+        if !query.isEmpty { comps.queryItems = query }
+        guard let url = comps.url else { throw AppError.setup("The Canvas address looks wrong.") }
+        let (data, _) = try await HTTP.data(authorized(url))
+        return try JSONDecoder().decode(T.self, from: Self.unguard(data))
+    }
+
+    func getAll<T: Decodable>(_ type: T.Type, path: String, query: [URLQueryItem]) async throws -> [T] {
         guard var comps = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false) else {
             throw AppError.setup("The Canvas address looks wrong.")
         }
@@ -74,7 +115,7 @@ struct CanvasClient {
         var pages = 0
         while let url = next, pages < 20 {
             let (data, resp) = try await HTTP.data(authorized(url))
-            out += try JSONDecoder().decode([T].self, from: data)
+            out += try JSONDecoder().decode([T].self, from: Self.unguard(data))
             pages += 1
             next = nil
             if let link = resp.value(forHTTPHeaderField: "Link"), let n = Self.nextLink(link), n.host == base.host {
