@@ -84,4 +84,7 @@ shot "new-task" screen --demo-page orders --demo-newtask
 shot "cook" window --demo-page today --demo-cook
 shot "settings-general" screen --demo-page today --demo-settings general
 shot "settings-privacy" screen --demo-page today --demo-settings privacy
+shot "details" screen --demo-page orders --demo-details
+shot "list-completed" screen --demo-page orders --demo-list completed
+shot "list-missing" screen --demo-page orders --demo-list missing
 exit 0

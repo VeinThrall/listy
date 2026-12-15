@@ -132,8 +132,19 @@ struct RootView: View {
         .onAppear {
             let open = openWindow
             AppModel.shared.openMain = { open(id: "main") }
+            if Demo.isOn { demoSheets() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .animoNewTask)) { _ in newTask() }
+    }
+
+    /// Screenshot helpers for the sample-data mode: open a ticket's details or one of the task lists.
+    func demoSheets() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+            if CommandLine.arguments.contains("--demo-details") {
+                selection = engine.groups.first { $0.title.hasPrefix("Quiz 4") } ?? engine.groups.first
+            }
+            if let k = Demo.argument("--demo-list").flatMap(TaskListKind.init(rawValue:)) { taskList = k }
+        }
     }
 
     @ViewBuilder
