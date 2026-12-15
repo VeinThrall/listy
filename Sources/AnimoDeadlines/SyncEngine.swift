@@ -278,10 +278,22 @@ final class SyncEngine: ObservableObject {
     // MARK: Fetchers (run off the main actor)
 
     /// Undated entries as one ticket each (no grouping by day), newest course first.
-    static func anytimeGroups(_ entries: [SourceEntry]) -> [DeadlineGroup] {
-        var seen = Set<String>()
-        return entries.filter { seen.insert($0.canvasURL?.absoluteString ?? $0.id).inserted }
-            .map { DeadlineGroup(entries: [$0]) }
+    /// Activities with no due date, one group per activity. The same activity found in two places (AnimoSpace and an
+    /// email, say) becomes one group that keeps both sources.
+    nonisolated static func anytimeGroups(_ entries: [SourceEntry]) -> [DeadlineGroup] {
+        var order: [String] = []
+        var buckets: [String: [SourceEntry]] = [:]
+        for e in entries {
+            let key = e.canvasURL?.absoluteString ?? ((e.course ?? "") + "|" + e.title.lowercased())
+            if buckets[key] == nil { order.append(key) }
+            buckets[key, default: []].append(e)
+        }
+        // The AnimoSpace copy leads when there is one, so the group keeps the same identity (and its tick) between refreshes.
+        let rank = { (k: SourceKind) in SourceKind.allCases.firstIndex(of: k) ?? 99 }
+        return order.compactMap { buckets[$0] }
+            .map { list in DeadlineGroup(entries: list.enumerated().sorted { a, b in
+                (rank(a.element.source), a.offset) < (rank(b.element.source), b.offset)
+            }.map(\.element)) }
             .sorted { a, b in (a.course ?? "~", a.title) < (b.course ?? "~", b.title) }
     }
 

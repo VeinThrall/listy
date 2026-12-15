@@ -380,6 +380,7 @@ enum SelfTest {
         var dup2 = dup1; dup2 = SourceEntry(id: "b", source: .gmail, title: "Same", start: Date()); dup2.undated = true
         dup2.canvasURL = dup1.canvasURL
         same("The same undated item from two places is listed once", SyncEngine.anytimeGroups([dup1, dup2]).count, 1)
+        same("…and keeps both places", SyncEngine.anytimeGroups([dup1, dup2]).first?.entries.count, 2)
     }
 
     private static func animoSpaceReading() {
