@@ -194,7 +194,7 @@ struct GoogleCalendarClient {
         var props = ["animoSource": "canvas", "animoKey": key]
         if let u = item.canvasURL { props["animoCanvasURL"] = u.absoluteString }
         props["animoHash"] = "\(CanvasCopy.title(item))|\(start.date ?? start.dateTime ?? "")"
-        var desc = "Copied from AnimoSpace by Animo Deadlines. Changes here are overwritten on the next sync."
+        var desc = "Copied from AnimoSpace by Listy. Changes here are overwritten on the next sync."
         if let u = item.canvasURL { desc += "\n\(u.absoluteString)" }
         let source = safeLink(item.canvasURL).map { GSourceLink(title: "AnimoSpace", url: $0.absoluteString) }
         return GEventWrite(summary: CanvasCopy.title(item), description: desc, start: start, end: end,

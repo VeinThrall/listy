@@ -1,6 +1,6 @@
 import Foundation
 
-/// A self-check built into the app: `"Animo Deadlines.app/Contents/MacOS/AnimoDeadlines" --self-test`.
+/// A self-check built into the app: `"Listy.app/Contents/MacOS/AnimoDeadlines" --self-test`.
 /// It runs the app's own parsing, grouping, date and color logic inside the shipped program and prints one line
 /// per check, then exits (0 when everything passed). It opens no windows, reads no accounts, and changes nothing
 /// on the Mac: no settings, files, Keychain items or calendars.
@@ -55,7 +55,7 @@ enum SelfTest {
 
     static func run() -> Int32 {
         let info = ProcessInfo.processInfo
-        print("Animo Deadlines self-test · macOS \(info.operatingSystemVersionString)")
+        print("Listy self-test · macOS \(info.operatingSystemVersionString)")
         courseCodes()
         grouping()
         tasksAndDates()
@@ -476,6 +476,9 @@ enum SelfTest {
     private static func bundle() {
         let b = Bundle.main
         same("Bundle identifier", b.bundleIdentifier, "local.animodeadlines.app")
+        same("App name", b.object(forInfoDictionaryKey: "CFBundleName") as? String, "Listy")
+        same("App name shown in Finder and the Dock", b.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String, "Listy")
+        check("Data from Animo Deadlines carries over (same hidden folder name)", Storage.applicationSupport.lastPathComponent == "AnimoDeadlines")
         check("Calendar permission text present", (b.object(forInfoDictionaryKey: "NSCalendarsFullAccessUsageDescription") as? String)?.isEmpty == false)
         check("App icon present", b.url(forResource: "AppIcon", withExtension: "icns") != nil)
         check("Privacy manifest present", b.url(forResource: "PrivacyInfo", withExtension: "xcprivacy") != nil)

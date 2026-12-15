@@ -203,7 +203,7 @@ enum PrepBuilder {
             s += "\n## Files in this folder\n\n"
             for f in savedFiles { s += "- \(f)\n" }
         }
-        s += "\n---\nMade by Animo Deadlines on this Mac from your AnimoSpace\(p.news.contains { $0.from == "Gmail" } ? " and Gmail" : "").\n"
+        s += "\n---\nMade by Listy on this Mac from your AnimoSpace\(p.news.contains { $0.from == "Gmail" } ? " and Gmail" : "").\n"
         return s
     }
 }

@@ -1,6 +1,6 @@
 #!/bin/bash
 # ─────────────────────────────────────────────────────────────────────────────
-#  Animo Deadlines installer — everything is inside this one file.
+#  Listy installer — everything is inside this one file.
 #
 #  How to run it (macOS 14 Sonoma or later):
 #    1. Open Terminal (press ⌘ Space, type Terminal, press Return).
@@ -11,7 +11,9 @@
 set -uo pipefail
 
 VERSION="__VERSION__"
-APP_NAME="Animo Deadlines"
+APP_NAME="Listy"
+# The app used to be called "Animo Deadlines". Updating replaces that copy, its Dock tile and its Desktop shortcut.
+OLD_NAME="Animo Deadlines"
 SELF="${BASH_SOURCE[0]}"
 SOURCE_DIR="$HOME/Library/Application Support/AnimoDeadlines/Installer/source"
 
@@ -41,20 +43,35 @@ quit_app() {
 installed_app() {
     for d in "/Applications" "$HOME/Applications"; do
         [ -d "$d/$APP_NAME.app" ] && { echo "$d/$APP_NAME.app"; return 0; }
+        [ -d "$d/$OLD_NAME.app" ] && { echo "$d/$OLD_NAME.app"; return 0; }
     done
     return 1
 }
+remove_old_app() {
+    # The same app under its old name: take it away so only Listy is left. Your data and sign-ins are kept.
+    local found=""
+    for d in "/Applications" "$HOME/Applications"; do
+        if [ -d "$d/$OLD_NAME.app" ]; then rm -rf "$d/$OLD_NAME.app"; found=1; fi
+    done
+    # Remember its shortcuts, so Listy gets the same ones.
+    if [ -L "$HOME/Desktop/$OLD_NAME" ]; then rm -f "$HOME/Desktop/$OLD_NAME"; found=1; OLD_HAD_DESKTOP=1; fi
+    if defaults read com.apple.dock persistent-apps 2>/dev/null | grep -q "/Animo%20Deadlines.app/"; then OLD_HAD_DOCK=1; fi
+    remove_from_dock "Animo%20Deadlines.app"
+    [ -n "$found" ] && ok "Replaced the old Animo Deadlines app (your tasks and settings are kept)"
+    return 0
+}
 
 remove_from_dock() {
-    # Rebuilds the Dock list without this app's tile. Leaves every other tile as it was.
+    # Rebuilds the Dock list without this app's tile (or the tile named in $1). Leaves every other tile as it was.
+    local tile="${1:-Listy.app}"
     local plist="$HOME/Library/Preferences/com.apple.dock.plist"
     [ -f "$plist" ] || return 0
-    defaults read com.apple.dock persistent-apps 2>/dev/null | grep -q "Animo%20Deadlines.app" || return 0
+    defaults read com.apple.dock persistent-apps 2>/dev/null | grep -q "/$tile/" || return 0
     local n i url
     n="$(/usr/libexec/PlistBuddy -c "Print :persistent-apps" "$plist" 2>/dev/null | grep -c "tile-data" || true)"
     for ((i = n - 1; i >= 0; i--)); do
         url="$(/usr/libexec/PlistBuddy -c "Print :persistent-apps:$i:tile-data:file-data:_CFURLString" "$plist" 2>/dev/null || true)"
-        case "$url" in *Animo%20Deadlines.app*) /usr/libexec/PlistBuddy -c "Delete :persistent-apps:$i" "$plist" >/dev/null 2>&1 ;; esac
+        case "$url" in */"$tile"/*) /usr/libexec/PlistBuddy -c "Delete :persistent-apps:$i" "$plist" >/dev/null 2>&1 ;; esac
     done
     killall cfprefsd >/dev/null 2>&1 || true
     killall Dock >/dev/null 2>&1 || true
@@ -66,9 +83,10 @@ uninstall() {
     rm -rf "/Applications/$APP_NAME.app" "$HOME/Applications/$APP_NAME.app"
     [ -L "$HOME/Desktop/$APP_NAME" ] && rm -f "$HOME/Desktop/$APP_NAME"
     remove_from_dock
+    remove_old_app
     rm -rf "$HOME/Library/Application Support/AnimoDeadlines"
     defaults delete local.animodeadlines.app >/dev/null 2>&1 || true
-    for item in canvasToken canvasFeedURL googleClientSecret googleRefreshToken googleICSURL; do
+    for item in canvasSession canvasToken canvasFeedURL googleClientSecret googleRefreshToken googleICSURL; do
         security delete-generic-password -s "AnimoDeadlines" -a "$item" >/dev/null 2>&1 || true
     done
     ok "Removed the app, its settings and everything it saved on this Mac."
@@ -165,12 +183,12 @@ main() {
         # Pull out the real compiler errors (the last "error: Build failed" line is only a summary).
         errors="$(grep -E "error:" "$LOG" | grep -v "error: Build failed" | sed "s|$SOURCE_DIR/||g" | awk '!seen[$0]++' | head -30)"
         [ -n "$errors" ] || errors="$(tail -40 "$LOG")"
-        { echo "Animo Deadlines $VERSION build errors (macOS $os, $(xcrun swift --version 2>/dev/null | head -1))"; echo "$errors"; } > "$SOURCE_DIR/build-errors.txt"
+        { echo "Listy $VERSION build errors (macOS $os, $(xcrun swift --version 2>/dev/null | head -1))"; echo "$errors"; } > "$SOURCE_DIR/build-errors.txt"
         pbcopy < "$SOURCE_DIR/build-errors.txt" 2>/dev/null || true
-        cp "$LOG" "$HOME/Desktop/Animo Deadlines build log.txt" 2>/dev/null || true
+        cp "$LOG" "$HOME/Desktop/Listy build log.txt" 2>/dev/null || true
         bold "The build stopped. These are the errors:"
         cat "$SOURCE_DIR/build-errors.txt"
-        alert "The build stopped with an error. The error messages are already copied: paste them (⌘V) into your chat with Claude. The full log is on your Desktop as Animo Deadlines build log.txt."
+        alert "The build stopped with an error. The error messages are already copied: paste them (⌘V) into your chat with Claude. The full log is on your Desktop as Listy build log.txt."
         exit 1
     fi
     ok "Built"
@@ -184,6 +202,7 @@ main() {
         mkdir -p "$dest_dir"
     fi
     dest="$dest_dir/$APP_NAME.app"
+    remove_old_app
     rm -rf "$dest"
     cp -R "build/$APP_NAME.app" "$dest_dir/" || fail "Couldn't copy the app to $dest_dir."
     # Built on this Mac, so it doesn't need the downloaded-app warning.
@@ -197,7 +216,7 @@ main() {
     # 6. Shortcuts to open it
     add_to_dock() {
         local url="file://$(printf '%s' "$dest" | sed 's/ /%20/g')/"
-        if defaults read com.apple.dock persistent-apps 2>/dev/null | grep -q "Animo%20Deadlines.app"; then
+        if defaults read com.apple.dock persistent-apps 2>/dev/null | grep -q "/Listy.app/"; then
             ok "Already in the Dock"
             return
         fi
@@ -220,18 +239,22 @@ main() {
             "Desktop only") add_to_desktop ;;
             *) echo "  No shortcuts added. Find it in Launchpad or Applications." ;;
         esac
+    else
+        # Updating from Animo Deadlines: put Listy where the old shortcuts were.
+        if [ -n "${OLD_HAD_DESKTOP:-}" ]; then add_to_desktop; fi
+        if [ -n "${OLD_HAD_DOCK:-}" ]; then add_to_dock; fi
     fi
 
     # 7. A disk image (DMG) to copy the app to another Mac
-    if ./scripts/make-dmg.sh >/dev/null 2>&1 && [ -f "build/Animo-Deadlines.dmg" ]; then
-        cp -f "build/Animo-Deadlines.dmg" "$HOME/Desktop/Animo Deadlines.dmg" 2>/dev/null \
-            && ok "Saved Animo Deadlines.dmg on your Desktop (for copying the app to another Mac)"
+    if ./scripts/make-dmg.sh >/dev/null 2>&1 && [ -f "build/Listy.dmg" ]; then
+        cp -f "build/Listy.dmg" "$HOME/Desktop/Listy.dmg" 2>/dev/null \
+            && ok "Saved Listy.dmg on your Desktop (for copying the app to another Mac)"
     else
         echo "  Skipped making the disk image. The app is installed and works without it."
     fi
 
     bold "Done! Opening ${APP_NAME}…"
-    echo "  Next time, open it from your Dock, your Desktop shortcut, Launchpad or Spotlight (⌘ Space, type Animo)."
+    echo "  Next time, open it from your Dock, your Desktop shortcut, Launchpad or Spotlight (⌘ Space, type Listy)."
     open "$dest"
     echo "  The setup quiz starts now. You can close this window."
     exit 0

@@ -1,7 +1,7 @@
-Animo Deadlines
+Listy
 
-1. Drag "Animo Deadlines" onto the Applications folder next to it.
-2. Open Applications and double-click Animo Deadlines.
+1. Drag "Listy" onto the Applications folder next to it.
+2. Open Applications and double-click Listy.
 
 If macOS says it can't check the app for malicious software:
    right-click (or Control-click) the app, choose Open, then click Open.

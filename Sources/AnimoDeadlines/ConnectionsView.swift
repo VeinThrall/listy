@@ -9,7 +9,7 @@ struct ConnectionsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.xl) {
                 if !compact {
-                    PageHeader("Connections", subtitle: "Connect once. Animo Deadlines only reads, and everything stays on this Mac.")
+                    PageHeader("Connections", subtitle: "Connect once. Listy only reads, and everything stays on this Mac.")
                 }
                 SchoolCard()
                 CalendarsCard()
@@ -181,7 +181,7 @@ struct CalendarsCard: View {
                     if apple.status == .denied || apple.status == .restricted {
                         Button("Open Privacy & Security") { AppleCalendarService.openPrivacySettings() }
                             .buttonStyle(PillButtonStyle(prominent: true))
-                        Text("Calendar access was turned off. Turn on Animo Deadlines under Calendars.").font(.caption).foregroundStyle(.secondary)
+                        Text("Calendar access was turned off. Turn on Listy under Calendars.").font(.caption).foregroundStyle(.secondary)
                     } else {
                         Button {
                             Task {
@@ -216,7 +216,7 @@ struct CalendarsCard: View {
             }
 
             if apple.hasAccess && store.config.appleEnabled {
-                Toggle("Let Animo Deadlines add and edit events in these calendars", isOn: $store.config.appleWriteEnabled)
+                Toggle("Let Listy add and edit events in these calendars", isOn: $store.config.appleWriteEnabled)
                     .font(.callout)
             }
         }
@@ -349,7 +349,7 @@ struct GoogleCard: View {
             if store.config.gmailEnabled || store.config.classroomEnabled || store.config.googleCalendarEnabled {
                 DisclosureGroup("How to make the sign-in key", isExpanded: $steps) {
                     Instructions(items: [
-                        "Open Google Cloud Console and create a project, like “Animo Deadlines”.",
+                        "Open Google Cloud Console and create a project, like “Listy”.",
                         "In APIs & Services → Library, turn on the Gmail API and the Google Classroom API.",
                         "In Google Auth Platform → Branding, enter an app name and your email.",
                         "In Audience, choose External and add your Google address as a test user.",

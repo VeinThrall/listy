@@ -32,13 +32,13 @@ final class AppModel {
     }
 }
 
-private func notReady() -> AppError { AppError.other("Open Animo Deadlines once, then try again.") }
+private func notReady() -> AppError { AppError.other("Open Listy once, then try again.") }
 
 // MARK: - Intents
 
 struct AddTaskIntent: AppIntent {
     static let title: LocalizedStringResource = "Add a task"
-    static let description = IntentDescription("Adds a task to your Animo Deadlines rail. Say it the way you'd say it out loud, like “FDNACCT quiz Friday 3pm”.")
+    static let description = IntentDescription("Adds a task to your Listy rail. Say it the way you'd say it out loud, like “FDNACCT quiz Friday 3pm”.")
     static let openAppWhenRun: Bool = false
 
     @Parameter(title: "Task", requestValueDialog: "What do you need to do?")

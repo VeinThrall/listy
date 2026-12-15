@@ -1,6 +1,8 @@
-# Animo Deadlines for Mac
+# Listy for Mac
 
-Everything you have to do for school, in one calm place. Animo Deadlines is a native macOS app that brings together AnimoSpace (Canvas), your calendars, and (if you like) Gmail and Google Classroom. It keeps everything on your Mac.
+Everything you have to do for school, in one calm place. Listy is a native macOS app that brings together AnimoSpace (Canvas), your calendars, and (if you like) Gmail and Google Classroom. It keeps everything on your Mac.
+
+> **Listy used to be called Animo Deadlines.** Updating keeps your tasks, sticky notes, settings and sign-ins. The installer replaces the old app (and its Dock and Desktop shortcuts). If you install from the .dmg instead, Listy offers once to move the old Animo Deadlines app to the Trash.
 
 The window has a sidebar with six places:
 
@@ -27,40 +29,40 @@ Pick whichever fits. All three give you the same app (widgets and Siri are cover
 
 If someone has set up the GitHub build (below) and shared a link:
 
-1. Download **Animo-Deadlines.dmg** and open it.
-2. Drag **Animo Deadlines** onto the **Applications** folder next to it.
+1. Download **Listy.dmg** and open it.
+2. Drag **Listy** onto the **Applications** folder next to it.
 3. Open it from Applications. A short setup starts.
 
 If macOS says it can't check the app for malicious software, right-click it, choose **Open**, then **Open** again. You only do this once. On macOS 15 Sequoia, try to open it once, then go to **System Settings → Privacy & Security** and click **Open Anyway**. A notarized build (see below) skips this step.
 
-### One file: Install Animo Deadlines.command
+### One file: Install Listy.command
 
 The single installer file has the whole app packed inside. Send it to anyone with a Mac (macOS 14 Sonoma or later):
 
 1. Open **Terminal** (press ⌘ Space, type `Terminal`, press Return).
-2. Type `bash ` (with a space after it), drag **Install Animo Deadlines.command** into the Terminal window, and press Return.
+2. Type `bash ` (with a space after it), drag **Install Listy.command** into the Terminal window, and press Return.
 3. If Apple asks to install the **Command Line Tools**, click **Install**, wait for it to finish (about 10 minutes), then repeat step 2.
 4. Wait 3 to 5 minutes while it builds.
 5. It asks where you want shortcuts: **Dock and Desktop**, **Desktop only** or none. The app is also in Launchpad and Spotlight (⌘ Space, type *Animo*).
-6. The app opens and a short setup starts. A disk image, **Animo Deadlines.dmg**, is also saved on your Desktop for copying the app to another Mac.
+6. The app opens and a short setup starts. A disk image, **Listy.dmg**, is also saved on your Desktop for copying the app to another Mac.
 
-If the build stops, the installer tries once more from a clean start, then copies the real error lines to your clipboard and saves the full log on your Desktop as **Animo Deadlines build log.txt**. Paste the copied errors into your chat with Claude.
+If the build stops, the installer tries once more from a clean start, then copies the real error lines to your clipboard and saves the full log on your Desktop as **Listy build log.txt**. Paste the copied errors into your chat with Claude.
 
 Run the same file again to update the app (your settings and tasks stay) or to remove it. To make a fresh installer after changing the code, run `./scripts/make-installer.sh`; the GitHub build makes one too.
 
 ### From the project folder: double-click the installer
 
 1. Unzip **AnimoDeadlines-mac.zip**.
-2. In the folder, double-click **Install Animo Deadlines.command**. (If macOS blocks it, right-click it, choose **Open**, then **Open**.)
+2. In the folder, double-click **Install Listy.command**. (If macOS blocks it, right-click it, choose **Open**, then **Open**.)
 3. A Terminal window shows the progress. The installer:
    - checks that you have macOS 14 Sonoma or later,
    - installs Apple's free Command Line Tools if they're missing (Apple shows a window; click **Install**, wait about 10 minutes, then double-click the installer again),
    - checks Swift (5.9 or later), the Xcode license and free disk space (about 1.5 GB),
    - builds the app (3 to 5 minutes the first time),
    - puts it in **Applications**, adds it to Launchpad and Spotlight, and offers a Dock icon and a Desktop shortcut,
-   - saves **Animo Deadlines.dmg** on your Desktop and opens the app.
+   - saves **Listy.dmg** on your Desktop and opens the app.
 
-No Xcode needed. To update later, double-click the installer again; your settings and tasks stay. **Uninstall Animo Deadlines.command** removes the app, its Dock icon and Desktop shortcut, and everything it saved on your Mac.
+No Xcode needed. To update later, double-click the installer again; your settings and tasks stay. **Uninstall Listy.command** removes the app, its Dock icon and Desktop shortcut, and everything it saved on your Mac.
 
 A disk image made on your own Mac isn't signed by Apple, so on another Mac it gets the right-click → **Open** prompt described above. The GitHub build can be signed and notarized.
 
@@ -70,7 +72,7 @@ GitHub can build the app on its own Macs, for free:
 
 1. Create a repository on github.com and upload this folder to it (the **.github** folder included).
 2. Go to the **Actions** tab, choose **Build Mac app**, then **Run workflow**.
-3. In about 10 minutes, open the finished run and download **Animo-Deadlines** under Artifacts. Inside is the .dmg, for Apple silicon and Intel Macs.
+3. In about 10 minutes, open the finished run and download **Listy** under Artifacts. Inside is the .dmg, for Apple silicon and Intel Macs.
 4. To get a link you can share, create a release instead: add a tag like `v1.0` (on GitHub: **Releases → Draft a new release → Choose a tag → v1.0 → Publish**). The .dmg is attached to the release when the build finishes.
 
 The tests run first, so a broken build never gets published.
@@ -81,8 +83,8 @@ The tests run first, so a broken build never gets published.
 
 ```bash
 cd AnimoDeadlines
-./scripts/build-app.sh      # makes build/Animo Deadlines.app
-./scripts/make-dmg.sh       # optional: makes build/Animo-Deadlines.dmg
+./scripts/build-app.sh      # makes build/Listy.app
+./scripts/make-dmg.sh       # optional: makes build/Listy.dmg
 swift test                  # optional: about 200 checks of parsing, grouping, dates, colors and settings
 ```
 
@@ -136,7 +138,7 @@ You only need this to find deadlines in Gmail or to read Classroom coursework di
 
 Google requires each app to have its own OAuth client. Because this is your personal app, you make one in your own Google Cloud project. This is free and takes about 10 minutes.
 
-1. Go to <https://console.cloud.google.com/> and create a project, for example "Animo Deadlines".
+1. Go to <https://console.cloud.google.com/> and create a project, for example "Listy".
 2. Under **APIs & Services → Library**, enable the APIs you'll use: **Google Classroom API**, **Gmail API** and **Google Calendar API**.
 3. Under **Google Auth Platform** (also called the OAuth consent screen):
    - **Branding**: enter an app name and your email.
@@ -196,7 +198,7 @@ Two-way sync is off by default for both Google and Apple. When you turn it on:
 
 - **Edit or delete** events from either calendar in the event's detail window. Deleting always asks you to confirm first.
 - **Create events** with the **+** button and choose which calendar they go in.
-- **Copy Canvas deadlines into a calendar** of your choice, so they show on your phone and watch too. It's best to make a separate calendar such as "Animo Deadlines" first.
+- **Copy Canvas deadlines into a calendar** of your choice, so they show on your phone and watch too. It's best to make a separate calendar such as "Listy" first.
   - Each copy is tagged, so the app only ever updates or removes **its own copies**, never your other events.
   - If a due date changes in Canvas, the copy moves. If an assignment is removed from Canvas, its future copy is removed too. If Canvas can't be reached, copies are left untouched.
   - Submitted assignments aren't copied.
@@ -338,7 +340,7 @@ macOS only loads widgets from apps signed in Xcode with a team, so widgets need 
 2. In the `AnimoDeadlines` folder, run `xcodegen generate`, then `open AnimoDeadlines.xcodeproj`.
 3. In Xcode, select each of the two targets (**AnimoDeadlines** and **AnimoDeadlinesWidget**). Under **Signing & Capabilities**, choose your **Team**. A free Apple ID works: add it in Xcode → Settings → Accounts.
 4. Press **Run**. To keep a copy, use **Product → Archive**, or copy the built app to Applications.
-5. On the desktop, right-click and choose **Edit Widgets**, or open Notification Center and click **Edit Widgets**. Search for **Animo Deadlines** and add a size.
+5. On the desktop, right-click and choose **Edit Widgets**, or open Notification Center and click **Edit Widgets**. Search for **Listy** and add a size.
 
 The two parts share data through an App Group named `<your team ID>.animodeadlines`, which Xcode sets up from the included entitlements. If you also used the script build before, settings are kept, but the Xcode build may ask you to re-enter Keychain items once, such as the feed link and Google secret.
 
@@ -346,10 +348,10 @@ The two parts share data through an App Group named `<your team ID>.animodeadlin
 
 Say or type these to Siri, or find them in the Shortcuts app and Spotlight:
 
-- **"Add a task in Animo Deadlines"**: Siri asks what you need to do, and you answer the Quick add way ("FDNACCT quiz Friday 3pm").
-- **"What's next in Animo Deadlines"**: the next ticket due, and how many are on the rail and missed.
-- **"Serve my next ticket in Animo Deadlines"**: serves the ticket on the fire, or the next one due.
-- **"Get cooking in Animo Deadlines"**: starts the focus timer for the ticket on the fire.
+- **"Add a task in Listy"**: Siri asks what you need to do, and you answer the Quick add way ("FDNACCT quiz Friday 3pm").
+- **"What's next in Listy"**: the next ticket due, and how many are on the rail and missed.
+- **"Serve my next ticket in Listy"**: serves the ticket on the fire, or the next one due.
+- **"Get cooking in Listy"**: starts the focus timer for the ticket on the fire.
 
 Siri phrases and the widget's serve buttons need the **Xcode build** (see above). Xcode processes the App Intents that make them work; the script build leaves them out.
 
@@ -357,8 +359,8 @@ Siri phrases and the widget's serve buttons need the **Xcode build** (see above)
 
 **Where your data is kept** (Settings → Privacy):
 - **This Mac only** (the default): `~/Library/Application Support/AnimoDeadlines`, in a folder only your user can open.
-- **iCloud Drive**: `iCloud Drive/Animo Deadlines`, synced through your own Apple account, like any file in iCloud Drive. Switching moves your files for you.
-- **Exam Prep downloads** go to `Documents/Animo Deadlines Prep` (or `iCloud Drive/Animo Deadlines/Prep packs`).
+- **iCloud Drive**: `iCloud Drive/Listy`, synced through your own Apple account, like any file in iCloud Drive. Switching moves your files for you.
+- **Exam Prep downloads** go to `Documents/Listy Prep` (or `iCloud Drive/Listy/Prep packs`).
 - AnimoSpace announcements and file lists are kept **in memory only**. Only the prep files you choose to download are saved.
 - Sign-ins, tokens, the client secret and feed links are stored in the **Keychain**.
 
@@ -386,13 +388,13 @@ Nothing is published until it passes on real Macs. Every change goes through the
    - installs, updates and removes it with the one-file installer, checking the Dock icon, Desktop shortcut and disk image;
 3. publishes the release only if every check passed on every Mac.
 
-You can run the self-test yourself: `"/Applications/Animo Deadlines.app/Contents/MacOS/AnimoDeadlines" --self-test`. It changes nothing on your Mac. To look around with sample data and no accounts: `open -n "/Applications/Animo Deadlines.app" --args --demo`.
+You can run the self-test yourself: `"/Applications/Listy.app/Contents/MacOS/AnimoDeadlines" --self-test`. It changes nothing on your Mac. To look around with sample data and no accounts: `open -n "/Applications/Listy.app" --args --demo`.
 
 ## Project layout
 
 ```
-Install Animo Deadlines.command    double-click to build and install
-Uninstall Animo Deadlines.command  double-click to remove the app and its data
+Install Listy.command    double-click to build and install
+Uninstall Listy.command  double-click to remove the app and its data
 .github/workflows/release.yml      builds and checks the .dmg on three Macs, then publishes it
 .github/workflows/ui-preview.yml   screenshots of every screen, for design review
 scripts/                           build-app, make-dmg, make-installer, verify-mac, screenshots

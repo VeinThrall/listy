@@ -1,7 +1,7 @@
 #!/bin/bash
 # Opens the app in demo mode (sample data, nothing of yours) on each page and takes a screenshot of the window.
 # Each picture is also printed into the log as a small JPEG in base64, between SCREENSHOT-BEGIN/END lines.
-#   ./scripts/screenshots.sh "build/Animo Deadlines.app" [out-folder]
+#   ./scripts/screenshots.sh "build/Listy.app" [out-folder]
 set -uo pipefail
 APP="${1:?app}"
 OUT="${2:-build/screens}"
@@ -16,7 +16,7 @@ let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopEleme
 var best = (id: 0, area: 0.0)
 for w in list {
     let owner = w[kCGWindowOwnerName as String] as? String ?? ""
-    guard owner == "Animo Deadlines" || owner == "AnimoDeadlines", (w[kCGWindowLayer as String] as? Int) == 0,
+    guard owner == "Listy" || owner == "AnimoDeadlines", (w[kCGWindowLayer as String] as? Int) == 0,
           let b = w[kCGWindowBounds as String] as? [String: Any],
           let width = b["Width"] as? Double, let height = b["Height"] as? Double else { continue }
     if width * height > best.area { best = (w[kCGWindowNumber as String] as? Int ?? 0, width * height) }
@@ -55,7 +55,7 @@ import Foundation
 let list = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] ?? []
 for w in list {
     let owner = w[kCGWindowOwnerName as String] as? String ?? ""
-    guard owner.contains("Animo") else { continue }
+    guard owner.contains("Listy") || owner.contains("Animo") else { continue }
     print("window", w[kCGWindowNumber as String] ?? "-", "layer", w[kCGWindowLayer as String] ?? "-",
           "onscreen", w[kCGWindowIsOnscreen as String] ?? "-", "bounds", w[kCGWindowBounds as String] ?? "-", "name", w[kCGWindowName as String] ?? "-")
 }

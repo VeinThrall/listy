@@ -16,7 +16,7 @@ private let red = wColor(0xB8291E)
 /// The ○ button on a widget row. Runs in the widget, without opening the app (macOS 14 interactive widgets).
 struct ServeTicketIntent: AppIntent {
     static let title: LocalizedStringResource = "Serve ticket"
-    static let description = IntentDescription("Marks a ticket as done in Animo Deadlines.")
+    static let description = IntentDescription("Marks a ticket as done in Listy.")
     static let isDiscoverable: Bool = false
 
     @Parameter(title: "Ticket")
@@ -76,7 +76,7 @@ struct AnimoDeadlinesWidget: Widget {
             AnimoWidgetView(entry: entry)
                 .widgetURL(URL(string: "animodeadlines://open"))
         }
-        .configurationDisplayName("Animo Deadlines")
+        .configurationDisplayName("Listy")
         .description("What's due next. Click ○ to serve a ticket without opening the app.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
@@ -91,7 +91,7 @@ struct AnimoWidgetView: View {
             if !entry.connected {
                 VStack(alignment: .leading, spacing: 6) {
                     Image(systemName: "graduationcap").font(.title2).foregroundStyle(green)
-                    Text("Open Animo Deadlines").font(.headline)
+                    Text("Open Listy").font(.headline)
                     Text("The widget fills in after the app's first sync.").font(.caption).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

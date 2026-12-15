@@ -13,9 +13,9 @@
     <key>CFBundleIdentifier</key>
     <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
     <key>CFBundleName</key>
-    <string>Animo Deadlines</string>
+    <string>Listy</string>
     <key>CFBundleDisplayName</key>
-    <string>Animo Deadlines</string>
+    <string>Listy</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -42,10 +42,10 @@
         </dict>
     </array>
     <key>NSCalendarsFullAccessUsageDescription</key>
-    <string>Animo Deadlines shows your Apple Calendar events next to your AnimoSpace deadlines. If you turn on two-way sync, it also saves the events you create or edit in the app.</string>
+    <string>Listy shows your Apple Calendar events next to your AnimoSpace deadlines. If you turn on two-way sync, it also saves the events you create or edit in the app.</string>
     <key>NSDocumentsFolderUsageDescription</key>
-    <string>Animo Deadlines saves the Exam Prep files and prep sheets you download into a folder in Documents.</string>
+    <string>Listy saves the Exam Prep files and prep sheets you download into a folder in Documents.</string>
     <key>NSCalendarsUsageDescription</key>
-    <string>Animo Deadlines shows your Apple Calendar events next to your AnimoSpace deadlines.</string>
+    <string>Listy shows your Apple Calendar events next to your AnimoSpace deadlines.</string>
 </dict>
 </plist>

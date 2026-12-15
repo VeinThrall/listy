@@ -255,7 +255,7 @@ final class LoopbackServer: @unchecked Sendable {
                 return
             }
             let ok = result["code"] != nil
-            let heading = ok ? "Animo Deadlines is connected" : "Sign-in was not completed"
+            let heading = ok ? "Listy is connected" : "Sign-in was not completed"
             let html = "<!doctype html><meta charset=utf-8><body style=\"font:16px -apple-system,sans-serif;padding:48px;color:#10231a\"><h2 style=\"color:#00703c\">\(heading)</h2><p>You can close this tab and go back to the app.</p></body>"
             let resp = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: \(html.utf8.count)\r\nConnection: close\r\n\r\n" + html
             conn.send(content: resp.data(using: .utf8), completion: .contentProcessed { _ in conn.cancel() })

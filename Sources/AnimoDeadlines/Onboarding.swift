@@ -79,7 +79,7 @@ struct OnboardingView: View {
         case .welcome: return "Let's go"
         case .connect: return "Continue"
         case .reports: return "Save"
-        case .done: return "Start using Animo Deadlines"
+        case .done: return "Start using Listy"
         default: return "Next"
         }
     }
@@ -133,7 +133,7 @@ struct OnboardingView: View {
 
     var welcomeStep: some View {
         VStack(alignment: .leading, spacing: Space.xl) {
-            Text("Hi! Let's set up Animo Deadlines").font(.system(size: 30, weight: .bold, design: .rounded))
+            Text("Hi! Let's set up Listy").font(.system(size: 30, weight: .bold, design: .rounded))
             Text("Three quick steps. Everything stays on this Mac, and you can change anything later.")
                 .font(.title3)
                 .foregroundStyle(.secondary)

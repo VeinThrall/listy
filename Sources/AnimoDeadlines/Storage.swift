@@ -50,7 +50,7 @@ enum Storage {
     static func folder(for location: DataLocation) -> URL {
         if let demoFolder { return demoFolder }
         if location == .iCloud, let drive = iCloudDrive {
-            return drive.appendingPathComponent("Animo Deadlines", isDirectory: true)
+            return drive.appendingPathComponent("Listy", isDirectory: true)
         }
         return applicationSupport
     }
@@ -62,11 +62,11 @@ enum Storage {
     static var prepFolder: URL {
         if let demoFolder { return demoFolder.appendingPathComponent("Prep packs", isDirectory: true) }
         if current == .iCloud, let drive = iCloudDrive {
-            return drive.appendingPathComponent("Animo Deadlines/Prep packs", isDirectory: true)
+            return drive.appendingPathComponent("Listy/Prep packs", isDirectory: true)
         }
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents")
-        return docs.appendingPathComponent("Animo Deadlines Prep", isDirectory: true)
+        return docs.appendingPathComponent("Listy Prep", isDirectory: true)
     }
 
     static func url(_ file: String) -> URL { folder.appendingPathComponent(file) }
