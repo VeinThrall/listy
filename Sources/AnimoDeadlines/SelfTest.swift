@@ -429,6 +429,11 @@ enum SelfTest {
         check("Prep sheet has the title, coverage, news, recordings and files",
               sheet.contains("# Quiz 4: Ratio Analysis") && sheet.contains("What's covered") && sheet.contains("## News")
               && sheet.contains("## Recordings") && sheet.contains("Quiz 4 Reviewer.pdf"))
+        let soon = DeadlineGroup(entries: [quiz])
+        let later = DeadlineGroup(entries: [SourceEntry(id: "l", source: .canvas, title: "Final Exam", start: now.addingTimeInterval(20 * 86_400))])
+        let past = DeadlineGroup(entries: [SourceEntry(id: "p", source: .canvas, title: "Quiz 3", start: now.addingTimeInterval(-86_400))])
+        same("Packs get ready on their own only inside the review window", AutoPrep.due([soon, later, past], headsUpDays: 3, cal: cal, now: now).map(\.id), ["q"])
+        check("New installs get packs ready on their own", Config().autoPrep)
         var other = quiz
         other = SourceEntry(id: "o", source: .canvas, title: "Midterm Exam", start: now.addingTimeInterval(6 * 86_400))
         other.course = "NSTP101"

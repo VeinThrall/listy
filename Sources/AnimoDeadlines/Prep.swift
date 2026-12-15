@@ -291,3 +291,35 @@ final class PrepDownloader: ObservableObject {
         return safe
     }
 }
+
+// MARK: - Getting packs ready on their own
+
+/// When a quiz or exam enters its review window, its prep pack (files plus Prep sheet.md) is downloaded once, so it's
+/// waiting in the Prep folder. Runs after each AnimoSpace read. Turn it off on the Exam Prep page.
+@MainActor
+enum AutoPrep {
+    /// The quizzes and exams whose packs should be ready by now: upcoming, and inside the review window
+    /// (the exam heads-up days, at least three).
+    static func due(_ exams: [DeadlineGroup], headsUpDays: Int, cal: Calendar, now: Date = Date()) -> [DeadlineGroup] {
+        let days = max(headsUpDays, 3)
+        return exams.filter { g in
+            guard !g.undated, g.start > now,
+                  let from = cal.date(byAdding: .day, value: -days, to: cal.startOfDay(for: g.start)) else { return false }
+            return now >= from
+        }
+    }
+
+    static func run(exams: [DeadlineGroup], library: LibraryStore, session: CanvasSession, downloader: PrepDownloader,
+                    store: ConfigStore, mail: [SourceEntry]) async {
+        guard store.config.autoPrep, session.isSignedIn, !session.demo else { return }
+        let fmt = Fmt(tz: store.timeZone)
+        for g in due(exams, headsUpDays: store.config.examHeadsUpDays, cal: store.calendar) {
+            let p = PrepBuilder.build(group: g, library: library.library(for: g.course), mail: mail,
+                                      headsUpDays: store.config.examHeadsUpDays, cal: store.calendar)
+            guard p.hasMaterials, downloader.jobs[p.id] == nil else { continue }
+            let sheet = downloader.folder(for: p, fmt: fmt).appendingPathComponent("Prep sheet.md")
+            if FileManager.default.fileExists(atPath: sheet.path) { continue }
+            await downloader.download(p, session: session, fmt: fmt)
+        }
+    }
+}

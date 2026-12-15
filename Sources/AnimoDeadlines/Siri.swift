@@ -1,4 +1,5 @@
 import AppIntents
+import Combine
 import SwiftUI
 
 // MARK: - Shared app state for Siri, Shortcuts and notification taps
@@ -14,6 +15,8 @@ final class AppModel {
     weak var notes: NotesStore?
     /// Opens (or brings back) the main window. Set by a view that can open windows.
     var openMain: (() -> Void)?
+    /// Keeps Exam Prep's automatic downloads listening for new AnimoSpace reads.
+    var autoPrepWatch: AnyCancellable?
 
     /// Shows a page in the main window, opening the window if it was closed.
     func show(_ page: Page) {

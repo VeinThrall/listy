@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import Combine
 
 @main
 struct AnimoDeadlinesApp: App {
@@ -92,6 +93,18 @@ struct AnimoDeadlinesApp: App {
         AppModel.shared.store = s
         AppModel.shared.cook = ck
         AppModel.shared.notes = n
+        // Exam Prep: after each AnimoSpace read, get the packs for quizzes and exams in their review window ready.
+        AppModel.shared.autoPrepWatch = lib.$updated
+            .dropFirst()
+            .compactMap { $0 }
+            .debounce(for: .seconds(2), scheduler: RunLoop.main)
+            .sink { _ in
+                Task { @MainActor [weak k, weak e] in
+                    guard let k, let e else { return }
+                    let mail = e.groups.flatMap { $0.entries }.filter { $0.source == .gmail }
+                    await AutoPrep.run(exams: k.exams, library: lib, session: cs, downloader: dl, store: s, mail: mail)
+                }
+            }
     }
 
     var body: some Scene {

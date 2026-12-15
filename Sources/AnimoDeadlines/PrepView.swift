@@ -61,6 +61,17 @@ struct PrepView: View {
                 .padding(.horizontal, Space.l)
                 .padding(.bottom, Space.l)
             }
+            Toggle(isOn: $store.config.autoPrep) {
+                VStack(alignment: .leading, spacing: Space.xxs) {
+                    Text("Get packs ready on their own").font(.rounded(13, .semibold))
+                    Text("Downloads each pack once its review days start.").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .toggleStyle(.switch)
+            .controlSize(.small)
+            .tint(Theme.green)
+            .padding(.horizontal, Space.xl)
+            .padding(.bottom, Space.m)
             ScrollView {
                 VStack(spacing: Space.xs) {
                     ForEach(kitchen.exams) { g in
@@ -176,6 +187,13 @@ struct PrepPackView: View {
 
     var job: PrepDownloader.Job? { downloader.jobs[pack.id] }
 
+    /// The pack's folder once it's been saved: in this session, or earlier (by you or automatically).
+    func savedFolder(_ fmt: Fmt) -> URL? {
+        if let folder = job?.folder, job?.finished == true { return folder }
+        let folder = downloader.folder(for: pack, fmt: fmt)
+        return FileManager.default.fileExists(atPath: folder.appendingPathComponent("Prep sheet.md").path) ? folder : nil
+    }
+
     func signIn() { session.showingSignIn = true }
 
     func whenLine(_ fmt: Fmt) -> String {
@@ -201,7 +219,7 @@ struct PrepPackView: View {
                 .buttonStyle(PillButtonStyle(prominent: true))
                 .help("Saves the files and a one-page prep sheet into a folder on this Mac")
             }
-            if let folder = job?.folder, job?.finished == true {
+            if let folder = savedFolder(fmt) {
                 Button { Storage.reveal(folder) } label: { Label("Show in Finder", systemImage: "folder") }
                     .buttonStyle(PillButtonStyle())
             }

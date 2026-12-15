@@ -152,6 +152,18 @@ final class FeatureTests: XCTestCase {
         XCTAssertTrue(sheet.hasPrefix("# Quiz 4: Ratio Analysis"))
     }
 
+    @MainActor
+    func testPacksGetReadyInsideTheReviewWindow() {
+        let now = at(2026, 12, 15, 9)
+        let soon = DeadlineGroup(entries: [SourceEntry(id: "s", source: .canvas, title: "Quiz 4", start: at(2026, 12, 17, 15))])
+        let later = DeadlineGroup(entries: [SourceEntry(id: "l", source: .canvas, title: "Final Exam", start: at(2027, 1, 4, 8))])
+        let past = DeadlineGroup(entries: [SourceEntry(id: "p", source: .canvas, title: "Quiz 3", start: at(2026, 12, 14, 8))])
+        XCTAssertEqual(AutoPrep.due([soon, later, past], headsUpDays: 3, cal: cal, now: now).map(\.id), ["s"])
+        XCTAssertEqual(AutoPrep.due([later], headsUpDays: 30, cal: cal, now: now).map(\.id), ["l"], "a longer heads-up starts sooner")
+        XCTAssertEqual(AutoPrep.due([soon], headsUpDays: 0, cal: cal, now: now).map(\.id), ["s"], "never less than three days")
+        XCTAssertTrue(Config().autoPrep)
+    }
+
     // MARK: Sticky notes
 
     func testOldNotesStillLoad() throws {
