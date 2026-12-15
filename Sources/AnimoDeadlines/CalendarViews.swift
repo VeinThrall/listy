@@ -16,29 +16,30 @@ struct CalendarPane: View {
     var body: some View {
         let cal = store.calendar
         let fmt = Fmt(tz: store.timeZone)
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 10) {
-                Text(title(cal: cal, fmt: fmt)).font(.title2.bold())
+        VStack(alignment: .leading, spacing: Space.l) {
+            HStack(alignment: .center, spacing: Space.m) {
+                VStack(alignment: .leading, spacing: Space.xxs) {
+                    Text(title(cal: cal, fmt: fmt)).font(.pageTitle)
+                    Text("Times in \(store.timeZone.identifier)").font(.caption).foregroundStyle(.secondary)
+                }
                 Spacer()
                 Picker("View", selection: $mode) {
                     ForEach(CalMode.allCases) { m in Text(m.rawValue).tag(m) }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(width: 170)
-                Button { step(-1) } label: { Image(systemName: "chevron.left") }
-                    .keyboardShortcut(.leftArrow, modifiers: [.command])
-                Button("Today") { anchor = Date() }
-                Button { step(1) } label: { Image(systemName: "chevron.right") }
-                    .keyboardShortcut(.rightArrow, modifiers: [.command])
+                .frame(width: 160)
+                HStack(spacing: Space.xs) {
+                    Button { step(-1) } label: { Image(systemName: "chevron.left").frame(width: 22, height: 22) }
+                        .keyboardShortcut(.leftArrow, modifiers: [.command])
+                        .help("Back")
+                    Button("Today") { anchor = Date() }
+                    Button { step(1) } label: { Image(systemName: "chevron.right").frame(width: 22, height: 22) }
+                        .keyboardShortcut(.rightArrow, modifiers: [.command])
+                        .help("Forward")
+                }
+                .buttonStyle(.bordered)
             }
-            Text("Times shown in \(store.timeZone.identifier)").font(.caption).foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .surface()
-            .clipShape(RoundedRectangle(cornerRadius: 8))
             if mode == .week {
                 WeekGrid(days: weekDays(cal), groups: groups, cal: cal, fmt: fmt, selection: $selection)
             } else {
@@ -46,7 +47,7 @@ struct CalendarPane: View {
                 MonthGrid(month: m.month, days: m.days, groups: groups, cal: cal, fmt: fmt, selection: $selection)
             }
         }
-        .padding(20)
+        .padding(Space.page)
     }
 
     func title(cal: Calendar, fmt: Fmt) -> String {
@@ -82,19 +83,22 @@ struct WeekGrid: View {
     @Binding var selection: DeadlineGroup?
 
     var body: some View {
-        HStack(alignment: .top, spacing: 1) {
+        HStack(alignment: .top, spacing: Space.s) {
             ForEach(days, id: \.self) { day in
                 let isToday = cal.isDateInToday(day)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(fmt.string(day, "EEE d"))
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(isToday ? Theme.green : Color.clear)
-                        .foregroundStyle(isToday ? Color.white : Color.primary)
-                        .clipShape(RoundedRectangle(cornerRadius: 4))
+                VStack(alignment: .leading, spacing: Space.s) {
+                    HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
+                        Text(fmt.string(day, "EEE").uppercased())
+                            .font(.system(size: 11, weight: .bold, design: .rounded))
+                            .foregroundStyle(isToday ? Theme.green : Color.secondary)
+                        Text(fmt.string(day, "d"))
+                            .font(.rounded(15, .bold))
+                            .foregroundStyle(isToday ? Color.white : Color.primary)
+                            .frame(minWidth: 26, minHeight: 26)
+                            .background(isToday ? Theme.green : Color.clear, in: Circle())
+                    }
                     ScrollView {
-                        VStack(alignment: .leading, spacing: 4) {
+                        VStack(alignment: .leading, spacing: Space.xs) {
                             ForEach(groups.filter { $0.occurs(on: day, cal: cal) }) { g in
                                 EventChip(group: g, fmt: fmt, wrap: true)
                                     .onTapGesture { selection = g }
@@ -102,13 +106,12 @@ struct WeekGrid: View {
                         }
                     }
                 }
-                .padding(6)
+                .padding(Space.s)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .surface()
+                .background(isToday ? Theme.mint : Color.clear, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
+                .card(padding: Space.xs)
             }
         }
-        .background(store.config.backgroundID == "none" ? Color(nsColor: .separatorColor) : Color.clear)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 }
 
@@ -121,32 +124,30 @@ struct MonthGrid: View {
     let fmt: Fmt
     @Binding var selection: DeadlineGroup?
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 1), count: 7)
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: Space.xs), count: 7)
 
     var body: some View {
-        VStack(spacing: 1) {
-            LazyVGrid(columns: columns, spacing: 1) {
+        VStack(spacing: Space.xs) {
+            LazyVGrid(columns: columns, spacing: Space.xs) {
                 ForEach(Array(days.prefix(7)), id: \.self) { d in
-                    Text(fmt.string(d, "EEE"))
-                        .font(.caption.weight(.semibold))
+                    Text(fmt.string(d, "EEE").uppercased())
+                        .font(.system(size: 11, weight: .bold, design: .rounded))
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(4)
-                        .surface()
+                        .padding(.horizontal, Space.s)
                 }
             }
-            LazyVGrid(columns: columns, spacing: 1) {
+            LazyVGrid(columns: columns, spacing: Space.xs) {
                 ForEach(days, id: \.self) { day in
                     let inMonth = cal.component(.month, from: day) == month
                     let isToday = cal.isDateInToday(day)
                     let items = groups.filter { $0.occurs(on: day, cal: cal) }
-                    VStack(alignment: .leading, spacing: 3) {
+                    VStack(alignment: .leading, spacing: Space.xs) {
                         Text(fmt.string(day, "d"))
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 4)
-                            .background(isToday ? Theme.green : Color.clear)
+                            .font(.rounded(12, .bold))
+                            .frame(minWidth: 22, minHeight: 22)
+                            .background(isToday ? Theme.green : Color.clear, in: Circle())
                             .foregroundStyle(isToday ? Color.white : (inMonth ? Color.primary : Color.secondary))
-                            .clipShape(RoundedRectangle(cornerRadius: 3))
                         ForEach(items.prefix(3)) { g in
                             EventChip(group: g, fmt: fmt).onTapGesture { selection = g }
                         }
@@ -155,15 +156,12 @@ struct MonthGrid: View {
                         }
                         Spacer(minLength: 0)
                     }
-                    .padding(4)
                     .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
-                    .surface()
-                    .opacity(inMonth ? 1 : 0.65)
+                    .card(padding: Space.s)
+                    .opacity(inMonth ? 1 : 0.55)
                 }
             }
         }
-        .background(store.config.backgroundID == "none" ? Color(nsColor: .separatorColor) : Color.clear)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 }
 
@@ -173,8 +171,8 @@ struct EventChip: View {
     var wrap = false
 
     var body: some View {
-        HStack(alignment: .top, spacing: 4) {
-            RoundedRectangle(cornerRadius: 1)
+        HStack(alignment: .top, spacing: Space.xs) {
+            RoundedRectangle(cornerRadius: 1.5)
                 .fill(group.chipColor)
                 .frame(width: 3)
             Text(label)
@@ -184,10 +182,10 @@ struct EventChip: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .fixedSize(horizontal: false, vertical: true)
-        .padding(.vertical, 2)
-        .padding(.trailing, 4)
+        .padding(.vertical, 3)
+        .padding(.horizontal, Space.xs)
         .background(group.chipColor.opacity(0.12))
-        .clipShape(RoundedRectangle(cornerRadius: 3))
+        .clipShape(RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
         .contentShape(Rectangle())
         .help(helpText)
     }

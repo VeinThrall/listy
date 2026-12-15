@@ -48,6 +48,31 @@ shot() { # shot NAME [window|screen] args…
     echo "shot $name (window $id)"
 }
 
+# Diagnostics for the first launch: process state, every window it owns, and what the main thread is doing.
+cat > "$OUT/wins.swift" <<'SWIFT'
+import CoreGraphics
+import Foundation
+let list = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] ?? []
+for w in list {
+    let owner = w[kCGWindowOwnerName as String] as? String ?? ""
+    guard owner.contains("Animo") else { continue }
+    print("window", w[kCGWindowNumber as String] ?? "-", "layer", w[kCGWindowLayer as String] ?? "-",
+          "onscreen", w[kCGWindowIsOnscreen as String] ?? "-", "bounds", w[kCGWindowBounds as String] ?? "-", "name", w[kCGWindowName as String] ?? "-")
+}
+SWIFT
+swiftc -O "$OUT/wins.swift" -o "$OUT/wins" >/dev/null 2>&1
+diag() {
+    open -n "$APP" --args --demo --demo-page today
+    sleep 12
+    local pid; pid="$(pgrep -x AnimoDeadlines | head -1)"
+    echo "DIAG pid=$pid"; ps -o pid,%cpu,state,etime -p "$pid" 2>/dev/null | sed 's/^/DIAG /'
+    "$OUT/wins" | sed 's/^/DIAG /'
+    sample "$pid" 2 -mayDie 2>/dev/null | grep -A 45 "Thread_.*DispatchQueue_1\|com.apple.main-thread" | head -60 | sed 's/^/DIAG /'
+    log show --last 1m --predicate 'process == "AnimoDeadlines"' --style compact 2>/dev/null | tail -25 | sed 's/^/DIAG /'
+    pkill -x AnimoDeadlines; sleep 1
+}
+diag
+
 for page in today orders calendar prep notes report connections; do
     shot "$page" window --demo-page "$page"
 done
