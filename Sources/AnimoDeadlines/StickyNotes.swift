@@ -355,37 +355,51 @@ struct NotePaper: View {
     var body: some View {
         ZStack(alignment: .top) {
             Color(hex: style.paper).opacity(1 - style.seeThrough * 0.85)
-            if style.pattern != .plain {
-                Canvas { ctx, size in
-                    var path = Path()
-                    let step: CGFloat = 22
-                    switch style.pattern {
-                    case .lines:
-                        var y: CGFloat = 40
-                        while y < size.height { path.move(to: CGPoint(x: 12, y: y)); path.addLine(to: CGPoint(x: size.width - 12, y: y)); y += step }
-                        ctx.stroke(path, with: .color(style.ink.opacity(0.14)), lineWidth: 1)
-                    case .grid:
-                        var x: CGFloat = step / 2
-                        while x < size.width { path.move(to: CGPoint(x: x, y: 0)); path.addLine(to: CGPoint(x: x, y: size.height)); x += step }
-                        var y: CGFloat = step / 2
-                        while y < size.height { path.move(to: CGPoint(x: 0, y: y)); path.addLine(to: CGPoint(x: size.width, y: y)); y += step }
-                        ctx.stroke(path, with: .color(style.ink.opacity(0.09)), lineWidth: 1)
-                    case .dots:
-                        var y: CGFloat = step / 2
-                        while y < size.height {
-                            var x: CGFloat = step / 2
-                            while x < size.width {
-                                ctx.fill(Path(ellipseIn: CGRect(x: x - 1.2, y: y - 1.2, width: 2.4, height: 2.4)), with: .color(style.ink.opacity(0.18)))
-                                x += step
-                            }
-                            y += step
-                        }
-                    case .plain:
-                        break
-                    }
-                }
+            switch style.pattern {
+            case .plain:
+                EmptyView()
+            case .lines:
+                PaperPattern(pattern: .lines).stroke(style.ink.opacity(0.14), lineWidth: 1)
+            case .grid:
+                PaperPattern(pattern: .grid).stroke(style.ink.opacity(0.09), lineWidth: 1)
+            case .dots:
+                PaperPattern(pattern: .dots).fill(style.ink.opacity(0.18))
             }
         }
+    }
+}
+
+/// Ruled lines, a grid or dots, drawn as a plain shape (no Canvas), so it renders the same on every Mac,
+/// including Intel Macs and virtual machines without full graphics support.
+struct PaperPattern: Shape {
+    let pattern: NotePattern
+
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        let step: CGFloat = 22
+        // A note is never this big; the cap keeps a bad size from drawing forever.
+        let w = min(max(r.width, 0), 4000), h = min(max(r.height, 0), 4000)
+        guard w.isFinite, h.isFinite, w > 0, h > 0 else { return p }
+        switch pattern {
+        case .plain:
+            break
+        case .lines:
+            var y: CGFloat = 40
+            while y < h { p.move(to: CGPoint(x: 12, y: y)); p.addLine(to: CGPoint(x: w - 12, y: y)); y += step }
+        case .grid:
+            var x: CGFloat = step / 2
+            while x < w { p.move(to: CGPoint(x: x, y: 0)); p.addLine(to: CGPoint(x: x, y: h)); x += step }
+            var y: CGFloat = step / 2
+            while y < h { p.move(to: CGPoint(x: 0, y: y)); p.addLine(to: CGPoint(x: w, y: y)); y += step }
+        case .dots:
+            var y: CGFloat = step / 2
+            while y < h {
+                var x: CGFloat = step / 2
+                while x < w { p.addEllipse(in: CGRect(x: x - 1.2, y: y - 1.2, width: 2.4, height: 2.4)); x += step }
+                y += step
+            }
+        }
+        return p
     }
 }
 
