@@ -100,33 +100,40 @@ def when(t):
 
 def others():
     """Are other public projects getting GitHub's Macs right now? Tells a GitHub-wide shortage
-    apart from something about this account."""
-    since = (datetime.datetime.utcnow() - datetime.timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    for repo in ("nodejs/node", "python/cpython", "neovim/neovim", "Homebrew/brew"):
-        code, d = call("GET", f"/repos/{repo}/actions/runs?per_page=30&created=>{since}")
+    apart from something about this account. Looks at each project's Mac test workflow."""
+    now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+    since = (now - datetime.timedelta(hours=4)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    places = [("nodejs/node", "test-macos.yml"), ("python/cpython", "build.yml"), ("neovim/neovim", "test.yml"),
+              ("Homebrew/brew", "tests.yml"), ("pointfreeco/swift-composable-architecture", "ci.yml"),
+              ("Alamofire/Alamofire", "ci.yml")]
+    started = waiting = never = 0
+    for repo, wf in places:
+        code, d = call("GET", f"/repos/{repo}/actions/workflows/{wf}/runs?per_page=6&created=>{since}")
         if code != 200:
-            log(repo, "could not be read:", code)
+            log(f"  {repo} {wf}: could not be read ({code})")
             continue
-        done = [r for r in d.get("workflow_runs", []) if r.get("status") == "completed"][:8]
-        seen = 0
-        for r in done:
+        shown = 0
+        for r in d.get("workflow_runs", [])[:6]:
             for j in jobs_of_repo(repo, r["id"]) or []:
                 labels = " ".join(j.get("labels") or [])
-                if "macos" not in labels.lower():
+                if "macos" not in labels.lower() or shown >= 4:
                     continue
-                seen += 1
+                shown += 1
                 c, st = when(j.get("created_at")), when(j.get("started_at"))
                 if j.get("runner_name"):
+                    started += 1
                     wait = int((st - c).total_seconds() // 60) if c and st else -1
-                    log(f"  {repo}: {labels} started after {wait} min on {j['runner_name']} ({j.get('conclusion')})")
-                else:
-                    log(f"  {repo}: {labels} never got a runner ({j.get('conclusion')})")
-                if seen >= 6:
-                    break
-            if seen >= 6:
-                break
-        if not seen:
-            log(f"  {repo}: no Mac jobs in its last {len(done)} finished runs")
+                    log(f"  {repo}: {labels} got a Mac after {wait} min, at {j.get('started_at')} ({j.get('conclusion') or j.get('status')})")
+                elif j.get("status") in ("queued", "waiting", "pending"):
+                    waiting += 1
+                    log(f"  {repo}: {labels} still waiting since {j.get('created_at')}")
+                elif j.get("conclusion") != "skipped":
+                    never += 1
+                    log(f"  {repo}: {labels} never got a Mac ({j.get('conclusion')}, created {j.get('created_at')})")
+        if not shown:
+            log(f"  {repo} {wf}: no Mac jobs in the last 4 hours")
+    log(f"Other projects in the last 4 hours: {started} Mac jobs started, {waiting} waiting, {never} never got one")
+    summary(f"Other projects' Mac jobs in the last 4 hours: {started} started, {waiting} waiting, {never} never got a Mac")
 
 
 def jobs_of_repo(repo, run_id):

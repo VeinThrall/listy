@@ -22,18 +22,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  diag:
+    name: Is GitHub short of Macs?
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: GitHub status and other projects' Mac jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/mac-retry.py diag
+
   retry:
+    name: Keep trying until the Mac jobs get a Mac
     runs-on: ubuntu-latest
     timeout-minutes: 345
     steps:
       - uses: actions/checkout@v4
-      - name: Is GitHub short of Macs right now?
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/mac-retry.py diag
-      - name: Keep trying until the Mac jobs get a Mac
+      - name: Watch and re-run
         env:
           GH_TOKEN: ${{ github.token }}
           WORKFLOW: ${{ inputs.workflow }}
           HOURS: ${{ inputs.hours }}
-        run: python3 scripts/mac-retry.py watch "$WORKFLOW" "$GITHUB_REF_NAME" "$(python3 -c 'import sys; print(min(5.5, max(0.1, float(sys.argv[1]))))' "$HOURS")"
+        run: python3 scripts/mac-retry.py watch "$WORKFLOW" "$GITHUB_REF_NAME" "$(python3 -c 'import sys; print(min(5.5, max(0.1, float(sys.argv[1] or 5.5))))' "${HOURS:-5.5}")"
