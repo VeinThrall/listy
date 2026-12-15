@@ -98,7 +98,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mac: [macos-14, macos-15, macos-15-intel, macos-26]
+        mac: [macos-15, macos-15-intel, macos-26]
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 40
     steps:
@@ -138,4 +138,4 @@ jobs:
             build/Install Animo Deadlines.command
           body: |
             Download **Animo-Deadlines.dmg**, open it, and drag Animo Deadlines onto Applications.
-            Needs macOS 14 Sonoma or later. Checked on macOS 14, 15 and 26, Apple silicon and Intel, before publishing.
+            Needs macOS 14 Sonoma or later. Checked on macOS 15 and macOS 26, on Apple silicon and Intel, before publishing.

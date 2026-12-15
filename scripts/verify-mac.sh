@@ -30,6 +30,14 @@ t() {
 eq() {
     if [ "$2" = "$3" ]; then PASS=$((PASS + 1)); log "PASS $1"; else FAIL=$((FAIL + 1)); log "FAIL $1  (got '$2', want '$3')"; fi
 }
+# show FILE — copies a step's own output into the log, without colour codes, so it can be read from the run page.
+show() { log "---- $(basename "$1") (last 40 lines)"; sed -E 's/\x1b\[[0-9;]*m//g' "$1" | grep -v '^Compiling\|^\[[0-9]*/[0-9]*\]' | tail -40 | sed 's/^/    | /' | tee -a "$REPORT"; }
+# snap NAME — screenshot, also printed into the log as a small JPEG in base64 so it can be viewed from the log alone.
+snap() {
+    screencapture -x "$OUT/screens/$1.png" >/dev/null 2>&1 || return 0
+    sips -Z 1000 -s format jpeg -s formatOptions 55 "$OUT/screens/$1.png" --out "$OUT/screens/$1.jpg" >/dev/null 2>&1 || return 0
+    echo "SCREENSHOT-BEGIN $1"; base64 -b 120 -i "$OUT/screens/$1.jpg"; echo "SCREENSHOT-END $1"
+}
 plist() { /usr/libexec/PlistBuddy -c "Print :$2" "$1" 2>/dev/null; }
 app_running() { pgrep -x AnimoDeadlines >/dev/null 2>&1; }
 stop_app() {
@@ -161,7 +169,7 @@ for round in 1 2 3; do
     t "Round $round: its window appears" wait_for 30 window_shown
     sleep 10
     t "Round $round: still running 10 seconds later" app_running
-    screencapture -x "$OUT/screens/round-$round.png" >/dev/null 2>&1 || true
+    snap "round-$round"
     t "Round $round: quits cleanly" stop_app
 done
 open "animodeadlines://open"
@@ -176,7 +184,9 @@ section "6. The one-file installer: install, update, remove"
 export ANIMO_QUIET=1 ANIMO_ANSWER_SHORTCUTS="Dock and Desktop"
 dock_tiles() { defaults read com.apple.dock persistent-apps 2>/dev/null | grep -c "Animo%20Deadlines.app" || true; }
 bash "$INSTALLER" > "$OUT/installer-1.txt" 2>&1
-eq "Installer finishes" "$?" "0"
+code=$?
+show "$OUT/installer-1.txt"
+eq "Installer finishes" "$code" "0"
 t "Installer put the app in Applications" test -d "$DEST"
 eq "Installed version" "$(plist "$DEST/Contents/Info.plist" CFBundleShortVersionString)" "$VERSION"
 t "Installed app's signature is valid" codesign --verify --strict "$DEST"
@@ -187,17 +197,21 @@ t "That disk image verifies" hdiutil verify "$HOME/Desktop/$APP_NAME.dmg"
 t "Build log has no errors" sh -c "! grep -q 'error:' '$HOME/Library/Application Support/AnimoDeadlines/Installer/source/build-log.txt'"
 t "Installer opened the app" wait_for 30 app_running
 t "Installed app's window appears" wait_for 30 window_shown
-screencapture -x "$OUT/screens/after-installer.png" >/dev/null 2>&1 || true
+snap "after-installer"
 "$DEST/Contents/MacOS/AnimoDeadlines" --self-test > "$OUT/selftest-installed.txt" 2>&1
 eq "Installed app passes its self-test" "$?" "0"
 stop_app
 ANIMO_ANSWER_EXISTING=Update bash "$INSTALLER" > "$OUT/installer-2.txt" 2>&1
-eq "Running the installer again updates the app" "$?" "0"
+code=$?
+show "$OUT/installer-2.txt"
+eq "Running the installer again updates the app" "$code" "0"
 eq "Update keeps one Dock icon" "$(dock_tiles)" "1"
 t "App still in Applications after the update" test -d "$DEST"
 stop_app
 ANIMO_ANSWER_REMOVE=Remove bash "Uninstall Animo Deadlines.command" > "$OUT/uninstall.txt" 2>&1
-eq "Uninstaller finishes" "$?" "0"
+code=$?
+show "$OUT/uninstall.txt"
+eq "Uninstaller finishes" "$code" "0"
 t "Uninstaller removed the app" test ! -e "$DEST"
 t "Uninstaller removed saved data" test ! -e "$HOME/Library/Application Support/AnimoDeadlines"
 t "Uninstaller removed the Desktop shortcut" test ! -L "$HOME/Desktop/$APP_NAME"
