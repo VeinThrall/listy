@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 /// A self-check built into the app: `"Listy.app/Contents/MacOS/Listy" --self-test`.
 /// It runs the app's own parsing, grouping, date and color logic inside the shipped program and prints one line
