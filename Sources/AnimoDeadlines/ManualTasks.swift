@@ -114,7 +114,7 @@ struct NewTaskSheet: View {
 
             if isNew {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Quick add · type it the way you'd say it").font(.caption.weight(.semibold)).foregroundStyle(Theme.green)
+                    Text("Quick add · type it the way you'd say it").font(.caption.weight(.semibold)).foregroundStyle(Theme.ink)
                     TextField("FDNACCT quiz fri 3pm", text: $quick)
                         .textFieldStyle(.roundedBorder)
                         .font(.title3)

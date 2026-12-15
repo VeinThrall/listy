@@ -60,7 +60,7 @@ struct RootView: View {
 
     var onboardingBinding: Binding<Bool> {
         Binding(
-            get: { !store.config.onboardingDone && !engine.demo },
+            get: { !store.config.onboardingDone },
             set: { showing in if !showing { store.config.onboardingDone = true } }
         )
     }
@@ -249,7 +249,7 @@ struct ConnectionsMini: View {
             HStack(spacing: Space.s) {
                 Image(systemName: "link")
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.green)
+                    .foregroundStyle(Theme.ink)
                     .frame(width: 26, height: 26)
                     .background(Theme.mint, in: Circle())
                 VStack(alignment: .leading, spacing: 1) {

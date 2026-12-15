@@ -401,7 +401,7 @@ struct TaskListSheet: View {
                     }
                     ForEach(completions.history) { t in
                         HStack(alignment: .firstTextBaseline) {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.green)
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.ink)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(t.title).strikethrough()
                                 Text(metaLine(t.course, "Due " + fmt.string(t.due, "MMM d"), "Done " + fmt.string(t.completedAt, "MMM d, h:mm a")))
@@ -413,7 +413,7 @@ struct TaskListSheet: View {
                     }
                     ForEach(auto) { g in
                         HStack(alignment: .firstTextBaseline) {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.green)
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.ink)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(g.title).strikethrough()
                                 Text(metaLine(g.course, "Due " + fmt.string(g.start, "MMM d"), "Turned in on " + g.lead.source.shortLabel))

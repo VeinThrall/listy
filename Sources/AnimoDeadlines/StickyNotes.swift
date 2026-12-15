@@ -444,7 +444,7 @@ struct NoteCard: View {
         .padding(.horizontal, size)
         .padding(.top, s.tape ? size * 1.4 : size)
         .padding(.bottom, size)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
         .background(NotePaper(style: s))
         .clipShape(RoundedRectangle(cornerRadius: s.corner, style: .continuous))
         .overlay(alignment: .top) {

@@ -13,6 +13,26 @@ enum Theme {
     static let purple = Color(hex: 0x7A5AF8)
     /// Soft tint behind green accents.
     static let mint = Color(hex: 0x00703C).opacity(0.10)
+    /// Green for text and icons: La Salle green in light mode, a brighter green in dark mode so it stays readable.
+    static let ink = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .vibrantDark, .accessibilityHighContrastDarkAqua]) != nil
+            ? NSColor(srgbRed: 0.36, green: 0.80, blue: 0.55, alpha: 1)
+            : NSColor(srgbRed: 0.0, green: 0.44, blue: 0.235, alpha: 1)
+    })
+}
+
+/// Lifts tinted text a little in dark mode, so green, blue or red on a dark card stays readable.
+struct DarkLift: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    var amount: Double = 0.28
+
+    func body(content: Content) -> some View {
+        content.brightness(scheme == .dark ? amount : 0)
+    }
+}
+
+extension View {
+    func liftInDark(_ amount: Double = 0.28) -> some View { modifier(DarkLift(amount: amount)) }
 }
 
 // MARK: - Spacing, corners and type
@@ -86,7 +106,7 @@ struct SectionHeading<Trailing: View>: View {
     var body: some View {
         HStack(spacing: Space.s) {
             if let symbol {
-                Image(systemName: symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.green)
+                Image(systemName: symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.ink)
             }
             Text(title).font(.cardTitle)
             Spacer(minLength: Space.s)
@@ -143,7 +163,7 @@ struct EmptyState: View {
         VStack(spacing: Space.s) {
             Image(systemName: symbol)
                 .font(.system(size: 26, weight: .medium))
-                .foregroundStyle(Theme.green.opacity(0.8))
+                .foregroundStyle(Theme.ink.opacity(0.85))
                 .frame(width: 52, height: 52)
                 .background(Theme.mint, in: Circle())
             Text(title).font(.cardTitle)
@@ -177,6 +197,7 @@ struct Chip: View {
         }
         .font(.rounded(11, .semibold))
         .foregroundStyle(color)
+        .liftInDark(0.22)
         .padding(.horizontal, Space.s)
         .frame(height: 20)
         .background(color.opacity(0.12), in: Capsule())
@@ -191,9 +212,10 @@ struct PillButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.rounded(13, .semibold))
+            .foregroundStyle(prominent ? Color.white : tint)
+            .liftInDark(prominent ? 0 : 0.3)
             .padding(.horizontal, Space.m + 2)
             .frame(minHeight: 30)
-            .foregroundStyle(prominent ? Color.white : tint)
             .background(prominent ? tint : tint.opacity(0.12), in: Capsule())
             .opacity(configuration.isPressed ? 0.75 : 1)
             .contentShape(Capsule())

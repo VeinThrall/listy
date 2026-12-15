@@ -530,9 +530,10 @@ struct TicketView: View {
                                 Button(o.label + " (" + fmt.string(o.date, "EEE MMM d") + ")") { onHold(o.date) }
                             }
                         } label: {
-                            Text("Hold")
+                            Text("Hold").font(.caption.weight(.semibold))
                         }
-                        .menuStyle(.borderlessButton)
+                        .menuStyle(.button)
+                        .buttonStyle(.plain)
                         .menuIndicator(.hidden)
                         .fixedSize()
                         .help("Take it off the rail until a later date")

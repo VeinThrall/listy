@@ -188,6 +188,17 @@ enum QuickAdd {
         return QuickParse(title: title, course: course, stationID: station?.id, stationName: station?.name, due: due, repeatRule: rule)
     }
 
+    /// "Read chapter 4, no due date" → ("Read chapter 4", true). Also understands "no deadline" and "anytime".
+    static func splitUndated(_ text: String) -> (text: String, undated: Bool) {
+        let lower = text.lowercased()
+        let phrases = ["no due date", "no deadline", "anytime"]
+        guard phrases.contains(where: { lower.contains($0) }) else { return (text, false) }
+        var t = text
+        for p in phrases { t = t.replacingOccurrences(of: p, with: "", options: .caseInsensitive) }
+        t = t.replacingOccurrences(of: "  ", with: " ").trimmingCharacters(in: CharacterSet(charactersIn: " ,-–"))
+        return (t, true)
+    }
+
     static func clean(_ s: String) -> String {
         s.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "@,.;!?()"))
     }

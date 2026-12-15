@@ -87,7 +87,7 @@ struct NewNoteTile: View {
                 Image(systemName: "plus").font(.system(size: 24, weight: .semibold))
                 Text("New note").font(.rounded(14, .semibold))
             }
-            .foregroundStyle(Theme.green)
+            .foregroundStyle(Theme.ink)
             .frame(maxWidth: .infinity)
             .frame(height: 192)
             .background(RoundedRectangle(cornerRadius: Radius.l, style: .continuous)
@@ -95,9 +95,9 @@ struct NewNoteTile: View {
             .padding(14)
             .contentShape(Rectangle())
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
+        .menuStyle(.button)
         .buttonStyle(.plain)
+        .menuIndicator(.hidden)
     }
 }
 

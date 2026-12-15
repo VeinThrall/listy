@@ -215,7 +215,7 @@ struct PrivacySettings: View {
 
     func bullet(_ s: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-            Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.green)
+            Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.ink)
             Text(s).font(.callout).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -346,7 +346,7 @@ struct GoogleSettings: View {
             Section("Account") {
                 HStack {
                     if google.isConnected {
-                        Label(google.email ?? "Connected", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.green)
+                        Label(google.email ?? "Connected", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.ink)
                     } else {
                         Text("Not connected").foregroundStyle(.secondary)
                     }

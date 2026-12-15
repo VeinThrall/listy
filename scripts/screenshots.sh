@@ -71,12 +71,17 @@ diag() {
     log show --last 1m --predicate 'process == "AnimoDeadlines"' --style compact 2>/dev/null | tail -25 | sed 's/^/DIAG /'
     pkill -x AnimoDeadlines; sleep 1
 }
-diag
+[ -n "${ANIMO_DIAG:-}" ] && diag
 
 for page in today orders calendar prep notes report connections; do
     shot "$page" window --demo-page "$page"
 done
 shot "today-dark" window --demo-page today --demo-appearance dark
 shot "desktop-notes" screen --demo-page notes --demo-notes
-shot "onboarding" window --demo-page today --demo-onboarding
+shot "onboarding" screen --demo-page today --demo-onboarding
+shot "notes-exams" window --demo-page notes --demo-note 1
+shot "new-task" screen --demo-page orders --demo-newtask
+shot "cook" window --demo-page today --demo-cook
+shot "settings-general" screen --demo-page today --demo-settings general
+shot "settings-privacy" screen --demo-page today --demo-settings privacy
 exit 0

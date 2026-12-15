@@ -43,7 +43,7 @@ struct DetailSheet: View {
             HStack {
                 if group.isTask {
                     if group.done {
-                        Label("Turned in on " + group.lead.source.shortLabel, systemImage: "checkmark.circle.fill").foregroundStyle(Theme.green)
+                        Label("Turned in on " + group.lead.source.shortLabel, systemImage: "checkmark.circle.fill").foregroundStyle(Theme.ink)
                     } else {
                         let isDone = completions.isDone(group)
                         Button {

@@ -15,6 +15,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // The main window should be there when the app opens. If macOS didn't open it (for example after the
         // window was closed when the app last quit), open it, unless you chose menu-bar-only.
         guard !menuBarOnly else { return }
+        if Demo.isOn && CommandLine.arguments.contains("--demo-notes") {
+            // Screenshot of the desktop: tuck the main window away so the notes behind it show.
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                for w in NSApp.windows where w.styleMask.contains(.titled) && !(w is NSPanel) { w.orderOut(nil) }
+            }
+            return
+        }
+        if Demo.isOn { Demo.afterLaunch() }
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 800_000_000)
             let shown = NSApp.windows.contains { $0.isVisible && $0.styleMask.contains(.titled) && !($0 is NSPanel) }

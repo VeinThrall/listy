@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 /// `--demo`: the app with sample classes and tasks, for previews and the release checks.
@@ -13,6 +14,20 @@ enum Demo {
     }
 
     static let defaults: UserDefaults = UserDefaults(suiteName: "local.animodeadlines.demo") ?? .standard
+
+    /// Screenshot helpers: open the New Task sheet or Settings a moment after the window appears.
+    @MainActor static func afterLaunch() {
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            if CommandLine.arguments.contains("--demo-newtask") {
+                NotificationCenter.default.post(name: .animoNewTask, object: nil)
+            }
+            if argument("--demo-settings") != nil, let appMenu = NSApp.mainMenu?.items.first?.submenu,
+               let i = appMenu.items.firstIndex(where: { $0.title.hasPrefix("Settings") || $0.title.hasPrefix("Preferences") }) {
+                appMenu.performActionForItem(at: i)
+            }
+        }
+    }
 
     static func prepareFolder() -> URL {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("AnimoDeadlinesDemo-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)

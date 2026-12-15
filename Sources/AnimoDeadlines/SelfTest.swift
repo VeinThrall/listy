@@ -69,6 +69,11 @@ enum SelfTest {
         reports()
         helpers()
         settings()
+        undatedWork()
+        animoSpaceReading()
+        examPrep()
+        stickyNotes()
+        storage()
         bundle()
         print("\(passed) passed, \(failed) failed")
         return failed == 0 ? 0 : 1
@@ -343,6 +348,124 @@ enum SelfTest {
         same("Widget data round trip", back?.upcoming.map(\.id) ?? [], s.upcoming.map(\.id))
     }
 
+    private static func undatedWork() {
+        var t = ManualTask(due: at(2026, 12, 18, 23, 59))
+        t.title = "Read chapter 4"
+        t.noDueDate = true
+        let e = t.entries(stations: StationDef.defaults, until: at(2027, 1, 31), cal: cal)
+        check("Your own task can have no due date", e.count == 1 && e[0].undated)
+        let split = QuickAdd.splitUndated("Read chapter 4, no due date")
+        check("Quick add understands \"no due date\"", split.undated && split.text == "Read chapter 4", "got \(split)")
+        check("Quick add leaves dated tasks alone", !QuickAdd.splitUndated("Essay fri 3pm").undated)
+        let a = CanvasReader.Assignment(id: try! JSONDecoder().decode(CanvasClient.FlexID.self, from: Data("12".utf8)), name: "Reading log",
+                                        due_at: nil, lock_at: nil, html_url: "https://dlsu.instructure.com/courses/1/assignments/12",
+                                        description: "<p>Read <b>chapter 7</b></p>", published: true, is_quiz_assignment: false,
+                                        submission_types: ["online_text_entry"], submission: nil)
+        let u = CanvasReader.undatedEntry(a, course: "FDNECON", courseName: "Economics", now: Date())
+        check("AnimoSpace work with no due date is kept", u?.undated == true && u?.course == "FDNECON")
+        same("Its description becomes plain text", u?.note, "Read chapter 7")
+        var turnedIn = a
+        turnedIn = CanvasReader.Assignment(id: a.id, name: a.name, due_at: nil, lock_at: nil, html_url: a.html_url, description: nil,
+                                           published: true, is_quiz_assignment: false, submission_types: ["online_upload"],
+                                           submission: CanvasReader.Submission(workflow_state: "submitted", submitted_at: "2026-12-01T00:00:00Z"))
+        check("Turned-in work isn't listed", CanvasReader.undatedEntry(turnedIn, course: "X", courseName: "X", now: Date()) == nil)
+        let ungraded = CanvasReader.Assignment(id: a.id, name: "Attendance", due_at: nil, lock_at: nil, html_url: nil, description: nil,
+                                               published: true, is_quiz_assignment: false, submission_types: ["not_graded"], submission: nil)
+        check("Ungraded items aren't listed", CanvasReader.undatedEntry(ungraded, course: "X", courseName: "X", now: Date()) == nil)
+        let closed = CanvasReader.Assignment(id: a.id, name: "Closed", due_at: nil, lock_at: "2020-01-01T00:00:00Z", html_url: nil, description: nil,
+                                             published: true, is_quiz_assignment: false, submission_types: ["online_upload"], submission: nil)
+        check("Closed items aren't listed", CanvasReader.undatedEntry(closed, course: "X", courseName: "X", now: Date()) == nil)
+        var dup1 = SourceEntry(id: "a", source: .canvas, title: "Same", start: Date()); dup1.undated = true
+        dup1.canvasURL = URL(string: "https://dlsu.instructure.com/courses/1/assignments/9")
+        var dup2 = dup1; dup2 = SourceEntry(id: "b", source: .gmail, title: "Same", start: Date()); dup2.undated = true
+        dup2.canvasURL = dup1.canvasURL
+        same("The same undated item from two places is listed once", SyncEngine.anytimeGroups([dup1, dup2]).count, 1)
+    }
+
+    private static func animoSpaceReading() {
+        same("Signed-in replies lose AnimoSpace's guard prefix", String(decoding: CanvasClient.unguard(Data("while(1);[1,2]".utf8)), as: UTF8.self), "[1,2]")
+        same("Normal replies are untouched", String(decoding: CanvasClient.unguard(Data("[1,2]".utf8)), as: UTF8.self), "[1,2]")
+        let html = "<p>Quiz 4 covers <b>Chapters 5&nbsp;&amp;&nbsp;6</b>.</p><ul><li>Ratios</li><li>Trends</li></ul><script>alert(1)</script>"
+        same("Announcements become plain text", HTMLText.plain(html), "Quiz 4 covers Chapters 5 & 6.\n• Ratios\n• Trends")
+        let links = HTMLText.links("<a href=\"https://dlsu.zoom.us/rec/share/abc\">Week 9 recording</a> and <a href='https://x.org/a?b=1&amp;c=2'>x</a>")
+        same("Links are found", links.map(\.url), ["https://dlsu.zoom.us/rec/share/abc", "https://x.org/a?b=1&c=2"])
+        same("Link text is kept", links.first?.text, "Week 9 recording")
+        same("Zoom recordings recognised", Recordings.kind(of: URL(string: "https://dlsu.zoom.us/rec/share/abc")!), "Zoom recording")
+        same("Microsoft Stream recordings recognised", Recordings.kind(of: URL(string: "https://dlsu-my.sharepoint.com/:v:/g/personal/x")!), "Microsoft Stream")
+        same("YouTube recognised", Recordings.kind(of: URL(string: "https://youtu.be/abc")!), "YouTube")
+        same("AnimoSpace media recognised", Recordings.kind(of: URL(string: "https://dlsu.instructure.com/media_objects/m-1")!), "AnimoSpace media")
+        check("Ordinary pages aren't recordings", Recordings.kind(of: URL(string: "https://dlsu.edu.ph/news")!) == nil)
+        let base = URL(string: "https://dlsu.instructure.com")!
+        same("Course file links lead to their file record", CanvasFiles.apiURL(for: URL(string: "https://dlsu.instructure.com/courses/12/files/345/download")!, base: base)?.absoluteString,
+             "https://dlsu.instructure.com/api/v1/courses/12/files/345")
+        check("Files on other sites are left alone", CanvasFiles.apiURL(for: URL(string: "https://evil.example/courses/12/files/345")!, base: base) == nil)
+    }
+
+    private static func examPrep() {
+        let now = Date()
+        same("Exam words: quiz number kept together", PrepBuilder.keywords("Quiz 4: Ratio Analysis"), ["quiz", "quiz 4", "ratio", "analysis"])
+        check("A coverage line is found", PrepBuilder.coverage(in: "Hello\nCoverage: Chapters 5 and 6\nBring a pen").first == "Coverage: Chapters 5 and 6")
+        same("Coverage is found inside a longer paragraph", PrepBuilder.coverage(in: "Quiz 4 opens Friday. It covers Chapters 5 and 6. Good luck!"),
+             ["It covers Chapters 5 and 6."])
+        check("Recording notices aren't coverage", PrepBuilder.coverage(in: "The recording of the Chapter 5 class is up.").isEmpty)
+        same("The same coverage twice is listed once", PrepBuilder.dedupe(["Coverage: Chapters 5 and 6.", "Coverage: Chapters 5 and 6, plus Week 9 exercises.", "Bring a calculator"]),
+             ["Coverage: Chapters 5 and 6, plus Week 9 exercises.", "Bring a calculator"])
+        same("Quiz facts read out", PrepBuilder.details(QuizInfo(id: "1", course: nil, title: "Q", due: nil, timeLimit: 45, questions: 30, attempts: 1, points: 20, details: "", url: nil)),
+             ["Time limit: 45 minutes", "30 questions", "1 attempt", "20 points"])
+        let libs = Demo.library(now: now)
+        var quiz = SourceEntry(id: "q", source: .canvas, title: "Quiz 4: Ratio Analysis", start: now.addingTimeInterval(2 * 86_400))
+        quiz.course = "FDNACCT"
+        quiz.kind = "Quiz"
+        quiz.canvasURL = URL(string: "https://dlsu.instructure.com/courses/1/quizzes/44")
+        let p = PrepBuilder.build(group: DeadlineGroup(entries: [quiz]), library: libs.first, mail: [], headsUpDays: 3, cal: cal, now: now)
+        check("Prep pack finds the matching AnimoSpace quiz", p.quiz?.id == "44")
+        check("Prep pack finds the announcement about it", p.news.first?.title == "Quiz 4 reminders")
+        check("Prep pack lists the reviewer first", p.files.first?.name == "Quiz 4 Reviewer.pdf", "got \(p.files.map(\.name))")
+        check("Prep pack finds what's covered", p.coverage.contains { $0.contains("Chapters 5 and 6") })
+        check("Prep pack gathers recordings", p.recordings.count == 2)
+        check("Prep pack says when to start reviewing", p.reviewFrom != nil)
+        let sheet = PrepBuilder.sheet(p, fmt: Fmt(tz: tz), savedFiles: ["Quiz 4 Reviewer.pdf"])
+        check("Prep sheet has the title, coverage, news, recordings and files",
+              sheet.contains("# Quiz 4: Ratio Analysis") && sheet.contains("What's covered") && sheet.contains("## News")
+              && sheet.contains("## Recordings") && sheet.contains("Quiz 4 Reviewer.pdf"))
+        var other = quiz
+        other = SourceEntry(id: "o", source: .canvas, title: "Midterm Exam", start: now.addingTimeInterval(6 * 86_400))
+        other.course = "NSTP101"
+        let empty = PrepBuilder.build(group: DeadlineGroup(entries: [other]), library: nil, mail: [], headsUpDays: 3, cal: cal, now: now)
+        check("A course with nothing gathered gives an empty pack", !empty.hasMaterials)
+    }
+
+    private static func stickyNotes() {
+        let old = Data("{\"id\":\"n1\",\"content\":\"exams\",\"style\":{\"paper\":16777215}}".utf8)
+        let n = try? JSONDecoder().decode(StickyNote.self, from: old)
+        check("Notes saved by older versions still load", n?.content == .exams && n?.style.paper == 0xFFFFFF && n?.style.font == .rounded)
+        check("Notes you start with: one on the desktop", StickyNote.starters.filter(\.onDesktop).count == 1)
+        let starters = StickyNote.starters
+        if let data = try? JSONEncoder().encode(starters), let back = try? JSONDecoder().decode([StickyNote].self, from: data) {
+            check("Notes save and load unchanged", back == starters)
+        } else {
+            check("Notes save and load unchanged", false, "couldn't encode")
+        }
+        check("Dark paper gets light ink", NoteStyle(paper: 0x2B2D42).ink == .white)
+        let f = NoteFrame(NSRect(x: 10, y: 20, width: 250, height: 230))
+        check("A note remembers where it was", f.rect == NSRect(x: 10, y: 20, width: 250, height: 230))
+    }
+
+    private static func storage() {
+        same("File names lose slashes and colons", Storage.safeName("Quiz 4: Ratios/Trends"), "Quiz 4 Ratios Trends")
+        same("Hidden-file dots are removed", Storage.safeName("..secret"), "secret")
+        same("Empty names get a fallback", Storage.safeName("   ", fallback: "file"), "file")
+        check("This Mac keeps data in Application Support", Storage.folder(for: .thisMac).path.contains("Application Support/AnimoDeadlines"))
+        if let drive = Storage.iCloudDrive {
+            check("iCloud keeps data in iCloud Drive", Storage.folder(for: .iCloud).path.hasPrefix(drive.path))
+        } else {
+            check("Without iCloud Drive, data stays on this Mac", Storage.folder(for: .iCloud) == Storage.folder(for: .thisMac))
+        }
+        let c = Config()
+        check("New installs keep data on this Mac", c.dataLocation == .thisMac)
+        check("New installs sign in to AnimoSpace (no links to paste)", c.canvasMode == .signIn)
+    }
+
     /// The running app's own bundle: what macOS sees when it opens the app.
     private static func bundle() {
         let b = Bundle.main
@@ -351,7 +474,7 @@ enum SelfTest {
         check("App icon present", b.url(forResource: "AppIcon", withExtension: "icns") != nil)
         check("Privacy manifest present", b.url(forResource: "PrivacyInfo", withExtension: "xcprivacy") != nil)
         same("Minimum macOS", b.object(forInfoDictionaryKey: "LSMinimumSystemVersion") as? String, "14.0")
-        check("Data folder is in Application Support", Backgrounds.folder.path.contains("/Library/Application Support/AnimoDeadlines"))
+        check("Data folder is in Application Support", Storage.applicationSupport.path.contains("/Library/Application Support/AnimoDeadlines"))
         check("Sound effects exist on this Mac", ["Glass", "Tink", "Pop", "Hero"].allSatisfy { FileManager.default.fileExists(atPath: "/System/Library/Sounds/\($0).aiff") })
     }
 }

@@ -55,13 +55,38 @@ enum PrepBuilder {
     }
 
     /// Lines that say what a quiz or exam covers.
+    /// Words that mark a sentence as saying what's covered (narrower than `coverageWords`, which only ranks news).
+    static let coverageLineWords = ["coverage", "covers", "covered", "cover:", "scope", "chapter", "topics", "lesson",
+                                    "sections", "units", "reviewer", "include"]
+
+    /// Sentences that say what a quiz or exam covers. Lines about recordings are left for the Recordings list.
     static func coverage(in text: String) -> [String] {
         text.components(separatedBy: .newlines)
+            .flatMap { line in
+                line.replacingOccurrences(of: #"([.!?])\s+(?=[A-Z])"#, with: "$1\n", options: .regularExpression)
+                    .components(separatedBy: "\n")
+            }
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { line in
                 let l = line.lowercased()
-                return line.count >= 8 && line.count <= 400 && coverageWords.contains { l.contains($0) }
+                return line.count >= 8 && line.count <= 400 && !l.contains("recording")
+                    && coverageLineWords.contains { l.contains($0) }
             }
+    }
+
+    /// Drops lines that say the same thing twice ("Coverage: Chapters 5 and 6…" from the quiz and from an announcement),
+    /// keeping the fuller one.
+    static func dedupe(_ lines: [String]) -> [String] {
+        func key(_ s: String) -> String { String(s.lowercased().filter { $0.isLetter || $0.isNumber }.prefix(18)) }
+        var kept: [String] = []
+        for line in lines {
+            if let i = kept.firstIndex(where: { key($0) == key(line) }) {
+                if line.count > kept[i].count { kept[i] = line }
+            } else {
+                kept.append(line)
+            }
+        }
+        return kept
     }
 
     static func details(_ q: QuizInfo?) -> [String] {
@@ -116,8 +141,7 @@ enum PrepBuilder {
             if let u = e.canvasURL?.absoluteString, let d = library?.descriptions[u] { coverageLines += coverage(in: d) }
         }
         for n in news { coverageLines += coverage(in: n.text) }
-        var seen = Set<String>()
-        coverageLines = coverageLines.filter { seen.insert($0.lowercased()).inserted }.prefix(8).map { $0 }
+        coverageLines = Array(dedupe(coverageLines).prefix(6))
 
         // Files: reviewers and anything named like this quiz or exam first, then recent lecture files.
         let fileWords = ["reviewer", "review", "coverage", "practice", "sample", "lecture", "slides", "notes", "module", "chapter", "handout", "reading"]

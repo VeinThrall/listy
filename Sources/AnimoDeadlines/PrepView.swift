@@ -143,7 +143,7 @@ struct PrepPackView: View {
                         }
                         ForEach(pack.coverage, id: \.self) { line in
                             HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-                                Text("•").foregroundStyle(Theme.green)
+                                Text("•").foregroundStyle(Theme.ink)
                                 Text(line).font(.callout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                             }
                         }
@@ -263,7 +263,7 @@ struct PrepPackView: View {
 
     func fileRow(_ f: StudyFile) -> some View {
         HStack(spacing: Space.m) {
-            Image(systemName: icon(for: f.name)).foregroundStyle(Theme.green).frame(width: 20)
+            Image(systemName: icon(for: f.name)).foregroundStyle(Theme.ink).frame(width: 20)
             VStack(alignment: .leading, spacing: 1) {
                 Text(f.name).font(.callout).lineLimit(1)
                 if let m = f.module { Text(m).font(.caption).foregroundStyle(.secondary).lineLimit(1) }

@@ -32,7 +32,7 @@ struct OnboardingView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: Space.s) {
-                Text(step.label).font(.rounded(13, .semibold)).foregroundStyle(Theme.green)
+                Text(step.label).font(.rounded(13, .semibold)).foregroundStyle(Theme.ink)
                 ProgressView(value: Double(step.rawValue), total: Double(Step.allCases.count - 1))
                     .tint(Theme.green)
             }
@@ -151,7 +151,7 @@ struct OnboardingView: View {
         HStack(alignment: .top, spacing: Space.m) {
             Image(systemName: symbol)
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Theme.green)
+                .foregroundStyle(Theme.ink)
                 .frame(width: 36, height: 36)
                 .background(Theme.mint, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
             VStack(alignment: .leading, spacing: Space.xxs) {
@@ -222,7 +222,7 @@ struct OnboardingView: View {
             Text(title)
             Spacer()
             if ready {
-                Label("Ready", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.green)
+                Label("Ready", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.ink)
             } else {
                 Text("Not yet").foregroundStyle(.secondary)
             }
@@ -295,7 +295,7 @@ struct Instructions: View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(Array(items.enumerated()), id: \.offset) { i, item in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("\(i + 1).").font(.body.monospacedDigit().weight(.semibold)).foregroundStyle(Theme.green)
+                    Text("\(i + 1).").font(.body.monospacedDigit().weight(.semibold)).foregroundStyle(Theme.ink)
                     Text(item).fixedSize(horizontal: false, vertical: true)
                 }
             }

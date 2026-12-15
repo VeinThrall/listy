@@ -204,14 +204,14 @@ struct QuickAddBar: View {
         HStack(spacing: Space.m) {
             Image(systemName: "plus.circle.fill")
                 .font(.system(size: 18))
-                .foregroundStyle(Theme.green)
+                .foregroundStyle(Theme.ink)
             TextField("Add a task, like “FDNACCT quiz fri 3pm” or “Read chapter 4, no due date”", text: $text)
                 .textFieldStyle(.plain)
                 .font(.rounded(15))
                 .focused($focused)
                 .onSubmit(add)
             if let added {
-                Text(added).font(.caption).foregroundStyle(Theme.green).lineLimit(1).transition(.opacity)
+                Text(added).font(.caption).foregroundStyle(Theme.ink).lineLimit(1).transition(.opacity)
             }
             Button("More…", action: more)
                 .buttonStyle(PillButtonStyle())
@@ -229,13 +229,9 @@ struct QuickAddBar: View {
         let raw = text.trimmingCharacters(in: .whitespaces)
         guard !raw.isEmpty else { return }
         let cal = store.calendar
-        let lower = raw.lowercased()
-        let undated = lower.contains("no due date") || lower.contains("no deadline") || lower.contains("anytime")
-        var cleaned = raw
-        for phrase in ["no due date", "no deadline", "anytime"] {
-            cleaned = cleaned.replacingOccurrences(of: phrase, with: "", options: .caseInsensitive)
-        }
-        cleaned = cleaned.trimmingCharacters(in: CharacterSet(charactersIn: " ,-–"))
+        let split = QuickAdd.splitUndated(raw)
+        let undated = split.undated
+        let cleaned = split.text
         let courses = Array(Set(engine.groups.compactMap { $0.course })).sorted()
         let p = QuickAdd.parse(cleaned, now: Date(), cal: cal, stations: Stations.list(store.config), courses: courses)
         var t = ManualTask(due: p.due)

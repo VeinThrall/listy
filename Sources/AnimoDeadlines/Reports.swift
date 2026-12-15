@@ -292,13 +292,11 @@ struct ReportView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.xl) {
                 PageHeader("Report", subtitle: "How your day and week are going on the rail.")
-                HStack(alignment: .top, spacing: Space.l) {
-                    dailyCard(daily, stations: stations, fmt: fmt, cal: cal)
-                    weeklyCard(weekly, mode: mode, stations: stations, fmt: fmt)
-                }
+                dailyCard(daily, stations: stations, fmt: fmt, cal: cal)
+                weeklyCard(weekly, mode: mode, stations: stations, fmt: fmt)
             }
             .padding(Space.page)
-            .frame(maxWidth: 1180, alignment: .leading)
+            .frame(maxWidth: 920, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
     }
@@ -343,9 +341,11 @@ struct ReportView: View {
 
     func weeklyCard(_ weekly: Report.Weekly, mode: ReportDay, stations: [StationDef], fmt: Fmt) -> some View {
         return VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("Weekly shift report").font(.rounded(18, .bold))
-                Spacer()
+            HStack(alignment: .center, spacing: Space.l) {
+                Text("This week").font(.rounded(18, .bold))
+                    .fixedSize()
+                    .layoutPriority(1)
+                Spacer(minLength: Space.l)
                 Picker("Report day", selection: Binding(get: { peek ?? store.config.reportDay }, set: { peek = $0 })) {
                     ForEach(ReportDay.allCases) { d in
                         Text(dayLabel(d)).tag(d)

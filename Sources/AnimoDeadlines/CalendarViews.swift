@@ -171,19 +171,35 @@ struct EventChip: View {
     var wrap = false
 
     var body: some View {
-        HStack(alignment: .top, spacing: Space.xs) {
+        HStack(alignment: .top, spacing: Space.xs + 1) {
             RoundedRectangle(cornerRadius: 1.5)
                 .fill(group.chipColor)
                 .frame(width: 3)
-            Text(label)
-                .font(.caption)
-                .lineLimit(wrap ? 3 : 1)
-                .strikethrough(group.done)
+            if wrap {
+                VStack(alignment: .leading, spacing: 1) {
+                    if !group.allDay {
+                        Text(fmt.time(group.start)).font(.rounded(10, .semibold)).foregroundStyle(.secondary)
+                    }
+                    Text(titleLine)
+                        .font(.rounded(11.5, .semibold))
+                        .lineLimit(3)
+                        .strikethrough(group.done)
+                    if let c = group.course {
+                        Text(c).font(.rounded(10, .medium)).foregroundStyle(group.chipColor).liftInDark(0.25).lineLimit(1)
+                    }
+                }
                 .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Text(label)
+                    .font(.caption)
+                    .lineLimit(1)
+                    .strikethrough(group.done)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
         .fixedSize(horizontal: false, vertical: true)
-        .padding(.vertical, 3)
-        .padding(.horizontal, Space.xs)
+        .padding(.vertical, wrap ? 5 : 3)
+        .padding(.horizontal, Space.xs + 1)
         .background(group.chipColor.opacity(0.12))
         .clipShape(RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
         .contentShape(Rectangle())
@@ -193,6 +209,10 @@ struct EventChip: View {
     var helpText: String {
         let names: String = group.sources.map { $0.label }.joined(separator: ", ")
         return group.title + " (" + names + ")"
+    }
+
+    var titleLine: String {
+        group.entries.count > 1 ? group.title + " (\(group.entries.count))" : group.title
     }
 
     var label: String {

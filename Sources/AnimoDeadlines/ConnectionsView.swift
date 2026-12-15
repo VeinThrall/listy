@@ -67,7 +67,7 @@ struct SchoolCard: View {
 
             if session.isSignedIn {
                 HStack(spacing: Space.s) {
-                    Image(systemName: "checkmark.seal.fill").foregroundStyle(Theme.green)
+                    Image(systemName: "checkmark.seal.fill").foregroundStyle(Theme.ink)
                     Text(session.statusText).font(.rounded(14, .semibold))
                     Spacer()
                     Button {
@@ -368,7 +368,7 @@ struct GoogleCard: View {
                         .buttonStyle(PillButtonStyle(prominent: !google.isConnected))
                         .disabled(google.busy || store.config.googleClientID.trimmed.isEmpty || secret.trimmed.isEmpty)
                     if google.isConnected {
-                        Label(google.email ?? "Connected", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.green).font(.callout)
+                        Label(google.email ?? "Connected", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.ink).font(.callout)
                         Spacer()
                         Button("Disconnect") {
                             Task {
@@ -432,7 +432,7 @@ struct PrivacyCard: View {
 
     func bullet(_ s: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-            Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.green)
+            Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.ink)
             Text(s).font(.callout).fixedSize(horizontal: false, vertical: true)
         }
     }
