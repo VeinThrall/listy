@@ -83,7 +83,7 @@ jobs:
           xcrun stapler staple build/Animo-Deadlines.dmg
 
       - name: Make the one-file installer
-        run: ./scripts/make-installer.sh "${GITHUB_REF_NAME}"
+        run: ./scripts/make-installer.sh "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Support/Info.plist)"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -92,6 +92,40 @@ jobs:
             build/Animo-Deadlines.dmg
             build/Install Animo Deadlines.command
 
+  # The same disk image, installed and opened on several real Macs before anything is published.
+  verify:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-14, macos-15, macos-15-intel, macos-26]
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Animo-Deadlines
+          path: build
+      - name: Run the app's tests on this Mac
+        run: swift test
+      - name: Install, open and check the app on this Mac
+        run: ./scripts/verify-mac.sh build/Animo-Deadlines.dmg "build/Install Animo Deadlines.command" "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Support/Info.plist)"
+      - name: Keep the report and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verify-${{ matrix.mac }}
+          path: build/verify
+
+  release:
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Animo-Deadlines
+          path: build
       - name: Publish a release with the download
         uses: softprops/action-gh-release@v2
         with:
@@ -104,4 +138,4 @@ jobs:
             build/Install Animo Deadlines.command
           body: |
             Download **Animo-Deadlines.dmg**, open it, and drag Animo Deadlines onto Applications.
-            Needs macOS 14 Sonoma or later. See "Read me first" inside the .dmg if macOS asks about the app the first time.
+            Needs macOS 14 Sonoma or later. Checked on macOS 14, 15 and 26, Apple silicon and Intel, before publishing.

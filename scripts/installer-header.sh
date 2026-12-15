@@ -17,13 +17,25 @@ SOURCE_DIR="$HOME/Library/Application Support/AnimoDeadlines/Installer/source"
 
 bold()  { printf "\n\033[1m%s\033[0m\n" "$1"; }
 ok()    { printf "  \033[32m✓\033[0m %s\n" "$1"; }
-alert() { osascript -e "display dialog \"$1\" buttons {\"OK\"} default button 1 with title \"$APP_NAME\"" >/dev/null 2>&1 || true; }
-ask()   { osascript -e "button returned of (display dialog \"$1\" buttons {$2} default button $3 with title \"$APP_NAME\")" 2>/dev/null; }
+# For unattended installs (and the release checks), answers can be given ahead of time:
+#   ANIMO_ANSWER_EXISTING=Update|Remove|Cancel   ANIMO_ANSWER_SHORTCUTS="Dock and Desktop"|"Desktop only"|"No shortcuts"
+#   ANIMO_QUIET=1 skips the pop-up messages (they're printed in the window anyway).
+alert() {
+    [ "${ANIMO_QUIET:-0}" = "1" ] && return 0
+    osascript -e "display dialog \"$1\" buttons {\"OK\"} default button 1 with title \"$APP_NAME\"" >/dev/null 2>&1 || true
+}
+ask() {
+    local preset="$1"
+    if [ -n "$preset" ]; then echo "$preset"; return 0; fi
+    osascript -e "button returned of (display dialog \"$2\" buttons {$3} default button $4 with title \"$APP_NAME\")" 2>/dev/null
+}
 fail()  { bold "Something went wrong."; echo "  $1"; alert "$1"; exit 1; }
 quit_app() {
     if pgrep -x AnimoDeadlines >/dev/null 2>&1; then
-        osascript -e "tell application \"$APP_NAME\" to quit" >/dev/null 2>&1 || true
-        sleep 2
+        # Ask it to quit (SIGTERM, like Quit from the Dock), then wait up to 10 seconds.
+        pkill -TERM -x AnimoDeadlines >/dev/null 2>&1 || true
+        for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -x AnimoDeadlines >/dev/null 2>&1 || break; sleep 1; done
+        pkill -KILL -x AnimoDeadlines >/dev/null 2>&1 || true
     fi
 }
 installed_app() {
@@ -70,7 +82,7 @@ bold "$APP_NAME installer · version $VERSION"
 
 # Already installed? Offer to update or remove it.
 if existing="$(installed_app)"; then
-    choice="$(ask "$APP_NAME is already installed. Update it to version $VERSION, or remove it? Updating keeps your settings and tasks." '"Cancel", "Remove", "Update"' '"Update"')"
+    choice="$(ask "${ANIMO_ANSWER_EXISTING:-}" "$APP_NAME is already installed. Update it to version $VERSION, or remove it? Updating keeps your settings and tasks." '"Cancel", "Remove", "Update"' '"Update"')"
     case "$choice" in
         Remove) uninstall ;;
         Update) ok "Updating the app in ${existing%/*}" ;;
@@ -199,7 +211,7 @@ add_to_desktop() {
     ln -sfn "$dest" "$link" && ok "Shortcut on your Desktop" || echo "  Couldn't add a Desktop shortcut."
 }
 if [ -z "${existing:-}" ]; then
-    where="$(ask "Where would you like shortcuts to open $APP_NAME? (It's always in Launchpad and Spotlight too.)" '"No shortcuts", "Desktop only", "Dock and Desktop"' '"Dock and Desktop"')"
+    where="$(ask "${ANIMO_ANSWER_SHORTCUTS:-}" "Where would you like shortcuts to open $APP_NAME? (It's always in Launchpad and Spotlight too.)" '"No shortcuts", "Desktop only", "Dock and Desktop"' '"Dock and Desktop"')"
     case "$where" in
         "Dock and Desktop") add_to_desktop; add_to_dock ;;
         "Desktop only") add_to_desktop ;;

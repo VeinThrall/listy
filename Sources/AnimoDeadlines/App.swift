@@ -12,6 +12,11 @@ struct AnimoDeadlinesApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     init() {
+        // Hidden check used before each release: runs the app's logic inside the real program and quits.
+        // It opens no windows and changes nothing on the Mac.
+        if CommandLine.arguments.contains("--self-test") {
+            exit(SelfTest.run())
+        }
         let s = ConfigStore()
         let g = GoogleAuth(config: s)
         let a = AppleCalendarService()

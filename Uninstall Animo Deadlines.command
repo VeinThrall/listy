@@ -1,11 +1,13 @@
 #!/bin/bash
 # Double-click to remove Animo Deadlines, its settings and its saved data from this Mac.
 set -uo pipefail
-answer="$(osascript -e 'button returned of (display dialog "Remove Animo Deadlines and everything it saved on this Mac (served tickets, your own tasks, settings)? Your Canvas, Google and Apple accounts are not touched." buttons {"Cancel", "Remove"} default button "Cancel" with title "Animo Deadlines")' 2>/dev/null)"
+answer="${ANIMO_ANSWER_REMOVE:-}"
+[ -n "$answer" ] || answer="$(osascript -e 'button returned of (display dialog "Remove Animo Deadlines and everything it saved on this Mac (served tickets, your own tasks, settings)? Your Canvas, Google and Apple accounts are not touched." buttons {"Cancel", "Remove"} default button "Cancel" with title "Animo Deadlines")' 2>/dev/null)"
 [ "$answer" = "Remove" ] || exit 0
 if pgrep -x AnimoDeadlines >/dev/null 2>&1; then
-    osascript -e 'tell application "Animo Deadlines" to quit' >/dev/null 2>&1 || true
-    sleep 2
+    pkill -TERM -x AnimoDeadlines >/dev/null 2>&1 || true
+    for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -x AnimoDeadlines >/dev/null 2>&1 || break; sleep 1; done
+    pkill -KILL -x AnimoDeadlines >/dev/null 2>&1 || true
 fi
 rm -rf "/Applications/Animo Deadlines.app" "$HOME/Applications/Animo Deadlines.app"
 [ -L "$HOME/Desktop/Animo Deadlines" ] && rm -f "$HOME/Desktop/Animo Deadlines"

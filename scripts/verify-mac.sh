@@ -1,0 +1,210 @@
+#!/bin/bash
+# Release checks on a real Mac. Run by the GitHub build on several macOS versions before anything is published:
+#   ./scripts/verify-mac.sh build/Animo-Deadlines.dmg "build/Install Animo Deadlines.command" 1.0.3
+# It mounts the disk image, inspects the app the way macOS does, installs it, opens it three times,
+# runs the app's built-in self-test three times, then installs, updates and removes it with the one-file installer.
+# Every check prints PASS or FAIL; the script exits with an error if any check failed.
+set -uo pipefail
+
+DMG="${1:?disk image}"
+INSTALLER="${2:?one-file installer}"
+VERSION="${3:?expected version}"
+OUT="${VERIFY_OUT:-build/verify}"
+APP_NAME="Animo Deadlines"
+BUNDLE_ID="local.animodeadlines.app"
+LSREG="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+mkdir -p "$OUT/screens"
+REPORT="$OUT/report.txt"
+: > "$REPORT"
+PASS=0
+FAIL=0
+
+log() { echo "$*" | tee -a "$REPORT"; }
+section() { log ""; log "== $*"; }
+# t "what is checked" command [args…]   — PASS when the command succeeds
+t() {
+    local name="$1"; shift
+    if "$@" >/dev/null 2>&1; then PASS=$((PASS + 1)); log "PASS $name"; else FAIL=$((FAIL + 1)); log "FAIL $name"; fi
+}
+# eq "what is checked" actual expected
+eq() {
+    if [ "$2" = "$3" ]; then PASS=$((PASS + 1)); log "PASS $1"; else FAIL=$((FAIL + 1)); log "FAIL $1  (got '$2', want '$3')"; fi
+}
+plist() { /usr/libexec/PlistBuddy -c "Print :$2" "$1" 2>/dev/null; }
+app_running() { pgrep -x AnimoDeadlines >/dev/null 2>&1; }
+stop_app() {
+    pkill -TERM -x AnimoDeadlines >/dev/null 2>&1
+    for _ in $(seq 1 15); do app_running || return 0; sleep 1; done
+    return 1
+}
+crash_reports() { ls "$HOME/Library/Logs/DiagnosticReports" /Library/Logs/DiagnosticReports 2>/dev/null | grep -c "AnimoDeadlines" || true; }
+
+# A tiny helper that counts on-screen windows owned by the app (no extra permissions needed).
+WINCOUNT="$OUT/wincount"
+cat > "$OUT/wincount.swift" <<'SWIFT'
+import CoreGraphics
+import Foundation
+let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+var n = 0
+for w in list {
+    guard (w[kCGWindowOwnerName as String] as? String) == "Animo Deadlines" || (w[kCGWindowOwnerName as String] as? String) == "AnimoDeadlines",
+          (w[kCGWindowLayer as String] as? Int) == 0,
+          let b = w[kCGWindowBounds as String] as? [String: Any],
+          let width = b["Width"] as? Double, let height = b["Height"] as? Double, width >= 600, height >= 400 else { continue }
+    n += 1
+}
+print(n)
+SWIFT
+swiftc -O "$OUT/wincount.swift" -o "$WINCOUNT" >/dev/null 2>&1
+window_shown() { [ "$("$WINCOUNT" 2>/dev/null || echo 0)" -ge 1 ]; }
+wait_for() { # wait_for seconds command…
+    local s="$1"; shift
+    for _ in $(seq 1 "$s"); do "$@" && return 0; sleep 1; done
+    return 1
+}
+
+section "This Mac"
+log "macOS $(sw_vers -productVersion) ($(sw_vers -buildVersion)) · $(uname -m) · $(sysctl -n machdep.cpu.brand_string 2>/dev/null)"
+log "Disk image SHA-256: $(shasum -a 256 "$DMG" | cut -d' ' -f1)"
+
+# ---------------------------------------------------------------------------------------------------------
+section "1. The disk image"
+t "Disk image exists" test -f "$DMG"
+t "Disk image is larger than 1 MB" test "$(stat -f %z "$DMG")" -gt 1000000
+t "macOS can read the disk image" hdiutil imageinfo "$DMG"
+eq "Disk image is compressed (UDZO)" "$(hdiutil imageinfo "$DMG" 2>/dev/null | awk -F': ' '/^Format:/ {print $2}')" "UDZO"
+t "Disk image checksum verifies" hdiutil verify "$DMG"
+MNT="$(mktemp -d /tmp/animo-dmg.XXXX)"
+t "Disk image opens (mounts)" hdiutil attach "$DMG" -nobrowse -readonly -mountpoint "$MNT"
+eq "Volume is named \"$APP_NAME\"" "$(diskutil info "$MNT" 2>/dev/null | awk -F': *' '/Volume Name/ {print $2}')" "$APP_NAME"
+t "Disk image holds the app" test -d "$MNT/$APP_NAME.app"
+eq "Disk image has the Applications shortcut to drag onto" "$(readlink "$MNT/Applications")" "/Applications"
+t "Disk image has the \"Read me first\" note" test -s "$MNT/Read me first.txt"
+eq "Disk image holds nothing else" "$(ls "$MNT" | grep -vc -e "^$APP_NAME.app$" -e '^Applications$' -e '^Read me first.txt$')" "0"
+
+# ---------------------------------------------------------------------------------------------------------
+section "2. The app, as macOS sees it"
+A="$MNT/$APP_NAME.app"
+INFO="$A/Contents/Info.plist"
+t "Info.plist is valid" plutil -lint "$INFO"
+eq "Bundle identifier" "$(plist "$INFO" CFBundleIdentifier)" "$BUNDLE_ID"
+eq "Program name" "$(plist "$INFO" CFBundleExecutable)" "AnimoDeadlines"
+eq "App name" "$(plist "$INFO" CFBundleName)" "$APP_NAME"
+eq "Bundle type" "$(plist "$INFO" CFBundlePackageType)" "APPL"
+eq "Version" "$(plist "$INFO" CFBundleShortVersionString)" "$VERSION"
+t "Build number is set" test -n "$(plist "$INFO" CFBundleVersion)"
+eq "Info.plist format version" "$(plist "$INFO" CFBundleInfoDictionaryVersion)" "6.0"
+eq "Minimum macOS" "$(plist "$INFO" LSMinimumSystemVersion)" "14.0"
+eq "Icon file named" "$(plist "$INFO" CFBundleIconFile)" "AppIcon"
+eq "Principal class" "$(plist "$INFO" NSPrincipalClass)" "NSApplication"
+eq "Sharp on Retina screens" "$(plist "$INFO" NSHighResolutionCapable)" "true"
+eq "App Store category" "$(plist "$INFO" LSApplicationCategoryType)" "public.app-category.education"
+t "Calendar permission text (macOS 14)" test -n "$(plist "$INFO" NSCalendarsFullAccessUsageDescription)"
+t "Calendar permission text (older)" test -n "$(plist "$INFO" NSCalendarsUsageDescription)"
+eq "Link scheme for the widget" "$(plist "$INFO" "CFBundleURLTypes:0:CFBundleURLSchemes:0")" "animodeadlines"
+EXE="$A/Contents/MacOS/AnimoDeadlines"
+t "Program exists and can run" test -x "$EXE"
+t "Program is a Mac app (Mach-O)" sh -c "file '$EXE' | grep -q Mach-O"
+ARCHS="$(lipo -archs "$EXE" 2>/dev/null)"
+t "Runs natively on Apple silicon (arm64)" sh -c "echo '$ARCHS' | grep -qw arm64"
+t "Runs natively on Intel (x86_64)" sh -c "echo '$ARCHS' | grep -qw x86_64"
+for arch in arm64 x86_64; do
+    minos="$(vtool -arch "$arch" -show-build "$EXE" 2>/dev/null | awk '/minos/ {print $2; exit}')"
+    eq "Built for macOS 14 or later ($arch)" "$minos" "14.0"
+done
+LIBS="$( { otool -arch arm64 -L "$EXE" | tail -n +2; otool -arch x86_64 -L "$EXE" | tail -n +2; } | awk '{print $1}' | sort -u)"
+log "info: linked libraries: $(echo "$LIBS" | tr '\n' ' ')"
+t "Uses only Apple's own frameworks" sh -c "echo '$LIBS' | grep -v -e '^/System/Library/' -e '^/usr/lib/' | grep -q . && exit 1 || exit 0"
+t "Uses no private Apple frameworks" sh -c "echo '$LIBS' | grep -q PrivateFrameworks && exit 1 || exit 0"
+eq "PkgInfo" "$(cat "$A/Contents/PkgInfo" 2>/dev/null)" "APPL????"
+t "Icon file present" test -s "$A/Contents/Resources/AppIcon.icns"
+ICONSET="$(mktemp -d)/AppIcon.iconset"
+t "Icon opens in Apple's icon tool" iconutil -c iconset "$A/Contents/Resources/AppIcon.icns" -o "$ICONSET"
+eq "Icon has the 1024-pixel image" "$(sips -g pixelWidth "$ICONSET/icon_512x512@2x.png" 2>/dev/null | awk '/pixelWidth/ {print $2}')" "1024"
+t "Icon has the 16-pixel image" test -s "$ICONSET/icon_16x16.png"
+t "Privacy manifest is valid" plutil -lint "$A/Contents/Resources/PrivacyInfo.xcprivacy"
+eq "Privacy manifest: no tracking" "$(plist "$A/Contents/Resources/PrivacyInfo.xcprivacy" NSPrivacyTracking)" "false"
+t "Code signature is valid" codesign --verify --strict --deep "$A"
+eq "Signature identifier" "$(codesign -dv "$A" 2>&1 | awk -F= '/^Identifier=/ {print $2}')" "$BUNDLE_ID"
+t "Signature covers the Info.plist" sh -c "codesign -dv '$A' 2>&1 | grep -q 'Info.plist entries='"
+t "App is smaller than 50 MB" test "$(du -sk "$A" | cut -f1)" -lt 51200
+log "info: Gatekeeper says: $(spctl -a -vv "$A" 2>&1 | tr '\n' ' ')(expected for an app not notarized by a paid Apple account)"
+
+# ---------------------------------------------------------------------------------------------------------
+section "3. Installing from the disk image (drag to Applications)"
+DEST="/Applications/$APP_NAME.app"
+rm -rf "$DEST"
+t "Copied to Applications" ditto "$A" "$DEST"
+t "Signature still valid after copying" codesign --verify --strict "$DEST"
+t "Disk image closes (ejects)" hdiutil detach "$MNT"
+"$LSREG" -f "$DEST" >/dev/null 2>&1
+t "macOS knows the app (Launch Services)" sh -c "'$LSREG' -dump 2>/dev/null | grep -q '$BUNDLE_ID'"
+
+# ---------------------------------------------------------------------------------------------------------
+section "4. The app's built-in self-test, 3 runs"
+for run in 1 2 3; do
+    "$DEST/Contents/MacOS/AnimoDeadlines" --self-test > "$OUT/selftest-$run.txt" 2>&1
+    code=$?
+    eq "Self-test run $run finishes with every check passing" "$code" "0"
+    n="$(grep -c '^PASS ' "$OUT/selftest-$run.txt")"
+    t "Self-test run $run ran more than 100 checks ($n)" test "$n" -gt 100
+    grep '^FAIL ' "$OUT/selftest-$run.txt" | sed 's/^/  self-test /' | tee -a "$REPORT"
+done
+SELF_N="$(grep -c '^PASS ' "$OUT/selftest-1.txt")"
+
+# ---------------------------------------------------------------------------------------------------------
+section "5. Opening the app, 3 times"
+before_crashes="$(crash_reports)"
+for round in 1 2 3; do
+    open "$DEST"
+    t "Round $round: app starts" wait_for 30 app_running
+    t "Round $round: its window appears" wait_for 30 window_shown
+    sleep 10
+    t "Round $round: still running 10 seconds later" app_running
+    screencapture -x "$OUT/screens/round-$round.png" >/dev/null 2>&1 || true
+    t "Round $round: quits cleanly" stop_app
+done
+open "animodeadlines://open"
+t "The animodeadlines:// link opens the app" wait_for 30 app_running
+t "Quits after opening by link" stop_app
+eq "No crash reports" "$(crash_reports)" "$before_crashes"
+rm -rf "$DEST" "$HOME/Library/Application Support/AnimoDeadlines"
+defaults delete "$BUNDLE_ID" >/dev/null 2>&1 || true
+
+# ---------------------------------------------------------------------------------------------------------
+section "6. The one-file installer: install, update, remove"
+export ANIMO_QUIET=1 ANIMO_ANSWER_SHORTCUTS="Dock and Desktop"
+dock_tiles() { defaults read com.apple.dock persistent-apps 2>/dev/null | grep -c "Animo%20Deadlines.app" || true; }
+bash "$INSTALLER" > "$OUT/installer-1.txt" 2>&1
+eq "Installer finishes" "$?" "0"
+t "Installer put the app in Applications" test -d "$DEST"
+eq "Installed version" "$(plist "$DEST/Contents/Info.plist" CFBundleShortVersionString)" "$VERSION"
+t "Installed app's signature is valid" codesign --verify --strict "$DEST"
+eq "Desktop shortcut points at the app" "$(readlink "$HOME/Desktop/$APP_NAME")" "$DEST"
+eq "One Dock icon added" "$(dock_tiles)" "1"
+t "Disk image saved on the Desktop" test -f "$HOME/Desktop/$APP_NAME.dmg"
+t "That disk image verifies" hdiutil verify "$HOME/Desktop/$APP_NAME.dmg"
+t "Build log has no errors" sh -c "! grep -q 'error:' '$HOME/Library/Application Support/AnimoDeadlines/Installer/source/build-log.txt'"
+t "Installer opened the app" wait_for 30 app_running
+t "Installed app's window appears" wait_for 30 window_shown
+screencapture -x "$OUT/screens/after-installer.png" >/dev/null 2>&1 || true
+"$DEST/Contents/MacOS/AnimoDeadlines" --self-test > "$OUT/selftest-installed.txt" 2>&1
+eq "Installed app passes its self-test" "$?" "0"
+stop_app
+ANIMO_ANSWER_EXISTING=Update bash "$INSTALLER" > "$OUT/installer-2.txt" 2>&1
+eq "Running the installer again updates the app" "$?" "0"
+eq "Update keeps one Dock icon" "$(dock_tiles)" "1"
+t "App still in Applications after the update" test -d "$DEST"
+stop_app
+ANIMO_ANSWER_REMOVE=Remove bash "Uninstall Animo Deadlines.command" > "$OUT/uninstall.txt" 2>&1
+eq "Uninstaller finishes" "$?" "0"
+t "Uninstaller removed the app" test ! -e "$DEST"
+t "Uninstaller removed saved data" test ! -e "$HOME/Library/Application Support/AnimoDeadlines"
+t "Uninstaller removed the Desktop shortcut" test ! -L "$HOME/Desktop/$APP_NAME"
+eq "Uninstaller removed the Dock icon" "$(dock_tiles)" "0"
+eq "Still no crash reports" "$(crash_reports)" "$before_crashes"
+
+# ---------------------------------------------------------------------------------------------------------
+section "Summary"
+log "$PASS passed, $FAIL failed on this Mac (plus $SELF_N self-test checks inside the app, run 3 times)"
+[ "$FAIL" -eq 0 ]
