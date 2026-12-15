@@ -1,11 +1,11 @@
 # XcodeGen spec for the full build: the app plus its desktop / Notification Center widget.
 #   brew install xcodegen
 #   xcodegen generate
-#   open AnimoDeadlines.xcodeproj
+#   open Listy.xcodeproj
 # Then pick your Team under Signing & Capabilities for both targets (a free Apple ID works) and press Run.
-name: AnimoDeadlines
+name: Listy
 options:
-  bundleIdPrefix: local.animodeadlines
+  bundleIdPrefix: local.listy
   deploymentTarget:
     macOS: "14.0"
 settings:
@@ -16,11 +16,11 @@ settings:
     MARKETING_VERSION: "1.1.0"
     CURRENT_PROJECT_VERSION: "5"
 targets:
-  AnimoDeadlines:
+  Listy:
     type: application
     platform: macOS
     sources:
-      - path: Sources/AnimoDeadlines
+      - path: Sources/Listy
       - path: Support/Icon/AppIcon.icns
         buildPhase: resources
       - path: Support/PrivacyInfo.xcprivacy
@@ -28,23 +28,23 @@ targets:
     settings:
       base:
         PRODUCT_NAME: Listy
-        PRODUCT_BUNDLE_IDENTIFIER: local.animodeadlines.app
+        PRODUCT_BUNDLE_IDENTIFIER: local.listy.app
         INFOPLIST_FILE: Support/App-Info.plist
-        CODE_SIGN_ENTITLEMENTS: Support/AnimoDeadlines.entitlements
+        CODE_SIGN_ENTITLEMENTS: Support/Listy.entitlements
         ENABLE_HARDENED_RUNTIME: YES
     dependencies:
-      - target: AnimoDeadlinesWidget
+      - target: ListyWidget
         embed: true
-  AnimoDeadlinesWidget:
+  ListyWidget:
     type: app-extension
     platform: macOS
     sources:
       - path: Widget
-      - path: Sources/AnimoDeadlines/WidgetSnapshot.swift
+      - path: Sources/Listy/WidgetSnapshot.swift
     settings:
       base:
-        PRODUCT_NAME: AnimoDeadlinesWidget
-        PRODUCT_BUNDLE_IDENTIFIER: local.animodeadlines.app.widget
+        PRODUCT_NAME: ListyWidget
+        PRODUCT_BUNDLE_IDENTIFIER: local.listy.app.widget
         INFOPLIST_FILE: Support/Widget-Info.plist
         CODE_SIGN_ENTITLEMENTS: Support/Widget.entitlements
         ENABLE_HARDENED_RUNTIME: YES

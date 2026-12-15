@@ -2,7 +2,7 @@ import SwiftUI
 
 // MARK: - Tasks you add yourself
 
-/// A task added with the + button. Saved in Application Support/AnimoDeadlines/manual-tasks.json on this Mac only.
+/// A task added with the + button. Saved in Application Support/Listy/manual-tasks.json on this Mac only.
 struct ManualTask: Codable, Identifiable, Hashable {
     var id: String = "manual:" + UUID().uuidString
     var title: String = ""

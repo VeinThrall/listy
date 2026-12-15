@@ -1,13 +1,19 @@
 #!/bin/bash
 # Double-click to remove Listy, its settings and its saved data from this Mac.
 set -uo pipefail
-answer="${ANIMO_ANSWER_REMOVE:-}"
+answer="${LISTY_ANSWER_REMOVE:-}"
 [ -n "$answer" ] || answer="$(osascript -e 'button returned of (display dialog "Remove Listy and everything it saved on this Mac (served tickets, your own tasks, settings)? Your Canvas, Google and Apple accounts are not touched." buttons {"Cancel", "Remove"} default button "Cancel" with title "Listy")' 2>/dev/null)"
 [ "$answer" = "Remove" ] || exit 0
-if pgrep -x AnimoDeadlines >/dev/null 2>&1; then
-    pkill -TERM -x AnimoDeadlines >/dev/null 2>&1 || true
-    for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -x AnimoDeadlines >/dev/null 2>&1 || break; sleep 1; done
-    pkill -KILL -x AnimoDeadlines >/dev/null 2>&1 || true
+for proc in Listy AnimoDeadlines; do
+    pgrep -x "$proc" >/dev/null 2>&1 || continue
+    pkill -TERM -x "$proc" >/dev/null 2>&1 || true
+    for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -x "$proc" >/dev/null 2>&1 || break; sleep 1; done
+    pkill -KILL -x "$proc" >/dev/null 2>&1 || true
+done
+if false; then
+    pkill -TERM -x Listy >/dev/null 2>&1 || true
+    for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -x Listy >/dev/null 2>&1 || break; sleep 1; done
+    pkill -KILL -x Listy >/dev/null 2>&1 || true
 fi
 # Listy, and the same app under its old name, Animo Deadlines.
 rm -rf "/Applications/Listy.app" "$HOME/Applications/Listy.app" "/Applications/Animo Deadlines.app" "$HOME/Applications/Animo Deadlines.app"
@@ -24,9 +30,11 @@ if [ -f "$plist" ] && defaults read com.apple.dock persistent-apps 2>/dev/null |
     killall cfprefsd >/dev/null 2>&1 || true
     killall Dock >/dev/null 2>&1 || true
 fi
-rm -rf "$HOME/Library/Application Support/AnimoDeadlines"
+rm -rf "$HOME/Library/Application Support/Listy" "$HOME/Library/Application Support/AnimoDeadlines"
+defaults delete local.listy.app >/dev/null 2>&1 || true
 defaults delete local.animodeadlines.app >/dev/null 2>&1 || true
 for item in canvasSession canvasToken canvasFeedURL googleClientSecret googleRefreshToken googleICSURL; do
+    security delete-generic-password -s "Listy" -a "$item" >/dev/null 2>&1 || true
     security delete-generic-password -s "AnimoDeadlines" -a "$item" >/dev/null 2>&1 || true
 done
 echo "Listy has been removed. To also revoke Google access, visit myaccount.google.com/permissions."

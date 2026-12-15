@@ -5,7 +5,7 @@ build/
 DerivedData/
 
 # Your data never belongs in this repository. The app keeps it on your Mac
-# (~/Library/Application Support/AnimoDeadlines) or in your own iCloud Drive.
+# (~/Library/Application Support/Listy) or in your own iCloud Drive.
 # These patterns stop anyone from committing a copy by mistake.
 completed.json
 tickets.json

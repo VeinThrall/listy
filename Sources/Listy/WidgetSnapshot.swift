@@ -79,7 +79,7 @@ enum SharedContainer {
 /// Serves made with the widget's buttons. The widget writes the ticket here and the app applies it.
 /// Only works in the Xcode build, where both share the App Group.
 enum WidgetInbox {
-    static let notification = Notification.Name("local.animodeadlines.widgetServe")
+    static let notification = Notification.Name("local.listy.widgetServe")
 
     static var url: URL? {
         guard let g = SharedContainer.groupID,

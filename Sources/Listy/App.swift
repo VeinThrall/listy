@@ -3,7 +3,7 @@ import AppKit
 import Combine
 
 @main
-struct AnimoDeadlinesApp: App {
+struct ListyApp: App {
     @StateObject private var store: ConfigStore
     @StateObject private var google: GoogleAuth
     @StateObject private var apple: AppleCalendarService
@@ -27,7 +27,7 @@ struct AnimoDeadlinesApp: App {
         }
         let demo = Demo.isOn
         self.demo = demo
-        if demo { Storage.demoFolder = Demo.prepareFolder() }
+        if demo { Storage.demoFolder = Demo.prepareFolder() } else { LegacyMigration.run() }
 
         let s = demo ? ConfigStore(demo: true, initial: Demo.config) : ConfigStore()
         let g = GoogleAuth(config: s)

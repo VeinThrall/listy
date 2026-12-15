@@ -1,6 +1,6 @@
 import Foundation
 
-/// A self-check built into the app: `"Listy.app/Contents/MacOS/AnimoDeadlines" --self-test`.
+/// A self-check built into the app: `"Listy.app/Contents/MacOS/Listy" --self-test`.
 /// It runs the app's own parsing, grouping, date and color logic inside the shipped program and prints one line
 /// per check, then exits (0 when everything passed). It opens no windows, reads no accounts, and changes nothing
 /// on the Mac: no settings, files, Keychain items or calendars.
@@ -74,6 +74,7 @@ enum SelfTest {
         examPrep()
         stickyNotes()
         storage()
+        movingFromAnimoDeadlines()
         bundle()
         print("\(passed) passed, \(failed) failed")
         return failed == 0 ? 0 : 1
@@ -461,7 +462,7 @@ enum SelfTest {
         same("File names lose slashes and colons", Storage.safeName("Quiz 4: Ratios/Trends"), "Quiz 4 Ratios Trends")
         same("Hidden-file dots are removed", Storage.safeName("..secret"), "secret")
         same("Empty names get a fallback", Storage.safeName("   ", fallback: "file"), "file")
-        check("This Mac keeps data in Application Support", Storage.folder(for: .thisMac).path.contains("Application Support/AnimoDeadlines"))
+        check("This Mac keeps data in Application Support", Storage.folder(for: .thisMac).path.contains("Application Support/Listy"))
         if let drive = Storage.iCloudDrive {
             check("iCloud keeps data in iCloud Drive", Storage.folder(for: .iCloud).path.hasPrefix(drive.path))
         } else {
@@ -472,18 +473,39 @@ enum SelfTest {
         check("New installs sign in to AnimoSpace (no links to paste)", c.canvasMode == .signIn)
     }
 
+    /// Updating from Animo Deadlines: its data folder and settings come over, and nothing of Listy's is replaced.
+    private static func movingFromAnimoDeadlines() {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("listy-move-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+        let old = root.appendingPathComponent("AnimoDeadlines"), new = root.appendingPathComponent("Listy")
+        try? fm.createDirectory(at: old, withIntermediateDirectories: true)
+        try? Data("[1]".utf8).write(to: old.appendingPathComponent("notes.json"))
+        same("The old data folder moves to Listy's", LegacyMigration.moveFolder(from: old, to: new), 1)
+        check("…with your files inside", fm.fileExists(atPath: new.appendingPathComponent("notes.json").path) && !fm.fileExists(atPath: old.path))
+        try? fm.createDirectory(at: old, withIntermediateDirectories: true)
+        try? Data("[2]".utf8).write(to: old.appendingPathComponent("notes.json"))
+        try? Data("[]".utf8).write(to: old.appendingPathComponent("completed.json"))
+        LegacyMigration.moveFolder(from: old, to: new)
+        check("Listy's own files are never replaced", (try? Data(contentsOf: new.appendingPathComponent("notes.json"))) == Data("[1]".utf8))
+        check("Files Listy didn't have yet are brought over", fm.fileExists(atPath: new.appendingPathComponent("completed.json").path))
+        same("Nothing to move on a fresh Mac", LegacyMigration.moveFolder(from: root.appendingPathComponent("nothing"), to: new), 0)
+        let m = LegacyMigration.merged(old: ["config": "old", "page": "orders"], into: ["config": "new"])
+        check("Old settings fill in, Listy's own settings win", (m["config"] as? String) == "new" && (m["page"] as? String) == "orders")
+    }
+
     /// The running app's own bundle: what macOS sees when it opens the app.
     private static func bundle() {
         let b = Bundle.main
-        same("Bundle identifier", b.bundleIdentifier, "local.animodeadlines.app")
+        same("Bundle identifier", b.bundleIdentifier, "local.listy.app")
         same("App name", b.object(forInfoDictionaryKey: "CFBundleName") as? String, "Listy")
         same("App name shown in Finder and the Dock", b.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String, "Listy")
-        check("Data from Animo Deadlines carries over (same hidden folder name)", Storage.applicationSupport.lastPathComponent == "AnimoDeadlines")
+        check("Listy keeps its data in its own folder", Storage.applicationSupport.lastPathComponent == "Listy")
         check("Calendar permission text present", (b.object(forInfoDictionaryKey: "NSCalendarsFullAccessUsageDescription") as? String)?.isEmpty == false)
         check("App icon present", b.url(forResource: "AppIcon", withExtension: "icns") != nil)
         check("Privacy manifest present", b.url(forResource: "PrivacyInfo", withExtension: "xcprivacy") != nil)
         same("Minimum macOS", b.object(forInfoDictionaryKey: "LSMinimumSystemVersion") as? String, "14.0")
-        check("Data folder is in Application Support", Storage.applicationSupport.path.contains("/Library/Application Support/AnimoDeadlines"))
+        check("Data folder is in Application Support", Storage.applicationSupport.path.contains("/Library/Application Support/Listy"))
         check("Sound effects exist on this Mac", ["Glass", "Tink", "Pop", "Hero"].allSatisfy { FileManager.default.fileExists(atPath: "/System/Library/Sounds/\($0).aiff") })
     }
 }

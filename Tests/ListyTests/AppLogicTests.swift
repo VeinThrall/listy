@@ -1,5 +1,5 @@
 import XCTest
-@testable import AnimoDeadlines
+@testable import Listy
 
 /// Checks of the parts that read your sources, group duplicates, and work out dates and colors.
 /// Nothing here touches the network, your Keychain or your saved tasks. Run with `swift test`.

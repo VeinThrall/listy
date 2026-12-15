@@ -4,16 +4,16 @@ import CryptoKit
 
 // MARK: - Keychain
 
-enum SecretKey: String {
+enum SecretKey: String, CaseIterable {
     case canvasToken, canvasFeedURL, googleClientSecret, googleRefreshToken, googleICSURL
     /// Your AnimoSpace sign-in, kept so you don't have to sign in every time. Only on this Mac.
     case canvasSession
 }
 
 enum Keychain {
-    static let service = "AnimoDeadlines"
+    static let service = "Listy"
 
-    private static func base(_ key: SecretKey) -> [String: Any] {
+    private static func base(_ key: SecretKey, service: String = Keychain.service) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -30,8 +30,12 @@ enum Keychain {
         SecItemAdd(add as CFDictionary, nil)
     }
 
-    static func get(_ key: SecretKey) -> String? {
-        var q = base(key)
+    static func delete(_ key: SecretKey, service: String = Keychain.service) {
+        SecItemDelete(base(key, service: service) as CFDictionary)
+    }
+
+    static func get(_ key: SecretKey, service: String = Keychain.service) -> String? {
+        var q = base(key, service: service)
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
         var out: AnyObject?

@@ -13,7 +13,7 @@ enum Demo {
         return args[i + 1]
     }
 
-    static let defaults: UserDefaults = UserDefaults(suiteName: "local.animodeadlines.demo") ?? .standard
+    static let defaults: UserDefaults = UserDefaults(suiteName: "local.listy.demo") ?? .standard
 
     /// Screenshot helpers: open the New Task sheet or Settings a moment after the window appears.
     @MainActor static func afterLaunch() {
@@ -30,7 +30,7 @@ enum Demo {
     }
 
     static func prepareFolder() -> URL {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("AnimoDeadlinesDemo-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ListyDemo-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }

@@ -1,5 +1,5 @@
 Listy 1.1.0 (formerly Animo Deadlines) — checks run before packing (no Mac needed for these).
-On real Macs, GitHub's build then runs swift test (62 tests), the app's built-in self-test (190 checks, 3 times per Mac),
+On real Macs, GitHub's build then runs swift test, the app's built-in self-test (3 times per Mac),
 opens every screen, checks sticky notes reach the desktop, and installs, updates and removes the app
 on macOS 15 (Apple silicon), macOS 15 (Intel) and macOS 26. See scripts/verify-mac.sh.
 
