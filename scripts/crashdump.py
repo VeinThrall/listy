@@ -5,7 +5,7 @@ import glob, json, os, sys
 
 paths = []
 for d in [os.path.expanduser('~/Library/Logs/DiagnosticReports'), '/Library/Logs/DiagnosticReports']:
-    paths += glob.glob(os.path.join(d, 'AnimoDeadlines*'))
+    paths += glob.glob(os.path.join(d, 'Listy*'))
 if not paths:
     print('CRASH no crash report found'); sys.exit(0)
 newest = max(paths, key=os.path.getmtime)

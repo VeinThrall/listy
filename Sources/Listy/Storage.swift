@@ -35,7 +35,7 @@ enum Storage {
     static var applicationSupport: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
-        return base.appendingPathComponent("AnimoDeadlines", isDirectory: true)
+        return base.appendingPathComponent("Listy", isDirectory: true)
     }
 
     /// Your iCloud Drive folder, when iCloud Drive is turned on for this Mac.

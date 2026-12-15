@@ -2,7 +2,7 @@
 
 Everything you have to do for school, in one calm place. Listy is a native macOS app that brings together AnimoSpace (Canvas), your calendars, and (if you like) Gmail and Google Classroom. It keeps everything on your Mac.
 
-> **Listy used to be called Animo Deadlines.** Updating keeps your tasks, sticky notes, settings and sign-ins. The installer replaces the old app (and its Dock and Desktop shortcuts). If you install from the .dmg instead, Listy offers once to move the old Animo Deadlines app to the Trash.
+> **Listy used to be called Animo Deadlines.** Updating keeps your tasks, sticky notes, settings and sign-ins. The installer replaces the old app (and its Dock and Desktop shortcuts). If you install from the .dmg instead, Listy offers once to move the old Animo Deadlines app to the Trash. Because macOS treats Listy as a new app, it asks once more for Calendar and notification access, and may ask once to let Listy use the sign-ins Animo Deadlines saved.
 
 The window has a sidebar with six places:
 
@@ -52,7 +52,7 @@ Run the same file again to update the app (your settings and tasks stay) or to r
 
 ### From the project folder: double-click the installer
 
-1. Unzip **AnimoDeadlines-mac.zip**.
+1. Unzip **Listy-mac.zip**.
 2. In the folder, double-click **Install Listy.command**. (If macOS blocks it, right-click it, choose **Open**, then **Open**.)
 3. A Terminal window shows the progress. The installer:
    - checks that you have macOS 14 Sonoma or later,
@@ -82,7 +82,7 @@ The tests run first, so a broken build never gets published.
 ### Build it by hand
 
 ```bash
-cd AnimoDeadlines
+cd Listy
 ./scripts/build-app.sh      # makes build/Listy.app
 ./scripts/make-dmg.sh       # optional: makes build/Listy.dmg
 swift test                  # optional: about 200 checks of parsing, grouping, dates, colors and settings
@@ -287,7 +287,7 @@ Change the report day, turn the daily report on or off, or change its time in **
 
 **Sounds**: serving a ticket rings a bell, firing one clicks and undoing pops. The sounds are built into macOS and follow your Mac's alert volume. Turn them off in **Settings → General → Sound → Sound effects**.
 
-Serves, steps, holds, voids and time cooked are saved on your Mac only (`~/Library/Application Support/AnimoDeadlines/completed.json` and `tickets.json`, plus the app's preferences). Nothing is changed in Canvas, Classroom or your calendars.
+Serves, steps, holds, voids and time cooked are saved on your Mac only (`~/Library/Application Support/Listy/completed.json` and `tickets.json`, plus the app's preferences). Nothing is changed in Canvas, Classroom or your calendars.
 
 ## 8b. Exam Prep
 
@@ -337,12 +337,12 @@ The medium and large widgets are **interactive**: click the ○ next to a ticket
 macOS only loads widgets from apps signed in Xcode with a team, so widgets need the Xcode build:
 
 1. Install Xcode from the App Store, then XcodeGen: `brew install xcodegen` (needs Homebrew).
-2. In the `AnimoDeadlines` folder, run `xcodegen generate`, then `open AnimoDeadlines.xcodeproj`.
-3. In Xcode, select each of the two targets (**AnimoDeadlines** and **AnimoDeadlinesWidget**). Under **Signing & Capabilities**, choose your **Team**. A free Apple ID works: add it in Xcode → Settings → Accounts.
+2. In the `Listy` folder, run `xcodegen generate`, then `open Listy.xcodeproj`.
+3. In Xcode, select each of the two targets (**Listy** and **ListyWidget**). Under **Signing & Capabilities**, choose your **Team**. A free Apple ID works: add it in Xcode → Settings → Accounts.
 4. Press **Run**. To keep a copy, use **Product → Archive**, or copy the built app to Applications.
 5. On the desktop, right-click and choose **Edit Widgets**, or open Notification Center and click **Edit Widgets**. Search for **Listy** and add a size.
 
-The two parts share data through an App Group named `<your team ID>.animodeadlines`, which Xcode sets up from the included entitlements. If you also used the script build before, settings are kept, but the Xcode build may ask you to re-enter Keychain items once, such as the feed link and Google secret.
+The two parts share data through an App Group named `<your team ID>.listy`, which Xcode sets up from the included entitlements. If you also used the script build before, settings are kept, but the Xcode build may ask you to re-enter Keychain items once, such as the feed link and Google secret.
 
 ### Siri and Shortcuts
 
@@ -358,7 +358,7 @@ Siri phrases and the widget's serve buttons need the **Xcode build** (see above)
 ## Privacy and safety
 
 **Where your data is kept** (Settings → Privacy):
-- **This Mac only** (the default): `~/Library/Application Support/AnimoDeadlines`, in a folder only your user can open.
+- **This Mac only** (the default): `~/Library/Application Support/Listy`, in a folder only your user can open.
 - **iCloud Drive**: `iCloud Drive/Listy`, synced through your own Apple account, like any file in iCloud Drive. Switching moves your files for you.
 - **Exam Prep downloads** go to `Documents/Listy Prep` (or `iCloud Drive/Listy/Prep packs`).
 - AnimoSpace announcements and file lists are kept **in memory only**. Only the prep files you choose to download are saved.
@@ -388,7 +388,7 @@ Nothing is published until it passes on real Macs. Every change goes through the
    - installs, updates and removes it with the one-file installer, checking the Dock icon, Desktop shortcut and disk image;
 3. publishes the release only if every check passed on every Mac.
 
-You can run the self-test yourself: `"/Applications/Listy.app/Contents/MacOS/AnimoDeadlines" --self-test`. It changes nothing on your Mac. To look around with sample data and no accounts: `open -n "/Applications/Listy.app" --args --demo`.
+You can run the self-test yourself: `"/Applications/Listy.app/Contents/MacOS/Listy" --self-test`. It changes nothing on your Mac. To look around with sample data and no accounts: `open -n "/Applications/Listy.app" --args --demo`.
 
 ## Project layout
 
@@ -399,7 +399,7 @@ Uninstall Listy.command  double-click to remove the app and its data
 .github/workflows/ui-preview.yml   screenshots of every screen, for design review
 scripts/                           build-app, make-dmg, make-installer, verify-mac, screenshots
 Package.swift, project.yml         Swift package and the XcodeGen spec (app + widget)
-Sources/AnimoDeadlines/
+Sources/Listy/
   App.swift            app, windows, menu bar, commands
   RootView.swift       sidebar and pages
   Theme.swift          colors, spacing, cards, buttons: the one look used everywhere
@@ -426,7 +426,7 @@ Sources/AnimoDeadlines/
   Background.swift, Siri.swift, Sounds.swift, Appearance.swift, DetailViews.swift, WidgetSnapshot.swift
   Demo.swift           sample data for --demo (a throwaway folder; reads no accounts)
   SelfTest.swift       the built-in --self-test
-Widget/AnimoWidget.swift  desktop and Notification Center widget
+Widget/ListyWidget.swift  desktop and Notification Center widget
 Support/                  Info.plists, entitlements, privacy manifest, icon
-Tests/AnimoDeadlinesTests/ swift test
+Tests/ListyTests/ swift test
 ```

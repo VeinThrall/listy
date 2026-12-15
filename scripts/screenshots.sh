@@ -6,7 +6,7 @@ set -uo pipefail
 APP="${1:?app}"
 OUT="${2:-build/screens}"
 mkdir -p "$OUT"
-EXE="$APP/Contents/MacOS/AnimoDeadlines"
+EXE="$APP/Contents/MacOS/Listy"
 
 cat > "$OUT/winid.swift" <<'SWIFT'
 import CoreGraphics
@@ -16,7 +16,7 @@ let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopEleme
 var best = (id: 0, area: 0.0)
 for w in list {
     let owner = w[kCGWindowOwnerName as String] as? String ?? ""
-    guard owner == "Listy" || owner == "AnimoDeadlines", (w[kCGWindowLayer as String] as? Int) == 0,
+    guard owner == "Listy" || owner == "Listy", (w[kCGWindowLayer as String] as? Int) == 0,
           let b = w[kCGWindowBounds as String] as? [String: Any],
           let width = b["Width"] as? Double, let height = b["Height"] as? Double else { continue }
     if width * height > best.area { best = (w[kCGWindowNumber as String] as? Int ?? 0, width * height) }
@@ -32,7 +32,7 @@ emit() {
 
 shot() { # shot NAME [window|screen] args…
     local name="$1" kind="$2"; shift 2
-    pkill -x AnimoDeadlines >/dev/null 2>&1; sleep 1
+    pkill -x Listy >/dev/null 2>&1; sleep 1
     open -n "$APP" --args --demo "$@"
     local id=0
     for _ in $(seq 1 30); do id="$("$OUT/winid")"; [ "$id" != "0" ] && break; sleep 1; done
@@ -44,7 +44,7 @@ shot() { # shot NAME [window|screen] args…
         screencapture -x "$OUT/$name.png"
         emit "$name" 1400
     fi
-    pkill -x AnimoDeadlines >/dev/null 2>&1
+    pkill -x Listy >/dev/null 2>&1
     echo "shot $name (window $id)"
 }
 
@@ -64,14 +64,14 @@ swiftc -O "$OUT/wins.swift" -o "$OUT/wins" >/dev/null 2>&1
 diag() {
     open -n "$APP" --args --demo --demo-page today
     sleep 12
-    local pid; pid="$(pgrep -x AnimoDeadlines | head -1)"
+    local pid; pid="$(pgrep -x Listy | head -1)"
     echo "DIAG pid=$pid"; ps -o pid,%cpu,state,etime -p "$pid" 2>/dev/null | sed 's/^/DIAG /'
     "$OUT/wins" | sed 's/^/DIAG /'
     sample "$pid" 2 -mayDie 2>/dev/null | grep -A 45 "Thread_.*DispatchQueue_1\|com.apple.main-thread" | head -60 | sed 's/^/DIAG /'
-    log show --last 1m --predicate 'process == "AnimoDeadlines"' --style compact 2>/dev/null | tail -25 | sed 's/^/DIAG /'
-    pkill -x AnimoDeadlines; sleep 1
+    log show --last 1m --predicate 'process == "Listy"' --style compact 2>/dev/null | tail -25 | sed 's/^/DIAG /'
+    pkill -x Listy; sleep 1
 }
-[ -n "${ANIMO_DIAG:-}" ] && diag
+[ -n "${LISTY_DIAG:-}" ] && diag
 
 for page in today orders calendar prep notes report connections; do
     shot "$page" window --demo-page "$page"

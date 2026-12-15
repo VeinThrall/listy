@@ -19,7 +19,7 @@ BIN_DIR="$(swift build -c release ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"} --show-bin
 APP="build/Listy.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN_DIR/AnimoDeadlines" "$APP/Contents/MacOS/AnimoDeadlines"
+cp "$BIN_DIR/Listy" "$APP/Contents/MacOS/Listy"
 cp Support/Info.plist "$APP/Contents/Info.plist"
 cp Support/Icon/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp Support/PrivacyInfo.xcprivacy "$APP/Contents/Resources/PrivacyInfo.xcprivacy"
@@ -27,7 +27,7 @@ printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 # Check the bundle before signing: Info.plist must be valid and the program must run on this Mac.
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
-if ! lipo -info "$APP/Contents/MacOS/AnimoDeadlines" >/dev/null 2>&1; then
+if ! lipo -info "$APP/Contents/MacOS/Listy" >/dev/null 2>&1; then
     echo "error: the built program is missing or damaged." >&2
     exit 1
 fi

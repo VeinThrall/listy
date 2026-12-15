@@ -29,15 +29,15 @@
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>AnimoAppGroup</key>
-    <string>$(TeamIdentifierPrefix)animodeadlines</string>
+    <string>$(TeamIdentifierPrefix)listy</string>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>
             <key>CFBundleURLName</key>
-            <string>local.animodeadlines.app</string>
+            <string>local.listy.app</string>
             <key>CFBundleURLSchemes</key>
             <array>
-                <string>animodeadlines</string>
+                <string>listy</string>
             </array>
         </dict>
     </array>

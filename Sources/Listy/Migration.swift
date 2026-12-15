@@ -1,0 +1,64 @@
+import Foundation
+
+/// Listy used to be called Animo Deadlines, with its own hidden names: a settings file, a data folder and a Keychain
+/// entry. The first time Listy opens, it brings all of that over, so your tasks, notes, settings and sign-ins carry on.
+/// It runs once, only on this Mac, and does nothing on a Mac that never had Animo Deadlines.
+enum LegacyMigration {
+    static let oldBundleID = "local.animodeadlines.app"
+    static let oldFolderName = "AnimoDeadlines"
+    static let oldKeychainService = "AnimoDeadlines"
+    static let doneKey = "movedFromAnimoDeadlines"
+
+    static func run() {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: doneKey) else { return }
+        settings(defaults)
+        let base = Storage.applicationSupport.deletingLastPathComponent()
+        moveFolder(from: base.appendingPathComponent(oldFolderName, isDirectory: true), to: Storage.applicationSupport)
+        keychain()
+        defaults.set(true, forKey: doneKey)
+    }
+
+    /// Settings: anything the old app saved that Listy doesn't have yet.
+    static func settings(_ d: UserDefaults) {
+        guard let me = Bundle.main.bundleIdentifier, me != oldBundleID,
+              let old = d.persistentDomain(forName: oldBundleID), !old.isEmpty else { return }
+        d.setPersistentDomain(merged(old: old, into: d.persistentDomain(forName: me) ?? [:]), forName: me)
+    }
+
+    static func merged(old: [String: Any], into mine: [String: Any]) -> [String: Any] {
+        var out = mine
+        for (k, v) in old where out[k] == nil { out[k] = v }
+        return out
+    }
+
+    /// The data folder: renamed if Listy has none yet; otherwise only the files Listy doesn't have are moved.
+    /// Returns how many items were moved.
+    @discardableResult
+    static func moveFolder(from old: URL, to new: URL, fm: FileManager = .default) -> Int {
+        guard old.standardizedFileURL != new.standardizedFileURL, fm.fileExists(atPath: old.path) else { return 0 }
+        var moved = 0
+        if !fm.fileExists(atPath: new.path) {
+            try? fm.createDirectory(at: new.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if (try? fm.moveItem(at: old, to: new)) != nil { moved = 1 }
+        } else {
+            for name in (try? fm.contentsOfDirectory(atPath: old.path)) ?? [] {
+                let dst = new.appendingPathComponent(name)
+                if !fm.fileExists(atPath: dst.path), (try? fm.moveItem(at: old.appendingPathComponent(name), to: dst)) != nil { moved += 1 }
+            }
+            if ((try? fm.contentsOfDirectory(atPath: old.path)) ?? []).isEmpty { try? fm.removeItem(at: old) }
+        }
+        try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: new.path)
+        return moved
+    }
+
+    /// Sign-ins: copied from the old Keychain entry to Listy's. macOS may ask once to allow it.
+    static func keychain() {
+        for key in SecretKey.allCases where Keychain.get(key) == nil {
+            if let v = Keychain.get(key, service: oldKeychainService) {
+                Keychain.set(v, for: key)
+                Keychain.delete(key, service: oldKeychainService)
+            }
+        }
+    }
+}

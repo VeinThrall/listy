@@ -62,19 +62,19 @@ struct AnimoProvider: TimelineProvider {
 }
 
 @main
-struct AnimoWidgetBundle: WidgetBundle {
+struct ListyWidgetBundle: WidgetBundle {
     var body: some Widget {
-        AnimoDeadlinesWidget()
+        ListyWidget()
     }
 }
 
-struct AnimoDeadlinesWidget: Widget {
-    let kind = "AnimoDeadlinesWidget"
+struct ListyWidget: Widget {
+    let kind = "ListyWidget"
 
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: AnimoProvider()) { entry in
-            AnimoWidgetView(entry: entry)
-                .widgetURL(URL(string: "animodeadlines://open"))
+            ListyWidgetView(entry: entry)
+                .widgetURL(URL(string: "listy://open"))
         }
         .configurationDisplayName("Listy")
         .description("What's due next. Click ○ to serve a ticket without opening the app.")
@@ -82,7 +82,7 @@ struct AnimoDeadlinesWidget: Widget {
     }
 }
 
-struct AnimoWidgetView: View {
+struct ListyWidgetView: View {
     @Environment(\.widgetFamily) private var family
     let entry: AnimoEntry
 

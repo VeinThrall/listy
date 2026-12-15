@@ -63,7 +63,7 @@ struct CompletedTask: Codable, Identifiable, Hashable {
     var completedAt: Date
 }
 
-/// Ticks are stored in Application Support/AnimoDeadlines/completed.json. Nothing is sent to Canvas, Classroom or any calendar.
+/// Ticks are stored in Application Support/Listy/completed.json. Nothing is sent to Canvas, Classroom or any calendar.
 @MainActor
 final class CompletionStore: ObservableObject {
     @Published private(set) var items: [String: CompletedTask] = [:]

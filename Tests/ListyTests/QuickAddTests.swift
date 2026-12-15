@@ -1,5 +1,5 @@
 import XCTest
-@testable import AnimoDeadlines
+@testable import Listy
 
 /// The same examples the preview's parser is tested with. "Now" is Sunday, Dec 13, 2026, 1:05 PM in Manila.
 final class QuickAddTests: XCTestCase {

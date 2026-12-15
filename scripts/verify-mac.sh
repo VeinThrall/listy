@@ -11,7 +11,7 @@ INSTALLER="${2:?one-file installer}"
 VERSION="${3:?expected version}"
 OUT="${VERIFY_OUT:-build/verify}"
 APP_NAME="Listy"
-BUNDLE_ID="local.animodeadlines.app"
+BUNDLE_ID="local.listy.app"
 LSREG="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 mkdir -p "$OUT/screens"
 REPORT="$OUT/report.txt"
@@ -39,13 +39,13 @@ snap() {
     echo "SCREENSHOT-BEGIN $1"; base64 -b 120 -i "$OUT/screens/$1.jpg"; echo "SCREENSHOT-END $1"
 }
 plist() { /usr/libexec/PlistBuddy -c "Print :$2" "$1" 2>/dev/null; }
-app_running() { pgrep -x AnimoDeadlines >/dev/null 2>&1; }
+app_running() { pgrep -x Listy >/dev/null 2>&1; }
 stop_app() {
-    pkill -TERM -x AnimoDeadlines >/dev/null 2>&1
+    pkill -TERM -x Listy >/dev/null 2>&1
     for _ in $(seq 1 15); do app_running || return 0; sleep 1; done
     return 1
 }
-crash_reports() { ls "$HOME/Library/Logs/DiagnosticReports" /Library/Logs/DiagnosticReports 2>/dev/null | grep -c "AnimoDeadlines" || true; }
+crash_reports() { ls "$HOME/Library/Logs/DiagnosticReports" /Library/Logs/DiagnosticReports 2>/dev/null | grep -c "Listy" || true; }
 
 # A tiny helper that counts on-screen windows owned by the app (no extra permissions needed).
 WINCOUNT="$OUT/wincount"
@@ -55,7 +55,7 @@ import Foundation
 let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
 var n = 0
 for w in list {
-    guard (w[kCGWindowOwnerName as String] as? String) == "Listy" || (w[kCGWindowOwnerName as String] as? String) == "AnimoDeadlines",
+    guard (w[kCGWindowOwnerName as String] as? String) == "Listy" || (w[kCGWindowOwnerName as String] as? String) == "Listy",
           (w[kCGWindowLayer as String] as? Int) == 0,
           let b = w[kCGWindowBounds as String] as? [String: Any],
           let width = b["Width"] as? Double, let height = b["Height"] as? Double, width >= 600, height >= 400 else { continue }
@@ -96,7 +96,7 @@ A="$MNT/$APP_NAME.app"
 INFO="$A/Contents/Info.plist"
 t "Info.plist is valid" plutil -lint "$INFO"
 eq "Bundle identifier" "$(plist "$INFO" CFBundleIdentifier)" "$BUNDLE_ID"
-eq "Program name" "$(plist "$INFO" CFBundleExecutable)" "AnimoDeadlines"
+eq "Program name" "$(plist "$INFO" CFBundleExecutable)" "Listy"
 eq "App name" "$(plist "$INFO" CFBundleName)" "$APP_NAME"
 eq "Bundle type" "$(plist "$INFO" CFBundlePackageType)" "APPL"
 eq "Version" "$(plist "$INFO" CFBundleShortVersionString)" "$VERSION"
@@ -109,8 +109,8 @@ eq "Sharp on Retina screens" "$(plist "$INFO" NSHighResolutionCapable)" "true"
 eq "App Store category" "$(plist "$INFO" LSApplicationCategoryType)" "public.app-category.education"
 t "Calendar permission text (macOS 14)" test -n "$(plist "$INFO" NSCalendarsFullAccessUsageDescription)"
 t "Calendar permission text (older)" test -n "$(plist "$INFO" NSCalendarsUsageDescription)"
-eq "Link scheme for the widget" "$(plist "$INFO" "CFBundleURLTypes:0:CFBundleURLSchemes:0")" "animodeadlines"
-EXE="$A/Contents/MacOS/AnimoDeadlines"
+eq "Link scheme for the widget" "$(plist "$INFO" "CFBundleURLTypes:0:CFBundleURLSchemes:0")" "listy"
+EXE="$A/Contents/MacOS/Listy"
 t "Program exists and can run" test -x "$EXE"
 t "Program is a Mac app (Mach-O)" sh -c "file '$EXE' | grep -q Mach-O"
 ARCHS="$(lipo -archs "$EXE" 2>/dev/null)"
@@ -151,7 +151,7 @@ t "macOS knows the app (Launch Services)" sh -c "'$LSREG' -dump 2>/dev/null | gr
 # ---------------------------------------------------------------------------------------------------------
 section "4. The app's built-in self-test, 3 runs"
 for run in 1 2 3; do
-    "$DEST/Contents/MacOS/AnimoDeadlines" --self-test > "$OUT/selftest-$run.txt" 2>&1
+    "$DEST/Contents/MacOS/Listy" --self-test > "$OUT/selftest-$run.txt" 2>&1
     code=$?
     eq "Self-test run $run finishes with every check passing" "$code" "0"
     n="$(grep -c '^PASS ' "$OUT/selftest-$run.txt")"
@@ -172,8 +172,8 @@ for round in 1 2 3; do
     snap "round-$round"
     t "Round $round: quits cleanly" stop_app
 done
-open "animodeadlines://open"
-t "The animodeadlines:// link opens the app" wait_for 30 app_running
+open "listy://open"
+t "The listy:// link opens the app" wait_for 30 app_running
 t "Quits after opening by link" stop_app
 eq "No crash reports" "$(crash_reports)" "$before_crashes"
 [ "$(crash_reports)" != "$before_crashes" ] && python3 "$(dirname "$0")/crashdump.py" | tee -a "$REPORT"
@@ -190,7 +190,7 @@ let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as
 var n = 0
 for w in list {
     let owner = w[kCGWindowOwnerName as String] as? String ?? ""
-    guard owner == "Listy" || owner == "AnimoDeadlines",
+    guard owner == "Listy" || owner == "Listy",
           (w[kCGWindowLayer as String] as? Int ?? 0) != 0,
           let b = w[kCGWindowBounds as String] as? [String: Any],
           let width = b["Width"] as? Double, let height = b["Height"] as? Double, width >= 150, height >= 120 else { continue }
@@ -200,7 +200,7 @@ print(n)
 SWIFT
 swiftc -O "$OUT/notecount.swift" -o "$NOTECOUNT" >/dev/null 2>&1
 notes_shown() { [ "$("$NOTECOUNT" 2>/dev/null || echo 0)" -ge 2 ]; }
-data_before="$(ls -A "$HOME/Library/Application Support/AnimoDeadlines" 2>/dev/null | sort | tr '\n' ' ')"
+data_before="$(ls -A "$HOME/Library/Application Support/Listy" 2>/dev/null | sort | tr '\n' ' ')"
 before_crashes="$(crash_reports)"
 for page in today orders calendar prep notes report connections; do
     open -n "$DEST" --args --demo --demo-page "$page"
@@ -219,16 +219,16 @@ t "Sticky notes: quits cleanly" stop_app
 eq "No crash reports while opening every screen" "$(crash_reports)" "$before_crashes"
 [ "$(crash_reports)" != "$before_crashes" ] && python3 "$(dirname "$0")/crashdump.py" | tee -a "$REPORT"
 eq "Sample data never touches your real data folder" \
-   "$(ls -A "$HOME/Library/Application Support/AnimoDeadlines" 2>/dev/null | sort | tr '\n' ' ')" "$data_before"
-if [ -d "$HOME/Library/Application Support/AnimoDeadlines" ]; then
-    eq "Your data folder is private to you (700)" "$(stat -f '%Lp' "$HOME/Library/Application Support/AnimoDeadlines")" "700"
+   "$(ls -A "$HOME/Library/Application Support/Listy" 2>/dev/null | sort | tr '\n' ' ')" "$data_before"
+if [ -d "$HOME/Library/Application Support/Listy" ]; then
+    eq "Your data folder is private to you (700)" "$(stat -f '%Lp' "$HOME/Library/Application Support/Listy")" "700"
 fi
-rm -rf "$DEST" "$HOME/Library/Application Support/AnimoDeadlines"
+rm -rf "$DEST" "$HOME/Library/Application Support/Listy"
 defaults delete "$BUNDLE_ID" >/dev/null 2>&1 || true
 
 # ---------------------------------------------------------------------------------------------------------
 section "6. The one-file installer: install, update, remove"
-export ANIMO_QUIET=1 ANIMO_ANSWER_SHORTCUTS="Dock and Desktop"
+export LISTY_QUIET=1 LISTY_ANSWER_SHORTCUTS="Dock and Desktop"
 dock_tiles() { defaults read com.apple.dock persistent-apps 2>/dev/null | grep -c "Listy.app" || true; }
 bash "$INSTALLER" > "$OUT/installer-1.txt" 2>&1
 code=$?
@@ -241,26 +241,26 @@ eq "Desktop shortcut points at the app" "$(readlink "$HOME/Desktop/$APP_NAME")" 
 eq "One Dock icon added" "$(dock_tiles)" "1"
 t "Disk image saved on the Desktop" test -f "$HOME/Desktop/$APP_NAME.dmg"
 t "That disk image verifies" hdiutil verify "$HOME/Desktop/$APP_NAME.dmg"
-t "Build log has no errors" sh -c "! grep -q 'error:' '$HOME/Library/Application Support/AnimoDeadlines/Installer/source/build-log.txt'"
+t "Build log has no errors" sh -c "! grep -q 'error:' '$HOME/Library/Application Support/Listy/Installer/source/build-log.txt'"
 t "Installer opened the app" wait_for 30 app_running
 t "Installed app's window appears" wait_for 30 window_shown
 snap "after-installer"
-"$DEST/Contents/MacOS/AnimoDeadlines" --self-test > "$OUT/selftest-installed.txt" 2>&1
+"$DEST/Contents/MacOS/Listy" --self-test > "$OUT/selftest-installed.txt" 2>&1
 eq "Installed app passes its self-test" "$?" "0"
 stop_app
-ANIMO_ANSWER_EXISTING=Update bash "$INSTALLER" > "$OUT/installer-2.txt" 2>&1
+LISTY_ANSWER_EXISTING=Update bash "$INSTALLER" > "$OUT/installer-2.txt" 2>&1
 code=$?
 show "$OUT/installer-2.txt"
 eq "Running the installer again updates the app" "$code" "0"
 eq "Update keeps one Dock icon" "$(dock_tiles)" "1"
 t "App still in Applications after the update" test -d "$DEST"
 stop_app
-ANIMO_ANSWER_REMOVE=Remove bash "Uninstall Listy.command" > "$OUT/uninstall.txt" 2>&1
+LISTY_ANSWER_REMOVE=Remove bash "Uninstall Listy.command" > "$OUT/uninstall.txt" 2>&1
 code=$?
 show "$OUT/uninstall.txt"
 eq "Uninstaller finishes" "$code" "0"
 t "Uninstaller removed the app" test ! -e "$DEST"
-t "Uninstaller removed saved data" test ! -e "$HOME/Library/Application Support/AnimoDeadlines"
+t "Uninstaller removed saved data" test ! -e "$HOME/Library/Application Support/Listy"
 t "Uninstaller removed the Desktop shortcut" test ! -L "$HOME/Desktop/$APP_NAME"
 eq "Uninstaller removed the Dock icon" "$(dock_tiles)" "0"
 eq "Still no crash reports" "$(crash_reports)" "$before_crashes"

@@ -1,5 +1,5 @@
 import XCTest
-@testable import AnimoDeadlines
+@testable import Listy
 
 /// Checks of the newer features: work with no due date, AnimoSpace reading, Exam Prep, sticky notes and storage.
 /// Nothing here touches the network, your Keychain or your saved data. Run with `swift test`.
@@ -181,6 +181,48 @@ final class FeatureTests: XCTestCase {
         XCTAssertEqual(start.filter(\.onDesktop).count, 1, "one note on the desktop to start with")
     }
 
+    // MARK: Updating from Animo Deadlines
+
+    func testOldDataFolderMovesToListy() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("listy-test-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: root) }
+        let old = root.appendingPathComponent("AnimoDeadlines"), new = root.appendingPathComponent("Listy")
+        try fm.createDirectory(at: old, withIntermediateDirectories: true)
+        try Data("[1]".utf8).write(to: old.appendingPathComponent("notes.json"))
+        XCTAssertEqual(LegacyMigration.moveFolder(from: old, to: new), 1)
+        XCTAssertTrue(fm.fileExists(atPath: new.appendingPathComponent("notes.json").path))
+        XCTAssertFalse(fm.fileExists(atPath: old.path))
+    }
+
+    func testListysOwnFilesAreNeverReplaced() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("listy-test-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: root) }
+        let old = root.appendingPathComponent("AnimoDeadlines"), new = root.appendingPathComponent("Listy")
+        try fm.createDirectory(at: old, withIntermediateDirectories: true)
+        try fm.createDirectory(at: new, withIntermediateDirectories: true)
+        try Data("old".utf8).write(to: old.appendingPathComponent("notes.json"))
+        try Data("old".utf8).write(to: old.appendingPathComponent("completed.json"))
+        try Data("mine".utf8).write(to: new.appendingPathComponent("notes.json"))
+        XCTAssertEqual(LegacyMigration.moveFolder(from: old, to: new), 1)
+        XCTAssertEqual(try Data(contentsOf: new.appendingPathComponent("notes.json")), Data("mine".utf8))
+        XCTAssertTrue(fm.fileExists(atPath: new.appendingPathComponent("completed.json").path))
+    }
+
+    func testOldSettingsFillInButNeverOverride() {
+        let m = LegacyMigration.merged(old: ["config": "old", "page": "orders"], into: ["config": "new"])
+        XCTAssertEqual(m["config"] as? String, "new")
+        XCTAssertEqual(m["page"] as? String, "orders")
+        XCTAssertEqual(LegacyMigration.oldBundleID, "local.animodeadlines.app")
+    }
+
+    func testEverySignInIsMoved() {
+        XCTAssertEqual(Set(SecretKey.allCases.map(\.rawValue)),
+                       ["canvasToken", "canvasFeedURL", "googleClientSecret", "googleRefreshToken", "googleICSURL", "canvasSession"])
+        XCTAssertEqual(Keychain.service, "Listy")
+    }
+
     // MARK: Storage and privacy
 
     func testSafeFileNames() {
@@ -192,7 +234,7 @@ final class FeatureTests: XCTestCase {
     func testDataStaysOnThisMacByDefault() {
         let c = Config()
         XCTAssertEqual(c.dataLocation, .thisMac)
-        XCTAssertTrue(Storage.folder(for: .thisMac).path.contains("Library/Application Support/AnimoDeadlines"))
+        XCTAssertTrue(Storage.folder(for: .thisMac).path.contains("Library/Application Support/Listy"))
         XCTAssertEqual(c.canvasMode, .signIn, "sign in, no links or tokens to paste")
     }
 

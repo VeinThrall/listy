@@ -15,15 +15,15 @@ APP_NAME="Listy"
 # The app used to be called "Animo Deadlines". Updating replaces that copy, its Dock tile and its Desktop shortcut.
 OLD_NAME="Animo Deadlines"
 SELF="${BASH_SOURCE[0]}"
-SOURCE_DIR="$HOME/Library/Application Support/AnimoDeadlines/Installer/source"
+SOURCE_DIR="$HOME/Library/Application Support/Listy/Installer/source"
 
 bold()  { printf "\n\033[1m%s\033[0m\n" "$1"; }
 ok()    { printf "  \033[32m✓\033[0m %s\n" "$1"; }
 # For unattended installs (and the release checks), answers can be given ahead of time:
-#   ANIMO_ANSWER_EXISTING=Update|Remove|Cancel   ANIMO_ANSWER_SHORTCUTS="Dock and Desktop"|"Desktop only"|"No shortcuts"
-#   ANIMO_QUIET=1 skips the pop-up messages (they're printed in the window anyway).
+#   LISTY_ANSWER_EXISTING=Update|Remove|Cancel   LISTY_ANSWER_SHORTCUTS="Dock and Desktop"|"Desktop only"|"No shortcuts"
+#   LISTY_QUIET=1 skips the pop-up messages (they're printed in the window anyway).
 alert() {
-    [ "${ANIMO_QUIET:-0}" = "1" ] && return 0
+    [ "${LISTY_QUIET:-0}" = "1" ] && return 0
     osascript -e "display dialog \"$1\" buttons {\"OK\"} default button 1 with title \"$APP_NAME\"" >/dev/null 2>&1 || true
 }
 ask() {
@@ -33,11 +33,17 @@ ask() {
 }
 fail()  { bold "Something went wrong."; echo "  $1"; alert "$1"; exit 1; }
 quit_app() {
+    # The app's program used to be called AnimoDeadlines: quit that too when updating from it.
     if pgrep -x AnimoDeadlines >/dev/null 2>&1; then
-        # Ask it to quit (SIGTERM, like Quit from the Dock), then wait up to 10 seconds.
         pkill -TERM -x AnimoDeadlines >/dev/null 2>&1 || true
         for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -x AnimoDeadlines >/dev/null 2>&1 || break; sleep 1; done
         pkill -KILL -x AnimoDeadlines >/dev/null 2>&1 || true
+    fi
+    if pgrep -x Listy >/dev/null 2>&1; then
+        # Ask it to quit (SIGTERM, like Quit from the Dock), then wait up to 10 seconds.
+        pkill -TERM -x Listy >/dev/null 2>&1 || true
+        for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -x Listy >/dev/null 2>&1 || break; sleep 1; done
+        pkill -KILL -x Listy >/dev/null 2>&1 || true
     fi
 }
 installed_app() {
@@ -84,9 +90,11 @@ uninstall() {
     [ -L "$HOME/Desktop/$APP_NAME" ] && rm -f "$HOME/Desktop/$APP_NAME"
     remove_from_dock
     remove_old_app
-    rm -rf "$HOME/Library/Application Support/AnimoDeadlines"
+    rm -rf "$HOME/Library/Application Support/Listy" "$HOME/Library/Application Support/AnimoDeadlines"
+    defaults delete local.listy.app >/dev/null 2>&1 || true
     defaults delete local.animodeadlines.app >/dev/null 2>&1 || true
     for item in canvasSession canvasToken canvasFeedURL googleClientSecret googleRefreshToken googleICSURL; do
+        security delete-generic-password -s "Listy" -a "$item" >/dev/null 2>&1 || true
         security delete-generic-password -s "AnimoDeadlines" -a "$item" >/dev/null 2>&1 || true
     done
     ok "Removed the app, its settings and everything it saved on this Mac."
@@ -97,19 +105,39 @@ uninstall() {
 
 # Everything below runs from one function. Bash reads the whole function before starting it,
 # so nothing the installer does while running (building, making the disk image) can disturb how the rest is read.
+move_old_folder() {
+    # Animo Deadlines kept its data in Application Support/AnimoDeadlines. Listy uses Application Support/Listy.
+    local old="$HOME/Library/Application Support/AnimoDeadlines" new="$HOME/Library/Application Support/Listy"
+    [ -d "$old" ] || return 0
+    if [ ! -e "$new" ]; then
+        mv "$old" "$new" && ok "Moved your saved tasks and notes over to Listy"
+    else
+        local f
+        for f in "$old"/* "$old"/.[!.]*; do
+            [ -e "$f" ] || continue
+            [ -e "$new/$(basename "$f")" ] || mv "$f" "$new/"
+        done
+        rm -rf "$old/Installer"   # only an old build cache
+        rmdir "$old" >/dev/null 2>&1 || true
+    fi
+    chmod 700 "$new" >/dev/null 2>&1 || true
+}
+
 main() {
     clear 2>/dev/null || true
     bold "$APP_NAME installer · version $VERSION"
 
     # Already installed? Offer to update or remove it.
     if existing="$(installed_app)"; then
-        choice="$(ask "${ANIMO_ANSWER_EXISTING:-}" "$APP_NAME is already installed. Update it to version $VERSION, or remove it? Updating keeps your settings and tasks." '"Cancel", "Remove", "Update"' '"Update"')"
+        choice="$(ask "${LISTY_ANSWER_EXISTING:-}" "$APP_NAME is already installed. Update it to version $VERSION, or remove it? Updating keeps your settings and tasks." '"Cancel", "Remove", "Update"' '"Update"')"
         case "$choice" in
             Remove) uninstall ;;
             Update) ok "Updating the app in ${existing%/*}" ;;
             *) echo "  Nothing changed."; exit 0 ;;
         esac
     fi
+
+    move_old_folder
 
     # 1. macOS 14 or later
     os="$(sw_vers -productVersion)"
@@ -153,7 +181,7 @@ main() {
     mkdir -p "$SOURCE_DIR" || fail "Couldn't create $SOURCE_DIR."
     # Keep the previous build cache so updates are faster, but replace the source.
     find "$SOURCE_DIR" -mindepth 1 -maxdepth 1 ! -name .build -exec rm -rf {} + 2>/dev/null
-    line="$(awk '/^__ANIMO_PAYLOAD_BELOW__$/ { print NR + 1; exit 0 }' "$SELF")"
+    line="$(awk '/^__LISTY_PAYLOAD_BELOW__$/ { print NR + 1; exit 0 }' "$SELF")"
     [ -n "$line" ] || fail "This installer file looks incomplete. Download it again."
     tmp="$(mktemp -d)"
     tail -n +"$line" "$SELF" | tr -d '\r\n ' > "$tmp/payload.b64"
@@ -233,7 +261,7 @@ main() {
         ln -sfn "$dest" "$link" && ok "Shortcut on your Desktop" || echo "  Couldn't add a Desktop shortcut."
     }
     if [ -z "${existing:-}" ]; then
-        where="$(ask "${ANIMO_ANSWER_SHORTCUTS:-}" "Where would you like shortcuts to open $APP_NAME? (It's always in Launchpad and Spotlight too.)" '"No shortcuts", "Desktop only", "Dock and Desktop"' '"Dock and Desktop"')"
+        where="$(ask "${LISTY_ANSWER_SHORTCUTS:-}" "Where would you like shortcuts to open $APP_NAME? (It's always in Launchpad and Spotlight too.)" '"No shortcuts", "Desktop only", "Dock and Desktop"' '"Dock and Desktop"')"
         case "$where" in
             "Dock and Desktop") add_to_desktop; add_to_dock ;;
             "Desktop only") add_to_desktop ;;
@@ -262,4 +290,4 @@ main() {
 
 main "$@"
 exit $?
-__ANIMO_PAYLOAD_BELOW__
+__LISTY_PAYLOAD_BELOW__
