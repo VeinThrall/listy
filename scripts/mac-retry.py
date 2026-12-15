@@ -148,11 +148,14 @@ def jobs_of(run_id):
     return d.get("jobs", []) if code == 200 else None
 
 
+ERROR = object()  # GitHub didn't answer: not the same as "there is no run"
+
+
 def latest_run(workflow, ref, sha):
     code, d = call("GET", f"/repos/{REPO}/actions/workflows/{workflow}/runs?branch={ref}&per_page=20")
-    if code != 200:
+    if code != 200 or "workflow_runs" not in d:
         log("could not list runs:", code, d.get("message", ""))
-        return None
+        return ERROR
     runs = [r for r in d.get("workflow_runs", []) if r.get("head_sha") == sha]
     runs.sort(key=lambda r: r.get("created_at", ""), reverse=True)
     return runs[0] if runs else None
@@ -168,6 +171,7 @@ def watch(workflow, ref, hours, round_no=1):
     retries = 0
     dispatched_at = 0.0
     last_note = ""
+    missing = 0         # times in a row that no run for this commit was listed
     pending = None      # (run id, attempt) we just asked GitHub to re-run, until GitHub shows the new attempt
     pending_since = 0.0
     refused = 0
@@ -180,13 +184,21 @@ def watch(workflow, ref, hours, round_no=1):
             log("could not read branch", ref, code, c.get("message", ""))
             sys.exit(1)
         run = latest_run(workflow, ref, sha)
+        if run is ERROR:
+            time.sleep(60)
+            continue
         if run is None:
-            if time.time() - dispatched_at > 300:
+            missing += 1
+            if missing < 3:  # make sure it's really missing, not a slow list
+                time.sleep(30)
+                continue
+            if time.time() - dispatched_at > 900:
                 code, d = call("POST", f"/repos/{REPO}/actions/workflows/{workflow}/dispatches", {"ref": ref})
                 log("no run for this commit yet; started one:", code, d.get("message", ""))
                 dispatched_at = time.time()
             time.sleep(30)
             continue
+        missing = 0
         jobs = jobs_of(run["id"])
         if jobs is None:
             time.sleep(60)

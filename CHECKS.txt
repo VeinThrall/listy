@@ -147,118 +147,119 @@ on macOS 15 (Apple silicon), macOS 15 (Intel) and macOS 26. See scripts/verify-m
 141  PASS    Scripts          scripts/verify-mac.sh is executable
 142  PASS    Scripts          No $variable runs into a non-ASCII character (old macOS bash misreads it)
 143  PASS    Scripts          Installer body runs as one function
-144  PASS    Scripts          GitHub release workflow is valid YAML
-145  PASS    Scripts          Release workflow runs the tests before building
-146  PASS    Scripts          App build verifies its own signature
-147  PASS    Scripts          Developer ID build signs with the hardened runtime and a timestamp
-148  PASS    Installer        fresh install exits cleanly
-149  PASS    Installer        fresh install puts the app in Applications
-150  PASS    Installer        app bundle has its program
-151  PASS    Installer        app bundle has a valid Info.plist
-152  PASS    Installer        app bundle has its icon
-153  PASS    Installer        app bundle has its privacy manifest
-154  PASS    Installer        app bundle has PkgInfo
-155  PASS    Installer        app is signed and the signature verified
-156  PASS    Installer        download warning flag removed
-157  PASS    Installer        Desktop shortcut points at the app
-158  PASS    Installer        Dock tile added once
-159  PASS    Installer        Dock tile URL is a valid file URL (no raw spaces)
-160  PASS    Installer        Dock restarted to show the tile
-161  PASS    Installer        DMG saved on the Desktop
-162  PASS    Installer        DMG built with hdiutil from the app
-163  PASS    Installer        app opened at the end
-164  PASS    Installer        version is shown
-165  PASS    Installer        install keeps the source for faster updates
-166  PASS    Installer        installer payload matches the project
-167  PASS    Installer        update exits cleanly
-168  PASS    Installer        update keeps saved tasks
-169  PASS    Installer        update keeps the build cache
-170  PASS    Installer        update does not ask about shortcuts again
-171  PASS    Installer        update leaves one Dock tile
-172  PASS    Installer        remove exits cleanly
-173  PASS    Installer        remove deletes the app
-174  PASS    Installer        remove deletes saved data
-175  PASS    Installer        remove deletes the Desktop shortcut
-176  PASS    Installer        remove takes the tile out of the Dock
-177  PASS    Installer        remove clears Keychain items
-178  PASS    Installer        cancel changes nothing
-179  PASS    Installer        "Desktop only" adds the Desktop shortcut
-180  PASS    Installer        "Desktop only" leaves the Dock alone
-181  PASS    Installer        "No shortcuts" adds none
-182  PASS    Installer        "No shortcuts" still installs
-183  PASS    Installer        existing Desktop file is kept
-184  PASS    Installer        failed build exits with an error
-185  PASS    Installer        failed build retried once from clean
-186  PASS    Installer        real error line copied to the clipboard
-187  PASS    Installer        summary "Build failed" line left out
-188  PASS    Installer        paths shortened in copied errors
-189  PASS    Installer        full log saved on the Desktop
-190  PASS    Installer        nothing installed after a failed build
-191  PASS    Installer        stale build cache: clean retry installs the app
-192  PASS    Installer        macOS 13 is turned away with a clear message
-193  PASS    Installer        missing Command Line Tools starts Apple's installer
-194  PASS    Installer        Command Line Tools install requested
-195  PASS    Installer        Swift 5.8 is turned away with update steps
-196  PASS    Installer        unaccepted Xcode license is explained
-197  PASS    Installer        low disk space is caught before building
-198  PASS    Installer        Swift 6 builds and installs
-199  PASS    Installer        running app is asked to quit before replacing it
-200  PASS    Installer        damaged installer says so
-201  PASS    Installer        uninstaller removes the app
-202  PASS    Installer        uninstaller removes the Desktop shortcut
-203  PASS    Installer        uninstaller removes the Dock tile
-204  PASS    Installer        uninstaller cancel keeps the app
-205  PASS    Installer        unattended install finishes
-206  PASS    Installer        unattended install shows no dialogs
-207  PASS    Installer        unattended install adds the shortcuts it was told to
-208  PASS    Installer        unattended update finishes without dialogs
-209  PASS    Installer        unattended uninstall removes everything
-210  PASS    Installer        folder installer installs the app
-211  PASS    Installer        update from Animo Deadlines exits cleanly
-212  PASS    Installer        update from Animo Deadlines offers Update (sees the old app)
-213  PASS    Installer        the old Animo Deadlines app is gone
-214  PASS    Installer        Listy is installed
-215  PASS    Installer        your data moves to Listy's folder
-216  PASS    Installer        the old app is asked to quit too
-217  PASS    Installer        the old Desktop shortcut became a Listy one
-218  PASS    Installer        the old Dock tile became a Listy one, other tiles untouched
-219  PASS    Quick add        Quick add reads "FDNACCT quiz fri 3pm"
-220  PASS    Quick add        Quick add reads "Finish lab report tomorrow"
-221  PASS    Quick add        Quick add reads "fdnecon reading log every friday 11:59pm"
-222  PASS    Quick add        Quick add reads "Midterm review dec 18 at 9am"
-223  PASS    Quick add        Quick add reads "Pay org fee 12/20"
-224  PASS    Quick add        Quick add reads "NSTP101 reflection due next mon 5 pm"
-225  PASS    Quick add        Quick add reads "Call mom 9am"
-226  PASS    Quick add        Quick add reads "Call mom 5pm"
-227  PASS    Quick add        Quick add reads "Gym daily 7am"
-228  PASS    Quick add        Quick add reads "submit forum post in 3 days"
-229  PASS    Quick add        Quick add reads "Thesis draft jan 5"
-230  PASS    Quick add        Quick add reads "study tonight"
-231  PASS    Quick add        Quick add reads "study tonight 11pm"
-232  PASS    Quick add        Quick add reads "exam prep"
-233  PASS    Quick add        Quick add reads "Agenda map 3p"
-234  PASS    Quick add        Quick add reads "Sun"
-235  PASS    Quick add        Quick add reads "Group meeting on wed at noon"
-236  PASS    Quick add        Quick add reads "Rent monthly 15th dec"
-237  PASS    Quick add        Quick add reads "quizzes for fdnmanp 2:30pm thu"
-238  PASS    Quick add        Quick add reads "Feb 30 thing"
-239  PASS    Quick add        Quick add reads "Return books by friday"
-240  PASS    Quick add        Quick add reads "exam 13:30 dec 21"
-241  PASS    Quick add        Quick add reads "(empty)"
-242  PASS    Quick add        Quick add reads "Essay 11pm"
-243  PASS    Quick add        Quick add reads "FDNACCT Quiz 4 next week"
-244  PASS    Source readers   Canvas email: "has changed to: Dec 9 at 1pm"
-245  PASS    Source readers   Canvas email: "due: Dec 10 at 11:59pm"
-246  PASS    Source readers   Canvas email with no due line finds nothing
-247  PASS    Source readers   Course code from a Canvas sender
-248  PASS    Source readers   Course code with digits (NSTP101)
-249  PASS    Source readers   AnimoSpace assignment link found in an email
-250  PASS    Source readers   File preview links are not mistaken for assignments
-251  PASS    Source readers   Feed title split into task and course
-252  PASS    Source readers   Feed link turned into the assignment page
-253  PASS    Source readers   Calendar links: webcal:// is read over https
-254  PASS    Source readers   Calendar feed refuses plain http
-255  PASS    Source readers   Canvas copies are only changed when they carry the app's tag
-256  PASS    Source readers   Gmail is read-only (gmail.readonly scope only)
+144  PASS    Swift source     Every file that uses SwiftUI types imports SwiftUI
+145  PASS    Scripts          GitHub release workflow is valid YAML
+146  PASS    Scripts          Release workflow runs the tests before building
+147  PASS    Scripts          App build verifies its own signature
+148  PASS    Scripts          Developer ID build signs with the hardened runtime and a timestamp
+149  PASS    Installer        fresh install exits cleanly
+150  PASS    Installer        fresh install puts the app in Applications
+151  PASS    Installer        app bundle has its program
+152  PASS    Installer        app bundle has a valid Info.plist
+153  PASS    Installer        app bundle has its icon
+154  PASS    Installer        app bundle has its privacy manifest
+155  PASS    Installer        app bundle has PkgInfo
+156  PASS    Installer        app is signed and the signature verified
+157  PASS    Installer        download warning flag removed
+158  PASS    Installer        Desktop shortcut points at the app
+159  PASS    Installer        Dock tile added once
+160  PASS    Installer        Dock tile URL is a valid file URL (no raw spaces)
+161  PASS    Installer        Dock restarted to show the tile
+162  PASS    Installer        DMG saved on the Desktop
+163  PASS    Installer        DMG built with hdiutil from the app
+164  PASS    Installer        app opened at the end
+165  PASS    Installer        version is shown
+166  PASS    Installer        install keeps the source for faster updates
+167  PASS    Installer        installer payload matches the project
+168  PASS    Installer        update exits cleanly
+169  PASS    Installer        update keeps saved tasks
+170  PASS    Installer        update keeps the build cache
+171  PASS    Installer        update does not ask about shortcuts again
+172  PASS    Installer        update leaves one Dock tile
+173  PASS    Installer        remove exits cleanly
+174  PASS    Installer        remove deletes the app
+175  PASS    Installer        remove deletes saved data
+176  PASS    Installer        remove deletes the Desktop shortcut
+177  PASS    Installer        remove takes the tile out of the Dock
+178  PASS    Installer        remove clears Keychain items
+179  PASS    Installer        cancel changes nothing
+180  PASS    Installer        "Desktop only" adds the Desktop shortcut
+181  PASS    Installer        "Desktop only" leaves the Dock alone
+182  PASS    Installer        "No shortcuts" adds none
+183  PASS    Installer        "No shortcuts" still installs
+184  PASS    Installer        existing Desktop file is kept
+185  PASS    Installer        failed build exits with an error
+186  PASS    Installer        failed build retried once from clean
+187  PASS    Installer        real error line copied to the clipboard
+188  PASS    Installer        summary "Build failed" line left out
+189  PASS    Installer        paths shortened in copied errors
+190  PASS    Installer        full log saved on the Desktop
+191  PASS    Installer        nothing installed after a failed build
+192  PASS    Installer        stale build cache: clean retry installs the app
+193  PASS    Installer        macOS 13 is turned away with a clear message
+194  PASS    Installer        missing Command Line Tools starts Apple's installer
+195  PASS    Installer        Command Line Tools install requested
+196  PASS    Installer        Swift 5.8 is turned away with update steps
+197  PASS    Installer        unaccepted Xcode license is explained
+198  PASS    Installer        low disk space is caught before building
+199  PASS    Installer        Swift 6 builds and installs
+200  PASS    Installer        running app is asked to quit before replacing it
+201  PASS    Installer        damaged installer says so
+202  PASS    Installer        uninstaller removes the app
+203  PASS    Installer        uninstaller removes the Desktop shortcut
+204  PASS    Installer        uninstaller removes the Dock tile
+205  PASS    Installer        uninstaller cancel keeps the app
+206  PASS    Installer        unattended install finishes
+207  PASS    Installer        unattended install shows no dialogs
+208  PASS    Installer        unattended install adds the shortcuts it was told to
+209  PASS    Installer        unattended update finishes without dialogs
+210  PASS    Installer        unattended uninstall removes everything
+211  PASS    Installer        folder installer installs the app
+212  PASS    Installer        update from Animo Deadlines exits cleanly
+213  PASS    Installer        update from Animo Deadlines offers Update (sees the old app)
+214  PASS    Installer        the old Animo Deadlines app is gone
+215  PASS    Installer        Listy is installed
+216  PASS    Installer        your data moves to Listy's folder
+217  PASS    Installer        the old app is asked to quit too
+218  PASS    Installer        the old Desktop shortcut became a Listy one
+219  PASS    Installer        the old Dock tile became a Listy one, other tiles untouched
+220  PASS    Quick add        Quick add reads "FDNACCT quiz fri 3pm"
+221  PASS    Quick add        Quick add reads "Finish lab report tomorrow"
+222  PASS    Quick add        Quick add reads "fdnecon reading log every friday 11:59pm"
+223  PASS    Quick add        Quick add reads "Midterm review dec 18 at 9am"
+224  PASS    Quick add        Quick add reads "Pay org fee 12/20"
+225  PASS    Quick add        Quick add reads "NSTP101 reflection due next mon 5 pm"
+226  PASS    Quick add        Quick add reads "Call mom 9am"
+227  PASS    Quick add        Quick add reads "Call mom 5pm"
+228  PASS    Quick add        Quick add reads "Gym daily 7am"
+229  PASS    Quick add        Quick add reads "submit forum post in 3 days"
+230  PASS    Quick add        Quick add reads "Thesis draft jan 5"
+231  PASS    Quick add        Quick add reads "study tonight"
+232  PASS    Quick add        Quick add reads "study tonight 11pm"
+233  PASS    Quick add        Quick add reads "exam prep"
+234  PASS    Quick add        Quick add reads "Agenda map 3p"
+235  PASS    Quick add        Quick add reads "Sun"
+236  PASS    Quick add        Quick add reads "Group meeting on wed at noon"
+237  PASS    Quick add        Quick add reads "Rent monthly 15th dec"
+238  PASS    Quick add        Quick add reads "quizzes for fdnmanp 2:30pm thu"
+239  PASS    Quick add        Quick add reads "Feb 30 thing"
+240  PASS    Quick add        Quick add reads "Return books by friday"
+241  PASS    Quick add        Quick add reads "exam 13:30 dec 21"
+242  PASS    Quick add        Quick add reads "(empty)"
+243  PASS    Quick add        Quick add reads "Essay 11pm"
+244  PASS    Quick add        Quick add reads "FDNACCT Quiz 4 next week"
+245  PASS    Source readers   Canvas email: "has changed to: Dec 9 at 1pm"
+246  PASS    Source readers   Canvas email: "due: Dec 10 at 11:59pm"
+247  PASS    Source readers   Canvas email with no due line finds nothing
+248  PASS    Source readers   Course code from a Canvas sender
+249  PASS    Source readers   Course code with digits (NSTP101)
+250  PASS    Source readers   AnimoSpace assignment link found in an email
+251  PASS    Source readers   File preview links are not mistaken for assignments
+252  PASS    Source readers   Feed title split into task and course
+253  PASS    Source readers   Feed link turned into the assignment page
+254  PASS    Source readers   Calendar links: webcal:// is read over https
+255  PASS    Source readers   Calendar feed refuses plain http
+256  PASS    Source readers   Canvas copies are only changed when they carry the app's tag
+257  PASS    Source readers   Gmail is read-only (gmail.readonly scope only)
 
-256 of 256 checks passed
+257 of 257 checks passed
