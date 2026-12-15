@@ -61,7 +61,7 @@ remove_from_dock() {
 }
 
 uninstall() {
-    bold "Removing $APP_NAME…"
+    bold "Removing ${APP_NAME}…"
     quit_app
     rm -rf "/Applications/$APP_NAME.app" "$HOME/Applications/$APP_NAME.app"
     [ -L "$HOME/Desktop/$APP_NAME" ] && rm -f "$HOME/Desktop/$APP_NAME"
@@ -230,7 +230,7 @@ main() {
         echo "  Skipped making the disk image. The app is installed and works without it."
     fi
 
-    bold "Done! Opening $APP_NAME…"
+    bold "Done! Opening ${APP_NAME}…"
     echo "  Next time, open it from your Dock, your Desktop shortcut, Launchpad or Spotlight (⌘ Space, type Animo)."
     open "$dest"
     echo "  The setup quiz starts now. You can close this window."
