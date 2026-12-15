@@ -1,0 +1,326 @@
+import Foundation
+import Security
+import CryptoKit
+
+// MARK: - Keychain
+
+enum SecretKey: String {
+    case canvasToken, canvasFeedURL, googleClientSecret, googleRefreshToken, googleICSURL
+}
+
+enum Keychain {
+    static let service = "AnimoDeadlines"
+
+    private static func base(_ key: SecretKey) -> [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: key.rawValue
+        ]
+    }
+
+    static func set(_ value: String?, for key: SecretKey) {
+        SecItemDelete(base(key) as CFDictionary)
+        guard let value, !value.isEmpty, let data = value.data(using: .utf8) else { return }
+        var add = base(key)
+        add[kSecValueData as String] = data
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        SecItemAdd(add as CFDictionary, nil)
+    }
+
+    static func get(_ key: SecretKey) -> String? {
+        var q = base(key)
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var out: AnyObject?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
+        let s = String(data: d, encoding: .utf8)
+        return (s?.isEmpty ?? true) ? nil : s
+    }
+}
+
+// MARK: - HTTP
+
+struct HTTPError: LocalizedError {
+    let status: Int
+    let body: String
+    var errorDescription: String? {
+        switch status {
+        case 401: return "Not authorized (401). Check the token or reconnect."
+        case 403: return "Access denied (403). Your school or account may block this."
+        default: return "Server returned \(status). \(body.prefix(160))"
+        }
+    }
+}
+
+enum HTTP {
+    static func data(_ req: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let (d, r) = try await URLSession.shared.data(for: req)
+        guard let h = r as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        guard (200..<300).contains(h.statusCode) else {
+            throw HTTPError(status: h.statusCode, body: String(decoding: d, as: UTF8.self))
+        }
+        return (d, h)
+    }
+
+    static func json<T: Decodable>(_ req: URLRequest) async throws -> T {
+        let (d, _) = try await data(req)
+        return try JSONDecoder().decode(T.self, from: d)
+    }
+
+    static func text(_ req: URLRequest) async throws -> String {
+        let (d, _) = try await data(req)
+        return String(decoding: d, as: UTF8.self)
+    }
+}
+
+enum FormEncoding {
+    static func encode(_ fields: [String: String]) -> String {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        return fields.map { k, v in
+            (k.addingPercentEncoding(withAllowedCharacters: allowed) ?? k) + "=" +
+            (v.addingPercentEncoding(withAllowedCharacters: allowed) ?? v)
+        }.joined(separator: "&")
+    }
+}
+
+// MARK: - Dates
+
+enum ISO {
+    static let plain: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        return f
+    }()
+    static let fractional: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+
+    static func parse(_ s: String?) -> Date? {
+        guard let s, !s.isEmpty else { return nil }
+        return plain.date(from: s) ?? fractional.date(from: s)
+    }
+
+    static func string(_ d: Date) -> String { plain.string(from: d) }
+}
+
+enum DayDate {
+    static func formatter(_ tz: TimeZone) -> DateFormatter {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = tz
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }
+    static func parse(_ s: String, _ tz: TimeZone) -> Date? { formatter(tz).date(from: s) }
+    static func string(_ d: Date, _ tz: TimeZone) -> String { formatter(tz).string(from: d) }
+}
+
+struct Fmt {
+    let tz: TimeZone
+    func string(_ d: Date, _ format: String) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_PH")
+        f.timeZone = tz
+        f.dateFormat = format
+        return f.string(from: d)
+    }
+    func time(_ d: Date) -> String { string(d, "h:mm a") }
+    func day(_ d: Date) -> String { string(d, "EEEE, MMM d") }
+}
+
+// MARK: - Strings and data
+
+extension String {
+    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// Capture groups of the first match; index 0 is the whole match.
+    func firstGroups(_ pattern: String, options: NSRegularExpression.Options = []) -> [String?]? {
+        guard let re = try? NSRegularExpression(pattern: pattern, options: options) else { return nil }
+        let ns = self as NSString
+        guard let m = re.firstMatch(in: self, range: NSRange(location: 0, length: ns.length)) else { return nil }
+        return (0..<m.numberOfRanges).map { i in
+            let r = m.range(at: i)
+            return r.location == NSNotFound ? nil : ns.substring(with: r)
+        }
+    }
+}
+
+extension Data {
+    var base64URL: String {
+        base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+
+    init?(base64URL s: String) {
+        var t = s.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        while t.count % 4 != 0 { t += "=" }
+        self.init(base64Encoded: t)
+    }
+}
+
+enum PKCE {
+    static func verifier() -> String {
+        var bytes = [UInt8](repeating: 0, count: 48)
+        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        return Data(bytes).base64URL
+    }
+    static func challenge(_ verifier: String) -> String {
+        Data(SHA256.hash(data: Data(verifier.utf8))).base64URL
+    }
+}
+
+/// Joins the parts that are present with " · ", e.g. "FDNACCT · Due Dec 18".
+/// Taking each part as its own argument keeps these lines quick for the compiler to check.
+func metaLine(_ parts: String?...) -> String {
+    parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+}
+
+/// Only open links that use https.
+func safeLink(_ u: URL?) -> URL? {
+    guard let u, u.scheme?.lowercased() == "https" else { return nil }
+    return u
+}
+
+// MARK: - Settings
+
+enum CanvasMode: String, Codable, CaseIterable, Hashable {
+    case apiToken, icsFeed
+}
+
+struct Config: Codable, Equatable {
+    var timeZoneID: String = "Asia/Manila"
+    var refreshMinutes: Int = 15
+    var daysAhead: Int = 30
+    var daysBack: Int = 14
+    var onboardingDone: Bool = false
+    var appearance: AppearanceMode = .light
+    var backgroundID: String = "none"
+    var backgroundImageName: String = ""
+    var backgroundDim: Double = 0.25
+    var overviewRange: OverviewRange = .twoWeeks
+    var termStart: Date?
+    var termEnd: Date?
+    var keepInMenuBar: Bool = true
+    var hideDockIcon: Bool = false
+    var reminderLead: ReminderLead = .off
+    var soundEffects: Bool = true
+    var stations: [StationDef] = StationDef.defaults
+    var reportDay: ReportDay = .sunday
+    var dailyReport: Bool = true
+    /// Minutes after midnight, in your time zone.
+    var dailyReportMinute: Int = 20 * 60
+    /// 0 turns the exam heads-up off.
+    var examHeadsUpDays: Int = 3
+    var examHeadsUpMinute: Int = 9 * 60
+    /// Where the Get cooking timer starts.
+    var cookMinutes: Int = 50
+    var canvasEnabled: Bool = false
+    var canvasMode: CanvasMode = .icsFeed
+    var canvasBaseURL: String = "https://dlsu.instructure.com"
+    var classroomEnabled: Bool = false
+    var googleClientID: String = ""
+    var googleGrantedScopes: [String] = []
+    var googleEmail: String?
+    var gmailEnabled: Bool = false
+    var gmailQuery: String = "newer_than:45d (deadline OR due OR exam OR quiz OR submission OR is:starred) -category:promotions -category:social"
+    var gmailMax: Int = 40
+    var googleCalendarEnabled: Bool = false
+    var googleCalendarIDs: [String] = []
+    var googleWriteEnabled: Bool = false
+    var googleMirrorCalendarID: String?
+    var googleICSFallback: Bool = false
+    var appleEnabled: Bool = false
+    var appleCalendarIDs: [String] = []
+    var appleWriteEnabled: Bool = false
+    var appleMirrorCalendarID: String?
+
+    init() {}
+
+    enum CodingKeys: String, CodingKey {
+        case timeZoneID, refreshMinutes, daysAhead, daysBack, onboardingDone, appearance, backgroundID, backgroundImageName, backgroundDim, overviewRange, termStart, termEnd, keepInMenuBar, hideDockIcon, reminderLead, soundEffects, stations, reportDay, dailyReport, dailyReportMinute, examHeadsUpDays, examHeadsUpMinute, cookMinutes, canvasEnabled, canvasMode, canvasBaseURL, classroomEnabled, googleClientID, googleGrantedScopes, googleEmail, gmailEnabled, gmailQuery, gmailMax, googleCalendarEnabled, googleCalendarIDs, googleWriteEnabled, googleMirrorCalendarID, googleICSFallback, appleEnabled, appleCalendarIDs, appleWriteEnabled, appleMirrorCalendarID
+    }
+
+    // Missing keys fall back to defaults, so adding settings in an update never resets the user's setup.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = Config()
+        timeZoneID = (try? c.decodeIfPresent(String.self, forKey: .timeZoneID)) ?? d.timeZoneID
+        refreshMinutes = (try? c.decodeIfPresent(Int.self, forKey: .refreshMinutes)) ?? d.refreshMinutes
+        daysAhead = (try? c.decodeIfPresent(Int.self, forKey: .daysAhead)) ?? d.daysAhead
+        daysBack = (try? c.decodeIfPresent(Int.self, forKey: .daysBack)) ?? d.daysBack
+        onboardingDone = (try? c.decodeIfPresent(Bool.self, forKey: .onboardingDone)) ?? d.onboardingDone
+        appearance = (try? c.decodeIfPresent(AppearanceMode.self, forKey: .appearance)) ?? d.appearance
+        backgroundID = (try? c.decodeIfPresent(String.self, forKey: .backgroundID)) ?? d.backgroundID
+        backgroundImageName = (try? c.decodeIfPresent(String.self, forKey: .backgroundImageName)) ?? d.backgroundImageName
+        backgroundDim = (try? c.decodeIfPresent(Double.self, forKey: .backgroundDim)) ?? d.backgroundDim
+        overviewRange = (try? c.decodeIfPresent(OverviewRange.self, forKey: .overviewRange)) ?? d.overviewRange
+        termStart = try? c.decodeIfPresent(Date.self, forKey: .termStart)
+        termEnd = try? c.decodeIfPresent(Date.self, forKey: .termEnd)
+        keepInMenuBar = (try? c.decodeIfPresent(Bool.self, forKey: .keepInMenuBar)) ?? d.keepInMenuBar
+        hideDockIcon = (try? c.decodeIfPresent(Bool.self, forKey: .hideDockIcon)) ?? d.hideDockIcon
+        reminderLead = (try? c.decodeIfPresent(ReminderLead.self, forKey: .reminderLead)) ?? d.reminderLead
+        soundEffects = (try? c.decodeIfPresent(Bool.self, forKey: .soundEffects)) ?? d.soundEffects
+        stations = (try? c.decodeIfPresent([StationDef].self, forKey: .stations)) ?? d.stations
+        reportDay = (try? c.decodeIfPresent(ReportDay.self, forKey: .reportDay)) ?? d.reportDay
+        dailyReport = (try? c.decodeIfPresent(Bool.self, forKey: .dailyReport)) ?? d.dailyReport
+        dailyReportMinute = (try? c.decodeIfPresent(Int.self, forKey: .dailyReportMinute)) ?? d.dailyReportMinute
+        examHeadsUpDays = (try? c.decodeIfPresent(Int.self, forKey: .examHeadsUpDays)) ?? d.examHeadsUpDays
+        examHeadsUpMinute = (try? c.decodeIfPresent(Int.self, forKey: .examHeadsUpMinute)) ?? d.examHeadsUpMinute
+        cookMinutes = (try? c.decodeIfPresent(Int.self, forKey: .cookMinutes)) ?? d.cookMinutes
+        canvasEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .canvasEnabled)) ?? d.canvasEnabled
+        canvasMode = (try? c.decodeIfPresent(CanvasMode.self, forKey: .canvasMode)) ?? d.canvasMode
+        canvasBaseURL = (try? c.decodeIfPresent(String.self, forKey: .canvasBaseURL)) ?? d.canvasBaseURL
+        classroomEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .classroomEnabled)) ?? d.classroomEnabled
+        googleClientID = (try? c.decodeIfPresent(String.self, forKey: .googleClientID)) ?? d.googleClientID
+        googleGrantedScopes = (try? c.decodeIfPresent([String].self, forKey: .googleGrantedScopes)) ?? d.googleGrantedScopes
+        googleEmail = try c.decodeIfPresent(String.self, forKey: .googleEmail)
+        gmailEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .gmailEnabled)) ?? d.gmailEnabled
+        gmailQuery = (try? c.decodeIfPresent(String.self, forKey: .gmailQuery)) ?? d.gmailQuery
+        gmailMax = (try? c.decodeIfPresent(Int.self, forKey: .gmailMax)) ?? d.gmailMax
+        googleCalendarEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .googleCalendarEnabled)) ?? d.googleCalendarEnabled
+        googleCalendarIDs = (try? c.decodeIfPresent([String].self, forKey: .googleCalendarIDs)) ?? d.googleCalendarIDs
+        googleWriteEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .googleWriteEnabled)) ?? d.googleWriteEnabled
+        googleMirrorCalendarID = try c.decodeIfPresent(String.self, forKey: .googleMirrorCalendarID)
+        googleICSFallback = (try? c.decodeIfPresent(Bool.self, forKey: .googleICSFallback)) ?? d.googleICSFallback
+        appleEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .appleEnabled)) ?? d.appleEnabled
+        appleCalendarIDs = (try? c.decodeIfPresent([String].self, forKey: .appleCalendarIDs)) ?? d.appleCalendarIDs
+        appleWriteEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .appleWriteEnabled)) ?? d.appleWriteEnabled
+        appleMirrorCalendarID = try c.decodeIfPresent(String.self, forKey: .appleMirrorCalendarID)
+    }
+}
+
+@MainActor
+final class ConfigStore: ObservableObject {
+    @Published var config: Config {
+        didSet { save() }
+    }
+
+    init() {
+        if let d = UserDefaults.standard.data(forKey: "config"),
+           let c = try? JSONDecoder().decode(Config.self, from: d) {
+            config = c
+        } else {
+            config = Config()
+        }
+    }
+
+    private func save() {
+        if let d = try? JSONEncoder().encode(config) {
+            UserDefaults.standard.set(d, forKey: "config")
+        }
+    }
+
+    var timeZone: TimeZone { TimeZone(identifier: config.timeZoneID) ?? .current }
+
+    var calendar: Calendar {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = timeZone
+        return c
+    }
+}

@@ -1,0 +1,135 @@
+import Foundation
+import EventKit
+import AppKit
+
+/// Apple Calendar through EventKit. Includes every account added to macOS Calendar (iCloud, Exchange, subscriptions).
+@MainActor
+final class AppleCalendarService: ObservableObject {
+    let store = EKEventStore()
+    @Published private(set) var status: EKAuthorizationStatus = EKEventStore.authorizationStatus(for: .event)
+
+    var hasAccess: Bool { status == .fullAccess }
+
+    func requestAccess() async {
+        do {
+            _ = try await store.requestFullAccessToEvents()
+        } catch {
+            // Status below reflects the answer.
+        }
+        status = EKEventStore.authorizationStatus(for: .event)
+    }
+
+    func calendars() -> [EKCalendar] {
+        guard hasAccess else { return [] }
+        return store.calendars(for: .event).sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+    }
+
+    func entries(calendarIDs: [String], from: Date, to: Date, writable: Bool) -> [SourceEntry] {
+        guard hasAccess else { return [] }
+        let cals = calendars().filter { calendarIDs.isEmpty || calendarIDs.contains($0.calendarIdentifier) }
+        guard !cals.isEmpty else { return [] }
+        let pred = store.predicateForEvents(withStart: from, end: to, calendars: cals)
+        return store.events(matching: pred).map { ev in
+            let start: Date = ev.startDate ?? from
+            let evCal: EKCalendar? = ev.calendar
+            var e = SourceEntry(id: "apple:\(ev.calendarItemIdentifier):\(Int(start.timeIntervalSince1970))",
+                                source: .apple, title: ev.title ?? "(No title)", start: start)
+            e.end = ev.endDate
+            e.allDay = ev.isAllDay
+            e.detail = evCal?.title
+            e.note = ev.notes
+            e.calendarID = evCal?.calendarIdentifier
+            e.externalID = ev.calendarItemIdentifier
+            let marker = CanvasCopy.appleMarker(in: ev.notes)
+            e.mirrorKey = marker
+            if marker != nil { e.canvasURL = ev.url }
+            e.writable = writable && (evCal?.allowsContentModifications ?? false) && marker == nil
+            if evCal?.type == .birthday {
+                e.kind = "Birthday"
+            } else if e.title.lowercased().contains("exam") {
+                e.kind = "Exam"
+            }
+            return e
+        }
+    }
+
+    func findEvent(id: String, near date: Date?) -> EKEvent? {
+        if let date {
+            let pred = store.predicateForEvents(withStart: date.addingTimeInterval(-86_400),
+                                                end: date.addingTimeInterval(86_400), calendars: nil)
+            if let m = store.events(matching: pred).first(where: { $0.calendarItemIdentifier == id && $0.startDate == date }) {
+                return m
+            }
+        }
+        return store.calendarItem(withIdentifier: id) as? EKEvent
+    }
+
+    func save(_ d: EventDraft) throws {
+        let ev: EKEvent
+        if let id = d.externalID {
+            guard let existing = findEvent(id: id, near: d.originalStart) else { throw AppError.other("That event no longer exists.") }
+            ev = existing
+        } else {
+            guard let cal = store.calendar(withIdentifier: d.calendarID) else { throw AppError.other("Calendar not found.") }
+            ev = EKEvent(eventStore: store)
+            ev.calendar = cal
+        }
+        ev.title = d.title.isEmpty ? "(No title)" : d.title
+        ev.isAllDay = d.allDay
+        ev.startDate = d.start
+        ev.endDate = d.allDay ? max(d.end, d.start) : max(d.end, d.start.addingTimeInterval(300))
+        ev.notes = d.notes.isEmpty ? nil : d.notes
+        try store.save(ev, span: .thisEvent, commit: true)
+    }
+
+    func delete(id: String, near date: Date) throws {
+        guard let ev = findEvent(id: id, near: date) else { throw AppError.other("That event no longer exists.") }
+        try store.remove(ev, span: .thisEvent, commit: true)
+    }
+
+    /// Keeps copies of Canvas deadlines in one calendar. Only events carrying this app's marker are changed or removed.
+    func mirror(items: [SourceEntry], calendarID: String, from: Date, to: Date) -> String? {
+        guard hasAccess, let cal = store.calendar(withIdentifier: calendarID), cal.allowsContentModifications else {
+            return "The Apple calendar chosen for Canvas copies is missing or read-only."
+        }
+        let existing = store.events(matching: store.predicateForEvents(withStart: from, end: to, calendars: [cal]))
+        var byKey: [String: EKEvent] = [:]
+        for ev in existing {
+            if let k = CanvasCopy.appleMarker(in: ev.notes) { byKey[k] = ev }
+        }
+        var seen = Set<String>()
+        do {
+            for item in items {
+                let key = CanvasCopy.key(item)
+                seen.insert(key)
+                let title = CanvasCopy.title(item)
+                let end = item.allDay ? item.start : item.start.addingTimeInterval(15 * 60)
+                if let ex = byKey[key], ex.title == title, ex.startDate == item.start, ex.isAllDay == item.allDay { continue }
+                let ev = byKey[key] ?? EKEvent(eventStore: store)
+                ev.calendar = cal
+                ev.title = title
+                ev.isAllDay = item.allDay
+                ev.startDate = item.start
+                ev.endDate = end
+                ev.url = item.canvasURL
+                ev.notes = "Copied from AnimoSpace by Animo Deadlines. Changes here are overwritten on the next sync.\n\(CanvasCopy.appleMarkerPrefix)\(key)"
+                try store.save(ev, span: .thisEvent, commit: false)
+            }
+            let now = Date()
+            for (k, ev) in byKey where !seen.contains(k) && (ev.startDate ?? .distantPast) > now {
+                try store.remove(ev, span: .thisEvent, commit: false)
+            }
+            try store.commit()
+            return nil
+        } catch {
+            store.reset()
+            return "Couldn't update Canvas copies in Apple Calendar: \(error.localizedDescription)"
+        }
+    }
+
+    static func openPrivacySettings() {
+        if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {
+            NSWorkspace.shared.open(u)
+        }
+    }
+}

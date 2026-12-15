@@ -1,0 +1,270 @@
+import Foundation
+import AppKit
+import Network
+
+/// Google OAuth for installed apps: PKCE + a one-time loopback listener on 127.0.0.1.
+/// Uses the client ID/secret the user created in their own Google Cloud project.
+@MainActor
+final class GoogleAuth: ObservableObject {
+    static let gmailScope = "https://www.googleapis.com/auth/gmail.readonly"
+    static let calendarReadScope = "https://www.googleapis.com/auth/calendar.readonly"
+    static let calendarEventsScope = "https://www.googleapis.com/auth/calendar.events"
+    static let calendarListScope = "https://www.googleapis.com/auth/calendar.calendarlist.readonly"
+    static let classroomCoursesScope = "https://www.googleapis.com/auth/classroom.courses.readonly"
+    static let classroomWorkScope = "https://www.googleapis.com/auth/classroom.coursework.me.readonly"
+
+    @Published private(set) var isConnected: Bool
+    @Published private(set) var email: String?
+    @Published private(set) var grantedScopes: [String]
+    @Published private(set) var busy = false
+
+    let store: ConfigStore
+    private var accessTokenValue: String?
+    private var expiry = Date.distantPast
+    private var server: LoopbackServer?
+
+    init(config: ConfigStore) {
+        store = config
+        isConnected = Keychain.get(.googleRefreshToken) != nil
+        grantedScopes = config.config.googleGrantedScopes
+        email = config.config.googleEmail
+    }
+
+    var canWrite: Bool { grantedScopes.contains(Self.calendarEventsScope) }
+
+    func neededScopes() -> [String] {
+        let c = store.config
+        var s: [String] = []
+        if c.gmailEnabled { s.append(Self.gmailScope) }
+        if c.classroomEnabled { s += [Self.classroomCoursesScope, Self.classroomWorkScope] }
+        if c.googleCalendarEnabled && !c.googleICSFallback {
+            if c.googleWriteEnabled {
+                s += [Self.calendarEventsScope, Self.calendarListScope]
+            } else {
+                s.append(Self.calendarReadScope)
+            }
+        }
+        return s
+    }
+
+    var needsReconnect: Bool {
+        guard isConnected else { return false }
+        let granted = Set(grantedScopes)
+        return neededScopes().contains { scope in
+            if scope == Self.calendarReadScope { return !granted.contains(scope) && !granted.contains(Self.calendarEventsScope) }
+            return !granted.contains(scope)
+        }
+    }
+
+    struct TokenResponse: Decodable {
+        let access_token: String
+        let expires_in: Int?
+        let refresh_token: String?
+        let scope: String?
+    }
+
+    func connect() async throws {
+        let clientID = store.config.googleClientID.trimmed
+        guard !clientID.isEmpty, let secret = Keychain.get(.googleClientSecret) else {
+            throw AppError.setup("Enter your Google OAuth client ID and client secret first.")
+        }
+        let scopes = neededScopes()
+        guard !scopes.isEmpty else { throw AppError.setup("Turn on Gmail, Google Classroom or Google Calendar first.") }
+
+        busy = true
+        defer { busy = false }
+
+        let verifier = PKCE.verifier()
+        let state = UUID().uuidString
+        let server = LoopbackServer()
+        self.server = server
+        let port = try await server.start()
+        let redirect = "http://127.0.0.1:\(port)"
+
+        var c = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
+        c.queryItems = [
+            URLQueryItem(name: "client_id", value: clientID),
+            URLQueryItem(name: "redirect_uri", value: redirect),
+            URLQueryItem(name: "response_type", value: "code"),
+            URLQueryItem(name: "scope", value: scopes.joined(separator: " ")),
+            URLQueryItem(name: "code_challenge", value: PKCE.challenge(verifier)),
+            URLQueryItem(name: "code_challenge_method", value: "S256"),
+            URLQueryItem(name: "state", value: state),
+            URLQueryItem(name: "access_type", value: "offline"),
+            URLQueryItem(name: "prompt", value: "consent"),
+            URLQueryItem(name: "include_granted_scopes", value: "true")
+        ]
+        guard let authURL = c.url else { throw AppError.setup("Couldn't build the Google sign-in link.") }
+        NSWorkspace.shared.open(authURL)
+
+        let params = try await server.waitForCallback(timeout: 300)
+        self.server = nil
+        if let err = params["error"] { throw AppError.auth("Google sign-in stopped: \(err)") }
+        guard params["state"] == state, let code = params["code"] else {
+            throw AppError.auth("The sign-in response didn't match. Please try again.")
+        }
+
+        let tok = try await tokenRequest([
+            "code": code,
+            "client_id": clientID,
+            "client_secret": secret,
+            "redirect_uri": redirect,
+            "grant_type": "authorization_code",
+            "code_verifier": verifier
+        ])
+        guard let refresh = tok.refresh_token else {
+            throw AppError.auth("Google didn't return a long-lived token. Remove this app at myaccount.google.com/permissions, then connect again.")
+        }
+        Keychain.set(refresh, for: .googleRefreshToken)
+        accessTokenValue = tok.access_token
+        expiry = Date().addingTimeInterval(Double(tok.expires_in ?? 3600) - 60)
+        grantedScopes = (tok.scope ?? scopes.joined(separator: " ")).split(separator: " ").map(String.init)
+        store.config.googleGrantedScopes = grantedScopes
+        isConnected = true
+
+        if grantedScopes.contains(Self.gmailScope) {
+            email = try? await GmailClient(token: tok.access_token).profileEmail()
+            store.config.googleEmail = email
+        }
+    }
+
+    func accessToken() async throws -> String {
+        if let t = accessTokenValue, Date() < expiry { return t }
+        guard let refresh = Keychain.get(.googleRefreshToken) else {
+            throw AppError.setup("Connect your Google account in Settings → Google.")
+        }
+        let clientID = store.config.googleClientID.trimmed
+        let secret = Keychain.get(.googleClientSecret) ?? ""
+        do {
+            let tok = try await tokenRequest([
+                "client_id": clientID,
+                "client_secret": secret,
+                "refresh_token": refresh,
+                "grant_type": "refresh_token"
+            ])
+            accessTokenValue = tok.access_token
+            expiry = Date().addingTimeInterval(Double(tok.expires_in ?? 3600) - 60)
+            return tok.access_token
+        } catch let e as HTTPError where e.status == 400 || e.status == 401 {
+            Keychain.set(nil, for: .googleRefreshToken)
+            isConnected = false
+            throw AppError.auth("Google access expired or was removed. Reconnect in Settings → Google.")
+        }
+    }
+
+    func disconnect() async {
+        if let refresh = Keychain.get(.googleRefreshToken) {
+            var r = URLRequest(url: URL(string: "https://oauth2.googleapis.com/revoke")!)
+            r.httpMethod = "POST"
+            r.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+            r.httpBody = FormEncoding.encode(["token": refresh]).data(using: .utf8)
+            _ = try? await HTTP.data(r)
+        }
+        Keychain.set(nil, for: .googleRefreshToken)
+        accessTokenValue = nil
+        expiry = .distantPast
+        isConnected = false
+        email = nil
+        grantedScopes = []
+        store.config.googleGrantedScopes = []
+        store.config.googleEmail = nil
+    }
+
+    private func tokenRequest(_ form: [String: String]) async throws -> TokenResponse {
+        var r = URLRequest(url: URL(string: "https://oauth2.googleapis.com/token")!)
+        r.httpMethod = "POST"
+        r.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        r.httpBody = FormEncoding.encode(form).data(using: .utf8)
+        return try await HTTP.json(r)
+    }
+}
+
+/// Makes sure a continuation is resumed only once. Used on the main queue only.
+final class ResumeOnce: @unchecked Sendable {
+    private var done = false
+    func claim() -> Bool {
+        if done { return false }
+        done = true
+        return true
+    }
+}
+
+/// Listens once on 127.0.0.1 for Google's redirect, then shuts down.
+final class LoopbackServer {
+    private var listener: NWListener?
+    private var continuation: CheckedContinuation<[String: String], Error>?
+    private var pending: [String: String]?
+
+    func start() async throws -> UInt16 {
+        let params = NWParameters.tcp
+        params.requiredLocalEndpoint = NWEndpoint.hostPort(host: "127.0.0.1", port: .any)
+        let l = try NWListener(using: params)
+        listener = l
+        l.newConnectionHandler = { [weak self] conn in self?.handle(conn) }
+        return try await withCheckedThrowingContinuation { (cont: CheckedContinuation<UInt16, Error>) in
+            // A small box rather than a captured var: the handler may be a @Sendable closure.
+            let once = ResumeOnce()
+            l.stateUpdateHandler = { state in
+                switch state {
+                case .ready:
+                    if let p = l.port?.rawValue, once.claim() {
+                        cont.resume(returning: p)
+                    }
+                case .failed(let err):
+                    if once.claim() {
+                        cont.resume(throwing: err)
+                    }
+                default:
+                    break
+                }
+            }
+            l.start(queue: .main)
+        }
+    }
+
+    func waitForCallback(timeout: TimeInterval) async throws -> [String: String] {
+        if let p = pending { return p }
+        DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { [weak self] in
+            guard let self, let c = self.continuation else { return }
+            self.continuation = nil
+            self.listener?.cancel()
+            c.resume(throwing: AppError.auth("Sign-in timed out. Please try again."))
+        }
+        return try await withCheckedThrowingContinuation { cont in
+            DispatchQueue.main.async {
+                if let p = self.pending { cont.resume(returning: p) } else { self.continuation = cont }
+            }
+        }
+    }
+
+    private func handle(_ conn: NWConnection) {
+        conn.start(queue: .main)
+        conn.receive(minimumIncompleteLength: 1, maximumLength: 16_384) { [weak self] data, _, _, _ in
+            guard let self else { conn.cancel(); return }
+            let text = data.map { String(decoding: $0, as: UTF8.self) } ?? ""
+            let firstLine = text.components(separatedBy: "\r\n").first ?? ""
+            let parts = firstLine.split(separator: " ")
+            var result: [String: String] = [:]
+            if parts.count >= 2, let comps = URLComponents(string: "http://127.0.0.1" + String(parts[1])) {
+                for q in comps.queryItems ?? [] { result[q.name] = q.value ?? "" }
+            }
+            guard result["code"] != nil || result["error"] != nil else {
+                let resp = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                conn.send(content: resp.data(using: .utf8), completion: .contentProcessed { _ in conn.cancel() })
+                return
+            }
+            let ok = result["code"] != nil
+            let heading = ok ? "Animo Deadlines is connected" : "Sign-in was not completed"
+            let html = "<!doctype html><meta charset=utf-8><body style=\"font:16px -apple-system,sans-serif;padding:48px;color:#10231a\"><h2 style=\"color:#00703c\">\(heading)</h2><p>You can close this tab and go back to the app.</p></body>"
+            let resp = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: \(html.utf8.count)\r\nConnection: close\r\n\r\n" + html
+            conn.send(content: resp.data(using: .utf8), completion: .contentProcessed { _ in conn.cancel() })
+            self.listener?.cancel()
+            if let c = self.continuation {
+                self.continuation = nil
+                c.resume(returning: result)
+            } else {
+                self.pending = result
+            }
+        }
+    }
+}

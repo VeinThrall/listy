@@ -1,0 +1,104 @@
+# Builds Animo Deadlines on GitHub's Macs, so nobody needs Xcode to get the app.
+#
+# How to use:
+#   1. Put this project in a GitHub repository.
+#   2. Actions tab → "Build Mac app" → Run workflow. When it finishes, download
+#      "Animo-Deadlines" from the run's Artifacts: it's the .dmg.
+#   3. Or push a tag like v1.0 (git tag v1.0 && git push --tags) and the .dmg is attached
+#      to a GitHub Release, with a download link you can share.
+#
+# Optional: with a paid Apple Developer account, add these repository secrets
+# (Settings → Secrets and variables → Actions) and the app is signed and notarized,
+# so it opens with a plain double-click and no security warning:
+#   MAC_CERT_P12            your "Developer ID Application" certificate, exported as .p12, base64-encoded
+#   MAC_CERT_PASSWORD       the password you gave the .p12
+#   MAC_SIGN_IDENTITY       e.g. Developer ID Application: Your Name (TEAMID1234)
+#   APPLE_ID                your Apple ID email
+#   APPLE_TEAM_ID           your 10-character team ID
+#   APPLE_APP_PASSWORD      an app-specific password from appleid.apple.com
+name: Build Mac app
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-14
+    env:
+      HAS_SIGNING: ${{ secrets.MAC_CERT_P12 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pick the newest Xcode
+        run: |
+          XCODE="$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          sudo xcode-select -s "$XCODE"
+          swift --version
+
+      - name: Run the tests
+        run: swift test
+
+      - name: Import the signing certificate
+        if: env.HAS_SIGNING == 'true'
+        env:
+          MAC_CERT_P12: ${{ secrets.MAC_CERT_P12 }}
+          MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/build.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          echo "$MAC_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/cert.p12" -P "$MAC_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/cert.p12"
+
+      - name: Build the app (Apple silicon and Intel)
+        env:
+          UNIVERSAL: "1"
+          SIGN_IDENTITY: ${{ env.HAS_SIGNING == 'true' && secrets.MAC_SIGN_IDENTITY || '' }}
+        run: ./scripts/build-app.sh
+
+      - name: Make the .dmg
+        env:
+          SIGN_IDENTITY: ${{ env.HAS_SIGNING == 'true' && secrets.MAC_SIGN_IDENTITY || '' }}
+        run: ./scripts/make-dmg.sh
+
+      - name: Notarize
+        if: env.HAS_SIGNING == 'true'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          xcrun notarytool submit build/Animo-Deadlines.dmg \
+            --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait
+          xcrun stapler staple build/Animo-Deadlines.dmg
+
+      - name: Make the one-file installer
+        run: ./scripts/make-installer.sh "${GITHUB_REF_NAME}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Animo-Deadlines
+          path: |
+            build/Animo-Deadlines.dmg
+            build/Install Animo Deadlines.command
+
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            build/Animo-Deadlines.dmg
+            build/Install Animo Deadlines.command
+          body: |
+            Download **Animo-Deadlines.dmg**, open it, and drag Animo Deadlines onto Applications.
+            Needs macOS 14 Sonoma or later. See "Read me first" inside the .dmg if macOS asks about the app the first time.

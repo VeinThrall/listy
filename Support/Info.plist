@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>NSPrincipalClass</key>
+    <string>NSApplication</string>
+    <key>NSHumanReadableCopyright</key>
+    <string>Made for DLSU students. Your data stays on this Mac.</string>
+    <key>CFBundleExecutable</key>
+    <string>AnimoDeadlines</string>
+    <key>CFBundleIdentifier</key>
+    <string>local.animodeadlines.app</string>
+    <key>CFBundleName</key>
+    <string>Animo Deadlines</string>
+    <key>CFBundleDisplayName</key>
+    <string>Animo Deadlines</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0.2</string>
+    <key>CFBundleVersion</key>
+    <string>3</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.education</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>local.animodeadlines.app</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>animodeadlines</string>
+            </array>
+        </dict>
+    </array>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>Animo Deadlines shows your Apple Calendar events next to your AnimoSpace deadlines. If you turn on two-way sync, it also saves the events you create or edit in the app.</string>
+    <key>NSCalendarsUsageDescription</key>
+    <string>Animo Deadlines shows your Apple Calendar events next to your AnimoSpace deadlines.</string>
+</dict>
+</plist>

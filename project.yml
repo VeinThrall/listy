@@ -1,0 +1,54 @@
+# XcodeGen spec for the full build: the app plus its desktop / Notification Center widget.
+#   brew install xcodegen
+#   xcodegen generate
+#   open AnimoDeadlines.xcodeproj
+# Then pick your Team under Signing & Capabilities for both targets (a free Apple ID works) and press Run.
+name: AnimoDeadlines
+options:
+  bundleIdPrefix: local.animodeadlines
+  deploymentTarget:
+    macOS: "14.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "1.0.2"
+    CURRENT_PROJECT_VERSION: "3"
+targets:
+  AnimoDeadlines:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources/AnimoDeadlines
+      - path: Support/Icon/AppIcon.icns
+        buildPhase: resources
+      - path: Support/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_NAME: Animo Deadlines
+        PRODUCT_BUNDLE_IDENTIFIER: local.animodeadlines.app
+        INFOPLIST_FILE: Support/App-Info.plist
+        CODE_SIGN_ENTITLEMENTS: Support/AnimoDeadlines.entitlements
+        ENABLE_HARDENED_RUNTIME: YES
+    dependencies:
+      - target: AnimoDeadlinesWidget
+        embed: true
+  AnimoDeadlinesWidget:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: Widget
+      - path: Sources/AnimoDeadlines/WidgetSnapshot.swift
+    settings:
+      base:
+        PRODUCT_NAME: AnimoDeadlinesWidget
+        PRODUCT_BUNDLE_IDENTIFIER: local.animodeadlines.app.widget
+        INFOPLIST_FILE: Support/Widget-Info.plist
+        CODE_SIGN_ENTITLEMENTS: Support/Widget.entitlements
+        ENABLE_HARDENED_RUNTIME: YES
+        SKIP_INSTALL: YES
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
