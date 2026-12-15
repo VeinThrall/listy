@@ -1,0 +1,16 @@
+# Manual check: can GitHub start a Linux, an Intel Mac and an Apple-silicon Mac for this repository right now?
+name: Runner check
+
+on:
+  workflow_dispatch:
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15-intel, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - run: echo "Started on ${{ matrix.os }} at $(date -u)"
