@@ -1,15 +1,23 @@
 import SwiftUI
 import AppKit
+import Combine
 
 @main
 struct AnimoDeadlinesApp: App {
     @StateObject private var store: ConfigStore
     @StateObject private var google: GoogleAuth
     @StateObject private var apple: AppleCalendarService
+    @StateObject private var session: CanvasSession
+    @StateObject private var library: LibraryStore
     @StateObject private var engine: SyncEngine
     @StateObject private var completions: CompletionStore
     @StateObject private var cook: CookTimer
+    @StateObject private var kitchen: Kitchen
+    @StateObject private var notes: NotesStore
+    @StateObject private var downloader: PrepDownloader
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    private let noteWindows: NoteWindows
+    private let demo: Bool
 
     init() {
         // Hidden check used before each release: runs the app's logic inside the real program and quits.
@@ -17,48 +25,117 @@ struct AnimoDeadlinesApp: App {
         if CommandLine.arguments.contains("--self-test") {
             exit(SelfTest.run())
         }
-        let s = ConfigStore()
+        let demo = Demo.isOn
+        self.demo = demo
+        if demo { Storage.demoFolder = Demo.prepareFolder() }
+
+        let s = demo ? ConfigStore(demo: true, initial: Demo.config) : ConfigStore()
         let g = GoogleAuth(config: s)
         let a = AppleCalendarService()
+        let cs = CanvasSession(store: s, demo: demo)
+        let lib = LibraryStore()
+        let e = SyncEngine(config: s, google: g, apple: a, session: cs, library: lib, demo: demo)
+        let done = CompletionStore(demo: demo)
+        e.completions = done
+        done.onChange = { [weak e] in e?.publish() }
+        let ck = CookTimer(minutes: s.config.cookMinutes)
+        ck.completions = done
+        let k = Kitchen(engine: e, completions: done, store: s)
+        let n = NotesStore()
+        let dl = PrepDownloader()
+
+        if demo {
+            let cal = s.calendar
+            let now = Date()
+            lib.load(courses: Demo.library(now: now), undated: [])
+            e.loadDemo(dated: Demo.dated(cal: cal), undated: Demo.undated(now: now))
+            // A couple of tasks already served this week, so the counts look lived-in.
+            for g in e.groups.filter({ $0.title.hasPrefix("Peer") }) { done.toggle(g, cal: cal) }
+            if let first = e.groups.first(where: { $0.title.hasPrefix("Quiz 4") }) { done.addStep(first, "Re-read chapter 5") }
+            if CommandLine.arguments.contains("--demo-notes") {
+                n.update(n.notes[1].id) { $0.onDesktop = true }
+            }
+            k.recompute()
+            if let page = Demo.argument("--demo-page") { Demo.defaults.set(page, forKey: "page") }
+            if let tab = Demo.argument("--demo-settings") { Demo.defaults.set(tab, forKey: "settingsTab") }
+            if let i = Demo.argument("--demo-note").flatMap(Int.init), n.notes.indices.contains(i) { n.selected = n.notes[i].id }
+            if CommandLine.arguments.contains("--demo-cook") { ck.open(for: k.next) }
+            Demo.defaults.set(k.exams.first?.taskKey ?? "", forKey: "prepSelection")
+        }
+
         _store = StateObject(wrappedValue: s)
         _google = StateObject(wrappedValue: g)
         _apple = StateObject(wrappedValue: a)
-        let e = SyncEngine(config: s, google: g, apple: a)
-        let cs = CompletionStore()
-        e.completions = cs
-        cs.onChange = { [weak e] in e?.publish() }
+        _session = StateObject(wrappedValue: cs)
+        _library = StateObject(wrappedValue: lib)
         _engine = StateObject(wrappedValue: e)
-        _completions = StateObject(wrappedValue: cs)
-        let ck = CookTimer(minutes: s.config.cookMinutes)
-        ck.completions = cs
+        _completions = StateObject(wrappedValue: done)
         _cook = StateObject(wrappedValue: ck)
-        // Siri, Shortcuts and notification taps reach the app through this.
+        _kitchen = StateObject(wrappedValue: k)
+        _notes = StateObject(wrappedValue: n)
+        _downloader = StateObject(wrappedValue: dl)
+
+        // Sticky notes get the same data as the main window.
+        noteWindows = NoteWindows(notes: n, store: s) { view in
+            AnyView(view
+                .environmentObject(s)
+                .environmentObject(k)
+                .environmentObject(n)
+                .environmentObject(ck)
+                .environmentObject(done)
+                .environmentObject(e))
+        }
+        noteWindows.start()
+
+        // Siri, Shortcuts, notification taps and sticky notes reach the app through this.
         AppModel.shared.engine = e
-        AppModel.shared.completions = cs
+        AppModel.shared.completions = done
         AppModel.shared.store = s
         AppModel.shared.cook = ck
+        AppModel.shared.notes = n
+        // Exam Prep: after each AnimoSpace read, get the packs for quizzes and exams in their review window ready.
+        AppModel.shared.autoPrepWatch = lib.$updated
+            .dropFirst()
+            .compactMap { $0 }
+            .debounce(for: .seconds(2), scheduler: RunLoop.main)
+            .sink { _ in
+                Task { @MainActor [weak k, weak e] in
+                    guard let k, let e else { return }
+                    let mail = e.groups.flatMap { $0.entries }.filter { $0.source == .gmail }
+                    await AutoPrep.run(exams: k.exams, library: lib, session: cs, downloader: dl, store: s, mail: mail)
+                }
+            }
     }
 
     var body: some Scene {
         WindowGroup("Animo Deadlines", id: "main") {
-            ContentView()
+            RootView()
                 .environmentObject(completions)
                 .environmentObject(store)
                 .environmentObject(google)
                 .environmentObject(apple)
                 .environmentObject(engine)
                 .environmentObject(cook)
-                .frame(minWidth: 980, minHeight: 640)
+                .environmentObject(kitchen)
+                .environmentObject(session)
+                .environmentObject(library)
+                .environmentObject(notes)
+                .environmentObject(downloader)
+                .defaultAppStorage(demo ? Demo.defaults : .standard)
                 .task {
                     engine.start()
+                    guard !demo else { return }
                     // Reports, exam heads-ups and the timer bell all arrive as notifications.
                     _ = await Reminders.requestPermission()
                     engine.publish()
                 }
                 .onOpenURL { _ in NSApp.activate() }
         }
+        .defaultSize(width: 1220, height: 800)
         .commands {
             CommandGroup(after: .newItem) {
+                Button("New Task") { NotificationCenter.default.post(name: .animoNewTask, object: nil) }
+                    .keyboardShortcut("t")
                 Button("Refresh") { Task { await engine.refresh() } }
                     .keyboardShortcut("r")
             }
@@ -72,6 +149,11 @@ struct AnimoDeadlinesApp: App {
                 .environmentObject(apple)
                 .environmentObject(engine)
                 .environmentObject(cook)
+                .environmentObject(kitchen)
+                .environmentObject(session)
+                .environmentObject(library)
+                .environmentObject(notes)
+                .defaultAppStorage(demo ? Demo.defaults : .standard)
         }
 
         MenuBarExtra {
@@ -79,12 +161,15 @@ struct AnimoDeadlinesApp: App {
                 .environmentObject(completions)
                 .environmentObject(store)
                 .environmentObject(engine)
+                .environmentObject(kitchen)
+                .environmentObject(notes)
                 .task { engine.start() }
         } label: {
             MenuBarLabel()
                 .environmentObject(completions)
                 .environmentObject(store)
                 .environmentObject(engine)
+                .environmentObject(kitchen)
         }
         .menuBarExtraStyle(.window)
     }

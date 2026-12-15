@@ -1,6 +1,6 @@
 #!/bin/bash
 # Release checks on a real Mac. Run by the GitHub build on several macOS versions before anything is published:
-#   ./scripts/verify-mac.sh build/Animo-Deadlines.dmg "build/Install Animo Deadlines.command" 1.0.3
+#   ./scripts/verify-mac.sh build/Animo-Deadlines.dmg "build/Install Animo Deadlines.command" 1.1.0
 # It mounts the disk image, inspects the app the way macOS does, installs it, opens it three times,
 # runs the app's built-in self-test three times, then installs, updates and removes it with the one-file installer.
 # Every check prints PASS or FAIL; the script exits with an error if any check failed.
@@ -176,6 +176,51 @@ open "animodeadlines://open"
 t "The animodeadlines:// link opens the app" wait_for 30 app_running
 t "Quits after opening by link" stop_app
 eq "No crash reports" "$(crash_reports)" "$before_crashes"
+
+# ---------------------------------------------------------------------------------------------------------
+section "5b. Every screen opens (sample data, no accounts), and sticky notes reach the desktop"
+NOTECOUNT="$OUT/notecount"
+cat > "$OUT/notecount.swift" <<'SWIFT'
+import CoreGraphics
+import Foundation
+// Sticky notes are small borderless windows above the desktop picture: count the app's windows that aren't on the
+// normal window layer and are at least note-sized (the menu bar icon is much shorter).
+let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+var n = 0
+for w in list {
+    let owner = w[kCGWindowOwnerName as String] as? String ?? ""
+    guard owner == "Animo Deadlines" || owner == "AnimoDeadlines",
+          (w[kCGWindowLayer as String] as? Int ?? 0) != 0,
+          let b = w[kCGWindowBounds as String] as? [String: Any],
+          let width = b["Width"] as? Double, let height = b["Height"] as? Double, width >= 150, height >= 120 else { continue }
+    n += 1
+}
+print(n)
+SWIFT
+swiftc -O "$OUT/notecount.swift" -o "$NOTECOUNT" >/dev/null 2>&1
+notes_shown() { [ "$("$NOTECOUNT" 2>/dev/null || echo 0)" -ge 2 ]; }
+data_before="$(ls -A "$HOME/Library/Application Support/AnimoDeadlines" 2>/dev/null | sort | tr '\n' ' ')"
+before_crashes="$(crash_reports)"
+for page in today orders calendar prep notes report connections; do
+    open -n "$DEST" --args --demo --demo-page "$page"
+    t "Screen '$page': app starts" wait_for 30 app_running
+    t "Screen '$page': its window appears" wait_for 30 window_shown
+    sleep 4
+    t "Screen '$page': still running after 4 seconds" app_running
+    t "Screen '$page': quits cleanly" stop_app
+done
+open -n "$DEST" --args --demo --demo-page notes --demo-notes
+t "Sticky notes: app starts" wait_for 30 app_running
+t "Sticky notes: two notes appear on the desktop" wait_for 30 notes_shown
+sleep 3
+snap "sticky-notes"
+t "Sticky notes: quits cleanly" stop_app
+eq "No crash reports while opening every screen" "$(crash_reports)" "$before_crashes"
+eq "Sample data never touches your real data folder" \
+   "$(ls -A "$HOME/Library/Application Support/AnimoDeadlines" 2>/dev/null | sort | tr '\n' ' ')" "$data_before"
+if [ -d "$HOME/Library/Application Support/AnimoDeadlines" ]; then
+    eq "Your data folder is private to you (700)" "$(stat -f '%Lp' "$HOME/Library/Application Support/AnimoDeadlines")" "700"
+fi
 rm -rf "$DEST" "$HOME/Library/Application Support/AnimoDeadlines"
 defaults delete "$BUNDLE_ID" >/dev/null 2>&1 || true
 

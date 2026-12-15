@@ -1,26 +1,21 @@
 # Animo Deadlines for Mac
 
-A native macOS app that puts your AnimoSpace (Canvas) assignments and exams, Google Classroom classwork, Gmail deadlines, Google Calendar and Apple Calendar in one place:
+Everything you have to do for school, in one calm place. Animo Deadlines is a native macOS app that brings together AnimoSpace (Canvas), your calendars, and (if you like) Gmail and Google Classroom. It keeps everything on your Mac.
 
-- An **Orders** tab: your tasks hang as kitchen tickets on a rail. **Fire** the ones you're working on and **Serve** them when they're done
-  - **Steps** inside a ticket, **Hold** and **Void**, **Quick add** ("FDNACCT quiz fri 3pm") and **repeating tasks**
-- **Get cooking**: a full-page focus timer, 50 minutes by default, any length you like
-- A **Calendar** tab with week and month views of everything combined
-- A **Report** tab: a short **daily report** and a **weekly shift report** on the day you choose (Friday, Sunday or Monday)
-- **Exam heads-up**: a reminder to start reviewing a few days before each exam
-- **Duplicate grouping**: the same exam from Canvas, an email and your calendar shows once, with every source kept and linked
-- **Links back** to the original assignment, email or event
-- All times in **Asia/Manila** (changeable in Settings → General)
-- **Two-way sync** with Google Calendar and Apple Calendar (off until you turn it on)
-- A **menu bar** list of what's next
-- A **setup quiz** the first time you open it
-- **The spike** (bottom left) for everything you've served, and a **Missed** list (bottom right)
-- **Goal plates** in the toolbar: served, pending and missed for this week, two weeks, or the term
-- **Light, Dark and Black** appearance, plus your own dashboard background
-- **Interactive widgets** for the desktop and Notification Center (serve a ticket without opening the app), a **menu bar panel**, and **background syncing with reminders**
-- **Siri and Shortcuts**: "Add a task in Animo Deadlines", "What's next in Animo Deadlines" and more
+The window has a sidebar with six places:
 
-It talks to each service directly from your Mac. It doesn't use Claude or any other server in between. Your tokens and secrets are kept in the macOS Keychain.
+- **Today**: what's next, what's due today and tomorrow, your week at a glance, upcoming quizzes and exams, the latest AnimoSpace news, and a **No due date** list for activities that never show up in a calendar
+- **Orders**: your tasks hang as kitchen tickets on a rail. **Fire** the ones you're working on and **Serve** them when they're done
+  - Steps inside a ticket, **Hold** and **Void**, **Quick add** ("FDNACCT quiz fri 3pm", "Read chapter 4, no due date") and repeating tasks
+  - A **No due date** lane at the end of the rail
+- **Calendar**: week and month views of everything combined
+- **Exam Prep**: for each quiz and exam, the app gathers the announcements about it, what it covers, the quiz settings (time limit, questions, attempts), the course files and the class recordings. **Download all** saves the files with a one-page prep sheet
+- **Sticky Notes**: little notes that live on your desktop, behind your windows: Up next, Today, Exams countdown, No due date, This week, the focus timer, or your own text. Pick the paper, font, size, corners, tilt, lines or grid, tape and shadow
+- **Report**: a short daily report and a weekly shift report on the day you choose
+
+Plus **Get cooking** (a focus timer), exam heads-ups, a menu bar panel, desktop widgets, Siri and Shortcuts, and Light, Dark or Black appearance with your own background.
+
+**Your data stays yours.** Tasks, ticks, steps and sticky notes are saved on this Mac, or in your own iCloud Drive if you choose. Sign-ins live in the macOS Keychain. Nothing is ever uploaded to GitHub, to the app's makers, or to any server of ours. There isn't one. See [Privacy](#privacy-and-safety).
 
 ---
 
@@ -34,7 +29,7 @@ If someone has set up the GitHub build (below) and shared a link:
 
 1. Download **Animo-Deadlines.dmg** and open it.
 2. Drag **Animo Deadlines** onto the **Applications** folder next to it.
-3. Open it from Applications. The setup quiz starts.
+3. Open it from Applications. A short setup starts.
 
 If macOS says it can't check the app for malicious software, right-click it, choose **Open**, then **Open** again. You only do this once. On macOS 15 Sequoia, try to open it once, then go to **System Settings → Privacy & Security** and click **Open Anyway**. A notarized build (see below) skips this step.
 
@@ -47,7 +42,7 @@ The single installer file has the whole app packed inside. Send it to anyone wit
 3. If Apple asks to install the **Command Line Tools**, click **Install**, wait for it to finish (about 10 minutes), then repeat step 2.
 4. Wait 3 to 5 minutes while it builds.
 5. It asks where you want shortcuts: **Dock and Desktop**, **Desktop only** or none. The app is also in Launchpad and Spotlight (⌘ Space, type *Animo*).
-6. The app opens and the setup quiz starts. A disk image, **Animo Deadlines.dmg**, is also saved on your Desktop for copying the app to another Mac.
+6. The app opens and a short setup starts. A disk image, **Animo Deadlines.dmg**, is also saved on your Desktop for copying the app to another Mac.
 
 If the build stops, the installer tries once more from a clean start, then copies the real error lines to your clipboard and saves the full log on your Desktop as **Animo Deadlines build log.txt**. Paste the copied errors into your chat with Claude.
 
@@ -97,58 +92,47 @@ If a build stops with an error, copy the first line that says `error:` (file nam
 
 ---
 
-## 2. The setup quiz
+## 2. First launch
 
-The first time you open the app, a short quiz appears:
+A short setup opens the first time:
 
-1. **Where do your deadlines live?** Pick any of AnimoSpace, Google Classroom, Gmail, Google Calendar and Apple Calendar.
-2. **Which Google account?** If it's your DLSU account, the app tells you what to do if the school blocks it.
-3. **Have you made a Google OAuth client before?** If not, the connect screen shows each step.
-4. **May the app change your calendars?** Read-only, two-way sync, or two-way sync plus copying Canvas deadlines.
-5. **How far ahead do you want to plan?** This week, two weeks, or the whole term (you enter the term's start and end dates). This sets your deadline list and the task overview.
-6. **When should your weekly shift report arrive?**
-   - **Friday evening**: a look back on the work week, Monday to Friday.
-   - **Sunday evening**: a look back on the entire week, weekend included.
-   - **Monday morning**: a look forward at the new week ahead.
-   - You can also turn on a short **daily report** every evening.
+1. **Connect**: sign in to AnimoSpace and allow Calendar access (both explained below). Each has one button.
+2. **Plan**: how far ahead you want to plan: this week, two weeks, or the whole term.
+3. **Reports**: when your weekly shift report arrives (Friday, Sunday or Monday), and whether you want a short daily report.
 
-The app sets itself up from your answers, then lets you connect each account right in the quiz: paste your Canvas calendar feed link (or an access token, if your school allows them) and test it, sign in to Google, and allow Calendar access. Anything you skip can be finished in Settings. To take the quiz again, go to **Settings → General → Take the setup quiz again**.
+Anything you skip can be done later in **Connections** (bottom of the sidebar) or **Settings**. To see the setup again: **Settings → Advanced → Take the setup quiz again**.
 
 ---
 
-## 3. Connect AnimoSpace (Canvas)
+## 3. Connect AnimoSpace
 
-There are two ways to connect, and you choose under **Settings → Canvas → Connect with**, or on the quiz's Connect Canvas screen.
+Open **Connections** and click **Sign in to AnimoSpace**. A small window shows the normal AnimoSpace sign-in page. Sign in the way you always do (including your school's two-step sign-in). That's it: no links or tokens to copy.
 
-### Calendar feed link (recommended, and the default)
-DLSU's AnimoSpace doesn't let students create access tokens, so this is the way for DLSU students. It also works at any school that uses Canvas.
+What you get once you're signed in:
 
-1. In Canvas, open **Calendar**.
-2. At the bottom right of the calendar, click **Calendar Feed** and copy the link. It looks like `https://dlsu.instructure.com/feeds/calendars/user_….ics`.
-3. Paste it into the app and click **Test connection**.
+- Every assignment, quiz and exam, labelled with the course code (for example FDNACCT), each linking to the original page.
+- **Activities with no due date.** These never appear in the AnimoSpace calendar, so other apps miss them. The app finds open, unsubmitted work with no due date and lists it under **No due date**.
+- Work you've already turned in is ticked off for you.
+- **Exam Prep material**: announcements, quiz settings, course files and class recordings (Zoom, Microsoft Stream, YouTube, AnimoSpace media and others).
 
-**What the feed includes**
-- Every assignment and quiz due date, plus course calendar events, labelled with the course code (for example FDNACCT).
-- Each item links straight to the assignment page.
+**Safe by design**
+- The app only *reads* AnimoSpace. It never submits, posts or changes anything.
+- Your sign-in is kept in the macOS Keychain. Your password is typed into AnimoSpace's own page and never seen or stored by the app.
+- When your sign-in expires, the app quietly renews it if AnimoSpace allows, or asks you to sign in again.
+- **Sign out** removes it from the Keychain and clears the sign-in window's cookies.
 
-**What it doesn't include**
-- Whether you've submitted something. Tick tasks off in the app as you finish them (see section 7).
-- Announcements. Canvas notification emails in Gmail fill this gap, along with due date changes, and are grouped with the matching item automatically.
+### Other ways to connect (other schools)
+Under **Connections → AnimoSpace → Other ways to connect**:
+- **Calendar feed link**: in Canvas, open **Calendar → Calendar Feed** and paste the link. Dated work only, and no Exam Prep material.
+- **Access token**: for schools that let students make one (**Account → Settings → + New Access Token**). Enter your school's Canvas address and the token.
 
-### Access token (for schools that allow it)
-Students at other schools whose Canvas allows personal tokens can use one instead:
-
-1. In Canvas, go to **Account → Settings**.
-2. Under **Approved Integrations**, click **+ New Access Token**, name it "Animo Deadlines", and generate it.
-3. In the app, choose **Access token**, enter your school's Canvas address (for example `https://your-school.instructure.com`), paste the token, and test it.
-
-A token reads your planner, so assignments you've submitted are ticked off automatically.
-
-The feed link and the token are both stored in your Mac's Keychain. Treat them like passwords: anyone who has one can see your Canvas calendar or coursework.
+Both are stored in your Mac's Keychain. Treat them like passwords.
 
 ---
 
-## 4. Connect Google Classroom, Gmail and Google Calendar
+## 4. Optional: connect Gmail and Google Classroom directly
+
+You only need this to find deadlines in Gmail or to read Classroom coursework directly. Your Google *calendars* don't need it: see section 5.
 
 Google requires each app to have its own OAuth client. Because this is your personal app, you make one in your own Google Cloud project. This is free and takes about 10 minutes.
 
@@ -193,11 +177,16 @@ If you change these choices later, the app asks you to **Reconnect**.
 
 ---
 
-## 5. Connect Apple Calendar
+## 5. Connect your calendars (iCloud, Google, Outlook)
 
-**Settings → Apple Calendar** → turn it on → **Allow Calendar access**, and approve the macOS prompt.
+The easy way, with no setup keys: the app reads your Mac's **Calendar** app, so any account you add to your Mac shows up.
 
-This includes everything in the Calendar app: iCloud, Exchange, subscribed calendars, and Google if you added it there. If an event appears both here and through the Google connection, it's grouped automatically. Tick specific calendars, or leave all of them unticked to show everything.
+1. In **Connections → Calendars**, click **Allow Calendar access** and approve the macOS prompt.
+2. To add Google or Outlook, click **Add Google or Outlook…**. It opens **System Settings → Internet Accounts**. Add your account and turn on **Calendars**.
+   - Adding your Google account this way also brings in your Google Calendar and your Google Classroom class calendars.
+3. Pick which calendars to show (all of them, if you pick none).
+
+If an event appears both here and through the optional Google connection, it's grouped automatically.
 
 ---
 
@@ -227,26 +216,25 @@ In **Settings → General**:
 
 ## 8. Orders: the ticket rail
 
-The main window has three tabs at the top: **Orders**, **Calendar** and **Report**.
-
-**Orders** works like a restaurant kitchen's ticket rail:
+Pick **Orders** in the sidebar. It works like a restaurant kitchen's ticket rail:
 
 - **Tickets**: every unfinished task due within your planning window hangs on the rail. That covers assignments, quizzes, exams, discussions and deadlines from email. Events and holidays stay on the Calendar tab.
   - The ticket's paper color matches its station (see below). Where it came from is printed on the ticket as **FROM CANVAS + GMAIL**.
   - The badge at the top right counts down: green **DUE 4D**, amber within 24 hours, red **LATE 2D** once it's past due.
   - Missed tickets get a red **MISSED** stamp and move to the front of the rail. They stay there for three weeks.
   - Exams and quizzes are marked **RUSH**. A ticket that came from several sources lists them all, and flags it when their dates disagree.
-- **Add a task (+)**: the **+** in the toolbar (or ⌘N) adds a task of your own, like a lab report, an org form or a review session.
+- **Add a task (+)**: the **+** in the toolbar (or ⌘T), or the Quick add bar on **Today**, adds a task of your own, like a lab report, an org form or a review session.
   - **Quick add** at the top of the form: type it the way you'd say it and the form fills itself in.
     - "FDNACCT quiz fri 3pm" becomes a Quiz for FDNACCT, due Friday at 3:00 PM.
     - "NSTP101 reflection every friday 5pm" becomes a weekly task.
+    - "Read chapter 4, no due date" (or "no deadline", "anytime") adds it with no date. It goes to the **No due date** lane.
     - It understands today, tonight, tomorrow, weekdays ("fri", "next mon"), dates ("dec 18", "18 dec", "12/18"), "in 3 days", times ("3pm", "3:30 pm", "15:00", "noon"), repeats ("daily", "weekly", "every 2 weeks", "monthly", "every friday"), your course codes, and your station names and words.
     - A weekday means the next one, counting today. With no time, it's due at 11:59 PM. A time that has already passed today, with no day, means tomorrow.
-  - Or fill in the fields yourself: a title, an optional course, one of your stations, a due date and time (or all day), **Repeat** (Never, Daily, Weekly, Every 2 weeks, Monthly) and a note.
+  - Or fill in the fields yourself: a title, an optional course, one of your stations, a due date and time (or all day, or **No due date**), **Repeat** (Never, Daily, Weekly, Every 2 weeks, Monthly) and a note.
   - **Repeating tasks** show only their next date on the rail, so a weekly task doesn't fill it up; the Calendar shows every date. Each date is served on its own. **Edit** or **Delete** changes the whole series. Monthly repeats keep the same day of the month, using the last day in shorter months.
   - It hangs on the rail in its station's color, marked **FROM YOU**, shows on the Calendar tab, and counts toward your plates and reminders.
   - Open **Details & links** to **Edit** or **Delete** it. On the Calendar tab, **+** asks whether you want a new task or a calendar event.
-  - Your tasks are saved in `manual-tasks.json` on this Mac only.
+  - Your tasks are saved in `manual-tasks.json`, on this Mac or in your iCloud Drive (Settings → Privacy).
 - **Stations** sort the tickets. Each station has its own paper color, and its chip above the rail is the same color. Click a station to see only its tickets, or **All** for everything. The ticket header reads like **#014 · ASSIGNMENT**, and the line under it shows the course (**FDNECON**).
   - Out of the box: **Exam** (pink), **Quiz** (blue), **Assignment** (white), **Discussion** (green), **Deadline** (yellow) and **Other** (lavender).
   - **Make your own** in **Settings → Stations**:
@@ -266,8 +254,9 @@ The main window has three tabs at the top: **Orders**, **Calendar** and **Report
   - **Next up** (middle) shows the next ticket due.
   - **Held** lists held and voided tickets, with **Back to rail** for each.
   - **Missed** (right) lists everything past due and not served. Serve anything you actually finished from there.
-- **Goal plates** (toolbar): one dot per task in your range. Filled green means served, a red ring means missed, a grey ring means pending. Click for the full counts and the Week / 2 Weeks / Term switch. The range starts from your setup quiz answer, and you can change it or the term dates in **Settings → General → Task overview**.
-- **Automatic serves**: Classroom work you've turned in is served for you, and so is Canvas work you've submitted when you connect with an access token.
+- **No due date lane**: at the end of the rail, after a marker, hang the activities with no due date: AnimoSpace work that never shows in its calendar, undated Classroom work, and your own undated tasks. Serve them whenever you finish.
+- **This week** (on **Today**): a ring with served, to do and missed for this week, two weeks, or the term. The range starts from your setup answer. Change it or the term dates in **Settings → General → Task overview**.
+- **Automatic serves**: Classroom work you've turned in is served for you, and so is AnimoSpace work you've submitted when you're signed in (or connected with an access token).
 - **Sync status** (toolbar): turns into a red warning when a source has a problem. Click it to see each source's status and any starred emails with no date found.
 
 ### Get cooking: the focus timer
@@ -285,7 +274,7 @@ Click **Get cooking** in the toolbar (⌘K), or **GET COOKING ▸** on a ticket 
 The **Report** tab has two parts:
 
 - **Daily report**: what you served today, what's still due, what slipped, how long you cooked, and what's due tomorrow. It also arrives as a notification every evening (8:00 PM by default).
-- **Weekly shift report**, on the day you chose in the setup quiz:
+- **Weekly shift report**, on the day you chose in setup:
   - **Friday evening** looks back on the work week, Monday to Friday.
   - **Sunday evening** looks back on the entire week, weekend included.
   - **Monday morning** looks forward at the new week: what's due each day, your busiest day and any exams coming.
@@ -297,6 +286,28 @@ Change the report day, turn the daily report on or off, or change its time in **
 **Sounds**: serving a ticket rings a bell, firing one clicks and undoing pops. The sounds are built into macOS and follow your Mac's alert volume. Turn them off in **Settings → General → Sound → Sound effects**.
 
 Serves, steps, holds, voids and time cooked are saved on your Mac only (`~/Library/Application Support/AnimoDeadlines/completed.json` and `tickets.json`, plus the app's preferences). Nothing is changed in Canvas, Classroom or your calendars.
+
+## 8b. Exam Prep
+
+Pick **Exam Prep** in the sidebar. Every quiz and exam in the next 45 days gets a prep pack, built automatically each time the app reads AnimoSpace:
+
+- **What to expect**: the quiz's time limit, number of questions, attempts and points, plus every sentence from the quiz, the assignment and the announcements that says what's covered ("Coverage: Chapters 5 and 6…").
+- **News**: AnimoSpace announcements about it (and, if you connected Gmail, matching emails), newest and most relevant first.
+- **Files**: reviewers and files named like the quiz first, then recent lecture files from the course's modules.
+- **Recordings**: class recordings posted or linked in the course (Zoom, Microsoft Stream, YouTube, Vimeo, Loom, Panopto, Kaltura, AnimoSpace media, video files).
+- **Download all** saves every file into one folder with **Prep sheet.md**, a one-page summary with the date, coverage, news, recordings and file list. **Show in Finder** opens it.
+- It also shows when to start reviewing, based on your exam heads-up setting.
+- **Get packs ready on their own** (on by default, switch at the top of Exam Prep): once a quiz or exam's review days start (your exam heads-up setting, at least three days before), its pack downloads by itself, once. Everything is ready in the Prep folder when you sit down to study.
+
+## 8c. Sticky notes on your desktop
+
+Pick **Sticky Notes** in the sidebar and turn on **Show on desktop**. Notes sit on the desktop behind your windows, like the stickies on a real desk, and stay on every Space. Drag one anywhere and resize it. It remembers where you put it.
+
+- **What a note shows**: Up next, Today & tomorrow, Exams countdown, No due date, This week (a progress ring), the focus timer, or your own text.
+- **How it looks**: 9 paper colors plus any color you like, 6 fonts (Rounded, Serif, Typewriter, Handwritten, Marker, Chalk), text size, corners, see-through, tilt, plain/lines/grid/dots paper, tape on top, shadow, and a title.
+- **Where**: on the desktop (behind windows) or always on top.
+- A note shows as many items as fit, then "+3 more", so nothing is cut off. Right-click a note to change it, hide it or open the app.
+- Notes are saved in `notes.json` with the rest of your data.
 
 ## 9. Widgets and running in the background
 
@@ -344,14 +355,22 @@ Siri phrases and the widget's serve buttons need the **Xcode build** (see above)
 
 ## Privacy and safety
 
-- Connections go only to `dlsu.instructure.com`, Google's APIs (Classroom, Gmail, Calendar), and your Mac's own Calendar database.
-- Tokens, the client secret and feed links are stored in the **Keychain**. Other settings are stored in the app's preferences.
-- Disconnecting Google also revokes the app's access on Google's side.
+**Where your data is kept** (Settings → Privacy):
+- **This Mac only** (the default): `~/Library/Application Support/AnimoDeadlines`, in a folder only your user can open.
+- **iCloud Drive**: `iCloud Drive/Animo Deadlines`, synced through your own Apple account, like any file in iCloud Drive. Switching moves your files for you.
+- **Exam Prep downloads** go to `Documents/Animo Deadlines Prep` (or `iCloud Drive/Animo Deadlines/Prep packs`).
+- AnimoSpace announcements and file lists are kept **in memory only**. Only the prep files you choose to download are saved.
+- Sign-ins, tokens, the client secret and feed links are stored in the **Keychain**.
+
+**What leaves your Mac**: only requests to AnimoSpace (`dlsu.instructure.com` or your school's address), Google's APIs if you connect them, and your Mac's own Calendar database. No analytics, no tracking, no crash reporting. Nothing is ever uploaded to GitHub or anywhere else. The GitHub project holds only the app's code. Its `.gitignore` blocks data files, and a check fails the build if one is ever added.
+
+**Start fresh**: **Settings → Privacy → Delete all my data from this Mac…** removes your tasks, ticks, steps, sticky notes and every sign-in the app saved. Disconnecting Google also revokes the app's access on Google's side.
 
 ## Known limits
 
 - Calendar feeds (the Canvas feed, the Google secret address) don't expand repeating events. Canvas due dates don't repeat, so this mainly affects repeating class events.
-- The Canvas feed can't show which assignments you've submitted, so tick them off yourself.
+- With the Canvas feed link (instead of signing in), the app can't see what you've submitted, activities with no due date, or Exam Prep material.
+- Exam Prep finds files and recordings that are posted on AnimoSpace or linked from it. Recordings on Zoom or Stream open in your browser rather than downloading.
 - Gmail date finding is a best effort for emails that aren't from Canvas. Check the original email for anything important. Each item links to it.
 - Canvas notification emails don't include a year, so the app assumes the nearest one.
 
@@ -359,60 +378,53 @@ Siri phrases and the widget's serve buttons need the **Xcode build** (see above)
 
 Nothing is published until it passes on real Macs. Every change goes through the GitHub build, which:
 
-1. runs the app's tests (`swift test`, 42 tests) and builds one app for Apple silicon and Intel;
+1. runs the app's tests (`swift test`) and builds one app for Apple silicon and Intel;
 2. on **macOS 15 (Apple silicon)**, **macOS 15 (Intel)** and **macOS 26 (Apple silicon)**, runs `scripts/verify-mac.sh`, which
    - opens and verifies the .dmg, and inspects the app the way macOS does (Info.plist, version, icon, privacy manifest, signature, both processor types, macOS 14 minimum, Apple-only frameworks),
-   - installs it, runs its built-in self-test (137 checks) three times, and opens it three times, checking that its window appears, that it keeps running, and that it quits cleanly with no crash reports,
+   - installs it, runs its built-in self-test (more than 180 checks) three times, and opens it three times, checking that its window appears, that it keeps running, and that it quits cleanly with no crash reports,
+   - opens every screen with sample data, checks that sticky notes reach the desktop, and that sample data never touches your real data folder,
    - installs, updates and removes it with the one-file installer, checking the Dock icon, Desktop shortcut and disk image;
 3. publishes the release only if every check passed on every Mac.
 
-You can run the self-test yourself: `"/Applications/Animo Deadlines.app/Contents/MacOS/AnimoDeadlines" --self-test`. It changes nothing on your Mac.
+You can run the self-test yourself: `"/Applications/Animo Deadlines.app/Contents/MacOS/AnimoDeadlines" --self-test`. It changes nothing on your Mac. To look around with sample data and no accounts: `open -n "/Applications/Animo Deadlines.app" --args --demo`.
 
 ## Project layout
 
 ```
 Install Animo Deadlines.command    double-click to build and install
 Uninstall Animo Deadlines.command  double-click to remove the app and its data
-.github/workflows/release.yml      builds the .dmg on GitHub (optionally signed and notarized)
-scripts/build-app.sh               builds the .app
-scripts/make-dmg.sh                packs it into a .dmg
-scripts/make-installer.sh          makes the one-file installer
-Package.swift
+.github/workflows/release.yml      builds and checks the .dmg on three Macs, then publishes it
+.github/workflows/ui-preview.yml   screenshots of every screen, for design review
+scripts/                           build-app, make-dmg, make-installer, verify-mac, screenshots
+Package.swift, project.yml         Swift package and the XcodeGen spec (app + widget)
 Sources/AnimoDeadlines/
-  App.swift            app, windows, menu bar
-  ContentView.swift    window, Orders / Calendar tabs, toolbar
-  Rail.swift           ticket rail, stations, counter, goal plates
-  Sounds.swift         serve / fire / undo sound effects
-  Stations.swift       your stations, their colors, Settings → Stations
-  QuickAdd.swift       Quick add parser, repeat rules
-  Cook.swift           Get cooking focus timer and its page
-  Reports.swift        daily and weekly shift reports, the Report tab
-  Siri.swift           Siri and Shortcuts (App Intents)
-  ManualTasks.swift    tasks you add with +, and the New task form
+  App.swift            app, windows, menu bar, commands
+  RootView.swift       sidebar and pages
+  Theme.swift          colors, spacing, cards, buttons: the one look used everywhere
+  TodayView.swift      Today page and Quick add bar
+  Rail.swift           Orders: ticket rail, stations, counter
   CalendarViews.swift  week and month grids
-  DetailViews.swift    item details, event editor
-  SettingsViews.swift  Canvas / Google / Apple / General settings
-  SyncEngine.swift     refresh, grouping, two-way sync, Canvas copies
-  Onboarding.swift     first-launch setup quiz
-  Appearance.swift     Light/Dark/Black, backgrounds
-  Tasks.swift          served / fired state, overview, spike and missed lists
-  Background.swift     keep running, login item, reminders, menu bar panel
-  WidgetSnapshot.swift data shared with the widget
-Widget/AnimoWidget.swift desktop / Notification Center widget
-project.yml          XcodeGen spec for the app + widget build
-Support/App-Info.plist, Widget-Info.plist, *.entitlements   Xcode build files
-Support/PrivacyInfo.xcprivacy   Apple privacy manifest (no tracking, no data collected)
-Support/Icon/AppIcon.icns      app icon (AppIcon.svg is its source)
-Tests/AnimoDeadlinesTests/     swift test
-  CanvasClient.swift   Canvas planner API + feed
-  Classroom.swift      Google Classroom API
-  Gmail.swift          Gmail API + date finding
-  GoogleAuth.swift     OAuth (PKCE + loopback), token refresh
-  GoogleCalendar.swift Calendar API read/write
-  AppleCalendar.swift  EventKit read/write
-  ICS.swift            calendar feed parser
-  Models.swift         data model, duplicate grouping
-  Support.swift        Keychain, HTTP, dates, settings
-Support/Info.plist
-scripts/build-app.sh
+  PrepView.swift       Exam Prep page
+  Prep.swift           gathers news, coverage, files and recordings; Download all
+  CanvasSession.swift  AnimoSpace sign-in (Keychain), quiet renewal
+  CanvasLibrary.swift  reads courses, quizzes, modules, files, announcements, undated work
+  CanvasClient.swift   AnimoSpace API, feed and token
+  StickyNotes.swift    desktop sticky notes: model, styles, windows, drawing
+  NotesView.swift      Sticky Notes page and style inspector
+  ConnectionsView.swift Connections page (AnimoSpace, calendars, Gmail/Classroom, privacy)
+  Storage.swift        where your data lives: this Mac or your iCloud Drive
+  Kitchen.swift        shared lists (open, today, exams, no due date) for every screen
+  Cook.swift           Get cooking focus timer
+  Reports.swift        daily and weekly shift reports
+  Onboarding.swift     first-launch setup
+  SettingsViews.swift  Settings (General, Notifications, Stations, Accounts, Privacy, Advanced)
+  SyncEngine.swift     refresh, grouping, two-way sync
+  Classroom.swift, Gmail.swift, GoogleAuth.swift, GoogleCalendar.swift, AppleCalendar.swift, ICS.swift
+  Models.swift, Support.swift, Tasks.swift, ManualTasks.swift, QuickAdd.swift, Stations.swift
+  Background.swift, Siri.swift, Sounds.swift, Appearance.swift, DetailViews.swift, WidgetSnapshot.swift
+  Demo.swift           sample data for --demo (a throwaway folder; reads no accounts)
+  SelfTest.swift       the built-in --self-test
+Widget/AnimoWidget.swift  desktop and Notification Center widget
+Support/                  Info.plists, entitlements, privacy manifest, icon
+Tests/AnimoDeadlinesTests/ swift test
 ```

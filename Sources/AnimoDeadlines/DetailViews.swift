@@ -14,18 +14,20 @@ struct DetailSheet: View {
 
     var body: some View {
         let fmt = Fmt(tz: store.timeZone)
-        VStack(alignment: .leading, spacing: 14) {
-            Text(group.title).font(.title2.bold())
-            HStack(spacing: 6) {
-                Text(when(fmt)).foregroundStyle(.secondary)
-                if let c = group.course { Pill(text: c) }
-                Pill(text: group.kind, plain: true)
+        VStack(alignment: .leading, spacing: Space.l) {
+            VStack(alignment: .leading, spacing: Space.s) {
+                HStack(spacing: Space.s) {
+                    if let c = group.course { Chip(text: c, color: group.chipColor) }
+                    Chip(text: group.undated ? "No due date" : group.kind, color: .secondary)
+                }
+                Text(group.title).font(.rounded(22, .bold)).fixedSize(horizontal: false, vertical: true)
+                Text(when(fmt)).font(.callout).foregroundStyle(.secondary)
             }
             if let c = group.conflict {
                 Label(c, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.gold)
             }
             Divider()
-            Text(group.entries.count > 1 ? "Found in \(group.entries.count) places" : "Source").font(.headline)
+            SectionHeading(group.entries.count > 1 ? "Found in \(group.entries.count) places" : "Source", symbol: "link")
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(group.entries) { e in
@@ -43,7 +45,7 @@ struct DetailSheet: View {
             HStack {
                 if group.isTask {
                     if group.done {
-                        Label("Turned in on " + group.lead.source.shortLabel, systemImage: "checkmark.circle.fill").foregroundStyle(Theme.green)
+                        Label("Turned in on " + group.lead.source.shortLabel, systemImage: "checkmark.circle.fill").foregroundStyle(Theme.ink)
                     } else {
                         let isDone = completions.isDone(group)
                         Button {
@@ -51,14 +53,16 @@ struct DetailSheet: View {
                         } label: {
                             Label(isDone ? "Send back to rail" : "Serve ✓", systemImage: isDone ? "arrow.uturn.backward.circle" : "checkmark.circle")
                         }
-                        .tint(Theme.green)
+                        .buttonStyle(PillButtonStyle(prominent: !isDone))
                     }
                 }
                 Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Done") { dismiss() }
+                    .buttonStyle(PillButtonStyle())
+                    .keyboardShortcut(.cancelAction)
             }
         }
-        .padding(24)
+        .padding(Space.xl)
         .frame(width: 520)
         .confirmationDialog(
             "Delete this event?",
@@ -145,6 +149,7 @@ struct DetailSheet: View {
     }
 
     func when(_ fmt: Fmt) -> String {
+        if group.undated { return "No due date. Do it whenever you're ready." }
         if group.allDay { return fmt.string(group.start, "EEEE, MMMM d") + " · All day" }
         var s = fmt.string(group.start, "EEEE, MMMM d · h:mm a")
         if let e = group.end { s += " – " + fmt.time(e) }

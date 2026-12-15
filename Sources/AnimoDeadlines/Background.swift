@@ -9,8 +9,29 @@ import WidgetKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
-        BackgroundMode.applyDockIcon(hidden: Config.stored().hideDockIcon)
+        let menuBarOnly = !Demo.isOn && Config.stored().hideDockIcon
+        BackgroundMode.applyDockIcon(hidden: menuBarOnly)
         UNUserNotificationCenter.current().delegate = self
+        // The main window should be there when the app opens. If macOS didn't open it (for example after the
+        // window was closed when the app last quit), open it, unless you chose menu-bar-only.
+        guard !menuBarOnly else { return }
+        if Demo.isOn && CommandLine.arguments.contains("--demo-notes") {
+            // Screenshot of the desktop: tuck the main window away so the notes behind it show.
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                for w in NSApp.windows where w.styleMask.contains(.titled) && !(w is NSPanel) { w.orderOut(nil) }
+            }
+            return
+        }
+        if Demo.isOn { Demo.afterLaunch() }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            let shown = NSApp.windows.contains { $0.isVisible && $0.styleMask.contains(.titled) && !($0 is NSPanel) }
+            if !shown {
+                let saved = (Demo.isOn ? Demo.defaults : UserDefaults.standard).string(forKey: "page") ?? ""
+                AppModel.shared.show(Page(rawValue: saved) ?? .today)
+            }
+        }
     }
 
     /// Clicking a report or timer notification opens that page.
@@ -18,8 +39,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
         let tab = response.notification.request.content.userInfo["tab"] as? String
         Task { @MainActor in
-            if tab == "report" { UserDefaults.standard.set(MainTab.report.rawValue, forKey: "mainTab") }
-            if tab == "cook" { AppModel.shared.cook?.showing = true }
+            if tab == "report" { AppModel.shared.show(.report) }
+            if tab == "prep" { AppModel.shared.show(.prep) }
+            if tab == "cook" {
+                AppModel.shared.show(.today)
+                AppModel.shared.cook?.showing = true
+            }
             NSApp.activate()
         }
         completionHandler()
@@ -237,21 +262,23 @@ enum SnapshotBuilder {
 // MARK: - Menu bar panel
 
 struct MenuBarLabel: View {
-    @EnvironmentObject var engine: SyncEngine
-    @EnvironmentObject var store: ConfigStore
-    @EnvironmentObject var completions: CompletionStore
+    @EnvironmentObject var kitchen: Kitchen
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        let cal = store.calendar
-        let now = Date()
-        let soon = engine.groups.filter { g in
-            g.isTask && !completions.isDone(g) && g.due(cal: cal) > now && g.due(cal: cal) < now.addingTimeInterval(86_400)
-        }.count
-        if soon > 0 {
-            Label("\(soon)", systemImage: "graduationcap")
-                .labelStyle(.titleAndIcon)
-        } else {
-            Image(systemName: "graduationcap")
+        let soon = kitchen.today.count + kitchen.missed.count
+        Group {
+            if soon > 0 {
+                Label("\(soon)", systemImage: "graduationcap")
+                    .labelStyle(.titleAndIcon)
+            } else {
+                Image(systemName: "graduationcap")
+            }
+        }
+        .onAppear {
+            // The menu bar is always there, so it's the one place that can always reopen the main window.
+            let open = openWindow
+            AppModel.shared.openMain = { open(id: "main") }
         }
     }
 }
@@ -260,19 +287,18 @@ struct MenuBarPanel: View {
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var completions: CompletionStore
+    @EnvironmentObject var kitchen: Kitchen
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         let cal = store.calendar
         let fmt = Fmt(tz: store.timeZone)
-        let o = Overview.compute(groups: engine.groups, completions: completions, config: store.config, cal: cal)
-        let now = Date()
-        let next = Array(Rail.tickets(groups: engine.groups, completions: completions, config: store.config, cal: cal, now: now)
-            .filter { $0.due(cal: cal) > now }.prefix(6))
+        let o = kitchen.overview
+        let next = Array(kitchen.open.filter { $0.due(cal: cal) > Date() }.prefix(5))
 
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Animo Deadlines").font(.headline)
+        VStack(alignment: .leading, spacing: Space.m) {
+            HStack(spacing: Space.s) {
+                Text("Animo Deadlines").font(.rounded(15, .bold))
                 Spacer()
                 Text(engine.subtitle).font(.caption).foregroundStyle(.secondary)
                 Button {
@@ -284,33 +310,36 @@ struct MenuBarPanel: View {
                 .help("Refresh now")
                 .disabled(engine.syncing)
             }
-            HStack(spacing: 8) {
-                StatTile(label: "Served", count: o.completed.count, color: Theme.green) { openMain() }
-                StatTile(label: "Pending", count: o.pending.count, color: SourceKind.google.color) { openMain() }
-                StatTile(label: "Missed", count: o.missing.count, color: Theme.red) { openMain() }
+            HStack(spacing: Space.s) {
+                StatTile(label: "Served", count: o.completed.count, color: Theme.green) { openMain(.today) }
+                StatTile(label: "To do", count: o.pending.count, color: Theme.blue) { openMain(.orders) }
+                StatTile(label: "Missed", count: o.missing.count, color: Theme.red) { openMain(.orders) }
             }
-            Text(o.total > 0 ? metaLine(store.config.overviewRange.title, "\(o.completed.count) of \(o.total) done") : store.config.overviewRange.title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Divider()
-            Text("Up next").font(.subheadline.weight(.semibold))
+            Text("Up next").font(.rounded(13, .semibold)).foregroundStyle(.secondary)
             if next.isEmpty {
-                Text("Nothing due. Enjoy the break.").foregroundStyle(.secondary)
+                Text("Nothing due. Enjoy the break.").font(.callout).foregroundStyle(.secondary)
             }
             ForEach(next) { g in
-                HStack(alignment: .top, spacing: 6) {
+                HStack(alignment: .top, spacing: Space.s) {
                     CheckButton(done: false, locked: g.done) { completions.toggle(g, cal: cal) }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(g.title).lineLimit(2)
+                    VStack(alignment: .leading, spacing: Space.xxs) {
+                        Text(g.title).font(.callout).lineLimit(2)
                         Text(metaLine(g.course, fmt.string(g.start, g.allDay ? "EEE MMM d" : "EEE MMM d, h:mm a")))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
+                    Spacer(minLength: 0)
+                    Chip(text: Countdown.text(to: g.due(cal: cal)), color: Countdown.color(to: g.due(cal: cal)))
                 }
             }
             Divider()
+            Toggle("Sticky notes on the desktop", isOn: $store.config.notesOnDesktop)
+                .toggleStyle(.switch)
+                .tint(Theme.green)
+                .font(.callout)
             HStack {
-                Button("Open Animo Deadlines") { openMain() }
+                Button("Open Animo Deadlines") { openMain(.today) }
+                    .buttonStyle(PillButtonStyle(prominent: true))
                 Spacer()
                 SettingsLink { Image(systemName: "gearshape") }
                     .buttonStyle(.borderless)
@@ -324,13 +353,13 @@ struct MenuBarPanel: View {
                 .help("Quit Animo Deadlines")
             }
         }
-        .padding(14)
-        .frame(width: 340)
+        .padding(Space.l)
+        .frame(width: 360)
     }
 
-    func openMain() {
+    func openMain(_ page: Page) {
+        AppModel.shared.show(page)
         openWindow(id: "main")
-        NSApp.activate()
     }
 }
 

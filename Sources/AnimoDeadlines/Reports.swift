@@ -290,19 +290,21 @@ struct ReportView: View {
         let stations = Stations.list(store.config)
 
         ScrollView {
-            HStack(alignment: .top, spacing: 18) {
+            VStack(alignment: .leading, spacing: Space.xl) {
+                PageHeader("Report", subtitle: "How your day and week are going on the rail.")
                 dailyCard(daily, stations: stations, fmt: fmt, cal: cal)
                 weeklyCard(weekly, mode: mode, stations: stations, fmt: fmt)
             }
-            .padding(22)
+            .padding(Space.page)
+            .frame(maxWidth: 920, alignment: .leading)
+            .frame(maxWidth: .infinity)
         }
-        .background(DashboardBackground())
     }
 
     func dailyCard(_ daily: Report.Daily, stations: [StationDef], fmt: Fmt, cal: Calendar) -> some View {
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Daily report").font(.title3.bold())
+                Text("Today").font(.rounded(18, .bold))
                 Spacer()
                 Text(fmt.string(daily.date, "EEEE, MMM d")).font(.caption).foregroundStyle(.secondary)
             }
@@ -332,18 +334,17 @@ struct ReportView: View {
                  : "The daily notification is off. Turn it on in Settings → General.")
                 .font(.caption).foregroundStyle(.secondary)
         }
-        .padding(18)
-        .frame(width: 380, alignment: .leading)
-        .surface()
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .card(padding: Space.xl)
 
     }
 
     func weeklyCard(_ weekly: Report.Weekly, mode: ReportDay, stations: [StationDef], fmt: Fmt) -> some View {
         return VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("Weekly shift report").font(.title3.bold())
-                Spacer()
+            HStack(alignment: .center, spacing: Space.l) {
+                Text("This week").font(.rounded(18, .bold))
+                    .fixedSize()
+                    .layoutPriority(1)
+                Spacer(minLength: Space.l)
                 Picker("Report day", selection: Binding(get: { peek ?? store.config.reportDay }, set: { peek = $0 })) {
                     ForEach(ReportDay.allCases) { d in
                         Text(dayLabel(d)).tag(d)
@@ -392,10 +393,7 @@ struct ReportView: View {
             Text("Arrives \(mode.short) at \(mode.hour == 7 ? "7:00 AM" : "7:00 PM"). You chose \(store.config.reportDay.short) in the setup quiz; change it in Settings → General.")
                 .font(.caption).foregroundStyle(.secondary)
         }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .surface()
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .card(padding: Space.xl)
     }
 
     func dayLabel(_ d: ReportDay) -> String {

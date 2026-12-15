@@ -1,0 +1,389 @@
+import SwiftUI
+
+/// The pages in the sidebar.
+enum Page: String, CaseIterable, Identifiable {
+    case today, orders, calendar, prep, notes, report, connections
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .today: return "Today"
+        case .orders: return "Orders"
+        case .calendar: return "Calendar"
+        case .prep: return "Exam Prep"
+        case .notes: return "Sticky Notes"
+        case .report: return "Report"
+        case .connections: return "Connections"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .today: return "sun.max"
+        case .orders: return "tray.full"
+        case .calendar: return "calendar"
+        case .prep: return "graduationcap"
+        case .notes: return "note.text"
+        case .report: return "chart.bar.xaxis"
+        case .connections: return "link"
+        }
+    }
+}
+
+/// Which task the New / Edit task sheet is showing.
+struct TaskEdit: Identifiable {
+    let id = UUID()
+    var task: ManualTask
+    var isNew: Bool
+}
+
+struct RootView: View {
+    @EnvironmentObject var engine: SyncEngine
+    @EnvironmentObject var store: ConfigStore
+    @EnvironmentObject var google: GoogleAuth
+    @EnvironmentObject var apple: AppleCalendarService
+    @EnvironmentObject var completions: CompletionStore
+    @EnvironmentObject var cook: CookTimer
+    @EnvironmentObject var session: CanvasSession
+    @Environment(\.openWindow) private var openWindow
+    @AppStorage("page") private var page: Page = .today
+    @State private var taskList: TaskListKind?
+    @State private var selection: DeadlineGroup?
+    @State private var draft: EventDraft?
+    @State private var taskEdit: TaskEdit?
+    @State private var shown: Set<SourceKind> = Set(SourceKind.allCases)
+
+    var visibleGroups: [DeadlineGroup] {
+        engine.groups.filter { g in g.entries.contains { shown.contains($0.source) } }
+    }
+
+    var onboardingBinding: Binding<Bool> {
+        Binding(
+            get: { !store.config.onboardingDone },
+            set: { showing in if !showing { store.config.onboardingDone = true } }
+        )
+    }
+
+    var body: some View {
+        NavigationSplitView {
+            Sidebar(page: $page)
+                .navigationSplitViewColumnWidth(min: 210, ideal: 228, max: 280)
+        } detail: {
+            detail
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(DashboardBackground())
+        }
+        .overlay {
+            if cook.showing {
+                CookView().transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: cook.showing)
+        .frame(minWidth: 1040, minHeight: 680)
+        .navigationTitle(page.title)
+        .navigationSubtitle(engine.subtitle)
+        .preferredColorScheme(store.config.appearance.scheme)
+        .toolbar { toolbar }
+        .toolbar(cook.showing ? .hidden : .visible, for: .windowToolbar)
+        .sheet(item: $taskList) { k in
+            TaskListSheet(kind: k)
+                .environmentObject(engine)
+                .environmentObject(store)
+                .environmentObject(completions)
+        }
+        .sheet(isPresented: onboardingBinding) {
+            OnboardingView()
+                .environmentObject(completions)
+                .environmentObject(store)
+                .environmentObject(engine)
+                .environmentObject(google)
+                .environmentObject(apple)
+                .environmentObject(session)
+        }
+        .sheet(isPresented: $session.showingSignIn) {
+            CanvasSignInSheet().environmentObject(session)
+        }
+        .sheet(item: $taskEdit) { e in
+            NewTaskSheet(task: e.task, isNew: e.isNew)
+                .environmentObject(engine)
+                .environmentObject(store)
+        }
+        .sheet(item: $draft) { d in
+            EventEditor(draft: d)
+                .environmentObject(engine)
+                .environmentObject(store)
+        }
+        .sheet(item: $selection) { g in
+            DetailSheet(group: g) { entry in
+                selection = nil
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    if entry.source == .manual, let t = engine.manualTask(id: ManualTask.seriesID(of: entry.id)) {
+                        taskEdit = TaskEdit(task: t, isNew: false)
+                    } else {
+                        draft = engine.draft(for: entry)
+                    }
+                }
+            }
+            .environmentObject(engine)
+            .environmentObject(store)
+            .environmentObject(completions)
+        }
+        .onAppear {
+            let open = openWindow
+            AppModel.shared.openMain = { open(id: "main") }
+            if Demo.isOn { demoSheets() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .animoNewTask)) { _ in newTask() }
+    }
+
+    /// Screenshot helpers for the sample-data mode: open a ticket's details or one of the task lists.
+    func demoSheets() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+            if CommandLine.arguments.contains("--demo-details") {
+                selection = engine.groups.first { $0.title.hasPrefix("Quiz 4") } ?? engine.groups.first
+            }
+            if let k = Demo.argument("--demo-list").flatMap(TaskListKind.init(rawValue:)) { taskList = k }
+        }
+    }
+
+    @ViewBuilder
+    var detail: some View {
+        switch page {
+        case .today:
+            TodayView(page: $page, selection: $selection, taskList: $taskList, newTask: newTask)
+        case .orders:
+            RailView(selection: $selection, taskList: $taskList) { g in cook.open(for: g) }
+        case .calendar:
+            CalendarPane(groups: visibleGroups, selection: $selection)
+        case .prep:
+            PrepView(selection: $selection)
+        case .notes:
+            StickyNotesView()
+        case .report:
+            ReportView(selection: $selection)
+        case .connections:
+            ConnectionsView()
+        }
+    }
+
+    @ToolbarContentBuilder
+    var toolbar: some ToolbarContent {
+        ToolbarItemGroup(placement: .primaryAction) {
+            if page == .calendar {
+                SourceFilter(shown: $shown)
+                if engine.newDraft() != nil {
+                    Button { draft = engine.newDraft() } label: { Label("New event", systemImage: "calendar.badge.plus") }
+                        .help("New calendar event")
+                }
+            }
+            Button(action: newTask) { Label("New task", systemImage: "plus") }
+                .help("New task (⌘T)")
+            Button {
+                let g = engine.groups.first { completions.isFired($0) && !completions.isDone($0) }
+                cook.open(for: g)
+            } label: {
+                Label(cookLabel, systemImage: "flame")
+                    .labelStyle(.titleAndIcon)
+                    .monospacedDigit()
+            }
+            .help("Focus timer (⌘K)")
+            .keyboardShortcut("k", modifiers: [.command])
+            SyncStatusButton()
+            Button {
+                Task { await engine.refresh() }
+            } label: {
+                Label("Refresh", systemImage: "arrow.clockwise")
+            }
+            .help("Refresh now (⌘R)")
+            .disabled(engine.syncing)
+        }
+    }
+
+    var cookLabel: String {
+        cook.running ? "Cooking " + CookTimer.clock(cook.left) : "Get cooking"
+    }
+
+    func newTask() {
+        taskEdit = TaskEdit(task: ManualTask.blank(cal: store.calendar), isNew: true)
+    }
+}
+
+extension Notification.Name {
+    /// Asks the main window to open the New task form (from the menu bar or a sticky note).
+    static let animoNewTask = Notification.Name("animoNewTask")
+}
+
+// MARK: - Sidebar
+
+struct Sidebar: View {
+    @Binding var page: Page
+    @EnvironmentObject var kitchen: Kitchen
+
+    var body: some View {
+        List(selection: Binding<Page?>(get: { page }, set: { if let p = $0 { page = p } })) {
+            Section {
+                row(.today, badge: kitchen.today.count)
+                row(.orders, badge: kitchen.open.count)
+                row(.calendar)
+                row(.prep, badge: kitchen.exams.count)
+            }
+            Section("Yours") {
+                row(.notes)
+                row(.report)
+            }
+        }
+        .listStyle(.sidebar)
+        .safeAreaInset(edge: .bottom) {
+            ConnectionsMini(selected: page == .connections) { page = .connections }
+                .padding(Space.m)
+        }
+    }
+
+    func row(_ p: Page, badge: Int = 0) -> some View {
+        Label(p.title, systemImage: p.symbol)
+            .badge(badge)
+            .tag(p)
+    }
+}
+
+/// The little connection status card at the bottom of the sidebar.
+struct ConnectionsMini: View {
+    let selected: Bool
+    let action: () -> Void
+    @EnvironmentObject var engine: SyncEngine
+    @EnvironmentObject var session: CanvasSession
+    @EnvironmentObject var apple: AppleCalendarService
+    @EnvironmentObject var store: ConfigStore
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: Space.s) {
+                Image(systemName: "link")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+                    .frame(width: 26, height: 26)
+                    .background(Theme.mint, in: Circle())
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Connections").font(.rounded(13, .semibold))
+                    Text(summary).font(.caption).foregroundStyle(problem ? Theme.red : .secondary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(Space.s)
+            .background(selected ? Theme.mint : Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    var connected: Int {
+        var n = 0
+        if store.config.canvasEnabled && (session.isSignedIn || store.config.canvasMode != .signIn) { n += 1 }
+        if store.config.appleEnabled && apple.hasAccess { n += 1 }
+        if store.config.gmailEnabled || store.config.classroomEnabled || store.config.googleCalendarEnabled { n += 1 }
+        return n
+    }
+
+    var problem: Bool { engine.status.values.contains { $0.isError } || session.state == .expired }
+
+    var summary: String {
+        if session.state == .expired { return "Sign in to AnimoSpace again" }
+        if problem { return "Something needs a look" }
+        if connected == 0 { return "Connect your school" }
+        return connected == 1 ? "1 source connected" : "\(connected) sources connected"
+    }
+}
+
+// MARK: - Small shared pieces
+
+struct SourceFilter: View {
+    @Binding var shown: Set<SourceKind>
+    var body: some View {
+        Menu {
+            ForEach(SourceKind.allCases) { s in
+                Toggle(s.label, isOn: Binding(
+                    get: { shown.contains(s) },
+                    set: { on in if on { shown.insert(s) } else { shown.remove(s) } }
+                ))
+            }
+        } label: {
+            Label("Sources", systemImage: "line.3.horizontal.decrease.circle")
+        }
+        .help("Choose which sources the calendar shows")
+    }
+}
+
+struct SourceStatusSection: View {
+    @EnvironmentObject var engine: SyncEngine
+    var body: some View {
+        Section("Sources") {
+            ForEach(SourceKind.services) { s in
+                let st = engine.status[s]
+                HStack {
+                    Image(systemName: s.symbol).foregroundStyle(s.color).frame(width: 18)
+                    Text(s.label)
+                    Spacer()
+                    Text(st?.text ?? "Not set up")
+                        .font(.caption)
+                        .foregroundStyle(st?.isError == true ? Color.red : Color.secondary)
+                        .lineLimit(1)
+                }
+                .help(st?.text ?? "Not set up")
+            }
+            if let m = engine.lastMessage {
+                Text(m).font(.caption).foregroundStyle(Theme.gold)
+            }
+        }
+    }
+}
+
+/// One task as a row: tick, title, course, when.
+struct TaskRow: View {
+    let group: DeadlineGroup
+    var showCountdown = true
+    let open: () -> Void
+    @EnvironmentObject var completions: CompletionStore
+    @EnvironmentObject var store: ConfigStore
+
+    var body: some View {
+        let cal = store.calendar
+        let done = completions.isDone(group)
+        HStack(spacing: Space.m) {
+            CheckButton(done: done, locked: group.done) { completions.toggle(group, cal: cal) }
+            VStack(alignment: .leading, spacing: Space.xxs) {
+                Text(group.title)
+                    .font(.rounded(14, .medium))
+                    .strikethrough(done)
+                    .lineLimit(1)
+                Text(metaLine(group.course, group.undated ? sourceName : when(cal)))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: Space.s)
+            if showCountdown, !group.undated {
+                let due = group.due(cal: cal)
+                Chip(text: Countdown.text(to: due), color: Countdown.color(to: due))
+            }
+        }
+        .padding(.vertical, Space.xs)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: open)
+    }
+
+    var sourceName: String {
+        switch group.lead.source {
+        case .canvas: return "AnimoSpace"
+        case .classroom: return "Classroom"
+        case .gmail: return "Starred email"
+        case .manual: return "Added by you"
+        default: return group.lead.source.shortLabel
+        }
+    }
+
+    func when(_ cal: Calendar) -> String {
+        let fmt = Fmt(tz: store.timeZone)
+        return fmt.string(group.start, group.allDay ? "EEE MMM d" : "EEE MMM d, h:mm a")
+    }
+}

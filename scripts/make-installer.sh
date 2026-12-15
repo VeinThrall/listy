@@ -8,7 +8,7 @@ OUT="build/Install Animo Deadlines.command"
 mkdir -p build
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-tar --exclude='./.build' --exclude='.build' --exclude='./build' --exclude='build' --exclude='*.command' \
+tar --exclude='./.git' --exclude='.git' --exclude='./.build' --exclude='.build' --exclude='./build' --exclude='build' --exclude='*.command' \
     --exclude='./START HERE.txt' --exclude='START HERE.txt' --exclude='.DS_Store' \
     -czf "$TMP/payload.tgz" .
 sed "s/__VERSION__/$VERSION/" scripts/installer-header.sh > "$OUT"

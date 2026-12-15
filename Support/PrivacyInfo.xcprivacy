@@ -20,6 +20,15 @@
                 <string>CA92.1</string>
             </array>
         </dict>
+        <dict>
+            <!-- When your data moves between this Mac and iCloud Drive, the newer copy of each of the app's own files is kept. -->
+            <key>NSPrivacyAccessedAPIType</key>
+            <string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+            <key>NSPrivacyAccessedAPITypeReasons</key>
+            <array>
+                <string>C617.1</string>
+            </array>
+        </dict>
     </array>
 </dict>
 </plist>

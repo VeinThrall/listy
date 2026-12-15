@@ -14,22 +14,33 @@ final class SyncEngine: ObservableObject {
     @Published private(set) var googleCalendars: [GCalendar] = []
     /// Tasks you added with the + button.
     @Published private(set) var manualTasks: [ManualTask] = ManualTaskFile.load()
+    /// Activities with no due date: from AnimoSpace, Classroom, starred emails and your own tasks.
+    @Published private(set) var anytime: [DeadlineGroup] = []
     /// Everything the last sync read, kept so adding a task doesn't need a new sync.
     private var fetched: [SourceEntry] = []
+    private var fetchedUndated: [SourceEntry] = []
 
     let store: ConfigStore
     let google: GoogleAuth
     let apple: AppleCalendarService
+    let session: CanvasSession
+    let library: LibraryStore
+    /// Demo mode shows sample tasks and never reads or writes anything.
+    let demo: Bool
     private var timer: Timer?
     private var inboxTimer: Timer?
     private var started = false
     weak var completions: CompletionStore?
     private var configWatch: AnyCancellable?
 
-    init(config: ConfigStore, google: GoogleAuth, apple: AppleCalendarService) {
+    init(config: ConfigStore, google: GoogleAuth, apple: AppleCalendarService, session: CanvasSession, library: LibraryStore, demo: Bool = false) {
         self.store = config
         self.google = google
         self.apple = apple
+        self.session = session
+        self.library = library
+        self.demo = demo
+        if demo { manualTasks = [] }
         // Range, time zone or reminder changes update the widgets and reminders without waiting for a sync.
         configWatch = config.$config
             .dropFirst()
@@ -39,7 +50,7 @@ final class SyncEngine: ObservableObject {
 
     /// Shares the latest state with the widgets and reschedules deadline reminders.
     func publish() {
-        guard let completions else { return }
+        guard let completions, !demo else { return }
         let cal = store.calendar
         SharedContainer.write(SnapshotBuilder.build(groups: groups, completions: completions, config: store.config, cal: cal))
         WidgetCenter.shared.reloadAllTimelines()
@@ -55,6 +66,10 @@ final class SyncEngine: ObservableObject {
     func start() {
         guard !started else { return }
         started = true
+        if demo {
+            regroup()
+            return
+        }
         scheduleTimer()
         // Serves made from the desktop widget arrive through a small inbox file in the App Group.
         inboxTimer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in
@@ -102,7 +117,7 @@ final class SyncEngine: ObservableObject {
     // MARK: Refresh
 
     func refresh() async {
-        if syncing { return }
+        if syncing || demo { return }
         syncing = true
         defer { syncing = false }
 
@@ -122,12 +137,14 @@ final class SyncEngine: ObservableObject {
         var canvasEntries: [SourceEntry] = []
         var canvasOK = false
         if cfg.canvasEnabled {
-            let r1 = await Self.fetchCanvas(cfg: cfg, token: Keychain.get(.canvasToken), feed: Keychain.get(.canvasFeedURL), from: from, to: to, tz: tz)
+            if cfg.canvasMode == .signIn, session.state == .checking { await session.verify() }
+            let r1 = await Self.fetchCanvas(cfg: cfg, token: Keychain.get(.canvasToken), feed: Keychain.get(.canvasFeedURL),
+                                            cookies: session.client() == nil ? nil : session.cookies, from: from, to: to, tz: tz)
             switch r1 {
-            case .success(let e):
-                canvasEntries = e
+            case .success(let r):
+                canvasEntries = r.entries
                 canvasOK = true
-                newStatus[.canvas] = .ok(e.count)
+                newStatus[.canvas] = r.note.map { .warning($0) } ?? .ok(r.entries.count)
             case .failure(let err):
                 newStatus[.canvas] = .error(err.localizedDescription)
             }
@@ -164,13 +181,15 @@ final class SyncEngine: ObservableObject {
         }
 
         // Google Classroom
+        var classroomUndated: [SourceEntry] = []
         if !cfg.classroomEnabled {
             newStatus[.classroom] = .off
         } else if let t = gToken {
             let r5 = await Self.fetchClassroom(token: t, from: from, to: to, tz: tz)
             switch r5 {
             case .success(let e):
-                entries += e
+                entries += e.filter { !$0.undated }
+                classroomUndated = e.filter { $0.undated }
                 newStatus[.classroom] = .ok(e.count)
             case .failure(let err):
                 newStatus[.classroom] = .error(err.localizedDescription)
@@ -238,8 +257,17 @@ final class SyncEngine: ObservableObject {
             entries[i].course = known.first { upper.contains($0) }
         }
 
+        // Activities with no due date, read from AnimoSpace when you're signed in (every few hours).
+        if cfg.canvasEnabled, cfg.canvasMode == .signIn, session.isSignedIn {
+            await library.refresh(session: session)
+        }
+        var starred = undatedMail
+        for i in starred.indices { starred[i].undated = true }
+
         fetched = entries
-        groups = Grouper.group(entries + manualEntries(), cal: cal)
+        fetchedUndated = (cfg.canvasEnabled ? library.undated : []) + classroomUndated + starred
+        groups = Grouper.group(entries + manualEntries().filter { !$0.undated }, cal: cal)
+        anytime = Self.anytimeGroups(fetchedUndated + manualEntries().filter { $0.undated })
         undated = undatedMail
         status = newStatus
         lastMessage = messages.isEmpty ? nil : messages.joined(separator: "\n")
@@ -249,18 +277,52 @@ final class SyncEngine: ObservableObject {
 
     // MARK: Fetchers (run off the main actor)
 
-    nonisolated static func fetchCanvas(cfg: Config, token: String?, feed: String?, from: Date, to: Date, tz: TimeZone) async -> Result<[SourceEntry], Error> {
+    /// Undated entries as one ticket each (no grouping by day), newest course first.
+    /// Activities with no due date, one group per activity. The same activity found in two places (AnimoSpace and an
+    /// email, say) becomes one group that keeps both sources.
+    nonisolated static func anytimeGroups(_ entries: [SourceEntry]) -> [DeadlineGroup] {
+        var order: [String] = []
+        var buckets: [String: [SourceEntry]] = [:]
+        for e in entries {
+            let key = e.canvasURL?.absoluteString ?? ((e.course ?? "") + "|" + e.title.lowercased())
+            if buckets[key] == nil { order.append(key) }
+            buckets[key, default: []].append(e)
+        }
+        // The AnimoSpace copy leads when there is one, so the group keeps the same identity (and its tick) between refreshes.
+        let rank = { (k: SourceKind) in SourceKind.allCases.firstIndex(of: k) ?? 99 }
+        return order.compactMap { buckets[$0] }
+            .map { list in DeadlineGroup(entries: list.enumerated().sorted { a, b in
+                (rank(a.element.source), a.offset) < (rank(b.element.source), b.offset)
+            }.map(\.element)) }
+            .sorted { a, b in (a.course ?? "~", a.title) < (b.course ?? "~", b.title) }
+    }
+
+    nonisolated static func fetchCanvas(cfg: Config, token: String?, feed: String?, cookies: String?, from: Date, to: Date,
+                                        tz: TimeZone) async -> Result<(entries: [SourceEntry], note: String?), Error> {
+        func viaFeed(_ note: String?) async throws -> (entries: [SourceEntry], note: String?) {
+            guard let feed else { throw AppError.setup("Sign in to AnimoSpace in Connections.") }
+            let text = try await ICS.fetch(feed)
+            return (CanvasClient.entries(fromFeed: text, tz: tz, from: from, to: to), note)
+        }
         do {
             switch cfg.canvasMode {
+            case .signIn:
+                guard let cookies, let base = URL(string: cfg.canvasBaseURL.trimmed), base.scheme == "https" else {
+                    return .success(try await viaFeed("Showing the calendar feed. Sign in again for undated work and Exam Prep."))
+                }
+                do {
+                    let e = try await CanvasClient(base: base, auth: .session(cookies: cookies)).entries(from: from, to: to)
+                    return .success((e, nil))
+                } catch let err as HTTPError where err.status == 401 || err.status == 403 {
+                    return .success(try await viaFeed("AnimoSpace signed you out. Sign in again in Connections."))
+                }
             case .apiToken:
                 guard let token, let base = URL(string: cfg.canvasBaseURL.trimmed), base.scheme == "https" else {
-                    throw AppError.setup("Add your Canvas address and access token in Settings → Canvas.")
+                    throw AppError.setup("Add your Canvas address and access token in Connections.")
                 }
-                return .success(try await CanvasClient(base: base, token: token).entries(from: from, to: to))
+                return .success((try await CanvasClient(base: base, token: token).entries(from: from, to: to), nil))
             case .icsFeed:
-                guard let feed else { throw AppError.setup("Add your Canvas calendar feed link in Settings → Canvas.") }
-                let text = try await ICS.fetch(feed)
-                return .success(CanvasClient.entries(fromFeed: text, tz: tz, from: from, to: to))
+                return .success(try await viaFeed(nil))
             }
         } catch {
             return .failure(error)
@@ -474,8 +536,25 @@ final class SyncEngine: ObservableObject {
 
     /// Rebuilds the groups from the last sync plus your own tasks, without reading any source again.
     func regroup() {
-        groups = Grouper.group(fetched + manualEntries(), cal: store.calendar)
+        let manual = manualEntries()
+        groups = Grouper.group(fetched + manual.filter { !$0.undated }, cal: store.calendar)
+        anytime = Self.anytimeGroups(fetchedUndated + manual.filter { $0.undated })
         publish()
+    }
+
+    /// Demo mode: sample tasks instead of your accounts.
+    func loadDemo(dated: [SourceEntry], undated: [SourceEntry]) {
+        fetched = dated
+        fetchedUndated = undated
+        lastSync = Date()
+        status = [.canvas: .ok(dated.count), .apple: .ok(3)]
+        regroup()
+    }
+
+    /// Reads your own tasks again (after the data folder moves).
+    func reloadManual() {
+        manualTasks = ManualTaskFile.load()
+        regroup()
     }
 
     /// Keeps your own tasks in a station after you rename it.
@@ -504,9 +583,13 @@ final class SyncEngine: ObservableObject {
         let cfg = store.config
         let now = Date()
         let r = await Self.fetchCanvas(cfg: cfg, token: Keychain.get(.canvasToken), feed: Keychain.get(.canvasFeedURL),
+                                       cookies: session.client() == nil ? nil : session.cookies,
                                        from: now.addingTimeInterval(-7 * 86_400), to: now.addingTimeInterval(30 * 86_400), tz: store.timeZone)
         switch r {
-        case .success(let e): return "Connected. Found \(e.count) item\(e.count == 1 ? "" : "s") in the next 30 days."
+        case .success(let res):
+            let n = res.entries.count
+            let found = "Connected. Found \(n) item\(n == 1 ? "" : "s") in the next 30 days."
+            return res.note.map { found + " " + $0 } ?? found
         case .failure(let err): return err.localizedDescription
         }
     }

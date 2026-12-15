@@ -5,16 +5,18 @@ import EventKit
 struct SettingsView: View {
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var store: ConfigStore
+    @AppStorage("settingsTab") private var tab = "general"
 
     var body: some View {
-        TabView {
-            CanvasSettings().tabItem { Label("Canvas", systemImage: "graduationcap") }
-            GoogleSettings().tabItem { Label("Google", systemImage: "envelope") }
-            AppleSettings().tabItem { Label("Apple Calendar", systemImage: "calendar") }
-            StationSettings().tabItem { Label("Stations", systemImage: "tray.2") }
-            GeneralSettings().tabItem { Label("General", systemImage: "gearshape") }
+        TabView(selection: $tab) {
+            GeneralSettings().tabItem { Label("General", systemImage: "gearshape") }.tag("general")
+            NotificationSettings().tabItem { Label("Notifications", systemImage: "bell.badge") }.tag("notifications")
+            StationSettings().tabItem { Label("Stations", systemImage: "tray.2") }.tag("stations")
+            ConnectionsView(compact: true).tabItem { Label("Accounts", systemImage: "link") }.tag("accounts")
+            PrivacySettings().tabItem { Label("Privacy", systemImage: "lock.shield") }.tag("privacy")
+            AdvancedSettings().tabItem { Label("Advanced", systemImage: "slider.horizontal.3") }.tag("advanced")
         }
-        .frame(width: 640, height: 640)
+        .frame(width: 720, height: 680)
         .preferredColorScheme(store.config.appearance.scheme)
         .onDisappear { Task { await engine.refresh() } }
     }
@@ -37,86 +39,271 @@ struct HelpText: View {
     }
 }
 
-// MARK: - Canvas
+// MARK: - General
 
-struct CanvasSettings: View {
+struct GeneralSettings: View {
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var engine: SyncEngine
-    @State private var token = ""
-    @State private var feed = ""
-    @State private var result: String?
-    @State private var testing = false
+    @EnvironmentObject var cook: CookTimer
 
     var body: some View {
         Form {
-            Section {
-                Toggle("Show AnimoSpace Canvas assignments, quizzes and events", isOn: $store.config.canvasEnabled)
+            Section("Appearance") {
+                AppearancePicker()
+                HelpText("Black puts true black behind everything for a high-contrast, extra-dark look.")
             }
-            Section("Connect with") {
-                Picker("Method", selection: $store.config.canvasMode) {
-                    Text("Calendar feed link (recommended)").tag(CanvasMode.icsFeed)
-                    Text("Access token").tag(CanvasMode.apiToken)
-                }
-                .pickerStyle(.radioGroup)
-                HelpText("Use the calendar feed link if your school doesn't let students create access tokens, as with DLSU's AnimoSpace. If your school does allow tokens, a token also shows what you've already submitted.")
+            Section("Background") {
+                BackgroundPicker()
+                HelpText("Cards turn slightly see-through over a background so your deadlines stay easy to read.")
             }
-            if store.config.canvasMode == .icsFeed {
-                Section("Calendar feed link") {
-                    SecureField("Calendar feed link", text: $feed)
-                    HelpText("In Canvas: Calendar → Calendar Feed (bottom right of the calendar) → copy the link. It looks like https://your-school.instructure.com/feeds/calendars/user_….ics. It's stored in your Mac's Keychain.")
-                    if let warning = feedWarning {
-                        HelpText(warning, tint: Theme.gold)
-                    }
-                    if let u = URL(string: store.config.canvasBaseURL.trimmed + "/calendar") {
-                        Link("Open Canvas calendar", destination: u)
-                    }
-                    HelpText("The feed has every due date and course event, but not what you've submitted. Tick tasks off yourself as you finish them.")
-                    testRow
+            Section("Task overview") {
+                Picker("Count tasks for", selection: $store.config.overviewRange) {
+                    ForEach(OverviewRange.allCases) { r in Text(r.title).tag(r) }
                 }
-            } else {
-                Section("Access token") {
-                    TextField("Canvas address", text: $store.config.canvasBaseURL)
-                    SecureField("Access token", text: $token)
-                    HelpText("In Canvas: Account → Settings → Approved Integrations → + New Access Token. Name it “Animo Deadlines”, generate it, and paste it here. It can only read what you can see, and it's stored in your Mac's Keychain.")
-                    if let u = URL(string: store.config.canvasBaseURL.trimmed + "/profile/settings") {
-                        Link("Open Canvas account settings", destination: u)
-                    }
-                    testRow
+                if store.config.overviewRange == .term {
+                    DatePicker("Term starts", selection: termStart, displayedComponents: .date)
+                    DatePicker("Term ends", selection: termEnd, in: termEndRange, displayedComponents: .date)
+                }
+            }
+            Section("Focus timer and sound") {
+                Stepper("Get cooking starts at \(store.config.cookMinutes) minutes", value: $store.config.cookMinutes, in: 5...240, step: 5)
+                Toggle("Sound effects", isOn: $store.config.soundEffects)
+                HelpText("A bell when you serve a ticket, a click when you fire one, and a pop when you undo. Uses your Mac's alert sounds and volume.")
+            }
+            Section("Sticky notes") {
+                Toggle("Show sticky notes on the desktop", isOn: $store.config.notesOnDesktop)
+                HelpText("Design them on the Sticky Notes page in the main window.")
+            }
+            BackgroundSettingsSection()
+        }
+        .formStyle(.grouped)
+        .onChange(of: store.config.cookMinutes) { _, m in if cook.isIdle { cook.setLength(m) } }
+        .environment(\.timeZone, store.timeZone)
+    }
+
+    var termEndRange: PartialRangeFrom<Date> {
+        let start: Date = store.config.termStart ?? Date.distantPast
+        return start...
+    }
+
+    var termStart: Binding<Date> {
+        Binding(get: { store.config.termStart ?? Calendar.current.date(byAdding: .day, value: -30, to: Date()) ?? Date() },
+                set: { store.config.termStart = $0 })
+    }
+
+    var termEnd: Binding<Date> {
+        Binding(get: { store.config.termEnd ?? Calendar.current.date(byAdding: .day, value: 75, to: Date()) ?? Date() },
+                set: { store.config.termEnd = $0 })
+    }
+}
+
+// MARK: - Notifications
+
+struct NotificationSettings: View {
+    @EnvironmentObject var store: ConfigStore
+
+    var body: some View {
+        Form {
+            Section("Reports") {
+                Picker("Weekly shift report", selection: $store.config.reportDay) {
+                    ForEach(ReportDay.allCases) { d in Text(d.title).tag(d) }
+                }
+                HelpText(store.config.reportDay.blurb)
+                Toggle("Daily report", isOn: $store.config.dailyReport)
+                if store.config.dailyReport {
+                    DatePicker("Arrives at", selection: minuteBinding(\.dailyReportMinute), displayedComponents: .hourAndMinute)
+                }
+                HelpText("Both arrive as notifications. Click one to open the Report page.")
+            }
+            Section("Exam heads-up") {
+                Picker("Remind me to start reviewing", selection: $store.config.examHeadsUpDays) {
+                    Text("Off").tag(0)
+                    Text("1 day before").tag(1)
+                    Text("2 days before").tag(2)
+                    Text("3 days before").tag(3)
+                    Text("5 days before").tag(5)
+                    Text("1 week before").tag(7)
+                }
+                if store.config.examHeadsUpDays > 0 {
+                    DatePicker("At", selection: minuteBinding(\.examHeadsUpMinute), displayedComponents: .hourAndMinute)
+                }
+                HelpText("For quizzes and exams. The ticket and its Exam Prep page show when to start reviewing.")
+            }
+            Section("Deadline reminders") {
+                Picker("Remind me", selection: $store.config.reminderLead) {
+                    ForEach(ReminderLead.allCases) { r in Text(r.label).tag(r) }
                 }
             }
         }
         .formStyle(.grouped)
-        .onAppear {
-            token = Keychain.get(.canvasToken) ?? ""
-            feed = Keychain.get(.canvasFeedURL) ?? ""
-        }
-        .onChange(of: token) { _, v in Keychain.set(v.trimmed, for: .canvasToken) }
-        .onChange(of: feed) { _, v in Keychain.set(v.trimmed, for: .canvasFeedURL) }
+        .environment(\.timeZone, store.timeZone)
     }
 
-    var testRow: some View {
-        HStack {
-            Button(testing ? "Testing…" : "Test connection") {
-                testing = true
-                Task {
-                    result = await engine.testCanvas()
-                    testing = false
+    /// Edits a "minutes after midnight" setting with a time picker, in your chosen time zone.
+    func minuteBinding(_ key: WritableKeyPath<Config, Int>) -> Binding<Date> {
+        Binding(
+            get: {
+                let cal = store.calendar
+                let minute = store.config[keyPath: key]
+                return cal.date(bySettingHour: minute / 60, minute: minute % 60, second: 0, of: Date()) ?? Date()
+            },
+            set: { d in
+                let cal = store.calendar
+                store.config[keyPath: key] = cal.component(.hour, from: d) * 60 + cal.component(.minute, from: d)
+            }
+        )
+    }
+}
+
+// MARK: - Privacy and storage
+
+struct PrivacySettings: View {
+    @EnvironmentObject var store: ConfigStore
+    @EnvironmentObject var engine: SyncEngine
+    @EnvironmentObject var completions: CompletionStore
+    @EnvironmentObject var notes: NotesStore
+    @EnvironmentObject var session: CanvasSession
+    @EnvironmentObject var library: LibraryStore
+    @State private var problem: String?
+    @State private var confirmDelete = false
+    @State private var deleteDownloads = false
+
+    var body: some View {
+        Form {
+            Section("Where your data is kept") {
+                Picker("Keep my tasks, ticks and notes in", selection: locationBinding) {
+                    ForEach(DataLocation.allCases) { l in
+                        Text(l.title).tag(l)
+                    }
+                }
+                .pickerStyle(.radioGroup)
+                HelpText(store.config.dataLocation.blurb)
+                if !Storage.iCloudAvailable {
+                    HelpText("iCloud Drive isn't turned on for this Mac. Turn it on in System Settings → your name → iCloud.", tint: Theme.gold)
+                }
+                if let problem { HelpText(problem, tint: Theme.red) }
+                LabeledContent("Data folder") {
+                    Button("Show in Finder") { Storage.reveal(Storage.folder) }
+                }
+                LabeledContent("Exam Prep downloads") {
+                    Button("Show in Finder") { Storage.reveal(Storage.prepFolder) }
                 }
             }
-            .disabled(testing)
-            if let result { Text(result).font(.caption).lineLimit(3) }
+            Section("What leaves this Mac") {
+                VStack(alignment: .leading, spacing: Space.s) {
+                    bullet("Nothing is uploaded to GitHub, to the app's makers, or to any server of ours. There isn't one.")
+                    bullet("The app only talks to AnimoSpace, Google (if you connect it) and your Mac's Calendar, to read your own things.")
+                    bullet("Sign-ins and keys live in this Mac's Keychain. AnimoSpace announcements and files are kept in memory, except Exam Prep files you choose to download.")
+                    bullet("If you pick iCloud Drive, your task files sync through your own Apple account, like any file in iCloud Drive.")
+                }
+                .padding(.vertical, Space.xs)
+            }
+            Section("Start fresh") {
+                Toggle("Also delete Exam Prep downloads", isOn: $deleteDownloads)
+                Button("Delete all my data from this Mac…", role: .destructive) { confirmDelete = true }
+                HelpText("Removes your tasks, ticks, steps, sticky notes and every sign-in and key the app saved. Your AnimoSpace, Google and Calendar accounts aren't touched.")
+            }
+        }
+        .formStyle(.grouped)
+        .confirmationDialog("Delete all your Animo Deadlines data from this Mac?", isPresented: $confirmDelete) {
+            Button("Delete everything", role: .destructive) { deleteEverything() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This can't be undone. Your school, Google and Calendar accounts stay as they are.")
         }
     }
 
-    /// A gentle check that the pasted text is a Canvas calendar feed, not the calendar page itself.
-    var feedWarning: String? {
-        let f = feed.trimmed.lowercased()
-        guard !f.isEmpty else { return nil }
-        if !(f.hasPrefix("https://") || f.hasPrefix("webcal://")) { return "The link should start with https:// or webcal://." }
-        if !f.contains("/feeds/calendars/") && !f.hasSuffix(".ics") {
-            return "This doesn't look like a calendar feed link. Use the Calendar Feed link, not the address of the calendar page."
+    func bullet(_ s: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+            Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.ink)
+            Text(s).font(.callout).fixedSize(horizontal: false, vertical: true)
         }
-        return nil
+    }
+
+    var locationBinding: Binding<DataLocation> {
+        Binding(
+            get: { store.config.dataLocation },
+            set: { new in
+                let old = store.config.dataLocation
+                guard new != old else { return }
+                if new == .iCloud && !Storage.iCloudAvailable {
+                    problem = "Turn on iCloud Drive first."
+                    return
+                }
+                do {
+                    try Storage.move(from: old, to: new)
+                    store.config.dataLocation = new
+                    problem = nil
+                    completions.reload()
+                    notes.reload()
+                    engine.reloadManual()
+                } catch {
+                    problem = "Couldn't move your data: \(error.localizedDescription)"
+                }
+            }
+        )
+    }
+
+    func deleteEverything() {
+        Storage.deleteAllData(includingPrep: deleteDownloads)
+        for key in [SecretKey.canvasToken, .canvasFeedURL, .googleClientSecret, .googleRefreshToken, .googleICSURL, .canvasSession] {
+            Keychain.set(nil, for: key)
+        }
+        Task {
+            await session.signOut()
+            library.clear()
+        }
+        completions.reload()
+        notes.notes = StickyNote.starters
+        engine.reloadManual()
+    }
+}
+
+// MARK: - Advanced
+
+struct AdvancedSettings: View {
+    @EnvironmentObject var store: ConfigStore
+    @EnvironmentObject var engine: SyncEngine
+    @State private var showGoogle = false
+
+    var body: some View {
+        Form {
+            Section("Time and range") {
+                Picker("Time zone", selection: $store.config.timeZoneID) {
+                    ForEach(TimeZone.knownTimeZoneIdentifiers, id: \.self) { Text($0).tag($0) }
+                }
+                Stepper("Look ahead \(store.config.daysAhead) days", value: $store.config.daysAhead, in: 7...120, step: 7)
+                Stepper("Keep the past \(store.config.daysBack) days", value: $store.config.daysBack, in: 0...60, step: 7)
+            }
+            Section("Sync") {
+                Stepper("Refresh every \(store.config.refreshMinutes) minutes", value: $store.config.refreshMinutes, in: 5...240, step: 5)
+                Stepper("Read up to \(store.config.gmailMax) matching emails", value: $store.config.gmailMax, in: 10...100, step: 10)
+                TextField("Gmail search", text: $store.config.gmailQuery, axis: .vertical)
+                    .lineLimit(2...4)
+            }
+            Section("Google Calendar, directly") {
+                HelpText("Most people don't need this: add your Google account in System Settings → Internet Accounts and it shows up through Calendars. Use this only to read Google Calendar without adding the account to your Mac, or to copy AnimoSpace deadlines into a Google calendar.")
+                Button("Google Calendar options…") { showGoogle = true }
+            }
+            Section("Setup") {
+                Button("Take the setup quiz again") { store.config.onboardingDone = false }
+                HelpText("Opens the first-launch questions in the main window. Your current settings stay until you change them there.")
+            }
+        }
+        .formStyle(.grouped)
+        .onChange(of: store.config.refreshMinutes) { _, _ in engine.scheduleTimer() }
+        .sheet(isPresented: $showGoogle) {
+            VStack(spacing: 0) {
+                GoogleSettings()
+                Divider()
+                HStack {
+                    Spacer()
+                    Button("Done") { showGoogle = false }.keyboardShortcut(.defaultAction)
+                }
+                .padding(Space.l)
+            }
+            .frame(width: 620, height: 620)
+        }
     }
 }
 
@@ -159,7 +346,7 @@ struct GoogleSettings: View {
             Section("Account") {
                 HStack {
                     if google.isConnected {
-                        Label(google.email ?? "Connected", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.green)
+                        Label(google.email ?? "Connected", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.ink)
                     } else {
                         Text("Not connected").foregroundStyle(.secondary)
                     }
@@ -258,207 +445,3 @@ struct GoogleSettings: View {
     }
 }
 
-// MARK: - Apple Calendar
-
-struct AppleSettings: View {
-    @EnvironmentObject var store: ConfigStore
-    @EnvironmentObject var apple: AppleCalendarService
-    @EnvironmentObject var engine: SyncEngine
-
-    var body: some View {
-        Form {
-            Section {
-                Toggle("Show Apple Calendar events", isOn: $store.config.appleEnabled)
-                HelpText("Includes every account in the macOS Calendar app: iCloud, Exchange, subscribed calendars, and Google if you added it there.")
-            }
-            Section("Access") {
-                HStack {
-                    Text(statusText)
-                    Spacer()
-                    if !apple.hasAccess && apple.status != .denied && apple.status != .restricted {
-                        Button("Allow Calendar access") {
-                            Task {
-                                await apple.requestAccess()
-                                await engine.refresh()
-                            }
-                        }
-                    }
-                    if apple.status == .denied {
-                        Button("Open Privacy & Security") { AppleCalendarService.openPrivacySettings() }
-                    }
-                }
-            }
-            if apple.hasAccess {
-                Section("Calendars to show") {
-                    ForEach(apple.calendars(), id: \.calendarIdentifier) { c in
-                        Toggle(isOn: binding(c.calendarIdentifier)) {
-                            HStack {
-                                Circle().fill(Color(nsColor: c.color ?? .gray)).frame(width: 10, height: 10)
-                                Text(c.title)
-                                Text((c.source as EKSource?)?.title ?? "").foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    HelpText("If none are ticked, all calendars are shown.")
-                }
-                Section("Two-way sync") {
-                    Toggle("Let this app create, edit and delete events", isOn: $store.config.appleWriteEnabled)
-                    if store.config.appleWriteEnabled {
-                        Picker("Copy Canvas deadlines into", selection: $store.config.appleMirrorCalendarID) {
-                            Text("Don't copy").tag(String?.none)
-                            ForEach(apple.calendars().filter { $0.allowsContentModifications }, id: \.calendarIdentifier) { c in
-                                Text(c.title).tag(Optional(c.calendarIdentifier))
-                            }
-                        }
-                        HelpText("Pick a calendar you made for this, such as “Animo Deadlines”. Only events this app created are ever updated or removed.")
-                    }
-                }
-            }
-        }
-        .formStyle(.grouped)
-    }
-
-    var statusText: String {
-        switch apple.status {
-        case .fullAccess: return "Access allowed"
-        case .denied: return "Access denied. Turn it on in System Settings."
-        case .restricted: return "Access is restricted on this Mac."
-        case .writeOnly: return "Only write access was given. Full access is needed to read events."
-        default: return "Not asked yet"
-        }
-    }
-
-    func binding(_ id: String) -> Binding<Bool> {
-        Binding(
-            get: { store.config.appleCalendarIDs.contains(id) },
-            set: { on in
-                if on {
-                    if !store.config.appleCalendarIDs.contains(id) { store.config.appleCalendarIDs.append(id) }
-                } else {
-                    store.config.appleCalendarIDs.removeAll { $0 == id }
-                }
-            }
-        )
-    }
-}
-
-// MARK: - General
-
-struct GeneralSettings: View {
-    @EnvironmentObject var store: ConfigStore
-    @EnvironmentObject var engine: SyncEngine
-    @EnvironmentObject var cook: CookTimer
-
-    var body: some View {
-        Form {
-            Section("Appearance") {
-                AppearancePicker()
-                HelpText("Black puts true black behind everything for a high-contrast, extra-dark look.")
-            }
-            Section("Dashboard background") {
-                BackgroundPicker()
-                HelpText("Calendar cards turn slightly see-through over a background so your deadlines stay easy to read.")
-            }
-            Section("Task overview") {
-                Picker("Show", selection: $store.config.overviewRange) {
-                    ForEach(OverviewRange.allCases) { r in Text(r.title).tag(r) }
-                }
-                if store.config.overviewRange == .term {
-                    DatePicker("Term starts", selection: termStart, displayedComponents: .date)
-                    DatePicker("Term ends", selection: termEnd, in: termEndRange, displayedComponents: .date)
-                }
-                HelpText("Counts completed, pending and missing tasks for this range. You chose it in the setup quiz; you can also switch it on the dashboard.")
-            }
-            Group {
-            Section("Reports") {
-                Picker("Weekly shift report", selection: $store.config.reportDay) {
-                    ForEach(ReportDay.allCases) { d in Text(d.title).tag(d) }
-                }
-                HelpText(store.config.reportDay.blurb)
-                Toggle("Daily report", isOn: $store.config.dailyReport)
-                if store.config.dailyReport {
-                    DatePicker("Arrives at", selection: minuteBinding(\.dailyReportMinute), displayedComponents: .hourAndMinute)
-                }
-                HelpText("Both arrive as notifications. Click one to open the Report tab.")
-            }
-            Section("Exam heads-up") {
-                Picker("Remind me to start reviewing", selection: $store.config.examHeadsUpDays) {
-                    Text("Off").tag(0)
-                    Text("1 day before").tag(1)
-                    Text("2 days before").tag(2)
-                    Text("3 days before").tag(3)
-                    Text("5 days before").tag(5)
-                    Text("1 week before").tag(7)
-                }
-                if store.config.examHeadsUpDays > 0 {
-                    DatePicker("At", selection: minuteBinding(\.examHeadsUpMinute), displayedComponents: .hourAndMinute)
-                }
-                HelpText("For anything in a station named Exam, or with exam, midterm or finals in its title. The ticket also shows when to start reviewing.")
-            }
-            Section("Focus timer") {
-                Stepper("Get cooking starts at \(store.config.cookMinutes) minutes", value: $store.config.cookMinutes, in: 5...240, step: 5)
-                HelpText("You can still change the length on the timer page each time.")
-            }
-            Section("Sound") {
-                Toggle("Sound effects", isOn: $store.config.soundEffects)
-                HelpText("A bell when you serve a ticket, a click when you fire one, and a pop when you undo. Uses your Mac's alert sounds and volume.")
-            }
-            }
-            Section("Display") {
-                Picker("Time zone", selection: $store.config.timeZoneID) {
-                    ForEach(TimeZone.knownTimeZoneIdentifiers, id: \.self) { Text($0).tag($0) }
-                }
-                Stepper("Look ahead \(store.config.daysAhead) days", value: $store.config.daysAhead, in: 7...120, step: 7)
-                Stepper("Keep the past \(store.config.daysBack) days", value: $store.config.daysBack, in: 0...60, step: 7)
-            }
-            Section("Sync") {
-                Stepper("Refresh every \(store.config.refreshMinutes) minutes", value: $store.config.refreshMinutes, in: 5...240, step: 5)
-                Stepper("Read up to \(store.config.gmailMax) matching emails", value: $store.config.gmailMax, in: 10...100, step: 10)
-            }
-            BackgroundSettingsSection()
-            Section("Setup") {
-                Button("Take the setup quiz again") { store.config.onboardingDone = false }
-                HelpText("Opens the first-launch questions in the main window. Your current settings are kept until you change them there.")
-            }
-            Section("Privacy") {
-                HelpText("Animo Deadlines talks directly to AnimoSpace, Google (Gmail, Classroom, Calendar) and your Mac's Calendar. Tokens and secrets are kept in your Keychain, and nothing is sent anywhere else. Email text and event notes are only scanned for dates and shown as plain text.")
-            }
-        }
-        .formStyle(.grouped)
-        .onChange(of: store.config.refreshMinutes) { _, _ in engine.scheduleTimer() }
-        .onChange(of: store.config.cookMinutes) { _, m in if cook.isIdle { cook.setLength(m) } }
-        .environment(\.timeZone, store.timeZone)
-    }
-
-    var termStart: Binding<Date> {
-        Binding(get: { store.config.termStart ?? Calendar.current.date(byAdding: .day, value: -30, to: Date()) ?? Date() },
-                set: { store.config.termStart = $0 })
-    }
-
-    var termEndRange: PartialRangeFrom<Date> {
-        let start: Date = store.config.termStart ?? Date.distantPast
-        return start...
-    }
-
-    var termEnd: Binding<Date> {
-        Binding(get: { store.config.termEnd ?? Calendar.current.date(byAdding: .day, value: 75, to: Date()) ?? Date() },
-                set: { store.config.termEnd = $0 })
-    }
-}
-
-extension GeneralSettings {
-    /// Edits a "minutes after midnight" setting with a time picker, in your chosen time zone.
-    func minuteBinding(_ key: WritableKeyPath<Config, Int>) -> Binding<Date> {
-        Binding(
-            get: {
-                let cal = store.calendar
-                let minute = store.config[keyPath: key]
-                return cal.date(bySettingHour: minute / 60, minute: minute % 60, second: 0, of: Date()) ?? Date()
-            },
-            set: { d in
-                let cal = store.calendar
-                store.config[keyPath: key] = cal.component(.hour, from: d) * 60 + cal.component(.minute, from: d)
-            }
-        )
-    }
-}

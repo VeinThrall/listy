@@ -1,4 +1,5 @@
 import AppIntents
+import Combine
 import SwiftUI
 
 // MARK: - Shared app state for Siri, Shortcuts and notification taps
@@ -11,6 +12,24 @@ final class AppModel {
     weak var completions: CompletionStore?
     weak var store: ConfigStore?
     weak var cook: CookTimer?
+    weak var notes: NotesStore?
+    /// Opens (or brings back) the main window. Set by a view that can open windows.
+    var openMain: (() -> Void)?
+    /// Keeps Exam Prep's automatic downloads listening for new AnimoSpace reads.
+    var autoPrepWatch: AnyCancellable?
+
+    /// Shows a page in the main window, opening the window if it was closed.
+    func show(_ page: Page) {
+        (Demo.isOn ? Demo.defaults : UserDefaults.standard).set(page.rawValue, forKey: "page")
+        openMain?()
+        NSApp.activate()
+    }
+
+    /// Opens Sticky Notes with one note picked, ready to customize.
+    func showNote(_ id: String) {
+        notes?.selected = id
+        show(.notes)
+    }
 }
 
 private func notReady() -> AppError { AppError.other("Open Animo Deadlines once, then try again.") }

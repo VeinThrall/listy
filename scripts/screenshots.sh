@@ -1,0 +1,90 @@
+#!/bin/bash
+# Opens the app in demo mode (sample data, nothing of yours) on each page and takes a screenshot of the window.
+# Each picture is also printed into the log as a small JPEG in base64, between SCREENSHOT-BEGIN/END lines.
+#   ./scripts/screenshots.sh "build/Animo Deadlines.app" [out-folder]
+set -uo pipefail
+APP="${1:?app}"
+OUT="${2:-build/screens}"
+mkdir -p "$OUT"
+EXE="$APP/Contents/MacOS/AnimoDeadlines"
+
+cat > "$OUT/winid.swift" <<'SWIFT'
+import CoreGraphics
+import Foundation
+// Prints the id of the app's biggest on-screen window (0 if none).
+let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+var best = (id: 0, area: 0.0)
+for w in list {
+    let owner = w[kCGWindowOwnerName as String] as? String ?? ""
+    guard owner == "Animo Deadlines" || owner == "AnimoDeadlines", (w[kCGWindowLayer as String] as? Int) == 0,
+          let b = w[kCGWindowBounds as String] as? [String: Any],
+          let width = b["Width"] as? Double, let height = b["Height"] as? Double else { continue }
+    if width * height > best.area { best = (w[kCGWindowNumber as String] as? Int ?? 0, width * height) }
+}
+print(best.id)
+SWIFT
+swiftc -O "$OUT/winid.swift" -o "$OUT/winid" >/dev/null 2>&1
+
+emit() {
+    sips -Z "$2" -s format jpeg -s formatOptions 70 "$OUT/$1.png" --out "$OUT/$1.jpg" >/dev/null 2>&1 || return 0
+    echo "SCREENSHOT-BEGIN $1"; base64 -b 120 -i "$OUT/$1.jpg"; echo "SCREENSHOT-END $1"
+}
+
+shot() { # shot NAME [window|screen] args…
+    local name="$1" kind="$2"; shift 2
+    pkill -x AnimoDeadlines >/dev/null 2>&1; sleep 1
+    open -n "$APP" --args --demo "$@"
+    local id=0
+    for _ in $(seq 1 30); do id="$("$OUT/winid")"; [ "$id" != "0" ] && break; sleep 1; done
+    sleep 4
+    if [ "$kind" = "window" ] && [ "$id" != "0" ]; then
+        screencapture -x -o -l "$id" "$OUT/$name.png"
+        emit "$name" 1400
+    else
+        screencapture -x "$OUT/$name.png"
+        emit "$name" 1400
+    fi
+    pkill -x AnimoDeadlines >/dev/null 2>&1
+    echo "shot $name (window $id)"
+}
+
+# Diagnostics for the first launch: process state, every window it owns, and what the main thread is doing.
+cat > "$OUT/wins.swift" <<'SWIFT'
+import CoreGraphics
+import Foundation
+let list = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] ?? []
+for w in list {
+    let owner = w[kCGWindowOwnerName as String] as? String ?? ""
+    guard owner.contains("Animo") else { continue }
+    print("window", w[kCGWindowNumber as String] ?? "-", "layer", w[kCGWindowLayer as String] ?? "-",
+          "onscreen", w[kCGWindowIsOnscreen as String] ?? "-", "bounds", w[kCGWindowBounds as String] ?? "-", "name", w[kCGWindowName as String] ?? "-")
+}
+SWIFT
+swiftc -O "$OUT/wins.swift" -o "$OUT/wins" >/dev/null 2>&1
+diag() {
+    open -n "$APP" --args --demo --demo-page today
+    sleep 12
+    local pid; pid="$(pgrep -x AnimoDeadlines | head -1)"
+    echo "DIAG pid=$pid"; ps -o pid,%cpu,state,etime -p "$pid" 2>/dev/null | sed 's/^/DIAG /'
+    "$OUT/wins" | sed 's/^/DIAG /'
+    sample "$pid" 2 -mayDie 2>/dev/null | grep -A 45 "Thread_.*DispatchQueue_1\|com.apple.main-thread" | head -60 | sed 's/^/DIAG /'
+    log show --last 1m --predicate 'process == "AnimoDeadlines"' --style compact 2>/dev/null | tail -25 | sed 's/^/DIAG /'
+    pkill -x AnimoDeadlines; sleep 1
+}
+[ -n "${ANIMO_DIAG:-}" ] && diag
+
+for page in today orders calendar prep notes report connections; do
+    shot "$page" window --demo-page "$page"
+done
+shot "today-dark" window --demo-page today --demo-appearance dark
+shot "desktop-notes" screen --demo-page notes --demo-notes
+shot "onboarding" screen --demo-page today --demo-onboarding
+shot "notes-exams" window --demo-page notes --demo-note 1
+shot "new-task" screen --demo-page orders --demo-newtask
+shot "cook" window --demo-page today --demo-cook
+shot "settings-general" screen --demo-page today --demo-settings general
+shot "settings-privacy" screen --demo-page today --demo-settings privacy
+shot "details" screen --demo-page orders --demo-details
+shot "list-completed" screen --demo-page orders --demo-list completed
+shot "list-missing" screen --demo-page orders --demo-list missing
+exit 0
