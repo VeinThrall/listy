@@ -8,8 +8,9 @@ happen as soon as a Mac is free. It never changes code and never re-runs a job t
 if a job ran and failed, that result stands.
 
   mac-retry.py diag                    what GitHub's status page says about Actions right now
-  mac-retry.py watch WORKFLOW REF HOURS [ROUND]  keep WORKFLOW (on branch REF) trying for up to HOURS;
-                                         if no Mac came, start the next round itself (at most MAX_ROUNDS)
+  mac-retry.py watch WORKFLOW REF HOURS [ROUND] [RUN_ID]  keep WORKFLOW (on branch REF) trying for up to HOURS;
+                                         if no Mac came, start the next round itself (at most MAX_ROUNDS).
+                                         With RUN_ID it sticks to that one run (keeping the jobs that already passed).
 
 Uses GITHUB_TOKEN (needs actions: write). Prints a short log and a summary for the run page.
 """
@@ -161,7 +162,7 @@ def latest_run(workflow, ref, sha):
     return runs[0] if runs else None
 
 
-def watch(workflow, ref, hours, round_no=1):
+def watch(workflow, ref, hours, round_no=1, run_id=""):
     if not re.fullmatch(r"[A-Za-z0-9_.-]+\.ya?ml", workflow) or not re.fullmatch(r"[A-Za-z0-9_./-]+", ref):
         log("not a workflow file name or branch:", workflow, ref)
         sys.exit(2)
@@ -176,14 +177,21 @@ def watch(workflow, ref, hours, round_no=1):
     pending_since = 0.0
     refused = 0
     while time.time() < deadline:
-        code, c = call("GET", f"/repos/{REPO}/commits/{ref}")
-        if code == 200 and c.get("sha") != sha:
-            sha = c["sha"]
-            log(f"Commit {sha[:7]}")
-        elif code != 200 and not sha:
-            log("could not read branch", ref, code, c.get("message", ""))
-            sys.exit(1)
-        run = latest_run(workflow, ref, sha)
+        if run_id:
+            code, run = call("GET", f"/repos/{REPO}/actions/runs/{run_id}")
+            if code != 200 or "id" not in run:
+                log("could not read run", run_id, code)
+                time.sleep(60)
+                continue
+        else:
+            code, c = call("GET", f"/repos/{REPO}/commits/{ref}")
+            if code == 200 and c.get("sha") != sha:
+                sha = c["sha"]
+                log(f"Commit {sha[:7]}")
+            elif code != 200 and not sha:
+                log("could not read branch", ref, code, c.get("message", ""))
+                sys.exit(1)
+            run = latest_run(workflow, ref, sha)
         if run is ERROR:
             time.sleep(60)
             continue
@@ -216,26 +224,30 @@ def watch(workflow, ref, hours, round_no=1):
             time.sleep(60)  # GitHub hasn't shown the re-run yet; don't ask twice
             continue
         stuck = [j for j in jobs if never_started(j)]
-        if not stuck:
+        really_failed = [j for j in jobs if j.get("conclusion") in ("failure", "cancelled", "timed_out") and not never_started(j)]
+        if not stuck or really_failed:
+            # Finished, or a job ran and failed: that result stands, and it needs a fix rather than another Mac.
             lines = [f"- **{j['name']}**: {j.get('conclusion')} on {j.get('runner_name') or 'no runner'}" for j in jobs]
-            log(f"Done: run {run['id']} {run.get('conclusion')} after {retries} retries")
+            verdict = "a job ran and failed" if really_failed else run.get("conclusion")
+            log(f"Done: run {run['id']} {verdict} after {retries} retries")
             for line in lines:
                 log("  " + line)
-            summary(f"### {workflow} on {ref}: {run.get('conclusion')}\n\nRun: {run.get('html_url')}\n\nRetries: {retries}\n\n" + "\n".join(lines))
+            summary(f"### {workflow} on {ref}: {verdict}\n\nRun: {run.get('html_url')}\n\nRetries: {retries}\n\n" + "\n".join(lines))
             return
-        ok = True
-        for j in stuck:
-            code, d = call("POST", f"/repos/{REPO}/actions/jobs/{j['id']}/rerun", {})
-            log(f"{j['name']} never got a Mac ({', '.join(j.get('labels') or [])}); re-running it:", code, d.get("message", ""))
-            if code not in (200, 201, 204):
-                ok = False
-                break
+        names = ", ".join(f"{j['name']} ({', '.join(j.get('labels') or [])})" for j in stuck)
+        # One request for all of them: GitHub refuses a second job re-run while the first one is going.
+        code, d = call("POST", f"/repos/{REPO}/actions/runs/{run['id']}/rerun-failed-jobs", {})
+        log(f"{names} never got a Mac; re-running them:", code, d.get("message", ""))
+        if code not in (200, 201, 204):
+            code, d = call("POST", f"/repos/{REPO}/actions/jobs/{stuck[0]['id']}/rerun", {})
+            log(f"re-running {stuck[0]['name']} on its own instead:", code, d.get("message", ""))
+        ok = code in (200, 201, 204)
         if ok:
             refused = 0
             pending, pending_since = (run["id"], run.get("run_attempt")), time.time()
         else:
             refused += 1
-            if refused >= 3:
+            if refused >= 3 and not run_id:
                 # GitHub keeps refusing to re-run this run (too many attempts): start a fresh run instead.
                 code, d = call("POST", f"/repos/{REPO}/actions/workflows/{workflow}/dispatches", {"ref": ref})
                 log("started a fresh run instead:", code, d.get("message", ""))
@@ -248,7 +260,7 @@ def watch(workflow, ref, hours, round_no=1):
     summary(f"### {workflow} on {ref}: no free Mac in {hours} hours ({retries} retries), round {round_no} of {MAX_ROUNDS}")
     if round_no < MAX_ROUNDS:
         code, d = call("POST", f"/repos/{REPO}/actions/workflows/runner-check.yml/dispatches",
-                       {"ref": ref, "inputs": {"workflow": workflow, "hours": str(hours), "round": str(round_no + 1)}})
+                       {"ref": ref, "inputs": {"workflow": workflow, "hours": str(hours), "round": str(round_no + 1), "run_id": run_id}})
         log(f"Started round {round_no + 1}:", code, d.get("message", ""))
 
 
@@ -258,7 +270,8 @@ if __name__ == "__main__":
         others()
     elif len(sys.argv) >= 5 and sys.argv[1] == "watch":
         rounds = sys.argv[5] if len(sys.argv) >= 6 else "1"
-        watch(sys.argv[2], sys.argv[3], float(sys.argv[4]), int(rounds) if rounds.isdigit() else 1)
+        pinned = sys.argv[6] if len(sys.argv) >= 7 and sys.argv[6].isdigit() else ""
+        watch(sys.argv[2], sys.argv[3], float(sys.argv[4]), int(rounds) if rounds.isdigit() else 1, pinned)
     else:
         print(__doc__)
         sys.exit(2)

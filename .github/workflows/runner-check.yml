@@ -16,6 +16,9 @@ on:
       round:
         description: "Round number (it starts the next round itself, up to 7)"
         default: "1"
+      run_id:
+        description: "Stick to this run (keeps the jobs that already passed); empty follows the branch"
+        default: ""
       probe:
         description: "Also try each kind of Mac once and report which ones GitHub starts"
         type: boolean
@@ -65,4 +68,5 @@ jobs:
           WORKFLOW: ${{ inputs.workflow }}
           HOURS: ${{ inputs.hours }}
           ROUND: ${{ inputs.round }}
-        run: python3 scripts/mac-retry.py watch "$WORKFLOW" "$GITHUB_REF_NAME" "$(python3 -c 'import sys; print(min(5.5, max(0.1, float(sys.argv[1] or 5.5))))' "${HOURS:-5.5}")" "${ROUND:-1}"
+          RUN_ID: ${{ inputs.run_id }}
+        run: python3 scripts/mac-retry.py watch "$WORKFLOW" "$GITHUB_REF_NAME" "$(python3 -c 'import sys; print(min(5.5, max(0.1, float(sys.argv[1] or 5.5))))' "${HOURS:-5.5}")" "${ROUND:-1}" "${RUN_ID:-}"
