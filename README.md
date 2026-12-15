@@ -297,6 +297,7 @@ Pick **Exam Prep** in the sidebar. Every quiz and exam in the next 45 days gets 
 - **Recordings**: class recordings posted or linked in the course (Zoom, Microsoft Stream, YouTube, Vimeo, Loom, Panopto, Kaltura, AnimoSpace media, video files).
 - **Download all** saves every file into one folder with **Prep sheet.md**, a one-page summary with the date, coverage, news, recordings and file list. **Show in Finder** opens it.
 - It also shows when to start reviewing, based on your exam heads-up setting.
+- **Get packs ready on their own** (on by default, switch at the top of Exam Prep): once a quiz or exam's review days start (your exam heads-up setting, at least three days before), its pack downloads by itself, once. Everything is ready in the Prep folder when you sit down to study.
 
 ## 8c. Sticky notes on your desktop
 
