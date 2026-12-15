@@ -27,7 +27,7 @@ targets:
         buildPhase: resources
     settings:
       base:
-        PRODUCT_NAME: Animo Deadlines
+        PRODUCT_NAME: Listy
         PRODUCT_BUNDLE_IDENTIFIER: local.animodeadlines.app
         INFOPLIST_FILE: Support/App-Info.plist
         CODE_SIGN_ENTITLEMENTS: Support/AnimoDeadlines.entitlements

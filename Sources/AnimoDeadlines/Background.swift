@@ -23,7 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             }
             return
         }
-        if Demo.isOn { Demo.afterLaunch() }
+        if Demo.isOn { Demo.afterLaunch() } else { OldAppCleanup.offer() }
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 800_000_000)
             let shown = NSApp.windows.contains { $0.isVisible && $0.styleMask.contains(.titled) && !($0 is NSPanel) }
@@ -298,7 +298,7 @@ struct MenuBarPanel: View {
 
         VStack(alignment: .leading, spacing: Space.m) {
             HStack(spacing: Space.s) {
-                Text("Animo Deadlines").font(.rounded(15, .bold))
+                Text("Listy").font(.rounded(15, .bold))
                 Spacer()
                 Text(engine.subtitle).font(.caption).foregroundStyle(.secondary)
                 Button {
@@ -338,7 +338,7 @@ struct MenuBarPanel: View {
                 .tint(Theme.green)
                 .font(.callout)
             HStack {
-                Button("Open Animo Deadlines") { openMain(.today) }
+                Button("Open Listy") { openMain(.today) }
                     .buttonStyle(PillButtonStyle(prominent: true))
                 Spacer()
                 SettingsLink { Image(systemName: "gearshape") }
@@ -350,7 +350,7 @@ struct MenuBarPanel: View {
                     Image(systemName: "power")
                 }
                 .buttonStyle(.borderless)
-                .help("Quit Animo Deadlines")
+                .help("Quit Listy")
             }
         }
         .padding(Space.l)
@@ -403,9 +403,43 @@ struct BackgroundSettingsSection: View {
             Task {
                 if lead != .off {
                     let ok = await Reminders.requestPermission()
-                    notifyNote = ok ? nil : "Notifications are off for Animo Deadlines. Turn them on in System Settings → Notifications."
+                    notifyNote = ok ? nil : "Notifications are off for Listy. Turn them on in System Settings → Notifications."
                 }
                 engine.publish()
+            }
+        }
+    }
+}
+
+/// The app used to be called Animo Deadlines. If that copy is still in Applications next to Listy, offer once to move
+/// it to the Trash, so there's only one app with your deadlines. Your tasks, notes and sign-ins are shared and kept.
+@MainActor
+enum OldAppCleanup {
+    static let skipKey = "skipOldAppCleanup"
+
+    static func oldCopies() -> [URL] {
+        let me = Bundle.main.bundleURL.standardizedFileURL
+        return ["/Applications/Animo Deadlines.app", NSHomeDirectory() + "/Applications/Animo Deadlines.app"]
+            .map { URL(fileURLWithPath: $0) }
+            .filter { FileManager.default.fileExists(atPath: $0.path) && $0.standardizedFileURL != me }
+    }
+
+    static func offer() {
+        guard !UserDefaults.standard.bool(forKey: skipKey), !oldCopies().isEmpty else { return }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            let old = oldCopies()
+            guard !old.isEmpty else { return }
+            let alert = NSAlert()
+            alert.messageText = "Animo Deadlines is now Listy"
+            alert.informativeText = "The old Animo Deadlines app is still in your Applications folder. Move it to the Trash? Your tasks, sticky notes and sign-ins are kept: Listy already uses them."
+            alert.addButton(withTitle: "Move to Trash")
+            alert.addButton(withTitle: "Keep It")
+            NSApp.activate()
+            if alert.runModal() == .alertFirstButtonReturn {
+                NSWorkspace.shared.recycle(old) { _, _ in }
+            } else {
+                UserDefaults.standard.set(true, forKey: skipKey)
             }
         }
     }

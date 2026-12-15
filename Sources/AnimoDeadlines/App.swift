@@ -108,7 +108,7 @@ struct AnimoDeadlinesApp: App {
     }
 
     var body: some Scene {
-        WindowGroup("Animo Deadlines", id: "main") {
+        WindowGroup("Listy", id: "main") {
             RootView()
                 .environmentObject(completions)
                 .environmentObject(store)

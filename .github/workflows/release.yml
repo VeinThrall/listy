@@ -1,9 +1,9 @@
-# Builds Animo Deadlines on GitHub's Macs, so nobody needs Xcode to get the app.
+# Builds Listy on GitHub's Macs, so nobody needs Xcode to get the app.
 #
 # How to use:
 #   1. Put this project in a GitHub repository.
 #   2. Actions tab → "Build Mac app" → Run workflow. When it finishes, download
-#      "Animo-Deadlines" from the run's Artifacts: it's the .dmg.
+#      "Listy" from the run's Artifacts: it's the .dmg.
 #   3. Or push a tag like v1.0 (git tag v1.0 && git push --tags) and the .dmg is attached
 #      to a GitHub Release, with a download link you can share.
 #
@@ -79,19 +79,19 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: |
-          xcrun notarytool submit build/Animo-Deadlines.dmg \
+          xcrun notarytool submit build/Listy.dmg \
             --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait
-          xcrun stapler staple build/Animo-Deadlines.dmg
+          xcrun stapler staple build/Listy.dmg
 
       - name: Make the one-file installer
         run: ./scripts/make-installer.sh "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Support/Info.plist)"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Animo-Deadlines
+          name: Listy
           path: |
-            build/Animo-Deadlines.dmg
-            build/Install Animo Deadlines.command
+            build/Listy.dmg
+            build/Install Listy.command
 
   # The same disk image, installed and opened on several real Macs before anything is published.
   verify:
@@ -106,12 +106,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: Animo-Deadlines
+          name: Listy
           path: build
       - name: Run the app's tests on this Mac
         run: swift test
       - name: Install, open and check the app on this Mac
-        run: ./scripts/verify-mac.sh build/Animo-Deadlines.dmg "build/Install Animo Deadlines.command" "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Support/Info.plist)"
+        run: ./scripts/verify-mac.sh build/Listy.dmg "build/Install Listy.command" "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Support/Info.plist)"
       - name: Keep the report and screenshots
         if: always()
         uses: actions/upload-artifact@v4
@@ -125,18 +125,18 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: Animo-Deadlines
+          name: Listy
           path: build
       - name: Publish a release with the download
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('build-{0}', github.run_number) }}
-          name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('Animo Deadlines (build {0})', github.run_number) }}
+          name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('Listy (build {0})', github.run_number) }}
           target_commitish: ${{ github.sha }}
           make_latest: true
           files: |
-            build/Animo-Deadlines.dmg
-            build/Install Animo Deadlines.command
+            build/Listy.dmg
+            build/Install Listy.command
           body: |
-            Download **Animo-Deadlines.dmg**, open it, and drag Animo Deadlines onto Applications.
+            Download **Listy.dmg**, open it, and drag Listy onto Applications.
             Needs macOS 14 Sonoma or later. Checked on macOS 15 and macOS 26, on Apple silicon and Intel, before publishing.

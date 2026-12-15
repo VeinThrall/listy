@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prints the newest Animo Deadlines crash report in a readable form: why it stopped and the crashed thread's calls.
+"""Prints the newest Listy crash report in a readable form: why it stopped and the crashed thread's calls.
 Used by the Mac checks so a crash on any Mac can be fixed from the build log."""
 import glob, json, os, sys
 

@@ -205,7 +205,7 @@ struct PrivacySettings: View {
             }
         }
         .formStyle(.grouped)
-        .confirmationDialog("Delete all your Animo Deadlines data from this Mac?", isPresented: $confirmDelete) {
+        .confirmationDialog("Delete all your Listy data from this Mac?", isPresented: $confirmDelete) {
             Button("Delete everything", role: .destructive) { deleteEverything() }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -386,7 +386,7 @@ struct GoogleSettings: View {
                                 Text(c.name).tag(Optional(c.id))
                             }
                         }
-                        HelpText("Tip: first make a separate calendar such as “Animo Deadlines” in Google Calendar and pick it here. Only events this app created (tagged in the event) are ever updated or removed.")
+                        HelpText("Tip: first make a separate calendar such as “Listy” in Google Calendar and pick it here. Only events this app created (tagged in the event) are ever updated or removed.")
                     }
                 }
             }

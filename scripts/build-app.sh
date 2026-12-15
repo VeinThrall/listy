@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds "Animo Deadlines.app" into ./build. Needs macOS 14+ and Xcode or the Command Line Tools.
+# Builds "Listy.app" into ./build. Needs macOS 14+ and Xcode or the Command Line Tools.
 #
 # Optional settings (used by the GitHub release workflow):
 #   UNIVERSAL=1          build one app for both Apple silicon and Intel Macs
@@ -16,7 +16,7 @@ echo "Building (release)… The first build takes a few minutes."
 swift build -c release ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"}
 BIN_DIR="$(swift build -c release ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"} --show-bin-path)"
 
-APP="build/Animo Deadlines.app"
+APP="build/Listy.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/AnimoDeadlines" "$APP/Contents/MacOS/AnimoDeadlines"

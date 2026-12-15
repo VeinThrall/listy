@@ -181,7 +181,7 @@ struct CanvasSignInSheet: View {
             Divider()
             HStack(spacing: Space.s) {
                 Image(systemName: "hand.raised.fill").foregroundStyle(Theme.ink)
-                Text(note ?? "Sign in with your school account. Animo Deadlines only reads AnimoSpace. It can't post, submit or change anything, and your sign-in stays on this Mac.")
+                Text(note ?? "Sign in with your school account. Listy only reads AnimoSpace. It can't post, submit or change anything, and your sign-in stays on this Mac.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

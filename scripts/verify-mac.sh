@@ -1,6 +1,6 @@
 #!/bin/bash
 # Release checks on a real Mac. Run by the GitHub build on several macOS versions before anything is published:
-#   ./scripts/verify-mac.sh build/Animo-Deadlines.dmg "build/Install Animo Deadlines.command" 1.1.0
+#   ./scripts/verify-mac.sh build/Listy.dmg "build/Install Listy.command" 1.1.0
 # It mounts the disk image, inspects the app the way macOS does, installs it, opens it three times,
 # runs the app's built-in self-test three times, then installs, updates and removes it with the one-file installer.
 # Every check prints PASS or FAIL; the script exits with an error if any check failed.
@@ -10,7 +10,7 @@ DMG="${1:?disk image}"
 INSTALLER="${2:?one-file installer}"
 VERSION="${3:?expected version}"
 OUT="${VERIFY_OUT:-build/verify}"
-APP_NAME="Animo Deadlines"
+APP_NAME="Listy"
 BUNDLE_ID="local.animodeadlines.app"
 LSREG="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 mkdir -p "$OUT/screens"
@@ -55,7 +55,7 @@ import Foundation
 let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
 var n = 0
 for w in list {
-    guard (w[kCGWindowOwnerName as String] as? String) == "Animo Deadlines" || (w[kCGWindowOwnerName as String] as? String) == "AnimoDeadlines",
+    guard (w[kCGWindowOwnerName as String] as? String) == "Listy" || (w[kCGWindowOwnerName as String] as? String) == "AnimoDeadlines",
           (w[kCGWindowLayer as String] as? Int) == 0,
           let b = w[kCGWindowBounds as String] as? [String: Any],
           let width = b["Width"] as? Double, let height = b["Height"] as? Double, width >= 600, height >= 400 else { continue }
@@ -190,7 +190,7 @@ let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as
 var n = 0
 for w in list {
     let owner = w[kCGWindowOwnerName as String] as? String ?? ""
-    guard owner == "Animo Deadlines" || owner == "AnimoDeadlines",
+    guard owner == "Listy" || owner == "AnimoDeadlines",
           (w[kCGWindowLayer as String] as? Int ?? 0) != 0,
           let b = w[kCGWindowBounds as String] as? [String: Any],
           let width = b["Width"] as? Double, let height = b["Height"] as? Double, width >= 150, height >= 120 else { continue }
@@ -229,7 +229,7 @@ defaults delete "$BUNDLE_ID" >/dev/null 2>&1 || true
 # ---------------------------------------------------------------------------------------------------------
 section "6. The one-file installer: install, update, remove"
 export ANIMO_QUIET=1 ANIMO_ANSWER_SHORTCUTS="Dock and Desktop"
-dock_tiles() { defaults read com.apple.dock persistent-apps 2>/dev/null | grep -c "Animo%20Deadlines.app" || true; }
+dock_tiles() { defaults read com.apple.dock persistent-apps 2>/dev/null | grep -c "Listy.app" || true; }
 bash "$INSTALLER" > "$OUT/installer-1.txt" 2>&1
 code=$?
 show "$OUT/installer-1.txt"
@@ -255,7 +255,7 @@ eq "Running the installer again updates the app" "$code" "0"
 eq "Update keeps one Dock icon" "$(dock_tiles)" "1"
 t "App still in Applications after the update" test -d "$DEST"
 stop_app
-ANIMO_ANSWER_REMOVE=Remove bash "Uninstall Animo Deadlines.command" > "$OUT/uninstall.txt" 2>&1
+ANIMO_ANSWER_REMOVE=Remove bash "Uninstall Listy.command" > "$OUT/uninstall.txt" 2>&1
 code=$?
 show "$OUT/uninstall.txt"
 eq "Uninstaller finishes" "$code" "0"

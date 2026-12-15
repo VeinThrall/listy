@@ -112,7 +112,7 @@ final class AppleCalendarService: ObservableObject {
                 ev.startDate = item.start
                 ev.endDate = end
                 ev.url = item.canvasURL
-                ev.notes = "Copied from AnimoSpace by Animo Deadlines. Changes here are overwritten on the next sync.\n\(CanvasCopy.appleMarkerPrefix)\(key)"
+                ev.notes = "Copied from AnimoSpace by Listy. Changes here are overwritten on the next sync.\n\(CanvasCopy.appleMarkerPrefix)\(key)"
                 try store.save(ev, span: .thisEvent, commit: false)
             }
             let now = Date()

@@ -140,7 +140,7 @@ struct DetailSheet: View {
             if e.repeatRule != nil { return "“\(e.title)” and all its repeats will be removed from your tasks." }
             return "“\(e.title)” will be removed from your tasks."
         }
-        return "“\(e.title)” will be removed from \(e.source.label). Animo Deadlines can't undo this."
+        return "“\(e.title)” will be removed from \(e.source.label). Listy can't undo this."
     }
 
     func addStep() {
@@ -179,7 +179,7 @@ struct EntryCard: View {
                 Text(String(n.prefix(400))).font(.caption).foregroundStyle(.secondary).lineLimit(5)
             }
             if entry.mirrorKey != nil {
-                Text("Copy made by Animo Deadlines. It updates from Canvas automatically.").font(.caption).foregroundStyle(.secondary)
+                Text("Copy made by Listy. It updates from Canvas automatically.").font(.caption).foregroundStyle(.secondary)
             }
             HStack(spacing: 12) {
                 if let u = safeLink(entry.webURL), u != safeLink(entry.canvasURL) {
