@@ -17,7 +17,7 @@ final class AppModel {
 
     /// Shows a page in the main window, opening the window if it was closed.
     func show(_ page: Page) {
-        UserDefaults.standard.set(page.rawValue, forKey: "page")
+        (Demo.isOn ? Demo.defaults : UserDefaults.standard).set(page.rawValue, forKey: "page")
         openMain?()
         NSApp.activate()
     }

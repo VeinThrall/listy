@@ -166,8 +166,7 @@ struct RootView: View {
                 }
             }
             Button(action: newTask) { Label("New task", systemImage: "plus") }
-                .help("New task (⌘N)")
-                .keyboardShortcut("n", modifiers: [.command])
+                .help("New task (⌘T)")
             Button {
                 let g = engine.groups.first { completions.isFired($0) && !completions.isDone($0) }
                 cook.open(for: g)

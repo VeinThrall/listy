@@ -9,8 +9,20 @@ import WidgetKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
-        BackgroundMode.applyDockIcon(hidden: Config.stored().hideDockIcon)
+        let menuBarOnly = !Demo.isOn && Config.stored().hideDockIcon
+        BackgroundMode.applyDockIcon(hidden: menuBarOnly)
         UNUserNotificationCenter.current().delegate = self
+        // The main window should be there when the app opens. If macOS didn't open it (for example after the
+        // window was closed when the app last quit), open it, unless you chose menu-bar-only.
+        guard !menuBarOnly else { return }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            let shown = NSApp.windows.contains { $0.isVisible && $0.styleMask.contains(.titled) && !($0 is NSPanel) }
+            if !shown {
+                let saved = (Demo.isOn ? Demo.defaults : UserDefaults.standard).string(forKey: "page") ?? ""
+                AppModel.shared.show(Page(rawValue: saved) ?? .today)
+            }
+        }
     }
 
     /// Clicking a report or timer notification opens that page.
@@ -337,9 +349,8 @@ struct MenuBarPanel: View {
     }
 
     func openMain(_ page: Page) {
-        UserDefaults.standard.set(page.rawValue, forKey: "page")
+        AppModel.shared.show(page)
         openWindow(id: "main")
-        NSApp.activate()
     }
 }
 

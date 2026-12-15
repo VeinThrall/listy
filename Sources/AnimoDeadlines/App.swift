@@ -117,11 +117,9 @@ struct AnimoDeadlinesApp: App {
         }
         .defaultSize(width: 1220, height: 800)
         .commands {
-            CommandGroup(replacing: .newItem) {
-                Button("New Task") { NotificationCenter.default.post(name: .animoNewTask, object: nil) }
-                    .keyboardShortcut("n")
-            }
             CommandGroup(after: .newItem) {
+                Button("New Task") { NotificationCenter.default.post(name: .animoNewTask, object: nil) }
+                    .keyboardShortcut("t")
                 Button("Refresh") { Task { await engine.refresh() } }
                     .keyboardShortcut("r")
             }
