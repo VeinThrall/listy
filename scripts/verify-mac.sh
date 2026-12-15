@@ -183,7 +183,7 @@ defaults delete "$BUNDLE_ID" >/dev/null 2>&1 || true
 section "6. The one-file installer: install, update, remove"
 export ANIMO_QUIET=1 ANIMO_ANSWER_SHORTCUTS="Dock and Desktop"
 dock_tiles() { defaults read com.apple.dock persistent-apps 2>/dev/null | grep -c "Animo%20Deadlines.app" || true; }
-bash "$INSTALLER" > "$OUT/installer-1.txt" 2>&1
+bash -x "$INSTALLER" > "$OUT/installer-1.txt" 2>&1
 code=$?
 show "$OUT/installer-1.txt"
 eq "Installer finishes" "$code" "0"
