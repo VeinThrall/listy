@@ -31,7 +31,7 @@ eq() {
     if [ "$2" = "$3" ]; then PASS=$((PASS + 1)); log "PASS $1"; else FAIL=$((FAIL + 1)); log "FAIL $1  (got '$2', want '$3')"; fi
 }
 # show FILE — copies a step's own output into the log, without colour codes, so it can be read from the run page.
-show() { log "---- $(basename "$1") (last 40 lines)"; sed -E 's/\x1b\[[0-9;]*m//g' "$1" | grep -v '^Compiling\|^\[[0-9]*/[0-9]*\]' | tail -40 | sed 's/^/    | /' | tee -a "$REPORT"; }
+show() { log "---- $(basename "$1") (last 40 lines)"; LC_ALL=C sed -E 's/\x1b\[[0-9;]*m//g' "$1" | LC_ALL=C grep -v '^Compiling\|^\[[0-9]*/[0-9]*\]' | tail -40 | LC_ALL=C sed 's/^/    | /' | tee -a "$REPORT"; }
 # snap NAME — screenshot, also printed into the log as a small JPEG in base64 so it can be viewed from the log alone.
 snap() {
     screencapture -x "$OUT/screens/$1.png" >/dev/null 2>&1 || return 0

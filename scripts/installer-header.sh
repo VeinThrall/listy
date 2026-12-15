@@ -77,159 +77,166 @@ uninstall() {
     exit 0
 }
 
-clear 2>/dev/null || true
-bold "$APP_NAME installer · version $VERSION"
+# Everything below runs from one function. Bash reads the whole function before starting it,
+# so nothing the installer does while running (building, making the disk image) can disturb how the rest is read.
+main() {
+    clear 2>/dev/null || true
+    bold "$APP_NAME installer · version $VERSION"
 
-# Already installed? Offer to update or remove it.
-if existing="$(installed_app)"; then
-    choice="$(ask "${ANIMO_ANSWER_EXISTING:-}" "$APP_NAME is already installed. Update it to version $VERSION, or remove it? Updating keeps your settings and tasks." '"Cancel", "Remove", "Update"' '"Update"')"
-    case "$choice" in
-        Remove) uninstall ;;
-        Update) ok "Updating the app in ${existing%/*}" ;;
-        *) echo "  Nothing changed."; exit 0 ;;
-    esac
-fi
-
-# 1. macOS 14 or later
-os="$(sw_vers -productVersion)"
-if [ "${os%%.*}" -lt 14 ]; then
-    fail "$APP_NAME needs macOS 14 Sonoma or later. This Mac has macOS $os. Update it in System Settings → General → Software Update, then run this again."
-fi
-ok "macOS $os"
-
-# 2. Apple's free Command Line Tools, which build the app
-if ! xcode-select -p >/dev/null 2>&1 || ! xcrun --find swift >/dev/null 2>&1; then
-    bold "Getting Apple's Command Line Tools (free, about 10 minutes)…"
-    xcode-select --install >/dev/null 2>&1 || true
-    alert "A window from Apple will ask to install the Command Line Tools. Click Install and wait for it to finish (about 10 minutes). Then run this installer again the same way."
-    echo "  When Apple's installer finishes, run this file again."
-    exit 0
-fi
-ok "Command Line Tools"
-
-# Swift 5.9 or later (Command Line Tools / Xcode 15 or later)
-swift_line="$(xcrun swift --version 2>&1 | head -1)"
-if echo "$swift_line" | grep -qi "license"; then
-    fail "Xcode's license hasn't been accepted yet. Open Xcode once and click Agree (or run: sudo xcodebuild -license accept), then run this again."
-fi
-swift_ver="$(echo "$swift_line" | sed -nE 's/.*Swift version ([0-9]+)\.([0-9]+).*/\1 \2/p')"
-if [ -n "$swift_ver" ]; then
-    set -- $swift_ver
-    if [ "$1" -lt 5 ] || { [ "$1" -eq 5 ] && [ "$2" -lt 9 ]; }; then
-        fail "This Mac's Swift is too old ($1.$2). Update the Command Line Tools in System Settings → General → Software Update (or install Xcode 15 or later), then run this again."
+    # Already installed? Offer to update or remove it.
+    if existing="$(installed_app)"; then
+        choice="$(ask "${ANIMO_ANSWER_EXISTING:-}" "$APP_NAME is already installed. Update it to version $VERSION, or remove it? Updating keeps your settings and tasks." '"Cancel", "Remove", "Update"' '"Update"')"
+        case "$choice" in
+            Remove) uninstall ;;
+            Update) ok "Updating the app in ${existing%/*}" ;;
+            *) echo "  Nothing changed."; exit 0 ;;
+        esac
     fi
-    ok "Swift $1.$2"
-fi
 
-# Room to build (about 1.5 GB while building)
-free_kb="$(df -Pk "$HOME" | awk 'NR==2 {print $4}')"
-if [ -n "$free_kb" ] && [ "$free_kb" -lt 1500000 ]; then
-    fail "There isn't enough free space. Building needs about 1.5 GB free on this Mac. Free up some space and run this again."
-fi
+    # 1. macOS 14 or later
+    os="$(sw_vers -productVersion)"
+    if [ "${os%%.*}" -lt 14 ]; then
+        fail "$APP_NAME needs macOS 14 Sonoma or later. This Mac has macOS $os. Update it in System Settings → General → Software Update, then run this again."
+    fi
+    ok "macOS $os"
 
-# 3. Unpack the app's source code from the end of this file
-bold "Unpacking…"
-mkdir -p "$SOURCE_DIR" || fail "Couldn't create $SOURCE_DIR."
-# Keep the previous build cache so updates are faster, but replace the source.
-find "$SOURCE_DIR" -mindepth 1 -maxdepth 1 ! -name .build -exec rm -rf {} + 2>/dev/null
-line="$(awk '/^__ANIMO_PAYLOAD_BELOW__$/ { print NR + 1; exit 0 }' "$SELF")"
-[ -n "$line" ] || fail "This installer file looks incomplete. Download it again."
-tmp="$(mktemp -d)"
-tail -n +"$line" "$SELF" | tr -d '\r\n ' > "$tmp/payload.b64"
-{ base64 --decode -i "$tmp/payload.b64" -o "$tmp/payload.tgz" 2>/dev/null \
-  || base64 --decode < "$tmp/payload.b64" > "$tmp/payload.tgz" 2>/dev/null \
-  || openssl base64 -d -A -in "$tmp/payload.b64" -out "$tmp/payload.tgz"; } \
-  && tar -xzf "$tmp/payload.tgz" -C "$SOURCE_DIR" \
-  || { rm -rf "$tmp"; fail "This installer file looks damaged. Download it again."; }
-rm -rf "$tmp"
-ok "Unpacked"
+    # 2. Apple's free Command Line Tools, which build the app
+    if ! xcode-select -p >/dev/null 2>&1 || ! xcrun --find swift >/dev/null 2>&1; then
+        bold "Getting Apple's Command Line Tools (free, about 10 minutes)…"
+        xcode-select --install >/dev/null 2>&1 || true
+        alert "A window from Apple will ask to install the Command Line Tools. Click Install and wait for it to finish (about 10 minutes). Then run this installer again the same way."
+        echo "  When Apple's installer finishes, run this file again."
+        exit 0
+    fi
+    ok "Command Line Tools"
 
-# 4. Build
-bold "Building the app. The first time takes 3 to 5 minutes…"
-cd "$SOURCE_DIR" || fail "Couldn't open $SOURCE_DIR."
-chmod +x scripts/*.sh
-LOG="$SOURCE_DIR/build-log.txt"
-./scripts/build-app.sh 2>&1 | tee "$LOG"
-status="${PIPESTATUS[0]}"
-if [ "$status" -ne 0 ] && [ -d .build ]; then
-    # A build cache left by an older Swift or Command Line Tools can break the build. Start clean once.
-    bold "Retrying with a clean build…"
-    rm -rf .build
+    # Swift 5.9 or later (Command Line Tools / Xcode 15 or later)
+    swift_line="$(xcrun swift --version 2>&1 | head -1)"
+    if echo "$swift_line" | grep -qi "license"; then
+        fail "Xcode's license hasn't been accepted yet. Open Xcode once and click Agree (or run: sudo xcodebuild -license accept), then run this again."
+    fi
+    swift_ver="$(echo "$swift_line" | sed -nE 's/.*Swift version ([0-9]+)\.([0-9]+).*/\1 \2/p')"
+    if [ -n "$swift_ver" ]; then
+        set -- $swift_ver
+        if [ "$1" -lt 5 ] || { [ "$1" -eq 5 ] && [ "$2" -lt 9 ]; }; then
+            fail "This Mac's Swift is too old ($1.$2). Update the Command Line Tools in System Settings → General → Software Update (or install Xcode 15 or later), then run this again."
+        fi
+        ok "Swift $1.$2"
+    fi
+
+    # Room to build (about 1.5 GB while building)
+    free_kb="$(df -Pk "$HOME" | awk 'NR==2 {print $4}')"
+    if [ -n "$free_kb" ] && [ "$free_kb" -lt 1500000 ]; then
+        fail "There isn't enough free space. Building needs about 1.5 GB free on this Mac. Free up some space and run this again."
+    fi
+
+    # 3. Unpack the app's source code from the end of this file
+    bold "Unpacking…"
+    mkdir -p "$SOURCE_DIR" || fail "Couldn't create $SOURCE_DIR."
+    # Keep the previous build cache so updates are faster, but replace the source.
+    find "$SOURCE_DIR" -mindepth 1 -maxdepth 1 ! -name .build -exec rm -rf {} + 2>/dev/null
+    line="$(awk '/^__ANIMO_PAYLOAD_BELOW__$/ { print NR + 1; exit 0 }' "$SELF")"
+    [ -n "$line" ] || fail "This installer file looks incomplete. Download it again."
+    tmp="$(mktemp -d)"
+    tail -n +"$line" "$SELF" | tr -d '\r\n ' > "$tmp/payload.b64"
+    { base64 --decode -i "$tmp/payload.b64" -o "$tmp/payload.tgz" 2>/dev/null \
+      || base64 --decode < "$tmp/payload.b64" > "$tmp/payload.tgz" 2>/dev/null \
+      || openssl base64 -d -A -in "$tmp/payload.b64" -out "$tmp/payload.tgz"; } \
+      && tar -xzf "$tmp/payload.tgz" -C "$SOURCE_DIR" \
+      || { rm -rf "$tmp"; fail "This installer file looks damaged. Download it again."; }
+    rm -rf "$tmp"
+    ok "Unpacked"
+
+    # 4. Build
+    bold "Building the app. The first time takes 3 to 5 minutes…"
+    cd "$SOURCE_DIR" || fail "Couldn't open $SOURCE_DIR."
+    chmod +x scripts/*.sh
+    LOG="$SOURCE_DIR/build-log.txt"
     ./scripts/build-app.sh 2>&1 | tee "$LOG"
     status="${PIPESTATUS[0]}"
-fi
-if [ "$status" -ne 0 ]; then
-    # Pull out the real compiler errors (the last "error: Build failed" line is only a summary).
-    errors="$(grep -E "error:" "$LOG" | grep -v "error: Build failed" | sed "s|$SOURCE_DIR/||g" | awk '!seen[$0]++' | head -30)"
-    [ -n "$errors" ] || errors="$(tail -40 "$LOG")"
-    { echo "Animo Deadlines $VERSION build errors (macOS $os, $(xcrun swift --version 2>/dev/null | head -1))"; echo "$errors"; } > "$SOURCE_DIR/build-errors.txt"
-    pbcopy < "$SOURCE_DIR/build-errors.txt" 2>/dev/null || true
-    cp "$LOG" "$HOME/Desktop/Animo Deadlines build log.txt" 2>/dev/null || true
-    bold "The build stopped. These are the errors:"
-    cat "$SOURCE_DIR/build-errors.txt"
-    alert "The build stopped with an error. The error messages are already copied: paste them (⌘V) into your chat with Claude. The full log is on your Desktop as Animo Deadlines build log.txt."
-    exit 1
-fi
-ok "Built"
-
-# 5. Install
-bold "Putting it in Applications…"
-quit_app
-dest_dir="/Applications"
-if [ ! -w "$dest_dir" ]; then
-    dest_dir="$HOME/Applications"
-    mkdir -p "$dest_dir"
-fi
-dest="$dest_dir/$APP_NAME.app"
-rm -rf "$dest"
-cp -R "build/$APP_NAME.app" "$dest_dir/" || fail "Couldn't copy the app to $dest_dir."
-# Built on this Mac, so it doesn't need the downloaded-app warning.
-xattr -dr com.apple.quarantine "$dest" >/dev/null 2>&1 || true
-ok "Installed in $dest_dir"
-# Let Spotlight, Launchpad and "Open With" know about the app right away.
-LSREG="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
-[ -x "$LSREG" ] && "$LSREG" -f "$dest" >/dev/null 2>&1 || true
-ok "Added to Launchpad and Spotlight"
-
-# 6. Shortcuts to open it
-add_to_dock() {
-    local url="file://$(printf '%s' "$dest" | sed 's/ /%20/g')/"
-    if defaults read com.apple.dock persistent-apps 2>/dev/null | grep -q "Animo%20Deadlines.app"; then
-        ok "Already in the Dock"
-        return
+    if [ "$status" -ne 0 ] && [ -d .build ]; then
+        # A build cache left by an older Swift or Command Line Tools can break the build. Start clean once.
+        bold "Retrying with a clean build…"
+        rm -rf .build
+        ./scripts/build-app.sh 2>&1 | tee "$LOG"
+        status="${PIPESTATUS[0]}"
     fi
-    defaults write com.apple.dock persistent-apps -array-add \
-        "<dict><key>tile-data</key><dict><key>file-data</key><dict><key>_CFURLString</key><string>$url</string><key>_CFURLStringType</key><integer>15</integer></dict></dict></dict>" \
-        && killall Dock >/dev/null 2>&1 && ok "Added to the Dock" || echo "  Couldn't add it to the Dock. Drag it there from Applications instead."
-}
-add_to_desktop() {
-    local link="$HOME/Desktop/$APP_NAME"
-    if [ -e "$link" ] && [ ! -L "$link" ]; then
-        echo "  Something named \"$APP_NAME\" is already on your Desktop, so no shortcut was added."
-        return
+    if [ "$status" -ne 0 ]; then
+        # Pull out the real compiler errors (the last "error: Build failed" line is only a summary).
+        errors="$(grep -E "error:" "$LOG" | grep -v "error: Build failed" | sed "s|$SOURCE_DIR/||g" | awk '!seen[$0]++' | head -30)"
+        [ -n "$errors" ] || errors="$(tail -40 "$LOG")"
+        { echo "Animo Deadlines $VERSION build errors (macOS $os, $(xcrun swift --version 2>/dev/null | head -1))"; echo "$errors"; } > "$SOURCE_DIR/build-errors.txt"
+        pbcopy < "$SOURCE_DIR/build-errors.txt" 2>/dev/null || true
+        cp "$LOG" "$HOME/Desktop/Animo Deadlines build log.txt" 2>/dev/null || true
+        bold "The build stopped. These are the errors:"
+        cat "$SOURCE_DIR/build-errors.txt"
+        alert "The build stopped with an error. The error messages are already copied: paste them (⌘V) into your chat with Claude. The full log is on your Desktop as Animo Deadlines build log.txt."
+        exit 1
     fi
-    ln -sfn "$dest" "$link" && ok "Shortcut on your Desktop" || echo "  Couldn't add a Desktop shortcut."
+    ok "Built"
+
+    # 5. Install
+    bold "Putting it in Applications…"
+    quit_app
+    dest_dir="/Applications"
+    if [ ! -w "$dest_dir" ]; then
+        dest_dir="$HOME/Applications"
+        mkdir -p "$dest_dir"
+    fi
+    dest="$dest_dir/$APP_NAME.app"
+    rm -rf "$dest"
+    cp -R "build/$APP_NAME.app" "$dest_dir/" || fail "Couldn't copy the app to $dest_dir."
+    # Built on this Mac, so it doesn't need the downloaded-app warning.
+    xattr -dr com.apple.quarantine "$dest" >/dev/null 2>&1 || true
+    ok "Installed in $dest_dir"
+    # Let Spotlight, Launchpad and "Open With" know about the app right away.
+    LSREG="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+    [ -x "$LSREG" ] && "$LSREG" -f "$dest" >/dev/null 2>&1 || true
+    ok "Added to Launchpad and Spotlight"
+
+    # 6. Shortcuts to open it
+    add_to_dock() {
+        local url="file://$(printf '%s' "$dest" | sed 's/ /%20/g')/"
+        if defaults read com.apple.dock persistent-apps 2>/dev/null | grep -q "Animo%20Deadlines.app"; then
+            ok "Already in the Dock"
+            return
+        fi
+        defaults write com.apple.dock persistent-apps -array-add \
+            "<dict><key>tile-data</key><dict><key>file-data</key><dict><key>_CFURLString</key><string>$url</string><key>_CFURLStringType</key><integer>15</integer></dict></dict></dict>" \
+            && killall Dock >/dev/null 2>&1 && ok "Added to the Dock" || echo "  Couldn't add it to the Dock. Drag it there from Applications instead."
+    }
+    add_to_desktop() {
+        local link="$HOME/Desktop/$APP_NAME"
+        if [ -e "$link" ] && [ ! -L "$link" ]; then
+            echo "  Something named \"$APP_NAME\" is already on your Desktop, so no shortcut was added."
+            return
+        fi
+        ln -sfn "$dest" "$link" && ok "Shortcut on your Desktop" || echo "  Couldn't add a Desktop shortcut."
+    }
+    if [ -z "${existing:-}" ]; then
+        where="$(ask "${ANIMO_ANSWER_SHORTCUTS:-}" "Where would you like shortcuts to open $APP_NAME? (It's always in Launchpad and Spotlight too.)" '"No shortcuts", "Desktop only", "Dock and Desktop"' '"Dock and Desktop"')"
+        case "$where" in
+            "Dock and Desktop") add_to_desktop; add_to_dock ;;
+            "Desktop only") add_to_desktop ;;
+            *) echo "  No shortcuts added. Find it in Launchpad or Applications." ;;
+        esac
+    fi
+
+    # 7. A disk image (DMG) to copy the app to another Mac
+    if ./scripts/make-dmg.sh >/dev/null 2>&1 && [ -f "build/Animo-Deadlines.dmg" ]; then
+        cp -f "build/Animo-Deadlines.dmg" "$HOME/Desktop/Animo Deadlines.dmg" 2>/dev/null \
+            && ok "Saved Animo Deadlines.dmg on your Desktop (for copying the app to another Mac)"
+    else
+        echo "  Skipped making the disk image. The app is installed and works without it."
+    fi
+
+    bold "Done! Opening $APP_NAME…"
+    echo "  Next time, open it from your Dock, your Desktop shortcut, Launchpad or Spotlight (⌘ Space, type Animo)."
+    open "$dest"
+    echo "  The setup quiz starts now. You can close this window."
+    exit 0
 }
-if [ -z "${existing:-}" ]; then
-    where="$(ask "${ANIMO_ANSWER_SHORTCUTS:-}" "Where would you like shortcuts to open $APP_NAME? (It's always in Launchpad and Spotlight too.)" '"No shortcuts", "Desktop only", "Dock and Desktop"' '"Dock and Desktop"')"
-    case "$where" in
-        "Dock and Desktop") add_to_desktop; add_to_dock ;;
-        "Desktop only") add_to_desktop ;;
-        *) echo "  No shortcuts added. Find it in Launchpad or Applications." ;;
-    esac
-fi
 
-# 7. A disk image (DMG) to copy the app to another Mac
-if ./scripts/make-dmg.sh >/dev/null 2>&1 && [ -f "build/Animo-Deadlines.dmg" ]; then
-    cp -f "build/Animo-Deadlines.dmg" "$HOME/Desktop/Animo Deadlines.dmg" 2>/dev/null \
-        && ok "Saved Animo Deadlines.dmg on your Desktop (for copying the app to another Mac)"
-else
-    echo "  Skipped making the disk image. The app is installed and works without it."
-fi
-
-bold "Done! Opening $APP_NAME…"
-echo "  Next time, open it from your Dock, your Desktop shortcut, Launchpad or Spotlight (⌘ Space, type Animo)."
-open "$dest"
-echo "  The setup quiz starts now. You can close this window."
-exit 0
+main "$@"
+exit $?
 __ANIMO_PAYLOAD_BELOW__
