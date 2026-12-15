@@ -29,7 +29,8 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15
+    # Built on Intel: GitHub's Apple-silicon Macs are often full. The app is still universal (Apple silicon + Intel).
+    runs-on: macos-15-intel
     env:
       HAS_SIGNING: ${{ secrets.MAC_CERT_P12 != '' }}
     steps:
