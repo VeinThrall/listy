@@ -33,7 +33,7 @@ emit() {
 shot() { # shot NAME [window|screen] args…
     local name="$1" kind="$2"; shift 2
     pkill -x AnimoDeadlines >/dev/null 2>&1; sleep 1
-    "$EXE" --demo "$@" >/dev/null 2>&1 &
+    open -n "$APP" --args --demo "$@"
     local id=0
     for _ in $(seq 1 30); do id="$("$OUT/winid")"; [ "$id" != "0" ] && break; sleep 1; done
     sleep 4

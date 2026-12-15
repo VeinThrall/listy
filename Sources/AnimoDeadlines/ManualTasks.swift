@@ -184,24 +184,29 @@ struct NewTaskSheet: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Due").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 HStack(spacing: 14) {
-                    DatePicker("Due", selection: $task.due, displayedComponents: task.allDay ? [.date] : [.date, .hourAndMinute])
-                        .labelsHidden()
-                    Toggle("All day", isOn: $task.allDay)
+                    if !task.isUndated {
+                        DatePicker("Due", selection: $task.due, displayedComponents: task.allDay ? [.date] : [.date, .hourAndMinute])
+                            .labelsHidden()
+                        Toggle("All day", isOn: $task.allDay)
+                    }
+                    Toggle("No due date", isOn: undatedBinding)
                 }
                 .environment(\.timeZone, store.timeZone)
                 .environment(\.calendar, cal)
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Repeat").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                Picker("Repeat", selection: $task.repeatRule) {
-                    Text("Never").tag(RepeatRule?.none)
-                    ForEach(RepeatRule.allCases) { r in Text(r.short).tag(RepeatRule?.some(r)) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                if task.repeatRule != nil && !isNew {
-                    Text("Changes apply to every date in the series.").font(.caption).foregroundStyle(.secondary)
+            if !task.isUndated {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Repeat").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Picker("Repeat", selection: $task.repeatRule) {
+                        Text("Never").tag(RepeatRule?.none)
+                        ForEach(RepeatRule.allCases) { r in Text(r.short).tag(RepeatRule?.some(r)) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    if task.repeatRule != nil && !isNew {
+                        Text("Changes apply to every date in the series.").font(.caption).foregroundStyle(.secondary)
+                    }
                 }
             }
 
@@ -238,6 +243,13 @@ struct NewTaskSheet: View {
         .onAppear {
             if isNew { quickFocused = true } else { titleFocused = true }
         }
+    }
+
+    var undatedBinding: Binding<Bool> {
+        Binding(get: { task.isUndated }, set: { on in
+            task.noDueDate = on ? true : nil
+            if on { task.repeatRule = nil }
+        })
     }
 
     /// The station picked in the form, or the one matching the task's type.
