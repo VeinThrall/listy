@@ -110,7 +110,7 @@ struct DashboardBackground: View {
             if c.appearance == .black {
                 Color.black
             } else {
-                Color(nsColor: .windowBackgroundColor)
+                Theme.page
             }
             if c.backgroundID == "image", let img = NSImage(contentsOf: Backgrounds.imageURL(c.backgroundImageName)) {
                 Image(nsImage: img)

@@ -133,16 +133,21 @@ struct OnboardingView: View {
 
     var welcomeStep: some View {
         VStack(alignment: .leading, spacing: Space.xl) {
-            Text("Hi! Let's set up Listy").font(.system(size: 30, weight: .bold, design: .rounded))
-            Text("Three quick steps. Everything stays on this Mac, and you can change anything later.")
-                .font(.title3)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: Space.s) {
+                Text("Welcome to Listy").font(.system(size: 30, weight: .bold))
+                Text("Three quick steps. Everything stays on this Mac.")
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+            }
+            VStack(alignment: .leading, spacing: Space.s) {
+                Text("Your school").font(.cardTitle)
+                SchoolPicker()
+            }
             VStack(alignment: .leading, spacing: Space.m) {
-                feature("person.crop.circle.badge.checkmark", "Sign in to AnimoSpace", "Every assignment, quiz and exam, even ones with no due date.")
-                feature("calendar", "Bring in your calendars", "iCloud, Google and Outlook, through your Mac's Calendar app.")
-                feature("graduationcap", "Exam Prep, gathered for you", "Announcements, coverage, files and recordings for each quiz and exam.")
-                feature("note.text", "Sticky notes on your desktop", "What's next, always in view, styled your way.")
+                feature("person.crop.circle.badge.checkmark", "AnimoSpace", "Every task, even ones with no due date")
+                feature("calendar", "Calendars", "iCloud, Google and Outlook")
+                feature("graduationcap", "Exam Prep", "News, files and recordings, gathered for you")
+                feature("note.text", "Sticky notes", "What's next, on your desktop")
             }
         }
     }
@@ -150,12 +155,12 @@ struct OnboardingView: View {
     func feature(_ symbol: String, _ title: String, _ text: String) -> some View {
         HStack(alignment: .top, spacing: Space.m) {
             Image(systemName: symbol)
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(Theme.ink)
-                .frame(width: 36, height: 36)
-                .background(Theme.mint, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
-            VStack(alignment: .leading, spacing: Space.xxs) {
-                Text(title).font(.cardTitle)
+                .frame(width: 32, height: 32)
+                .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: Radius.s + 2, style: .continuous))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.system(size: 13, weight: .semibold))
                 Text(text).font(.callout).foregroundStyle(.secondary)
             }
         }
@@ -164,7 +169,7 @@ struct OnboardingView: View {
     var planStep: some View {
         VStack(alignment: .leading, spacing: Space.m) {
             QuestionTitle(title: "How far ahead do you want to plan?",
-                          subtitle: "This sets your overview of what's served, to do and missed. Times are shown in Asia/Manila.")
+                          subtitle: "For your served, to do and missed counts.")
             ChoiceCard(title: "This week", subtitle: "Focus on the next few days", selected: horizon == .week) { horizon = .week }
             ChoiceCard(title: "Two weeks", subtitle: "This week and next", selected: horizon == .twoWeeks) { horizon = .twoWeeks }
             ChoiceCard(title: "The whole term", subtitle: "From the first day of term to the last", selected: horizon == .term) { horizon = .term }

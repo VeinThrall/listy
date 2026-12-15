@@ -20,8 +20,8 @@ struct PrepView: View {
                     PrepPackView(pack: pack(for: g), selection: $selection)
                         .id(g.taskKey)
                 } else {
-                    EmptyState(symbol: "graduationcap", title: "No quizzes or exams coming up",
-                               message: "When AnimoSpace, Classroom or your own tasks list a quiz or exam in the next six weeks, its prep pack appears here.")
+                    EmptyState(symbol: "graduationcap", title: "No quizzes or exams",
+                               message: "Prep packs appear here six weeks ahead.")
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
@@ -51,7 +51,7 @@ struct PrepView: View {
             .padding(Space.xl)
             if !session.isSignedIn && !engine.demo {
                 VStack(alignment: .leading, spacing: Space.s) {
-                    Text("Sign in to AnimoSpace and the app gathers announcements, files and recordings for each quiz and exam.")
+                    Text("Sign in to AnimoSpace to gather news, files and recordings.")
                         .font(.callout)
                         .fixedSize(horizontal: false, vertical: true)
                     Button("Sign in to AnimoSpace") { session.showingSignIn = true }
@@ -63,8 +63,8 @@ struct PrepView: View {
             }
             Toggle(isOn: $store.config.autoPrep) {
                 VStack(alignment: .leading, spacing: Space.xxs) {
-                    Text("Get packs ready on their own").font(.rounded(13, .semibold))
-                    Text("Downloads each pack once its review days start.").font(.caption).foregroundStyle(.secondary)
+                    Text("Auto-download").font(.system(size: 13, weight: .medium))
+                    Text("When review days start").font(.caption).foregroundStyle(.secondary)
                 }
             }
             .toggleStyle(.switch)
@@ -133,9 +133,9 @@ struct PrepPackView: View {
             VStack(alignment: .leading, spacing: Space.l) {
                 VStack(alignment: .leading, spacing: Space.s) {
                     HStack(spacing: Space.s) {
-                        if let c = g.course { Chip(text: c, color: Theme.blue) }
-                        Chip(text: g.kind, color: Theme.purple)
-                        Chip(text: Countdown.text(to: g.start), color: Countdown.color(to: g.start), symbol: "clock")
+                        Text(metaLine(g.course, g.kind)).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+                        Text("·").foregroundStyle(.tertiary)
+                        Text(Countdown.text(to: g.start)).font(.system(size: 12, weight: .medium)).foregroundStyle(Countdown.color(to: g.start))
                     }
                     Text(g.title).font(.pageTitle).fixedSize(horizontal: false, vertical: true)
                     Text(whenLine(fmt))
@@ -149,7 +149,7 @@ struct PrepPackView: View {
                         SectionHeading("What to expect", symbol: "list.clipboard")
                         if !pack.details.isEmpty {
                             HStack(spacing: Space.s) {
-                                ForEach(pack.details, id: \.self) { d in Chip(text: d, color: Theme.green) }
+                                ForEach(pack.details, id: \.self) { d in Chip(text: d, color: .secondary) }
                             }
                         }
                         ForEach(pack.coverage, id: \.self) { line in
@@ -168,12 +168,12 @@ struct PrepPackView: View {
 
                 if !pack.hasMaterials {
                     if session.isSignedIn {
-                        EmptyState(symbol: "tray", title: "Nothing gathered yet",
-                                   message: "No announcements, files or recordings mention this one yet. Check back closer to the date.")
+                        EmptyState(symbol: "tray", title: "Nothing yet",
+                                   message: "Check back closer to the date.")
                             .card()
                     } else {
                         EmptyState(symbol: "tray", title: "Nothing gathered yet",
-                                   message: "Sign in to AnimoSpace to gather announcements, files and recordings for this.",
+                                   message: "Sign in to AnimoSpace to gather material.",
                                    actionTitle: "Sign in to AnimoSpace", action: signIn)
                             .card()
                     }
@@ -234,7 +234,7 @@ struct PrepPackView: View {
         if !pack.news.isEmpty {
             VStack(alignment: .leading, spacing: Space.m) {
                 SectionHeading(title: "News", symbol: "megaphone") {
-                    Chip(text: "\(pack.news.count)", color: Theme.blue)
+                    Text("\(pack.news.count)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }
                 ForEach(pack.news) { n in
                     VStack(alignment: .leading, spacing: Space.xs) {
@@ -264,7 +264,7 @@ struct PrepPackView: View {
         if !pack.files.isEmpty || !pack.otherFiles.isEmpty {
             VStack(alignment: .leading, spacing: Space.s) {
                 SectionHeading(title: "Files", symbol: "doc.on.doc") {
-                    Chip(text: "\(pack.files.count)", color: Theme.green)
+                    Text("\(pack.files.count)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }
                 ForEach(pack.files) { f in fileRow(f) }
                 if !pack.otherFiles.isEmpty {
@@ -310,7 +310,7 @@ struct PrepPackView: View {
         if !pack.recordings.isEmpty {
             VStack(alignment: .leading, spacing: Space.s) {
                 SectionHeading(title: "Recordings", symbol: "play.rectangle") {
-                    Chip(text: "\(pack.recordings.count)", color: Theme.orange)
+                    Text("\(pack.recordings.count)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }
                 ForEach(pack.recordings) { r in
                     HStack(spacing: Space.m) {

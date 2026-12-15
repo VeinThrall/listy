@@ -66,7 +66,7 @@ enum Report {
 
         var summary: String {
             let ticketWord: String = served.count == 1 ? "ticket" : "tickets"
-            var s: String = "You served \(served.count) \(ticketWord) and cooked for \(Report.duration(cookedMinutes)) today."
+            var s: String = "You served \(served.count) \(ticketWord) and focused for \(Report.duration(cookedMinutes)) today."
             var bits: [String] = []
             if !stillDue.isEmpty { bits.append("\(stillDue.count) still due later today") }
             if !slipped.isEmpty {
@@ -176,7 +176,7 @@ enum Report {
         let range = fmt.string(w.start, "EEE MMM d") + " – " + fmt.string(lastDay, "EEE MMM d")
         let stations = Stations.list(config)
         let inWeek = groups.filter { $0.isTask && !completions.isVoided($0) && $0.start >= w.start && $0.start < w.end }
-        let green = Theme.green, red = Theme.red, blue = SourceKind.google.color, gold = Theme.gold, orange = Color(hex: 0xC77700)
+        let green = Theme.accent, red = Theme.late, blue = Theme.second, gold = Theme.gold, orange = Theme.soon
 
         func bars(_ list: [DeadlineGroup]) -> [Bar] {
             stations.map { st in Bar(station: st, count: list.filter { Rail.station($0, stations).id == st.id }.count) }.filter { $0.count > 0 }
@@ -254,7 +254,7 @@ enum Report {
             Tile(label: "Served", value: "\(served.count)", color: green),
             Tile(label: "Missed", value: "\(missed.count)", color: red),
             Tile(label: "On time", value: onTimeText, color: blue),
-            Tile(label: "Cooked", value: duration(cooked), color: orange)
+            Tile(label: "Focused", value: duration(cooked), color: orange)
         ]
         let isFriday: Bool = mode == .friday
         let heading: String = (isFriday ? "Your school week: " : "Your week: ") + range
@@ -291,7 +291,7 @@ struct ReportView: View {
 
         ScrollView {
             VStack(alignment: .leading, spacing: Space.xl) {
-                PageHeader("Report", subtitle: "How your day and week are going on the rail.")
+                PageHeader("Report")
                 dailyCard(daily, stations: stations, fmt: fmt, cal: cal)
                 weeklyCard(weekly, mode: mode, stations: stations, fmt: fmt)
             }
@@ -304,16 +304,16 @@ struct ReportView: View {
     func dailyCard(_ daily: Report.Daily, stations: [StationDef], fmt: Fmt, cal: Calendar) -> some View {
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Today").font(.rounded(18, .bold))
+                Text("Today").font(.system(size: 17, weight: .semibold))
                 Spacer()
                 Text(fmt.string(daily.date, "EEEE, MMM d")).font(.caption).foregroundStyle(.secondary)
             }
             Text(daily.summary).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
-                tile("Served", "\(daily.served.count)", Theme.green, small: true)
-                tile("Due today", "\(daily.stillDue.count)", SourceKind.google.color, small: true)
-                tile("Missed", "\(daily.missedCount)", Theme.red, small: true)
-                tile("Cooked", Report.duration(daily.cookedMinutes), Color(hex: 0xC77700), small: true)
+                tile("Served", "\(daily.served.count)", Theme.accent, small: true)
+                tile("Due today", "\(daily.stillDue.count)", Theme.second, small: true)
+                tile("Missed", "\(daily.missedCount)", Theme.late, small: true)
+                tile("Focused", Report.duration(daily.cookedMinutes), Theme.soon, small: true)
             }
             section("Today") {
                 ForEach(daily.served) { g in line(g, stations, meta: "Served", bad: false, struck: true, fmt: fmt) }
@@ -328,10 +328,8 @@ struct ReportView: View {
                 ForEach(daily.tomorrow.prefix(4)) { g in line(g, stations, meta: g.allDay ? "All day" : fmt.time(g.start), bad: false, struck: false, fmt: fmt) }
                 if daily.tomorrow.isEmpty { Text("Nothing due tomorrow.").foregroundStyle(.secondary) }
             }
-            Divider()
-            Text(store.config.dailyReport
-                 ? "Arrives as a notification every evening at \(clock(store.config.dailyReportMinute)). Change it in Settings → General."
-                 : "The daily notification is off. Turn it on in Settings → General.")
+            Label(store.config.dailyReport ? "Daily at \(clock(store.config.dailyReportMinute))" : "Daily notification off",
+                  systemImage: store.config.dailyReport ? "bell" : "bell.slash")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .card(padding: Space.xl)
@@ -341,7 +339,7 @@ struct ReportView: View {
     func weeklyCard(_ weekly: Report.Weekly, mode: ReportDay, stations: [StationDef], fmt: Fmt) -> some View {
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center, spacing: Space.l) {
-                Text("This week").font(.rounded(18, .bold))
+                Text("This week").font(.system(size: 17, weight: .semibold))
                     .fixedSize()
                     .layoutPriority(1)
                 Spacer(minLength: Space.l)
@@ -389,8 +387,7 @@ struct ReportView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(n.color.opacity(0.09), in: RoundedRectangle(cornerRadius: 8))
             }
-            Divider()
-            Text("Arrives \(mode.short) at \(mode.hour == 7 ? "7:00 AM" : "7:00 PM"). You chose \(store.config.reportDay.short) in the setup quiz; change it in Settings → General.")
+            Label("\(mode.short) at \(mode.hour == 7 ? "7:00 AM" : "7:00 PM")", systemImage: "bell")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .card(padding: Space.xl)
@@ -410,17 +407,17 @@ struct ReportView: View {
 
     func tile(_ label: String, _ value: String, _ color: Color, small: Bool) -> some View {
         VStack(spacing: 2) {
-            Text(value).font(.system(size: small ? 20 : 26, weight: .heavy, design: .rounded)).foregroundStyle(color).lineLimit(1).minimumScaleFactor(0.7)
+            Text(value).font(.system(size: small ? 20 : 26, weight: .semibold, design: .rounded)).foregroundStyle(color).lineLimit(1).minimumScaleFactor(0.7)
             Text(label).font(.caption).foregroundStyle(.secondary).lineLimit(1)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, small ? 8 : 12)
-        .background(color.opacity(0.1), in: RoundedRectangle(cornerRadius: small ? 8 : 10))
+        .padding(.vertical, small ? 10 : 14)
+        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
     }
 
     func section<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title.uppercased()).font(.caption2.weight(.bold)).tracking(0.6).foregroundStyle(.secondary)
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             content()
         }
     }

@@ -223,6 +223,74 @@ final class FeatureTests: XCTestCase {
         XCTAssertEqual(Keychain.service, "Listy")
     }
 
+    // MARK: Colors, sounds and note options
+
+    func testSchoolThemes() {
+        XCTAssertEqual(Config().school, .dlsu)
+        XCTAssertEqual(SchoolTheme.dlsu.accentHex.0, 0x00703C, "La Salle green")
+        XCTAssertEqual(SchoolTheme.up.accentHex.0, 0x7B1113, "UP maroon")
+        XCTAssertEqual(SchoolTheme.up.secondHex.0, 0x014421, "UP forest green")
+        XCTAssertEqual(SchoolTheme.allCases.count, 2)
+        for t in SchoolTheme.allCases {
+            XCTAssertFalse(StationColor.isDark(t.inkHex.1) && t.inkHex.1 == t.accentHex.0, "dark-mode text is lifted for \(t)")
+            XCTAssertTrue(StationColor.isDark(t.accentHex.0), "white text reads on the \(t) fill")
+        }
+    }
+
+    func testSchoolAndVolumeAreSavedSafely() throws {
+        let c = try JSONDecoder().decode(Config.self, from: Data("{\"school\":\"up\",\"soundVolume\":-3}".utf8))
+        XCTAssertEqual(c.school, .up)
+        XCTAssertEqual(c.soundVolume, 0)
+        let odd = try JSONDecoder().decode(Config.self, from: Data("{\"school\":\"somewhere\"}".utf8))
+        XCTAssertEqual(odd.school, .dlsu)
+    }
+
+    func testSoundSet() {
+        XCTAssertEqual(SoundEffect.allCases.count, 14)
+        XCTAssertEqual(Set(SoundEffect.allCases.map(\.rawValue)).count, 14)
+        XCTAssertEqual(Set(SoundEffect.allCases.map(\.label)).count, 14)
+    }
+
+    func testSoundFilesExistInTheProject() {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        for e in SoundEffect.allCases {
+            let f = root.appendingPathComponent("Support/Sounds/\(e.rawValue).caf")
+            XCTAssertTrue(FileManager.default.fileExists(atPath: f.path), "missing \(f.lastPathComponent)")
+        }
+    }
+
+    func testNoteOptionsLoadFromOlderNotes() throws {
+        let s = try JSONDecoder().decode(NoteStyle.self, from: Data("{\"paper\":16773560,\"font\":\"serif\"}".utf8))
+        XCTAssertEqual(s.font, .serif)
+        XCTAssertEqual(s.finish, .paper)
+        XCTAssertEqual(s.maxItems, 6)
+        XCTAssertTrue(s.details)
+        XCTAssertEqual(s.align, .leading)
+        XCTAssertEqual(s.spacing, .regular)
+        XCTAssertEqual(s.bullet, .dot)
+        XCTAssertNil(s.inkColor)
+        XCTAssertNil(s.paper2)
+        XCTAssertFalse(s.border)
+        XCTAssertEqual(s.sticker, "")
+    }
+
+    func testNoteOptionsRoundTrip() throws {
+        var s = NoteStyle(paper: 0x1F3A2E, font: .marker)
+        s.finish = .glass; s.maxItems = 3; s.details = false; s.align = .center; s.spacing = .airy
+        s.bullet = .blank; s.inkColor = 0xFFFFFF; s.paper2 = 0x00703C; s.border = true; s.sticker = "🌿"
+        let back = try JSONDecoder().decode(NoteStyle.self, from: JSONEncoder().encode(s))
+        XCTAssertEqual(back, s)
+        XCTAssertEqual(back.gradientEnd, 0x00703C)
+    }
+
+    func testNoteLimits() throws {
+        let s = try JSONDecoder().decode(NoteStyle.self, from: Data("{\"maxItems\":0,\"sticker\":\"abcdefgh\"}".utf8))
+        XCTAssertEqual(s.maxItems, 1)
+        XCTAssertEqual(s.sticker, "abcd")
+        XCTAssertEqual(NoteStyle.papers.count, 12)
+        XCTAssertTrue(NoteStyle.papers.contains(0x00703C) && NoteStyle.papers.contains(0x7B1113), "school colors are offered")
+    }
+
     // MARK: Storage and privacy
 
     func testSafeFileNames() {

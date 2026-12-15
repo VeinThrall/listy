@@ -59,7 +59,14 @@ final class Kitchen: ObservableObject {
         let start = cal.startOfDay(for: now)
         let day2 = cal.date(byAdding: .day, value: 1, to: start) ?? start
         let day3 = cal.date(byAdding: .day, value: 2, to: start) ?? start
+        let wasDueToday = today.count
         today = open.filter { $0.start >= start && $0.start < day2 }
+        if wasDueToday > 0, today.isEmpty, let served = completions.lastServed, now.timeIntervalSince(served) < 3 {
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 450_000_000)   // after the serve sound
+                Sounds.play(.allDone)
+            }
+        }
         tomorrow = open.filter { $0.start >= day2 && $0.start < day3 }
         overview = Overview.compute(groups: groups, completions: completions, config: cfg, cal: cal, now: now)
     }

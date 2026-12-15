@@ -77,12 +77,16 @@ for page in today orders calendar prep notes report connections; do
     shot "$page" window --demo-page "$page"
 done
 shot "today-dark" window --demo-page today --demo-appearance dark
+shot "today-up" window --demo-page today --demo-school up
+shot "orders-up" window --demo-page orders --demo-school up
+shot "today-up-dark" window --demo-page today --demo-school up --demo-appearance dark
 shot "desktop-notes" screen --demo-page notes --demo-notes
 shot "onboarding" screen --demo-page today --demo-onboarding
 shot "notes-exams" window --demo-page notes --demo-note 1
 shot "new-task" screen --demo-page orders --demo-newtask
 shot "cook" window --demo-page today --demo-cook
 shot "settings-general" screen --demo-page today --demo-settings general
+shot "notes-finishes" screen --demo-page notes --demo-notes --demo-finishes
 shot "settings-privacy" screen --demo-page today --demo-settings privacy
 shot "details" screen --demo-page orders --demo-details
 shot "list-completed" screen --demo-page orders --demo-list completed

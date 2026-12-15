@@ -74,6 +74,7 @@ enum SelfTest {
         examPrep()
         stickyNotes()
         storage()
+        looks()
         movingFromAnimoDeadlines()
         bundle()
         print("\(passed) passed, \(failed) failed")
@@ -473,6 +474,37 @@ enum SelfTest {
         check("New installs sign in to AnimoSpace (no links to paste)", c.canvasMode == .signIn)
     }
 
+    /// School colors, settings for sounds and colors, and the newer sticky note options.
+    private static func looks() {
+        check("New installs use De La Salle colors", Config().school == .dlsu)
+        check("Sounds start on, at a comfortable volume", Config().soundEffects && Config().soundVolume > 0.3 && Config().soundVolume < 0.9)
+        check("De La Salle is green, UP is maroon", SchoolTheme.dlsu.accentHex.0 == 0x00703C && SchoolTheme.up.accentHex.0 == 0x7B1113)
+        check("UP's second color is forest green", SchoolTheme.up.secondHex.0 == 0x014421)
+        let saved = Data("{\"school\":\"up\",\"soundVolume\":4}".utf8)
+        let c = try? JSONDecoder().decode(Config.self, from: saved)
+        check("Your school choice is remembered", c?.school == .up)
+        check("A volume out of range is brought back to 100%", c?.soundVolume == 1)
+        let odd = try? JSONDecoder().decode(Config.self, from: Data("{\"school\":\"ateneo\"}".utf8))
+        check("An unknown school falls back to De La Salle", odd?.school == .dlsu)
+        same("Every sound has its own name", Set(SoundEffect.allCases.map(\.label)).count, SoundEffect.allCases.count)
+        let old = try? JSONDecoder().decode(NoteStyle.self, from: Data("{\"paper\":16773560}".utf8))
+        check("Older notes get the new options' defaults", old?.finish == .paper && old?.maxItems == 6 && old?.details == true
+              && old?.align == .leading && old?.bullet == .dot && old?.inkColor == nil && old?.sticker == "")
+        let wild = try? JSONDecoder().decode(NoteStyle.self, from: Data("{\"maxItems\":40,\"sticker\":\"🌿🌿🌿🌿🌿🌿\"}".utf8))
+        check("Note item count and sticker are kept within limits", wild?.maxItems == 8 && (wild?.sticker.count ?? 9) <= 4)
+        var style = NoteStyle(paper: 0xF9DCE1)
+        check("A gradient's automatic second color differs from the paper", style.gradientEnd != style.paper)
+        style.paper2 = 0x123456
+        check("Your own second color is used", style.gradientEnd == 0x123456)
+        style.inkColor = 0x7B1113
+        check("Your own text color is used", style.ink == Color(hex: 0x7B1113))
+        if let data = try? JSONEncoder().encode(style), let back = try? JSONDecoder().decode(NoteStyle.self, from: data) {
+            check("A styled note saves and loads unchanged", back == style)
+        } else {
+            check("A styled note saves and loads unchanged", false)
+        }
+    }
+
     /// Updating from Animo Deadlines: its data folder and settings come over, and nothing of Listy's is replaced.
     private static func movingFromAnimoDeadlines() {
         let fm = FileManager.default
@@ -499,6 +531,8 @@ enum SelfTest {
         let b = Bundle.main
         same("Bundle identifier", b.bundleIdentifier, "local.listy.app")
         same("App name", b.object(forInfoDictionaryKey: "CFBundleName") as? String, "Listy")
+        let missing = SoundEffect.allCases.filter { Sounds.url($0) == nil }.map(\.rawValue)
+        check("Every interface sound is in the app (\(SoundEffect.allCases.count))", missing.isEmpty, "missing: \(missing)")
         same("App name shown in Finder and the Dock", b.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String, "Listy")
         check("Listy keeps its data in its own folder", Storage.applicationSupport.lastPathComponent == "Listy")
         check("Calendar permission text present", (b.object(forInfoDictionaryKey: "NSCalendarsFullAccessUsageDescription") as? String)?.isEmpty == false)

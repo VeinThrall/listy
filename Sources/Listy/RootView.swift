@@ -74,6 +74,8 @@ struct RootView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(DashboardBackground())
         }
+        // Your school's colors: redraw the window's content when they change (open sheets stay as they are).
+        .id(store.config.school)
         .overlay {
             if cook.showing {
                 CookView().transition(.opacity)
@@ -94,6 +96,7 @@ struct RootView: View {
         }
         .sheet(isPresented: onboardingBinding) {
             OnboardingView()
+                .id(store.config.school)
                 .environmentObject(completions)
                 .environmentObject(store)
                 .environmentObject(engine)
@@ -183,20 +186,18 @@ struct RootView: View {
                 let g = engine.groups.first { completions.isFired($0) && !completions.isDone($0) }
                 cook.open(for: g)
             } label: {
-                Label(cookLabel, systemImage: "flame")
-                    .labelStyle(.titleAndIcon)
-                    .monospacedDigit()
+                if cook.running {
+                    Label(CookTimer.clock(cook.left), systemImage: "timer")
+                        .labelStyle(.titleAndIcon)
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.ink)
+                } else {
+                    Label("Focus timer", systemImage: "timer")
+                }
             }
             .help("Focus timer (⌘K)")
             .keyboardShortcut("k", modifiers: [.command])
             SyncStatusButton()
-            Button {
-                Task { await engine.refresh() }
-            } label: {
-                Label("Refresh", systemImage: "arrow.clockwise")
-            }
-            .help("Refresh now (⌘R)")
-            .disabled(engine.syncing)
         }
     }
 
@@ -221,7 +222,7 @@ struct Sidebar: View {
     @EnvironmentObject var kitchen: Kitchen
 
     var body: some View {
-        List(selection: Binding<Page?>(get: { page }, set: { if let p = $0 { page = p } })) {
+        List {
             Section {
                 row(.today, badge: kitchen.today.count)
                 row(.orders, badge: kitchen.open.count)
@@ -241,9 +242,45 @@ struct Sidebar: View {
     }
 
     func row(_ p: Page, badge: Int = 0) -> some View {
-        Label(p.title, systemImage: p.symbol)
-            .badge(badge)
-            .tag(p)
+        SidebarRow(page: p, badge: badge, selected: page == p) { page = p }
+    }
+}
+
+/// A sidebar row: selected rows are filled with your school color.
+struct SidebarRow: View {
+    let page: Page
+    let badge: Int
+    let selected: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 9) {
+                Image(systemName: page.symbol)
+                    .font(.system(size: 13, weight: .medium))
+                    .frame(width: 18)
+                    .foregroundStyle(selected ? Color.white : Theme.ink)
+                Text(page.title)
+                    .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? Color.white : Color.primary)
+                Spacer(minLength: Space.xs)
+                if badge > 0 {
+                    Text("\(badge)")
+                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(selected ? Color.white.opacity(0.85) : Color.secondary)
+                }
+            }
+            .padding(.horizontal, Space.s + 2)
+            .frame(height: 28)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(selected ? Theme.accent : (hovering ? Theme.fill : Color.clear)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .accessibilityLabel(page.title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -353,8 +390,9 @@ struct TaskRow: View {
             CheckButton(done: done, locked: group.done) { completions.toggle(group, cal: cal) }
             VStack(alignment: .leading, spacing: Space.xxs) {
                 Text(group.title)
-                    .font(.rounded(14, .medium))
+                    .font(.system(size: 13, weight: .medium))
                     .strikethrough(done)
+                    .foregroundStyle(done ? Color.secondary : Color.primary)
                     .lineLimit(1)
                 Text(metaLine(group.course, group.undated ? sourceName : when(cal)))
                     .font(.caption)
@@ -364,10 +402,12 @@ struct TaskRow: View {
             Spacer(minLength: Space.s)
             if showCountdown, !group.undated {
                 let due = group.due(cal: cal)
-                Chip(text: Countdown.text(to: due), color: Countdown.color(to: due))
+                Text(Countdown.text(to: due))
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(Countdown.color(to: due))
             }
         }
-        .padding(.vertical, Space.xs)
+        .padding(.vertical, 3)
         .contentShape(Rectangle())
         .onTapGesture(perform: open)
     }

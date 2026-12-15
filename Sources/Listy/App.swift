@@ -55,6 +55,11 @@ struct ListyApp: App {
             if CommandLine.arguments.contains("--demo-notes") {
                 n.update(n.notes[1].id) { $0.onDesktop = true }
             }
+            if CommandLine.arguments.contains("--demo-finishes") {
+                // Screenshots of the newer looks: frosted glass with a sticker, and a gradient with a border.
+                n.update(n.notes[0].id) { $0.style.finish = .glass; $0.style.sticker = "📌"; $0.style.bullet = .circle }
+                n.update(n.notes[1].id) { $0.style.finish = .gradient; $0.style.border = true; $0.style.align = .center }
+            }
             k.recompute()
             if let page = Demo.argument("--demo-page") { Demo.defaults.set(page, forKey: "page") }
             if let tab = Demo.argument("--demo-settings") { Demo.defaults.set(tab, forKey: "settingsTab") }
@@ -130,6 +135,8 @@ struct ListyApp: App {
                     engine.publish()
                 }
                 .onOpenURL { _ in NSApp.activate() }
+                // Your school's colors also tint the system controls.
+                .tint(Theme.accent)
         }
         .defaultSize(width: 1220, height: 800)
         .commands {
@@ -154,6 +161,8 @@ struct ListyApp: App {
                 .environmentObject(library)
                 .environmentObject(notes)
                 .defaultAppStorage(demo ? Demo.defaults : .standard)
+                .tint(Theme.accent)
+                .id(store.config.school)
         }
 
         MenuBarExtra {
@@ -163,6 +172,8 @@ struct ListyApp: App {
                 .environmentObject(engine)
                 .environmentObject(kitchen)
                 .environmentObject(notes)
+                .tint(Theme.accent)
+                .id(store.config.school)
                 .task { engine.start() }
         } label: {
             MenuBarLabel()

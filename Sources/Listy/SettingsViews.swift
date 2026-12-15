@@ -48,13 +48,14 @@ struct GeneralSettings: View {
 
     var body: some View {
         Form {
+            Section("School colors") {
+                SchoolPicker()
+            }
             Section("Appearance") {
                 AppearancePicker()
-                HelpText("Black puts true black behind everything for a high-contrast, extra-dark look.")
             }
             Section("Background") {
                 BackgroundPicker()
-                HelpText("Cards turn slightly see-through over a background so your deadlines stay easy to read.")
             }
             Section("Task overview") {
                 Picker("Count tasks for", selection: $store.config.overviewRange) {
@@ -65,14 +66,29 @@ struct GeneralSettings: View {
                     DatePicker("Term ends", selection: termEnd, in: termEndRange, displayedComponents: .date)
                 }
             }
-            Section("Focus timer and sound") {
-                Stepper("Get cooking starts at \(store.config.cookMinutes) minutes", value: $store.config.cookMinutes, in: 5...240, step: 5)
-                Toggle("Sound effects", isOn: $store.config.soundEffects)
-                HelpText("A bell when you serve a ticket, a click when you fire one, and a pop when you undo. Uses your Mac's alert sounds and volume.")
+            Section("Focus timer") {
+                Stepper("Starts at \(store.config.cookMinutes) minutes", value: $store.config.cookMinutes, in: 5...240, step: 5)
+            }
+            Section("Sounds") {
+                Toggle("Play sounds", isOn: $store.config.soundEffects)
+                if store.config.soundEffects {
+                    HStack(spacing: Space.s) {
+                        Image(systemName: "speaker.fill").foregroundStyle(.secondary)
+                        Slider(value: $store.config.soundVolume, in: 0.1...1, onEditingChanged: { editing in
+                            if !editing { Sounds.play(.serve) }
+                        })
+                        Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
+                    }
+                    Menu("Try a sound") {
+                        ForEach(SoundEffect.allCases, id: \.self) { e in
+                            Button(e.label) { Sounds.play(e) }
+                        }
+                    }
+                    .fixedSize()
+                }
             }
             Section("Sticky notes") {
-                Toggle("Show sticky notes on the desktop", isOn: $store.config.notesOnDesktop)
-                HelpText("Design them on the Sticky Notes page in the main window.")
+                Toggle("Show on the desktop", isOn: $store.config.notesOnDesktop)
             }
             BackgroundSettingsSection()
         }
@@ -113,7 +129,7 @@ struct NotificationSettings: View {
                 if store.config.dailyReport {
                     DatePicker("Arrives at", selection: minuteBinding(\.dailyReportMinute), displayedComponents: .hourAndMinute)
                 }
-                HelpText("Both arrive as notifications. Click one to open the Report page.")
+                HelpText("Both arrive as notifications.")
             }
             Section("Exam heads-up") {
                 Picker("Remind me to start reviewing", selection: $store.config.examHeadsUpDays) {
@@ -127,7 +143,7 @@ struct NotificationSettings: View {
                 if store.config.examHeadsUpDays > 0 {
                     DatePicker("At", selection: minuteBinding(\.examHeadsUpMinute), displayedComponents: .hourAndMinute)
                 }
-                HelpText("For quizzes and exams. The ticket and its Exam Prep page show when to start reviewing.")
+                HelpText("For quizzes and exams.")
             }
             Section("Deadline reminders") {
                 Picker("Remind me", selection: $store.config.reminderLead) {
@@ -179,7 +195,7 @@ struct PrivacySettings: View {
                 .pickerStyle(.radioGroup)
                 HelpText(store.config.dataLocation.blurb)
                 if !Storage.iCloudAvailable {
-                    HelpText("iCloud Drive isn't turned on for this Mac. Turn it on in System Settings → your name → iCloud.", tint: Theme.gold)
+                    HelpText("Turn on iCloud Drive in System Settings first.", tint: Theme.gold)
                 }
                 if let problem { HelpText(problem, tint: Theme.red) }
                 LabeledContent("Data folder") {
@@ -201,7 +217,7 @@ struct PrivacySettings: View {
             Section("Start fresh") {
                 Toggle("Also delete Exam Prep downloads", isOn: $deleteDownloads)
                 Button("Delete all my data from this Mac…", role: .destructive) { confirmDelete = true }
-                HelpText("Removes your tasks, ticks, steps, sticky notes and every sign-in and key the app saved. Your AnimoSpace, Google and Calendar accounts aren't touched.")
+                HelpText("Removes everything Listy saved on this Mac. Your accounts aren't touched.")
             }
         }
         .formStyle(.grouped)
@@ -282,12 +298,12 @@ struct AdvancedSettings: View {
                     .lineLimit(2...4)
             }
             Section("Google Calendar, directly") {
-                HelpText("Most people don't need this: add your Google account in System Settings → Internet Accounts and it shows up through Calendars. Use this only to read Google Calendar without adding the account to your Mac, or to copy AnimoSpace deadlines into a Google calendar.")
+                HelpText("Not needed if your Google account is in System Settings → Internet Accounts.")
                 Button("Google Calendar options…") { showGoogle = true }
             }
             Section("Setup") {
                 Button("Take the setup quiz again") { store.config.onboardingDone = false }
-                HelpText("Opens the first-launch questions in the main window. Your current settings stay until you change them there.")
+                HelpText("Your settings stay until you change them.")
             }
         }
         .formStyle(.grouped)
@@ -331,11 +347,11 @@ struct GoogleSettings: View {
                 if store.config.gmailEnabled {
                     TextField("Gmail search", text: $store.config.gmailQuery, axis: .vertical)
                         .lineLimit(2...4)
-                    HelpText("Uses Gmail search syntax. Dates are found in matching emails; emails are only read, never changed.")
+                    HelpText("Gmail search syntax. Emails are only read.")
                 }
                 Toggle("Google Classroom classwork (read-only)", isOn: $store.config.classroomEnabled)
                 if store.config.classroomEnabled {
-                    HelpText("Shows classwork with due dates from your active classes, and marks what you've turned in. Needs the Google Classroom API turned on in your Cloud project.")
+                    HelpText("Classwork from your active classes, with what you've turned in.")
                 }
                 Toggle("Google Calendar", isOn: $store.config.googleCalendarEnabled)
                 if store.config.googleCalendarEnabled && !store.config.googleICSFallback {
@@ -376,7 +392,7 @@ struct GoogleSettings: View {
                     ForEach(engine.googleCalendars) { c in
                         Toggle(c.name, isOn: calendarBinding(c.id))
                     }
-                    HelpText("If none are ticked, your main calendar is shown.")
+                    HelpText("None ticked shows your main calendar.")
                 }
                 if store.config.googleWriteEnabled && google.canWrite {
                     Section("Copy Canvas deadlines into Google Calendar") {
@@ -445,3 +461,46 @@ struct GoogleSettings: View {
     }
 }
 
+
+/// Your school's colors: shown as swatches, picked with one click.
+struct SchoolPicker: View {
+    @EnvironmentObject var store: ConfigStore
+
+    var body: some View {
+        HStack(spacing: Space.m) {
+            ForEach(SchoolTheme.allCases) { t in
+                let on = store.config.school == t
+                Button {
+                    store.config.school = t
+                    Sounds.play(.tap)
+                } label: {
+                    HStack(spacing: Space.m) {
+                        HStack(spacing: -7) {
+                            ForEach(t.swatches, id: \.self) { hex in
+                                Circle().fill(Color(hex: hex)).frame(width: 22, height: 22)
+                                    .overlay(Circle().strokeBorder(Color.white.opacity(0.9), lineWidth: 1.5))
+                            }
+                        }
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(t.title).font(.system(size: 13, weight: .semibold))
+                            Text(t.detail).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                            .font(.system(size: 16))
+                            .foregroundStyle(on ? Color(hex: t.swatches[0]) : Color.secondary.opacity(0.5))
+                    }
+                    .padding(Space.m)
+                    .frame(maxWidth: .infinity)
+                    .background(Theme.fill, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Radius.m, style: .continuous)
+                        .strokeBorder(on ? Color(hex: t.swatches[0]) : Color.clear, lineWidth: 1.5))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(t.title + " colors")
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+    }
+}

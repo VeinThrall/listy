@@ -25,6 +25,9 @@ targets:
         buildPhase: resources
       - path: Support/PrivacyInfo.xcprivacy
         buildPhase: resources
+      - path: Support/Sounds
+        type: folder
+        buildPhase: resources
     settings:
       base:
         PRODUCT_NAME: Listy

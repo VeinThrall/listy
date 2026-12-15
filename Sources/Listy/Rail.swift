@@ -107,10 +107,10 @@ struct RailToast: Identifiable, Equatable {
 
     var label: String {
         switch kind {
-        case .served: return "ORDER UP!"
-        case .held: return "ON HOLD"
-        case .voided: return "VOIDED"
-        case .added: return "NEW ORDER"
+        case .served: return "Served"
+        case .held: return "On hold"
+        case .voided: return "Removed"
+        case .added: return "Added"
         }
     }
 
@@ -185,7 +185,7 @@ struct RailView: View {
                     served: completions.servedCount(engine.groups + engine.anytime),
                     held: kitchen.heldCount,
                     missed: kitchen.missed.count,
-                    nextUp: kitchen.next.map { nextText($0, fmt: fmt, cal: cal, now: now) } ?? "Nothing else due. Kitchen’s clear.",
+                    nextUp: kitchen.next.map { nextText($0, fmt: fmt, cal: cal, now: now) } ?? "Nothing else due",
                     openServed: { taskList = .completed },
                     openHeld: { taskList = .held },
                     openMissed: { taskList = .missing }
@@ -198,15 +198,15 @@ struct RailView: View {
         .animation(.easeInOut(duration: 0.25), value: shown.map(\.id))
         .onReceive(NotificationCenter.default.publisher(for: .animoTaskAdded)) { note in
             if let title = note.userInfo?["title"] as? String, let key = note.userInfo?["id"] as? String {
-                show(RailToast(kind: .added, key: key, text: "“\(title)” is on the rail"))
+                show(RailToast(kind: .added, key: key, text: title))
             }
         }
     }
 
     var subtitle: String {
         let n = kitchen.open.count
-        let tickets = n == 1 ? "1 ticket on the rail" : "\(n) tickets on the rail"
-        return kitchen.anytime.isEmpty ? tickets : tickets + " · \(kitchen.anytime.count) with no due date"
+        let tickets = n == 1 ? "1 on the rail" : "\(n) on the rail"
+        return kitchen.anytime.isEmpty ? tickets : tickets + " · \(kitchen.anytime.count) anytime"
     }
 
     func filtered(_ list: [DeadlineGroup], _ current: StationDef?, _ stations: [StationDef]) -> [DeadlineGroup] {
@@ -227,25 +227,25 @@ struct RailView: View {
             onToggleStep: { completions.toggleStep(g, $0) },
             onHold: { date in
                 completions.hold(g, until: date)
-                show(RailToast(kind: .held, key: g.taskKey, text: "“\(g.title)” until " + fmt.string(date, "EEE MMM d")))
+                show(RailToast(kind: .held, key: g.taskKey, text: "Until " + fmt.string(date, "EEE MMM d")))
             },
             onVoid: {
                 completions.void(g)
-                show(RailToast(kind: .voided, key: g.taskKey, text: "“\(g.title)” is off the rail"))
+                show(RailToast(kind: .voided, key: g.taskKey, text: g.title))
             }
         )
     }
 
     func emptyText(_ current: StationDef?) -> String {
         if engine.syncing { return "Syncing…" }
-        if let st = current { return "No \(st.name) tickets on the rail." }
-        return "Every ticket is served."
+        if let st = current { return "No \(st.name.lowercased()) tickets." }
+        return "Everything's served."
     }
 
     func serve(_ g: DeadlineGroup, cal: Calendar) {
         guard !completions.isDone(g) else { return }
         completions.toggle(g, cal: cal)
-        show(RailToast(kind: .served, key: g.taskKey, text: "Served “\(g.title)”"))
+        show(RailToast(kind: .served, key: g.taskKey, text: g.title))
     }
 
     func show(_ t: RailToast) {
@@ -269,7 +269,7 @@ struct RailView: View {
         let days = cal.dateComponents([.day], from: cal.startOfDay(for: now), to: cal.startOfDay(for: g.start)).day ?? 0
         let day = days == 0 ? "Today" : days == 1 ? "Tomorrow" : fmt.string(g.start, "EEE MMM d")
         let when = g.allDay ? day : day + ", " + fmt.time(g.start)
-        return metaLine(g.course, g.title) + " — " + when
+        return g.title + " · " + when
     }
 }
 
@@ -289,32 +289,30 @@ struct StationBar: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Space.s) {
-                chip(label: "All", count: open.count, on: current == nil, dot: Theme.green, fill: Color.primary.opacity(0.06),
-                     onFill: Theme.green, text: Color.primary) { pick(nil) }
+                chip(label: "All", count: open.count, on: current == nil, dot: nil) { pick(nil) }
                 ForEach(list) { st in
                     let n = open.filter { Rail.station($0, list).id == st.id }.count
                     let on = current?.id == st.id
-                    chip(label: st.name, count: n, on: on, dot: st.ink, fill: st.paper, onFill: st.ink, text: st.text) { pick(st) }
-                        .opacity(n > 0 || on ? 1 : 0.5)
+                    chip(label: st.name, count: n, on: on, dot: st.ink) { pick(st) }
+                        .opacity(n > 0 || on ? 1 : 0.45)
                 }
             }
             .padding(.vertical, Space.xxs)
         }
     }
 
-    func chip(label: String, count: Int, on: Bool, dot: Color, fill: Color, onFill: Color, text: Color, action: @escaping () -> Void) -> some View {
+    func chip(label: String, count: Int, on: Bool, dot: Color?, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: Space.s) {
-                Circle().fill(on ? Color.white : dot).frame(width: 7, height: 7)
+            HStack(spacing: 6) {
+                if let dot { Circle().fill(on ? Color.white : dot).frame(width: 6, height: 6) }
                 Text(label)
-                Text("\(count)").opacity(0.6)
+                Text("\(count)").monospacedDigit().opacity(0.55)
             }
-            .font(.rounded(13, .semibold))
+            .font(.system(size: 12, weight: .medium))
             .padding(.horizontal, Space.m)
-            .frame(height: 30)
-            .foregroundStyle(on ? Color.white : text)
-            .background(on ? onFill : fill, in: Capsule())
-            .overlay(Capsule().strokeBorder(Color.primary.opacity(on ? 0 : 0.08), lineWidth: 1))
+            .frame(height: 28)
+            .foregroundStyle(on ? Color.white : Color.primary)
+            .background(on ? Theme.accent : Theme.fill, in: Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -326,10 +324,10 @@ struct StationBar: View {
 /// The steel bar the tickets hang from.
 struct SteelRail: View {
     var body: some View {
-        RoundedRectangle(cornerRadius: 3)
-            .fill(LinearGradient(colors: [Color(hex: 0xF3F5F7), Color(hex: 0xC3CAD0), Color(hex: 0x8E979E)], startPoint: .top, endPoint: .bottom))
-            .frame(height: 10)
-            .shadow(color: .black.opacity(0.18), radius: 2, y: 2)
+        Capsule()
+            .fill(LinearGradient(colors: [Color(hex: 0xF4F5F7), Color(hex: 0xCBD0D5), Color(hex: 0xA2A9AF)], startPoint: .top, endPoint: .bottom))
+            .frame(height: 6)
+            .shadow(color: .black.opacity(0.12), radius: 1.5, y: 1)
             .padding(.horizontal, Space.l)
             .accessibilityHidden(true)
     }
@@ -342,20 +340,17 @@ struct LaneMarker: View {
 
     var body: some View {
         VStack(spacing: Space.s) {
-            Rectangle().fill(Color.primary.opacity(0.12)).frame(width: 1, height: 60)
+            Rectangle().fill(Theme.hairline).frame(width: 1, height: 48)
             Image(systemName: "infinity")
-                .font(.system(size: 13, weight: .bold))
+                .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Theme.purple)
-                .frame(width: 30, height: 30)
-                .background(Theme.purple.opacity(0.12), in: Circle())
-            Text(title.uppercased())
-                .font(.system(size: 10, weight: .heavy, design: .rounded))
-                .tracking(1)
+            Text(title)
+                .font(.system(size: 11, weight: .medium))
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
-                .frame(width: 70)
-            Text("\(count)").font(.rounded(13, .bold)).foregroundStyle(Theme.purple)
-            Rectangle().fill(Color.primary.opacity(0.12)).frame(width: 1, height: 60)
+                .frame(width: 64)
+            Text("\(count)").font(.system(size: 12, weight: .semibold).monospacedDigit()).foregroundStyle(.secondary)
+            Rectangle().fill(Theme.hairline).frame(width: 1, height: 48)
         }
         .padding(.top, Space.xl)
     }
@@ -384,23 +379,23 @@ struct TicketShape: Shape {
     }
 }
 
-struct TicketButtonStyle: ButtonStyle {
-    var fill: Color
-    var fg: Color
-    var border: Color
-
+/// The filled "Serve" button on a ticket, in your school color.
+struct ServeButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.rounded(13, .bold))
-            .frame(maxWidth: .infinity, minHeight: 30)
-            .foregroundStyle(fg)
-            .background(fill, in: RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Radius.s, style: .continuous).strokeBorder(border, lineWidth: 1.5))
-            .opacity(configuration.isPressed ? 0.75 : 1)
-            .contentShape(Rectangle())
+            .font(.system(size: 12.5, weight: .semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, Space.m)
+            .frame(height: 30)
+            .background(Theme.accent, in: Capsule())
+            .scaleEffect(configuration.isPressed ? 0.96 : 1)
+            .opacity(configuration.isPressed ? 0.85 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .contentShape(Capsule())
     }
 }
 
+/// One task as a paper ticket on the rail: what it is, when it's due, and three actions.
 struct TicketView: View {
     let group: DeadlineGroup
     let station: StationDef
@@ -420,67 +415,57 @@ struct TicketView: View {
     let onHold: (Date) -> Void
     let onVoid: () -> Void
 
-    private let fireOrange = Color(hex: 0xF29F05)
-
     var body: some View {
         let undated = group.undated
         let due = group.due(cal: cal)
         let late = !undated && due < now
-        let hours = due.timeIntervalSince(now) / 3600
 
         VStack(spacing: 0) {
-            Capsule()
-                .fill(Color(hex: 0x30363C))
-                .frame(width: 30, height: 10)
-                .shadow(color: .black.opacity(0.3), radius: 1, y: 1)
+            // The clip that holds the ticket on the rail.
+            RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                .fill(Color(hex: 0x3A4047))
+                .frame(width: 26, height: 8)
+                .shadow(color: .black.opacity(0.25), radius: 1, y: 1)
                 .zIndex(1)
 
             VStack(alignment: .leading, spacing: Space.m) {
-                HStack(spacing: Space.s) {
-                    Text(Rail.number(group)).font(.system(size: 11, weight: .semibold, design: .monospaced)).opacity(0.5)
-                    Text(station.name.uppercased()).font(.system(size: 11, weight: .heavy, design: .rounded)).tracking(0.8).opacity(0.7).lineLimit(1)
+                HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                    Text(station.name.uppercased())
+                        .font(.system(size: 10, weight: .semibold))
+                        .tracking(0.8)
+                        .opacity(0.55)
+                        .lineLimit(1)
                     Spacer(minLength: Space.xs)
-                    Text(undated ? "ANYTIME" : age(hours: hours, late: late))
-                        .font(.system(size: 11, weight: .heavy, design: .rounded))
-                        .padding(.horizontal, Space.s)
-                        .frame(height: 20)
-                        .background(undated ? Theme.purple : Rail.ageColor(late: late, hours: hours), in: Capsule())
-                        .foregroundStyle(.white)
+                    Text(undated ? "Anytime" : Countdown.text(to: due, now: now))
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(undated ? Theme.purple : (late ? Theme.late : Countdown.color(to: due, now: now)))
                 }
 
-                if late {
-                    Text("MISSED")
-                        .font(.system(size: 12, weight: .black, design: .rounded))
-                        .tracking(1.5)
-                        .foregroundStyle(Theme.red)
-                        .padding(.horizontal, Space.s)
-                        .padding(.vertical, 2)
-                        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Theme.red, lineWidth: 2))
-                        .rotationEffect(.degrees(-3))
-                } else if let review = reviewLine(due: due) {
-                    Label(review, systemImage: "book")
-                        .font(.system(size: 11, weight: .bold, design: .rounded))
-                        .padding(.horizontal, Space.s)
-                        .frame(height: 22)
-                        .background(Theme.blue, in: Capsule())
-                        .foregroundStyle(.white)
-                }
-
-                Text(group.title)
-                    .font(.rounded(17, .bold))
-                    .lineLimit(4)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                VStack(alignment: .leading, spacing: Space.xxs) {
-                    Text(metaLine(group.course ?? "No course", group.repeatRule.map { "↻ " + $0.label }))
-                        .font(.caption.weight(.semibold))
-                        .opacity(0.75)
-                    Text(undated ? "No due date · " + sourceLabel : "Due " + dueText)
-                        .font(.caption)
-                        .opacity(0.7)
-                    if group.conflict != nil {
-                        Text("Dates differ between sources").font(.caption2.weight(.semibold)).foregroundStyle(Color(hex: 0x8A5A00))
+                VStack(alignment: .leading, spacing: 3) {
+                    Button(action: onOpen) {
+                        Text(group.title)
+                            .font(.system(size: 15, weight: .semibold))
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(4)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
+                    .buttonStyle(.plain)
+                    .help("Details")
+                    Text(metaLine(group.course, undated ? sourceLabel : dueText, group.repeatRule.map { "↻ " + $0.label }))
+                        .font(.system(size: 11.5))
+                        .opacity(0.6)
+                        .lineLimit(2)
+                }
+
+                if !late, let review = reviewLine(due: due) {
+                    Label(review, systemImage: "book")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Theme.blue)
+                }
+                if group.conflict != nil {
+                    Label("Dates differ between sources", systemImage: "exclamationmark.triangle")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.gold)
                 }
 
                 if !steps.isEmpty { stepList }
@@ -488,74 +473,75 @@ struct TicketView: View {
                 if let f = fired {
                     HStack(spacing: Space.xs) {
                         Image(systemName: "flame.fill")
-                        Text("On the fire since \(fmt.time(f))")
+                        Text("Started \(fmt.time(f))")
                         Spacer(minLength: 0)
-                        Button(action: onFire) { Image(systemName: "xmark").font(.system(size: 9, weight: .heavy)) }
+                        Button(action: onFire) { Image(systemName: "xmark").font(.system(size: 8, weight: .bold)) }
                             .buttonStyle(.plain)
-                            .help("Take off the fire")
+                            .help("Stop")
                     }
-                    .font(.system(size: 11, weight: .bold, design: .rounded))
-                    .padding(.horizontal, Space.s)
-                    .frame(height: 24)
-                    .background(fireOrange, in: Capsule())
-                    .foregroundStyle(Color(hex: 0x2A1A00))
-                }
-                if cookedMinutes > 0 {
-                    Text("Cooked " + Report.duration(cookedMinutes)).font(.caption).opacity(0.7)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Theme.soon)
                 }
 
-                Line()
-                    .stroke(station.text.opacity(0.25), style: StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
-                    .frame(height: 2)
+                Rectangle().fill(station.text.opacity(0.1)).frame(height: 1)
 
-                VStack(spacing: Space.s) {
-                    HStack(spacing: Space.s) {
-                        if fired == nil {
-                            Button("Fire", action: onFire)
-                                .buttonStyle(TicketButtonStyle(fill: .clear, fg: station.text, border: station.text.opacity(0.5)))
-                                .help("Mark as in progress")
-                        } else {
-                            Button("Cook ▸", action: onCook)
-                                .buttonStyle(TicketButtonStyle(fill: fireOrange, fg: Color(hex: 0x2A1A00), border: fireOrange))
-                                .help("Open the focus timer for this ticket")
-                        }
-                        Button("Serve ✓", action: onServe)
-                            .buttonStyle(TicketButtonStyle(fill: Theme.green, fg: .white, border: Theme.green))
-                            .help("Mark as done")
+                HStack(spacing: Space.s) {
+                    if fired == nil {
+                        roundButton("flame", help: "Start working on it", active: false, action: onFire)
+                    } else {
+                        roundButton("timer", help: "Focus timer", active: true, action: onCook)
                     }
-                    HStack(spacing: Space.m) {
-                        Button("Details", action: onOpen).buttonStyle(.plain)
-                        Menu {
+                    Menu {
+                        Button("Details", action: onOpen)
+                        Menu("Hold until") {
                             ForEach(Rail.holdOptions(for: group, cal: cal, now: now), id: \.self) { o in
-                                Button(o.label + " (" + fmt.string(o.date, "EEE MMM d") + ")") { onHold(o.date) }
+                                Button(o.label + " · " + fmt.string(o.date, "EEE MMM d")) { onHold(o.date) }
                             }
-                        } label: {
-                            Text("Hold").font(.caption.weight(.semibold))
                         }
-                        .menuStyle(.button)
-                        .buttonStyle(.plain)
-                        .menuIndicator(.hidden)
-                        .fixedSize()
-                        .help("Take it off the rail until a later date")
-                        Button("Void", action: onVoid)
-                            .buttonStyle(.plain)
-                            .help("Take it off the rail for good. You can bring it back from Held.")
+                        Divider()
+                        Button("Take off the rail", role: .destructive, action: onVoid)
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 12, weight: .semibold))
+                            .frame(width: 30, height: 30)
+                            .background(station.text.opacity(0.07), in: Circle())
+                            .contentShape(Circle())
                     }
-                    .font(.caption.weight(.semibold))
-                    .opacity(0.75)
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help("More")
+                    Spacer(minLength: 0)
+                    Button(action: onServe) { Label("Serve", systemImage: "checkmark") }
+                        .buttonStyle(ServeButtonStyle())
+                        .help("Mark as done")
                 }
             }
-            .padding(EdgeInsets(top: 18, leading: Space.l, bottom: 20, trailing: Space.l))
-            .frame(width: 256, alignment: .leading)
+            .padding(EdgeInsets(top: 16, leading: Space.l, bottom: 18, trailing: Space.l))
+            .frame(width: 240, alignment: .leading)
             .foregroundStyle(station.text)
-            .background(station.paper, in: TicketShape())
-            .overlay(alignment: .top) { Rectangle().fill(station.ink).frame(height: 4) }
-            .shadow(color: .black.opacity(0.13), radius: 10, y: 6)
-            .padding(.top, -5)
+            .background(station.paper, in: TicketShape(tooth: 5))
+            .overlay(alignment: .top) { Rectangle().fill(station.ink).frame(height: 3) }
+            .shadow(color: .black.opacity(0.07), radius: 1, y: 1)
+            .shadow(color: .black.opacity(0.09), radius: 12, y: 6)
+            .padding(.top, -4)
         }
-        .rotationEffect(.degrees(Rail.tilt(group) * 0.6), anchor: .top)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(spokenLabel(late: late))
+    }
+
+    func roundButton(_ symbol: String, help: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 12, weight: .semibold))
+                .frame(width: 30, height: 30)
+                .foregroundStyle(active ? Color.white : station.text)
+                .background(active ? Theme.soon : station.text.opacity(0.07), in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
     }
 
     func spokenLabel(late: Bool) -> String {
@@ -576,28 +562,36 @@ struct TicketView: View {
 
     var stepList: some View {
         let done = steps.filter { $0.done }.count
-        return VStack(alignment: .leading, spacing: Space.xs) {
+        return VStack(alignment: .leading, spacing: 5) {
             ForEach(steps.prefix(6)) { st in
                 Button { onToggleStep(st.id) } label: {
                     HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-                        Image(systemName: st.done ? "checkmark.square.fill" : "square")
-                            .font(.system(size: 12, weight: .bold))
+                        Image(systemName: st.done ? "checkmark.circle.fill" : "circle")
+                            .font(.system(size: 12))
+                            .foregroundStyle(st.done ? Theme.accent : station.text.opacity(0.45))
                         Text(st.text)
                             .strikethrough(st.done)
-                            .opacity(st.done ? 0.55 : 1)
+                            .opacity(st.done ? 0.5 : 0.9)
                             .multilineTextAlignment(.leading)
                     }
-                    .font(.callout)
+                    .font(.system(size: 12))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(st.done ? .isSelected : [])
             }
             if steps.count > 6 {
-                Text("+\(steps.count - 6) more in Details").font(.caption).opacity(0.7)
+                Text("+\(steps.count - 6) more").font(.caption).opacity(0.6)
             }
-            ProgressView(value: Double(done), total: Double(max(steps.count, 1)))
-                .tint(Theme.green)
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(station.text.opacity(0.1))
+                    Capsule().fill(Theme.accent)
+                        .frame(width: geo.size.width * CGFloat(done) / CGFloat(max(steps.count, 1)))
+                }
+            }
+            .frame(height: 3)
+            .padding(.top, 2)
         }
     }
 
@@ -609,13 +603,8 @@ struct TicketView: View {
     func reviewLine(due: Date) -> String? {
         guard !group.undated, headsUpDays > 0,
               let from = cal.date(byAdding: .day, value: -headsUpDays, to: cal.startOfDay(for: group.start)) else { return nil }
-        if now >= from { return "Review now · exam in " + Rail.span(hours: due.timeIntervalSince(now) / 3600) }
+        if now >= from { return "Review now" }
         return "Review from " + fmt.string(from, "EEE MMM d")
-    }
-
-    func age(hours: Double, late: Bool) -> String {
-        let prefix: String = late ? "LATE " : "DUE "
-        return prefix + Rail.span(hours: hours)
     }
 }
 
@@ -649,29 +638,29 @@ struct CounterBar: View {
 
     var body: some View {
         HStack(spacing: Space.l) {
-            counter("Served", served, "checkmark.circle.fill", Theme.green, action: openServed)
+            counter("Served", served, "checkmark.circle.fill", Theme.accent, action: openServed)
             counter("Held", held, "pause.circle.fill", Theme.gold, action: openHeld)
-            counter("Missed", missed, "exclamationmark.circle.fill", missed > 0 ? Theme.red : .secondary, action: openMissed)
-            Rectangle().fill(Color.primary.opacity(0.12)).frame(width: 1, height: 22)
+            counter("Missed", missed, "exclamationmark.circle.fill", missed > 0 ? Theme.late : .secondary, action: openMissed)
+            Rectangle().fill(Theme.hairline).frame(width: 1, height: 18)
             HStack(spacing: Space.s) {
-                Text("NEXT UP").font(.system(size: 10, weight: .heavy, design: .rounded)).tracking(1).foregroundStyle(.secondary)
-                Text(nextUp).font(.rounded(13, .semibold)).lineLimit(1).truncationMode(.tail)
+                Text("Next").font(.callout).foregroundStyle(.secondary)
+                Text(nextUp).font(.system(size: 13, weight: .medium)).lineLimit(1).truncationMode(.tail)
             }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, Space.l)
-        .frame(height: 48)
-        .frame(maxWidth: 900)
+        .frame(height: 42)
+        .frame(maxWidth: 820)
         .background(.regularMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08)))
-        .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
+        .overlay(Capsule().strokeBorder(Theme.hairline))
+        .shadow(color: .black.opacity(0.08), radius: 10, y: 3)
     }
 
     func counter(_ label: String, _ n: Int, _ symbol: String, _ color: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: Space.xs) {
-                Image(systemName: symbol).foregroundStyle(color)
-                Text("\(n)").font(.rounded(14, .bold))
+            HStack(spacing: 5) {
+                Image(systemName: symbol).font(.system(size: 12)).foregroundStyle(color)
+                Text("\(n)").font(.system(size: 13, weight: .semibold).monospacedDigit())
                 Text(label).font(.callout).foregroundStyle(.secondary)
             }
             .contentShape(Rectangle())
@@ -688,8 +677,9 @@ struct ToastView: View {
     let undo: () -> Void
     var body: some View {
         HStack(spacing: Space.m) {
-            Text(label).font(.system(size: 12, weight: .heavy, design: .rounded)).tracking(1).foregroundStyle(color)
-            Text(text).font(.callout).lineLimit(1)
+            Image(systemName: "checkmark.circle.fill").font(.system(size: 13)).foregroundStyle(color)
+            Text(label).font(.system(size: 13, weight: .semibold))
+            Text(text).font(.callout).opacity(0.8).lineLimit(1)
             Button("Undo", action: undo)
                 .buttonStyle(.plain)
                 .font(.caption.weight(.semibold))
@@ -701,8 +691,8 @@ struct ToastView: View {
         .padding(.leading, Space.l)
         .padding(.trailing, Space.s)
         .frame(height: 40)
-        .background(Color(hex: 0x14271D), in: Capsule())
-        .shadow(color: .black.opacity(0.25), radius: 12, y: 6)
+        .background(Color(hex: 0x1C1C1E).opacity(0.94), in: Capsule())
+        .shadow(color: .black.opacity(0.2), radius: 12, y: 6)
     }
 }
 
@@ -711,30 +701,52 @@ struct SyncStatusButton: View {
     @EnvironmentObject var engine: SyncEngine
     @State private var showing = false
 
+    /// One button: refreshes when all is well; when a source has a problem, shows what's wrong (with Refresh there).
     var body: some View {
         let hasError = engine.status.values.contains { $0.isError }
-        Button { showing.toggle() } label: {
-            Label("Sync status", systemImage: hasError ? "exclamationmark.triangle.fill" : "checkmark.icloud")
-                .foregroundStyle(hasError ? Theme.red : Color.secondary)
+        Button {
+            if hasError { showing.toggle() } else { Task { await engine.refresh() } }
+        } label: {
+            if engine.syncing {
+                ProgressView().controlSize(.small).frame(width: 18)
+            } else if hasError {
+                Label("Needs attention", systemImage: "exclamationmark.arrow.circlepath")
+                    .foregroundStyle(Theme.late)
+            } else {
+                Label("Refresh", systemImage: "arrow.clockwise")
+            }
         }
-        .help(hasError ? "A source needs attention" : "Sync status")
+        .help(hasError ? "A source needs attention" : "Refresh (⌘R)")
         .popover(isPresented: $showing, arrowEdge: .bottom) {
-            List {
-                SourceStatusSection()
-                if !engine.undated.isEmpty {
-                    Section("Starred emails with no date found") {
-                        ForEach(engine.undated) { e in
-                            HStack {
-                                Text(e.title).lineLimit(2)
-                                Spacer()
-                                if let u = safeLink(e.webURL) { Link("Open", destination: u).font(.caption) }
+            VStack(spacing: 0) {
+                List {
+                    SourceStatusSection()
+                    if !engine.undated.isEmpty {
+                        Section("Starred emails with no date found") {
+                            ForEach(engine.undated) { e in
+                                HStack {
+                                    Text(e.title).lineLimit(2)
+                                    Spacer()
+                                    if let u = safeLink(e.webURL) { Link("Open", destination: u).font(.caption) }
+                                }
                             }
                         }
                     }
                 }
+                Divider()
+                HStack {
+                    Spacer()
+                    Button("Refresh now") {
+                        showing = false
+                        Task { await engine.refresh() }
+                    }
+                    .buttonStyle(PillButtonStyle(prominent: true))
+                }
+                .padding(Space.m)
             }
-            .frame(width: 360, height: 320)
+            .frame(width: 360, height: 340)
             .environmentObject(engine)
         }
     }
 }
+

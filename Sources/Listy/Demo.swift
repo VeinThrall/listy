@@ -44,6 +44,7 @@ enum Demo {
         c.overviewRange = .week
         c.notesOnDesktop = CommandLine.arguments.contains("--demo-notes")
         if let a = argument("--demo-appearance"), let mode = AppearanceMode(rawValue: a) { c.appearance = mode }
+        if let sch = argument("--demo-school"), let t = SchoolTheme(rawValue: sch) { c.school = t }
         return c
     }
 

@@ -23,6 +23,9 @@ cp "$BIN_DIR/Listy" "$APP/Contents/MacOS/Listy"
 cp Support/Info.plist "$APP/Contents/Info.plist"
 cp Support/Icon/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp Support/PrivacyInfo.xcprivacy "$APP/Contents/Resources/PrivacyInfo.xcprivacy"
+# The app's own sounds (made by scripts/make-sounds.py).
+mkdir -p "$APP/Contents/Resources/Sounds"
+cp Support/Sounds/*.caf "$APP/Contents/Resources/Sounds/"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 # Check the bundle before signing: Info.plist must be valid and the program must run on this Mac.

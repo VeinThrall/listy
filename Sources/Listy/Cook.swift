@@ -60,7 +60,7 @@ final class CookTimer: ObservableObject {
         finished = false
         running = true
         endAt = Date().addingTimeInterval(Double(left))
-        Sounds.play(.fire)
+        Sounds.play(.timerStart)
         scheduleEndNotice()
         startTicking()
     }
@@ -137,7 +137,7 @@ final class CookTimer: ObservableObject {
         endAt = nil
         stopTicking()
         completions?.logCooked(key: ticketKey, minutes: total / 60)
-        Sounds.play(.timer)
+        Sounds.play(.timerDone)
     }
 
     // A notification in case the window is closed or another app is in front.
@@ -188,8 +188,8 @@ struct CookView: View {
         VStack(spacing: 0) {
             HStack {
                 Button { cook.showing = false } label: {
-                    Text("← Back to the rail")
-                        .font(Rail.cond(16, .semibold))
+                    Label("Back", systemImage: "chevron.left")
+                        .font(.system(size: 13, weight: .medium))
                         .padding(.horizontal, 14)
                         .frame(height: 32)
                         .overlay(Capsule().stroke(cream.opacity(0.3)))
@@ -198,8 +198,8 @@ struct CookView: View {
                 .buttonStyle(.plain)
                 .keyboardShortcut(.cancelAction)
                 Spacer()
-                Text("COOKED TODAY " + Report.duration(cookedToday).uppercased())
-                    .font(Rail.cond(14))
+                Text("Focused today: " + Report.duration(cookedToday))
+                    .font(.system(size: 12, weight: .medium))
                     .tracking(1.6)
                     .opacity(0.6)
             }
@@ -209,8 +209,8 @@ struct CookView: View {
             Spacer(minLength: 10)
 
             Text(heading)
-                .font(Rail.cond(17))
-                .tracking(3.5)
+                .font(.system(size: (17) * 0.8, weight: .semibold))
+                .tracking(2)
                 .foregroundStyle(orange)
 
             Button { picking.toggle() } label: {
@@ -240,11 +240,11 @@ struct CookView: View {
                     .animation(.linear(duration: 0.5), value: cook.left)
                 VStack(spacing: 4) {
                     Text(CookTimer.clock(cook.isIdle ? cook.total : cook.left))
-                        .font(.system(size: 92, weight: .bold).width(.condensed).monospacedDigit())
+                        .font(.system(size: 84, weight: .light, design: .rounded).monospacedDigit())
                         .accessibilityLabel("Time left")
                     Text(stateLine)
-                        .font(Rail.cond(18))
-                        .tracking(2.5)
+                        .font(.system(size: (18) * 0.8, weight: .semibold))
+                        .tracking(1.5)
                         .opacity(0.7)
                 }
             }
@@ -281,9 +281,9 @@ struct CookView: View {
                            cooked: completions.cookedMinutes(g.taskKey), cal: store.calendar, big: true)
             } else {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("FREE COOK").font(Rail.cond(14)).tracking(1.2).opacity(0.85)
-                    Text("Nothing in particular").font(.system(size: 19, weight: .bold, design: .monospaced))
-                    Text("Pick a ticket to log your time to it").font(.system(size: 12, design: .monospaced)).opacity(0.75)
+                    Text("NO TASK").font(.system(size: 11, weight: .semibold)).tracking(1.2).opacity(0.6)
+                    Text("Just focus").font(.system(size: 18, weight: .semibold))
+                    Text("Pick a task to log your time to it").font(.system(size: 12)).opacity(0.65)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .foregroundStyle(cream)
@@ -310,22 +310,22 @@ struct CookView: View {
     }
 
     var heading: String {
-        if cook.finished { return "ORDER UP — TIME’S UP" }
-        return cook.started ? "NOW COOKING" : "GET COOKING"
+        if cook.finished { return "TIME’S UP" }
+        return cook.started ? "FOCUSING" : "FOCUS"
     }
 
     var stateLine: String {
-        if cook.finished { return "TIME’S UP" }
-        if cook.running { return "COOKING" }
+        if cook.finished { return "DONE" }
+        if cook.running { return "FOCUSING" }
         if cook.started { return "PAUSED" }
         return "\(cook.minutes) MINUTES"
     }
 
     var hint: String {
-        if cook.finished { return "Logged to this ticket and to today's report." }
-        if cook.running { return "Keeps running if you go back to the rail. A bell rings when time's up." }
-        if cook.started { return "Reset logs the minutes you've cooked." }
-        return "Starts at \(store.config.cookMinutes) minutes. Pick a preset or set any length from 1 to 240 minutes."
+        if cook.finished { return "Logged to today's report." }
+        if cook.running { return "Keeps running in the background." }
+        if cook.started { return "Reset logs the minutes so far." }
+        return ""
     }
 
     var lengthControls: some View {
@@ -333,7 +333,7 @@ struct CookView: View {
             ForEach([25, 50, 90], id: \.self) { m in
                 Button { cook.setLength(m) } label: {
                     Text("\(m) MIN")
-                        .font(Rail.cond(17))
+                        .font(.system(size: (17) * 0.8, weight: .semibold))
                         .tracking(1)
                         .padding(.horizontal, 16)
                         .frame(height: 32)
@@ -355,13 +355,13 @@ struct CookView: View {
                 TextField("50", text: $customText)
                     .textFieldStyle(.plain)
                     .multilineTextAlignment(.center)
-                    .font(.system(size: 20, weight: .bold).width(.condensed).monospacedDigit())
+                    .font(.system(size: 18, weight: .medium, design: .rounded).monospacedDigit())
                     .frame(width: 52, height: 32)
                     .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(cream.opacity(0.3)))
                     .onSubmit { if let m = Int(customText) { cook.setLength(m) } else { customText = "\(cook.minutes)" } }
                     .accessibilityLabel("Minutes")
-                Text("MIN").font(Rail.cond(16)).tracking(1)
+                Text("MIN").font(.system(size: (16) * 0.8, weight: .semibold)).tracking(1)
             }
             Button { cook.setLength(cook.minutes + 5) } label: { Image(systemName: "plus") }
                 .buttonStyle(.plain)
@@ -382,19 +382,19 @@ struct CookView: View {
                 }
             }
             bigButton("ANOTHER 10 MIN", primary: cook.ticketKey == nil) { cook.again(10) }
-            bigButton("BACK TO RAIL", primary: false) {
+            bigButton("Back", primary: false) {
                 cook.reset()
                 cook.showing = false
             }
         } else if cook.running {
-            bigButton("PAUSE", primary: true) { cook.pause() }
+            bigButton("Pause", primary: true) { cook.pause() }
             bigButton("+5 MIN", primary: false) { cook.addMinutes(5) }
-            bigButton("STOP", primary: false) { cook.stop() }
+            bigButton("Stop", primary: false) { cook.stop() }
         } else if cook.started {
-            bigButton("RESUME", primary: true) { cook.start() }
-            bigButton("RESET", primary: false) { cook.stop() }
+            bigButton("Resume", primary: true) { cook.start() }
+            bigButton("Reset", primary: false) { cook.stop() }
         } else {
-            bigButton("START COOKING", primary: true) {
+            bigButton("Start", primary: true) {
                 if let m = Int(customText), m != cook.minutes { cook.setLength(m) }
                 cook.start()
             }
@@ -404,15 +404,13 @@ struct CookView: View {
     func bigButton(_ title: String, primary: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(Rail.cond(20))
-                .tracking(2)
-                .frame(minWidth: 150)
+                .font(.system(size: 15, weight: .semibold))
+                .frame(minWidth: 120)
                 .padding(.horizontal, 20)
-                .frame(height: 46)
+                .frame(height: 42)
                 .foregroundStyle(primary ? Color(hex: 0x2A1A00) : cream)
-                .background(primary ? orange : Color.clear, in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(primary ? orange : cream.opacity(0.4), lineWidth: 2))
-                .contentShape(Rectangle())
+                .background(primary ? orange : cream.opacity(0.1), in: Capsule())
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
     }
@@ -440,21 +438,21 @@ struct TicketSlip: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: big ? 3 : 2) {
                 Text(metaLine(Rail.number(group), station.name.uppercased(), group.course))
-                    .font(Rail.cond(big ? 14 : 13))
+                    .font(.system(size: (big ? 14 : 13) * 0.8, weight: .semibold))
                     .tracking(1)
                     .opacity(0.8)
                     .lineLimit(1)
                 Text(group.title)
-                    .font(.system(size: big ? 19 : 15, weight: .bold, design: .monospaced))
+                    .font(.system(size: big ? 18 : 14, weight: .semibold))
                     .lineLimit(big ? 2 : 1)
                     .fixedSize(horizontal: false, vertical: true)
                 if !meta.isEmpty {
-                    Text(meta).font(.system(size: big ? 12 : 11, design: .monospaced)).opacity(0.75)
+                    Text(meta).font(.system(size: big ? 12 : 11)).opacity(0.7)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Text(late ? "LATE " + span : "DUE " + span)
-                .font(Rail.cond(big ? 14 : 13))
+                .font(.system(size: (big ? 14 : 13) * 0.8, weight: .semibold))
                 .tracking(0.6)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 2)
@@ -507,7 +505,7 @@ struct TicketPicker: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(cream)
 
-                group("ON THE FIRE", orange, onFire, stations, cal)
+                group("STARTED", orange, onFire, stations, cal)
                 group("UP NEXT", cream.opacity(0.7), upNext, stations, cal)
                 group("MISSED", Color(hex: 0xFF8A80), missed, stations, cal)
             }
@@ -524,7 +522,7 @@ struct TicketPicker: View {
                 Text(label)
                 Text("\(list.count)").opacity(0.6)
             }
-            .font(Rail.cond(13))
+            .font(.system(size: (13) * 0.8, weight: .semibold))
             .tracking(2)
             .foregroundStyle(color)
             .padding(.top, 8)

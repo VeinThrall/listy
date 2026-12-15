@@ -69,6 +69,8 @@ final class CompletionStore: ObservableObject {
     @Published private(set) var items: [String: CompletedTask] = [:]
     /// Tickets you've fired (started), with when. Kept in UserDefaults on this Mac.
     @Published private(set) var fired: [String: Date] = [:]
+    /// When you last served a ticket: lets the app celebrate the moment today's list is cleared.
+    private(set) var lastServed: Date?
     private let firedKey = "firedTasks"
     /// Called after every change, so widgets and reminders follow your ticks.
     var onChange: (@MainActor () -> Void)?
@@ -108,7 +110,7 @@ final class CompletionStore: ObservableObject {
         guard var list = extras.steps[g.taskKey], let i = list.firstIndex(where: { $0.id == id }) else { return }
         list[i].done.toggle()
         extras.steps[g.taskKey] = list
-        if list[i].done { Sounds.play(.fire) }
+        Sounds.play(.tap)
         saveExtras()
     }
 
@@ -129,14 +131,14 @@ final class CompletionStore: ObservableObject {
     func hold(_ g: DeadlineGroup, until date: Date) {
         extras.held[g.taskKey] = date
         if fired.removeValue(forKey: g.taskKey) != nil { saveFired() }
-        Sounds.play(.undo)
+        Sounds.play(.hold)
         saveExtras(notify: true)
     }
 
     func void(_ g: DeadlineGroup) {
         extras.voided[g.taskKey] = Date()
         if fired.removeValue(forKey: g.taskKey) != nil { saveFired() }
-        Sounds.play(.undo)
+        Sounds.play(.void)
         saveExtras(notify: true)
     }
 
@@ -144,7 +146,7 @@ final class CompletionStore: ObservableObject {
     func release(_ key: String) {
         extras.held.removeValue(forKey: key)
         extras.voided.removeValue(forKey: key)
-        Sounds.play(.fire)
+        Sounds.play(.undo)
         saveExtras(notify: true)
     }
 
@@ -206,6 +208,7 @@ final class CompletionStore: ObservableObject {
             items[key] = CompletedTask(id: key, title: g.title, course: g.course, due: g.due(cal: cal), completedAt: Date())
             if fired.removeValue(forKey: key) != nil { saveFired() }
             Sounds.play(.serve)
+            lastServed = Date()
         }
         save()
     }
@@ -302,9 +305,9 @@ struct CheckButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: done ? "checkmark.circle.fill" : "circle")
-                .font(.title3)
-                .foregroundStyle(done ? Theme.green : Color.secondary)
-                .frame(width: 28, height: 28)
+                .font(.system(size: 17, weight: .regular))
+                .foregroundStyle(done ? Theme.accent : Color.secondary.opacity(0.6))
+                .frame(width: 24, height: 24)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

@@ -9,7 +9,7 @@ struct ConnectionsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.xl) {
                 if !compact {
-                    PageHeader("Connections", subtitle: "Connect once. Listy only reads, and everything stays on this Mac.")
+                    PageHeader("Connections", subtitle: "Read-only. Everything stays on this Mac.")
                 }
                 SchoolCard()
                 CalendarsCard()
@@ -33,13 +33,16 @@ struct StepHeader: View {
     var body: some View {
         HStack(spacing: Space.m) {
             Text("\(number)")
-                .font(.rounded(14, .bold))
-                .foregroundStyle(.white)
-                .frame(width: 28, height: 28)
-                .background(Theme.green, in: Circle())
-            Text(title).font(.rounded(18, .bold))
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.ink)
+                .frame(width: 24, height: 24)
+                .background(Theme.accentSoft, in: Circle())
+            Text(title).font(.system(size: 16, weight: .semibold))
             Spacer()
-            Chip(text: status, color: color, symbol: "circle.fill")
+            HStack(spacing: 5) {
+                Circle().fill(color).frame(width: 6, height: 6)
+                Text(status).font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 }
@@ -60,7 +63,7 @@ struct SchoolCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
             StepHeader(number: 1, title: "AnimoSpace", status: statusText, color: statusColor)
-            Text("Sign in with your school account, the same way you do in a browser. You get every assignment and quiz, including ones with no due date, plus announcements, files and recordings for Exam Prep.")
+            Text("Assignments, quizzes, undated work, news, files and recordings.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -75,7 +78,7 @@ struct SchoolCard: View {
                             await library.refresh(session: session, force: true)
                             await engine.refresh()
                         }
-                    } label: { Label(library.loading ? "Reading…" : "Read again now", systemImage: "arrow.clockwise") }
+                    } label: { Label(library.loading ? "Reading…" : "Refresh", systemImage: "arrow.clockwise") }
                         .buttonStyle(PillButtonStyle())
                         .disabled(library.loading)
                     Button("Sign out") { Task { await session.signOut(); library.clear() } }
@@ -86,7 +89,7 @@ struct SchoolCard: View {
                 }
             } else {
                 Button { session.showingSignIn = true } label: {
-                    Label(session.state == .expired ? "Sign in again" : "Sign in to AnimoSpace", systemImage: "person.crop.circle.badge.checkmark")
+                    Label(session.state == .expired ? "Sign in again" : "Sign in", systemImage: "person.crop.circle.badge.checkmark")
                 }
                 .buttonStyle(PillButtonStyle(prominent: true))
                 .controlSize(.large)
@@ -94,7 +97,7 @@ struct SchoolCard: View {
 
             Toggle("Show AnimoSpace work", isOn: $store.config.canvasEnabled)
                 .toggleStyle(.switch)
-                .tint(Theme.green)
+                .controlSize(.small)
 
             DisclosureGroup("Other ways to connect", isExpanded: $other) {
                 VStack(alignment: .leading, spacing: Space.m) {
@@ -109,12 +112,12 @@ struct SchoolCard: View {
                     if store.config.canvasMode == .icsFeed {
                         SecureField("Calendar feed link (…/feeds/calendars/user_….ics)", text: $feed)
                             .textFieldStyle(.roundedBorder)
-                        HelpText("In AnimoSpace: Calendar → Calendar Feed. Shows due dates only: no undated work, files or recordings.")
+                        HelpText("AnimoSpace → Calendar → Calendar Feed. Due dates only.")
                     }
                     if store.config.canvasMode == .apiToken {
                         SecureField("Access token", text: $token)
                             .textFieldStyle(.roundedBorder)
-                        HelpText("For schools that let students make tokens: Account → Settings → New Access Token. DLSU doesn't.")
+                        HelpText("Account → Settings → New Access Token (if your school allows it).")
                     }
                     HStack {
                         Button(testing ? "Testing…" : "Test connection") {
@@ -171,7 +174,7 @@ struct CalendarsCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
             StepHeader(number: 2, title: "Calendars", status: statusText, color: apple.hasAccess && store.config.appleEnabled ? Theme.green : .secondary)
-            Text("Shows the events in your Mac's Calendar app: iCloud, plus any Google or Outlook account you add to your Mac. Adding your Google account also brings in your Google Calendar and Google Classroom class calendars. No setup keys needed.")
+            Text("iCloud, Google and Outlook, through your Mac's Calendar app.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -181,7 +184,7 @@ struct CalendarsCard: View {
                     if apple.status == .denied || apple.status == .restricted {
                         Button("Open Privacy & Security") { AppleCalendarService.openPrivacySettings() }
                             .buttonStyle(PillButtonStyle(prominent: true))
-                        Text("Calendar access was turned off. Turn on Listy under Calendars.").font(.caption).foregroundStyle(.secondary)
+                        Text("Turn on Listy under Calendars.").font(.caption).foregroundStyle(.secondary)
                     } else {
                         Button {
                             Task {
@@ -196,7 +199,7 @@ struct CalendarsCard: View {
             } else {
                 Toggle("Show calendar events", isOn: $store.config.appleEnabled)
                     .toggleStyle(.switch)
-                    .tint(Theme.green)
+                    .controlSize(.small)
                 if store.config.appleEnabled {
                     calendarChips
                 }
@@ -209,14 +212,11 @@ struct CalendarsCard: View {
                     }
                 } label: { Label("Add Google or Outlook…", systemImage: "person.badge.plus") }
                     .buttonStyle(PillButtonStyle())
-                Text("In System Settings → Internet Accounts, add your Google account and turn on Calendars.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .help("Opens System Settings → Internet Accounts. Add the account and turn on Calendars.")
             }
 
             if apple.hasAccess && store.config.appleEnabled {
-                Toggle("Let Listy add and edit events in these calendars", isOn: $store.config.appleWriteEnabled)
+                Toggle("Let Listy add and edit events", isOn: $store.config.appleWriteEnabled)
                     .font(.callout)
             }
         }
@@ -232,7 +232,7 @@ struct CalendarsCard: View {
         let cals = apple.calendars()
         let accounts = Dictionary(grouping: cals) { ($0.source as EKSource?)?.title ?? "Other" }
         return VStack(alignment: .leading, spacing: Space.s) {
-            Text(store.config.appleCalendarIDs.isEmpty ? "Showing every calendar. Tap to choose only some." : "Showing the calendars you picked.")
+            Text(store.config.appleCalendarIDs.isEmpty ? "All calendars · tap to choose" : "Your picks")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             ForEach(accounts.keys.sorted(), id: \.self) { account in
@@ -245,12 +245,12 @@ struct CalendarsCard: View {
                                 Circle().fill(Color(nsColor: c.color ?? .gray)).frame(width: 8, height: 8)
                                 Text(c.title).lineLimit(1)
                             }
-                            .font(.rounded(12, .medium))
+                            .font(.system(size: 12, weight: .medium))
                             .padding(.horizontal, Space.m)
                             .frame(height: 26)
-                            .background(on ? Theme.mint : Color.primary.opacity(0.05), in: Capsule())
-                            .overlay(Capsule().strokeBorder(on ? Theme.green.opacity(0.5) : Color.clear))
-                            .opacity(on ? 1 : 0.6)
+                            .background(on ? Theme.accentSoft : Theme.fill, in: Capsule())
+                            .overlay(Capsule().strokeBorder(on ? Theme.accent.opacity(0.35) : Color.clear))
+                            .opacity(on ? 1 : 0.55)
                         }
                         .buttonStyle(.plain)
                     }
@@ -335,19 +335,19 @@ struct GoogleCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
             StepHeader(number: 3, title: "Gmail & Classroom", status: statusText, color: google.isConnected ? Theme.green : .secondary)
-            Text("Optional. Finds deadlines mentioned in your email, and marks Classroom work you've turned in. Google asks each personal app to bring its own free sign-in key, made once in about 10 minutes.")
+            Text("Optional: deadlines from email, and Classroom work you've turned in.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: Space.xl) {
-                Toggle("Gmail deadlines", isOn: $store.config.gmailEnabled)
-                Toggle("Classroom turned-in status", isOn: $store.config.classroomEnabled)
+                Toggle("Gmail", isOn: $store.config.gmailEnabled)
+                Toggle("Classroom", isOn: $store.config.classroomEnabled)
             }
             .toggleStyle(.switch)
-            .tint(Theme.green)
+            .controlSize(.small)
 
             if store.config.gmailEnabled || store.config.classroomEnabled || store.config.googleCalendarEnabled {
-                DisclosureGroup("How to make the sign-in key", isExpanded: $steps) {
+                DisclosureGroup("Set up a free Google sign-in key (about 10 minutes)", isExpanded: $steps) {
                     Instructions(items: [
                         "Open Google Cloud Console and create a project, like “Listy”.",
                         "In APIs & Services → Library, turn on the Gmail API and the Google Classroom API.",
@@ -419,12 +419,12 @@ struct PrivacyCard: View {
         VStack(alignment: .leading, spacing: Space.m) {
             SectionHeading("Your data stays with you", symbol: "lock.shield")
             VStack(alignment: .leading, spacing: Space.s) {
-                bullet("Everything is kept on this Mac" + (store.config.dataLocation == .iCloud ? " and in your own iCloud Drive." : "."))
-                bullet("Sign-ins and keys are kept in this Mac's Keychain, never in a file.")
-                bullet("The app talks only to AnimoSpace, Google (if you connect it) and your Mac's Calendar. Nothing goes to GitHub, to the app's makers, or anywhere else.")
-                bullet("It only reads. It can't post, submit, or change anything in AnimoSpace or Gmail.")
+                bullet(store.config.dataLocation == .iCloud ? "Kept on this Mac and your iCloud Drive" : "Kept on this Mac")
+                bullet("Sign-ins in your Keychain")
+                bullet("Only talks to AnimoSpace, Google and Calendar")
+                bullet("Read-only: never posts or submits")
             }
-            SettingsLink { Text("Storage & Privacy settings…") }
+            SettingsLink { Text("Privacy settings…") }
                 .font(.callout)
         }
         .card()

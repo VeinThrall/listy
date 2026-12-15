@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             return
         }
         if Demo.isOn { Demo.afterLaunch() } else { OldAppCleanup.offer() }
+        Sounds.preload()
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 800_000_000)
             let shown = NSApp.windows.contains { $0.isVisible && $0.styleMask.contains(.titled) && !($0 is NSPanel) }
@@ -391,7 +392,7 @@ struct BackgroundSettingsSection: View {
             }
             if let loginError { HelpText(loginError, tint: Theme.gold) }
             if let notifyNote { HelpText(notifyNote, tint: Theme.gold) }
-            HelpText("While the app runs, it keeps syncing on your refresh schedule, updates the menu bar and widgets, and sends reminders for tasks you haven't ticked off.")
+            HelpText("Keeps syncing, updates widgets and sends reminders.")
         }
         .onChange(of: store.config.hideDockIcon) { _, hidden in BackgroundMode.applyDockIcon(hidden: hidden) }
         .onChange(of: store.config.keepInMenuBar) { _, keep in
