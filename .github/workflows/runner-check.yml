@@ -1,16 +1,39 @@
-# Manual check: can GitHub start a Linux, an Intel Mac and an Apple-silicon Mac for this repository right now?
-name: Runner check
+# Mac retry: keeps a Mac workflow trying until GitHub has a free Mac for it (see scripts/mac-retry.py).
+# It runs on Linux, which GitHub always has, and re-runs only Mac jobs that never got a machine.
+# Start it from the Actions tab on the branch to test: dev for ui-preview.yml, main for release.yml.
+name: Mac retry
 
 on:
   workflow_dispatch:
+    inputs:
+      workflow:
+        description: "Workflow to keep trying (ui-preview.yml on dev, release.yml on main)"
+        default: ui-preview.yml
+      hours:
+        description: "Give up after this many hours (at most 5.5)"
+        default: "5.5"
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: mac-retry-${{ github.ref }}-${{ inputs.workflow }}
+  cancel-in-progress: true
 
 jobs:
-  check:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-15-intel, macos-15]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 5
+  retry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
     steps:
-      - run: echo "Started on ${{ matrix.os }} at $(date -u)"
+      - uses: actions/checkout@v4
+      - name: Is GitHub short of Macs right now?
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/mac-retry.py diag
+      - name: Keep trying until the Mac jobs get a Mac
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW: ${{ inputs.workflow }}
+          HOURS: ${{ inputs.hours }}
+        run: python3 scripts/mac-retry.py watch "$WORKFLOW" "$GITHUB_REF_NAME" "$(python3 -c 'import sys; print(min(5.5, max(0.1, float(sys.argv[1]))))' "$HOURS")"

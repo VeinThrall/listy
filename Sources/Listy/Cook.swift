@@ -146,9 +146,9 @@ final class CookTimer: ObservableObject {
     private func scheduleEndNotice() {
         guard let e = endAt else { return }
         let content = UNMutableNotificationContent()
-        content.title = "Order up — time's up"
+        content.title = "Time's up"
         let lead: String = ticketTitle.map { "“\($0)”: " } ?? ""
-        content.body = lead + "\(total / 60) minutes cooked. Serve it, or take another round."
+        content.body = lead + "\(total / 60) minutes of focus. Serve it, or take another round."
         content.sound = .default
         content.userInfo = ["tab": "cook"]
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, e.timeIntervalSinceNow), repeats: false)
@@ -332,9 +332,8 @@ struct CookView: View {
         HStack(spacing: 10) {
             ForEach([25, 50, 90], id: \.self) { m in
                 Button { cook.setLength(m) } label: {
-                    Text("\(m) MIN")
-                        .font(.system(size: (17) * 0.8, weight: .semibold))
-                        .tracking(1)
+                    Text("\(m) min")
+                        .font(.system(size: 13, weight: .semibold))
                         .padding(.horizontal, 16)
                         .frame(height: 32)
                         .foregroundStyle(cook.minutes == m ? Color(hex: 0x2A1A00) : cream)
@@ -361,7 +360,7 @@ struct CookView: View {
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(cream.opacity(0.3)))
                     .onSubmit { if let m = Int(customText) { cook.setLength(m) } else { customText = "\(cook.minutes)" } }
                     .accessibilityLabel("Minutes")
-                Text("MIN").font(.system(size: (16) * 0.8, weight: .semibold)).tracking(1)
+                Text("min").font(.system(size: 13, weight: .medium))
             }
             Button { cook.setLength(cook.minutes + 5) } label: { Image(systemName: "plus") }
                 .buttonStyle(.plain)
@@ -375,20 +374,20 @@ struct CookView: View {
     func actions(open: [DeadlineGroup]) -> some View {
         if cook.finished {
             if let key = cook.ticketKey, let g = engine.groups.first(where: { $0.taskKey == key }), !completions.isDone(g) {
-                bigButton("SERVE TICKET ✓", primary: true) {
+                bigButton("Serve", primary: true) {
                     completions.toggle(g, cal: store.calendar)
                     cook.reset()
                     cook.showing = false
                 }
             }
-            bigButton("ANOTHER 10 MIN", primary: cook.ticketKey == nil) { cook.again(10) }
+            bigButton("10 more min", primary: cook.ticketKey == nil) { cook.again(10) }
             bigButton("Back", primary: false) {
                 cook.reset()
                 cook.showing = false
             }
         } else if cook.running {
             bigButton("Pause", primary: true) { cook.pause() }
-            bigButton("+5 MIN", primary: false) { cook.addMinutes(5) }
+            bigButton("+5 min", primary: false) { cook.addMinutes(5) }
             bigButton("Stop", primary: false) { cook.stop() }
         } else if cook.started {
             bigButton("Resume", primary: true) { cook.start() }
@@ -431,7 +430,7 @@ struct TicketSlip: View {
         let late = due < now
         let hours = abs(due.timeIntervalSince(now)) / 3600
         let span: String = Rail.span(hours: hours)
-        let cookedText: String? = cooked > 0 ? "Cooked " + Report.duration(cooked) : nil
+        let cookedText: String? = cooked > 0 ? "Focused " + Report.duration(cooked) : nil
         let doneSteps: Int = steps.filter { $0.done }.count
         let stepText: String? = steps.isEmpty ? nil : "\(doneSteps)/\(steps.count) steps"
         let meta: String = metaLine(cookedText, stepText)

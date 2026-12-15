@@ -201,10 +201,6 @@ struct RootView: View {
         }
     }
 
-    var cookLabel: String {
-        cook.running ? "Cooking " + CookTimer.clock(cook.left) : "Get cooking"
-    }
-
     func newTask() {
         taskEdit = TaskEdit(task: ManualTask.blank(cal: store.calendar), isNew: true)
     }

@@ -111,7 +111,7 @@ struct ServeNextIntent: AppIntent {
 }
 
 struct GetCookingIntent: AppIntent {
-    static let title: LocalizedStringResource = "Get cooking"
+    static let title: LocalizedStringResource = "Start the focus timer"
     static let description = IntentDescription("Starts the focus timer for the ticket you're working on.")
     static let openAppWhenRun: Bool = true
 
@@ -129,7 +129,7 @@ struct GetCookingIntent: AppIntent {
             cook.showing = true
         }
         let what = cook.ticketTitle.map { " on “\($0)”" } ?? ""
-        return .result(dialog: "\("Cooking\(what) for \(cook.minutes) minutes. I'll ring when time's up.")")
+        return .result(dialog: "\("Focusing\(what) for \(cook.minutes) minutes. I'll ring when time's up.")")
     }
 }
 
@@ -148,6 +148,6 @@ struct AnimoShortcuts: AppShortcutsProvider {
                     shortTitle: "Serve next ticket", systemImageName: "checkmark.circle")
         AppShortcut(intent: GetCookingIntent(),
                     phrases: ["Get cooking in \(.applicationName)", "Start a focus timer in \(.applicationName)"],
-                    shortTitle: "Get cooking", systemImageName: "flame")
+                    shortTitle: "Focus timer", systemImageName: "timer")
     }
 }
