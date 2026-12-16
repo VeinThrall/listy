@@ -169,7 +169,8 @@ struct TodayBoard: View {
 
     var desktopSwitch: some View {
         Toggle(isOn: $store.config.taskNotesOnDesktop) {
-            Image(systemName: store.config.taskNotesOnDesktop ? "macwindow.on.rectangle" : "macwindow")
+            Label("Desktop", systemImage: "menubar.dock.rectangle")
+                .labelStyle(.iconOnly)
         }
         .toggleStyle(.button)
         .controlSize(.small)

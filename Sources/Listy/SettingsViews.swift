@@ -11,8 +11,8 @@ struct SettingsView: View {
         TabView(selection: $tab) {
             GeneralSettings().tabItem { Label("General", systemImage: "gearshape") }.tag("general")
             NotificationSettings().tabItem { Label("Notifications", systemImage: "bell.badge") }.tag("notifications")
-            StationSettings().tabItem { Label("Stations", systemImage: "tray.2") }.tag("stations")
-            ConnectionsView(compact: true).tabItem { Label("Accounts", systemImage: "link") }.tag("accounts")
+            StationSettings().tabItem { Label("Stations", systemImage: "tag") }.tag("stations")
+            ConnectionsView(compact: true).tabItem { Label("Accounts", systemImage: "person.crop.circle") }.tag("accounts")
             PrivacySettings().tabItem { Label("Privacy", systemImage: "lock.shield") }.tag("privacy")
             AdvancedSettings().tabItem { Label("Advanced", systemImage: "slider.horizontal.3") }.tag("advanced")
         }

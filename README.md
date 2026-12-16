@@ -221,7 +221,7 @@ In **Settings → General**:
 
 ## 8. Tasks: the kitchen
 
-Pick **Tasks** in the sidebar (the frying pan). It works like a restaurant kitchen, where you're the one cooking:
+Pick **Tasks** in the sidebar (the checklist). It works like a restaurant kitchen, where you're the one cooking:
 
 - **Tickets**: every unfinished task due within your planning window hangs on the rail. That covers assignments, quizzes, exams, discussions and deadlines from email. Events and holidays stay on the Calendar tab.
   - The ticket's paper color matches its station (see below). The top line shows the station and how long is left; under the title are the course and the due time. Click the title for details.

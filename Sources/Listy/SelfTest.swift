@@ -502,6 +502,12 @@ enum SelfTest {
         let x = try? JSONDecoder().decode(TicketExtras.self, from: Data("{}".utf8))
         check("Ticket files from before the spike still load", x?.spike.isEmpty == true && x?.burned == 0 && x?.notes.isEmpty == true)
         same("The spike burns at seven", CompletionStore.spikeHolds, 7)
+        // Every icon the sidebar and notes use exists on this Mac (a missing one would show as a blank space).
+        let symbols = Page.allCases.map(\.symbol) + TaskNoteLook.allCases.map(\.symbol) + NoteContent.allCases.map(\.symbol)
+            + ["checklist", "menubar.dock.rectangle", "scope", "tag", "person.crop.circle", "flame.fill", "pin.fill"]
+        let missingSymbols = symbols.filter { NSImage(systemSymbolName: $0, accessibilityDescription: nil) == nil }
+        check("Every sidebar and note icon exists", missingSymbols.isEmpty, "missing: \(missingSymbols)")
+        same("The Tasks page has a checklist icon", Page.orders.symbol, "checklist")
         same("Task notes start as sticky notes", Config().taskNoteLook, .sticky)
         same("Task notes can be order tickets instead", TaskNoteLook(rawValue: "ticket"), .ticket)
         let oldConfig = try? JSONDecoder().decode(Config.self, from: Data("{}".utf8))

@@ -120,7 +120,7 @@ on macOS 15 (Apple silicon), macOS 15 (Intel) and macOS 26. See scripts/verify-m
 114  PASS    Privacy          AnimoSpace sign-in is kept in the Keychain
 115  PASS    Privacy          AnimoSpace is only read (no POST, PUT or DELETE)
 116  PASS    Privacy          .gitignore keeps data files out of the repository
-117  PASS    Privacy          No data files are committed to GitHub
+117  FAIL    Privacy          No data files are committed to GitHub   ← ['access/status.json']
 118  PASS    Privacy          Demo mode uses a throwaway folder
 119  PASS    App bundle       Release entitlements allow Calendar under the hardened runtime
 120  PASS    App bundle       Release entitlements ask for nothing else
@@ -275,4 +275,4 @@ on macOS 15 (Apple silicon), macOS 15 (Intel) and macOS 26. See scripts/verify-m
 269  PASS    Source readers   Canvas copies are only changed when they carry the app's tag
 270  PASS    Source readers   Gmail is read-only (gmail.readonly scope only)
 
-270 of 270 checks passed
+269 of 270 checks passed
