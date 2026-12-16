@@ -21,6 +21,10 @@ struct SpikeView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let size = CGSize(width: 176, height: 258)
+    /// When a spike last started burning (there can be two: on the Tasks page and on the desktop).
+    static var lastBurn: Date?
+    /// When each slip last made its click landing on a spike.
+    static var dropSounds: [String: Date] = [:]
     static let slip = CGSize(width: 122, height: 66)
     /// Where the spike pierces each slip, from its top edge.
     static let holeY: CGFloat = 15
@@ -66,6 +70,7 @@ struct SpikeView: View {
             try? await Task.sleep(nanoseconds: 700_000_000)
             startBurn()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .listyBurnSpike)) { _ in startBurn() }
     }
 
     func dropNew(_ ids: [String]) {
@@ -77,7 +82,13 @@ struct SpikeView: View {
             runAfter(delay) {
                 withAnimation(drop) { _ = landed.insert(id) }
             }
-            runAfter(delay + 0.2) { Sounds.play(.spike, force: false) }
+            runAfter(delay + 0.2) {
+                // With the spike on the Tasks page and on the desktop, each slip clicks on once.
+                let now = Date()
+                if let t = SpikeView.dropSounds[id], now.timeIntervalSince(t) < 3 { return }
+                SpikeView.dropSounds[id] = now
+                Sounds.play(.spike, force: false)
+            }
         }
     }
 
@@ -194,7 +205,7 @@ struct SpikeView: View {
         return SpikeSlipFace(slip: slip, stripe: stripe(slip), stamped: depth == 0)
             .frame(width: Self.slip.width, height: Self.slip.height)
             // Older slips sit lower in the stack and look a little worn.
-            .overlay(TicketShape(tooth: 3).fill(Color.black.opacity(shade)))
+            .overlay(ReceiptShape(seed: PaperTone.seed(slip.id), tooth: 3).fill(Color.black.opacity(shade)))
             .modifier(BurnAway(progress: local, embers: i == 0))
             .shadow(color: Color.black.opacity(0.16), radius: 1.6, y: 1.2)
             .rotationEffect(.degrees(slip.angle * 0.8), anchor: pivot)
@@ -218,14 +229,17 @@ struct SpikeView: View {
         guard !burning, !slips.isEmpty else { return }
         burning = true
         landed = Set(slips.map(\.id))
+        // The spike on the desktop and the one on the Tasks page burn together: one set of sounds.
+        let loud = SpikeView.lastBurn.map { Date().timeIntervalSince($0) > 5 } ?? true
+        SpikeView.lastBurn = Date()
         let slide: Animation = reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.6, dampingFraction: 0.82)
         withAnimation(slide) { lighterIn = true }
         runAfter(0.55) {
-            Sounds.play(.lighter, force: false)
+            if loud { Sounds.play(.lighter, force: false) }
             withAnimation(.easeOut(duration: 0.18)) { lit = true }
         }
         runAfter(0.85) {
-            Sounds.play(.burn, force: false)
+            if loud { Sounds.play(.burn, force: false) }
             withAnimation(.easeIn(duration: 2.4)) { burn = 1 }
         }
         runAfter(3.4) {
@@ -241,7 +255,7 @@ struct SpikeView: View {
     }
 }
 
-/// One done ticket on the spike: printed slip paper, the station's stripe, a torn bottom edge, a DONE stamp.
+/// One done ticket on the spike: thermal paper, the station's highlighter mark, a torn edge, a DONE stamp.
 struct SpikeSlipFace: View {
     let slip: SpikeSlip
     let stripe: Color
@@ -254,49 +268,47 @@ struct SpikeSlipFace: View {
     }
 
     var body: some View {
+        let seed = PaperTone.seed(slip.id)
         ZStack(alignment: .topLeading) {
-            TicketShape(tooth: 3).fill(Color(hex: 0xFBF8F1))
-            Rectangle().fill(stripe).frame(height: 3.5)
-            VStack(alignment: .leading, spacing: 1.5) {
+            ReceiptShape(seed: seed, tooth: 3).fill(Color(hex: 0xFCF9F1))
+            GrainOverlay(strength: 0.35).clipShape(ReceiptShape(seed: seed, tooth: 3))
+            VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
                     Text((slip.course ?? slip.kind).uppercased())
-                        .font(.system(size: 7, weight: .bold))
-                        .tracking(0.6)
-                        .opacity(0.5)
+                        .font(.receipt(7, weight: .bold))
+                        .padding(.horizontal, 2)
+                        .background(HighlighterShape().fill(stripe.opacity(0.35)))
                         .lineLimit(1)
                     Spacer(minLength: 2)
-                    Text("✓ " + doneAt)
-                        .font(.system(size: 7, weight: .semibold))
+                    Text(doneAt.uppercased())
+                        .font(.receipt(7, weight: .semibold))
                         .opacity(0.5)
                 }
                 .padding(.trailing, 4)
+                Line()
+                    .stroke(Ink.print.opacity(0.3), style: StrokeStyle(lineWidth: 0.8, dash: [2, 2]))
+                    .frame(height: 1)
                 Text(slip.title)
-                    .font(.system(size: 9.5, weight: .semibold))
+                    .font(.receipt(9, weight: .semibold))
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .foregroundStyle(Color(hex: 0x2A2722))
+            .foregroundStyle(Ink.print)
             .padding(.horizontal, 8)
             .padding(.top, SpikeView.holeY + 5)
             .frame(maxWidth: .infinity, alignment: .leading)
-            // The hole the spike went through.
+            // The hole the spike went through, with its torn rim.
             Circle()
-                .fill(Color.black.opacity(0.4))
+                .fill(Color.black.opacity(0.42))
                 .frame(width: 4.5, height: 4.5)
+                .overlay(Circle().stroke(Color.white.opacity(0.5), lineWidth: 0.6).offset(y: 0.5))
                 .position(x: SpikeView.slip.width / 2, y: SpikeView.holeY)
             if stamped {
-                Text("DONE")
-                    .font(.system(size: 9, weight: .heavy, design: .rounded))
-                    .tracking(1)
-                    .foregroundStyle(Color(hex: 0xC8102E).opacity(0.7))
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 1)
-                    .overlay(RoundedRectangle(cornerRadius: 2).stroke(Color(hex: 0xC8102E).opacity(0.6), lineWidth: 1.2))
-                    .rotationEffect(.degrees(-12))
-                    .position(x: SpikeView.slip.width - 24, y: SpikeView.slip.height - 15)
+                RubberStamp(text: "DONE", angle: -12, size: 9)
+                    .position(x: SpikeView.slip.width - 26, y: SpikeView.slip.height - 16)
             }
         }
-        .clipShape(TicketShape(tooth: 3))
+        .clipShape(ReceiptShape(seed: seed, tooth: 3))
         .accessibilityHidden(true)
     }
 }

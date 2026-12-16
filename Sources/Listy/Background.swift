@@ -338,25 +338,15 @@ struct MenuBarPanel: View {
                 .toggleStyle(.switch)
                 .tint(Theme.green)
                 .font(.callout)
-            Toggle("Task notes on the desktop", isOn: $store.config.taskNotesOnDesktop)
-                .toggleStyle(.switch)
-                .tint(Theme.green)
-                .font(.callout)
+            Picker("Tasks on the desktop", selection: $store.config.deskChoice) {
+                ForEach(DeskChoice.allCases) { c in Text(c.title).tag(c) }
+            }
+            .font(.callout)
             HStack(spacing: Space.s) {
-                Picker("Look", selection: $store.config.taskNoteLook) {
-                    ForEach(TaskNoteLook.allCases) { l in Text(l.short).tag(l) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .controlSize(.small)
-                .fixedSize()
                 Spacer()
                 Button {
-                    // A new task note on the desktop, ready to type in.
-                    store.config.taskNotesOnDesktop = true
-                    let n = TaskNotes.newTask(engine: engine, cal: store.calendar)
-                    TaskNoteWindows.editOnOpen.insert(n.id)
-                    engine.saveManual(n)
+                    // A new sticky note on the desktop, ready to type in.
+                    DeskActions.newNote(engine: engine, store: store, near: nil)
                 } label: {
                     Label("New note", systemImage: "plus")
                 }

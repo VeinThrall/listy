@@ -131,6 +131,7 @@ struct StickyWall: View {
     let onVoid: (DeadlineGroup) -> Void
     var horizontal = false
     @EnvironmentObject var completions: CompletionStore
+    @EnvironmentObject var engine: SyncEngine
 
     var body: some View {
         if horizontal {
@@ -154,11 +155,30 @@ struct StickyWall: View {
     }
 
     func card(_ g: DeadlineGroup, index i: Int) -> some View {
-        StickyTaskCard(group: g, station: Rail.station(g, stations), tilt: BoardLayout.tilts[i % BoardLayout.tilts.count],
-                       fired: completions.fired[g.taskKey] != nil, note: completions.note(g), now: now, cal: cal,
-                       onDone: { onDone(g) }, onOpen: { onOpen(g) }, onFire: { onFire(g) },
-                       onHold: { onHold(g) }, onVoid: { onVoid(g) })
+        let mine = engine.manualTask(for: g)
+        return StickyTaskCard(group: g, station: Rail.station(g, stations), tilt: BoardLayout.tilts[i % BoardLayout.tilts.count],
+                              fired: completions.fired[g.taskKey] != nil, note: mine != nil ? mine?.note : completions.note(g),
+                              now: now, cal: cal,
+                              onDone: { onDone(g) }, onOpen: { onOpen(g) }, onFire: { onFire(g) },
+                              onHold: { onHold(g) }, onVoid: { onVoid(g) },
+                              startText: mine.map { BoardText.join(title: $0.title, note: $0.note) } ?? (completions.note(g) ?? ""),
+                              writeHint: mine != nil ? "First line is the title" : "Your note on this task",
+                              onWrite: { text in write(text, on: g) })
             .transition(.scale(scale: 0.2, anchor: .bottomTrailing).combined(with: .opacity))
+    }
+
+    /// What you wrote on a note: your own task's title and note, or your note on a task from school.
+    func write(_ text: String, on g: DeadlineGroup) {
+        if var t = engine.manualTask(for: g) {
+            let words = BoardText.words(text)
+            guard !words.title.isEmpty else { return }
+            t.title = words.title
+            t.note = words.note
+            engine.saveManual(t)
+        } else {
+            let n = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            completions.setNote(g, n.isEmpty ? nil : n)
+        }
     }
 }
 
@@ -176,9 +196,16 @@ struct StickyTaskCard: View {
     let onFire: () -> Void
     let onHold: () -> Void
     let onVoid: () -> Void
+    /// What you're writing starts as this (your task's title and note, or your note on a school task)…
+    var startText: String = ""
+    var writeHint: String = "Your note on this task"
+    /// …and is kept with this.
+    var onWrite: (String) -> Void = { _ in }
 
     @State private var hovering = false
     @State private var crumple = false
+    @State private var editing = false
+    @State private var text = ""
 
     var undated: Bool { group.lead.undated }
     var due: Date { group.due(cal: cal) }
@@ -188,78 +215,48 @@ struct StickyTaskCard: View {
     var body: some View {
         let scale: CGFloat = crumple ? 0.1 : (hovering ? 1.03 : 1)
         let angle: Double = crumple ? tilt + 70 : (hovering ? tilt * 0.4 : tilt)
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 4) {
-                Text((group.course ?? station.name).uppercased())
-                    .font(.system(size: 9, weight: .bold))
-                    .tracking(0.7)
-                    .opacity(0.55)
-                    .lineLimit(1)
-                Spacer(minLength: 2)
-                if fired {
-                    Image(systemName: "flame.fill").font(.system(size: 10)).foregroundStyle(Theme.soon)
-                        .help("Cooking")
-                }
+        let urgent: Bool = !undated && due.timeIntervalSince(now) < 86_400
+        StickyFace(paper: PostIt.paper(for: station.color), header: group.course ?? (DeskPick.isMine(group) ? nil : station.name), title: group.title, note: note,
+                   due: undated ? "Anytime" : Countdown.text(to: due, now: now), dueUrgent: urgent, cooking: fired,
+                   lifted: hovering && !editing, hovering: hovering, editing: editing, text: $text, editHint: writeHint,
+                   onSave: save, onEdit: begin, titleWhileWriting: !DeskPick.isMine(group), onDone: finish)
+            .frame(width: 184, height: 176)
+            .scaleEffect(editing ? 1 : scale)
+            .rotationEffect(.degrees(editing ? tilt * 0.3 : angle))
+            .opacity(crumple ? 0 : 1)
+            .contentShape(Rectangle())
+            // One click to write on it.
+            .gesture(TapGesture().onEnded { begin() }, including: editing ? .subviews : .all)
+            .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hovering = h } }
+            .contextMenu {
+                Button("Done") { finish() }
+                Button("Edit") { begin() }
+                Button("Details") { onOpen() }
+                Button(fired ? "Stop cooking" : "Start cooking") { onFire() }
+                Divider()
+                Button("Hold until tomorrow") { onHold() }
+                Button("Void (not for me)") { onVoid() }
             }
-            Text(group.title)
-                .font(.system(size: 13.5, weight: .semibold, design: .rounded))
-                .lineLimit(4)
-                .fixedSize(horizontal: false, vertical: true)
-            if let n = note, !n.isEmpty {
-                Text(n).font(.system(size: 11, design: .rounded)).opacity(0.7).lineLimit(3)
-            }
-            Spacer(minLength: 0)
-            HStack(alignment: .center) {
-                Text(undated ? "Anytime" : Countdown.text(to: due, now: now))
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(late ? Theme.late : ink.opacity(0.7))
-                Spacer(minLength: 4)
-                Button(action: finish) {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(Color.white)
-                        .frame(width: 26, height: 26)
-                        .background(Theme.accent, in: Circle())
-                        .shadow(color: Color.black.opacity(0.18), radius: 2, y: 1)
-                }
-                .buttonStyle(.plain)
-                .help("Done: crumple it onto the spike")
-                .accessibilityLabel("Done: \(group.title)")
-            }
-        }
-        .foregroundStyle(ink)
-        .padding(EdgeInsets(top: 18, leading: 12, bottom: 10, trailing: 10))
-        .frame(width: 184, height: 168, alignment: .topLeading)
-        .background(
-            ZStack {
-                RoundedRectangle(cornerRadius: 3, style: .continuous).fill(station.paper)
-                RoundedRectangle(cornerRadius: 3, style: .continuous)
-                    .fill(LinearGradient(colors: [Color.clear, Color.black.opacity(0.07)], startPoint: .center, endPoint: .bottomTrailing))
-            }
-        )
-        .overlay(alignment: .top) { Tape(lifted: hovering).offset(y: -9) }
-        .shadow(color: Color.black.opacity(hovering ? 0.2 : 0.12), radius: hovering ? 10 : 3, y: hovering ? 8 : 2)
-        .scaleEffect(scale)
-        .rotationEffect(.degrees(angle))
-        .opacity(crumple ? 0 : 1)
-        .contentShape(Rectangle())
-        .onTapGesture(count: 2, perform: onOpen)
-        .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hovering = h } }
-        .contextMenu {
-            Button("Done") { finish() }
-            Button("Details") { onOpen() }
-            Button(fired ? "Stop cooking" : "Start cooking") { onFire() }
-            Divider()
-            Button("Hold until tomorrow") { onHold() }
-            Button("Void (not for me)") { onVoid() }
-        }
-        .padding(.top, 10)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(group.title), \(undated ? "anytime" : Countdown.text(to: due, now: now))")
+            .padding(.top, 10)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("\(group.title), \(undated ? "anytime" : Countdown.text(to: due, now: now))")
+    }
+
+    func begin() {
+        guard !editing, !crumple else { return }
+        text = startText
+        withAnimation(.easeOut(duration: 0.15)) { editing = true }
+    }
+
+    func save() {
+        guard editing else { return }
+        withAnimation(.easeOut(duration: 0.15)) { editing = false }
+        if text != startText { onWrite(text) }
     }
 
     func finish() {
         guard !crumple else { return }
+        if editing { save() }
         Sounds.play(.crumple)
         withAnimation(.easeIn(duration: 0.36)) { crumple = true }
         runAfter(0.38) { onDone() }

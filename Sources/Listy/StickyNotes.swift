@@ -418,14 +418,15 @@ final class NoteWindows {
         p.isOpaque = false
         p.backgroundColor = .clear
         p.hasShadow = false
-        p.isMovableByWindowBackground = true
         p.hidesOnDeactivate = false
         p.isReleasedWhenClosed = false
         p.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
         p.level = note.style.placement == .desktop ? Self.desktopLevel : .floating
         p.minSize = NSSize(width: 170, height: 140)
         p.title = "Sticky note: \(note.content.title)"
-        p.contentView = NSHostingView(rootView: wrap(AnyView(DesktopNote(id: note.id))))
+        let ref = WindowRef()
+        ref.window = p
+        p.contentView = DeskHosting(rootView: wrap(AnyView(DesktopNote(id: note.id, window: ref))))
         p.orderFrontRegardless()
         panels[note.id] = p
         placements[note.id] = note.style.placement
@@ -530,12 +531,39 @@ struct PaperPattern: Shape {
 /// A note on the desktop: the shared drawing plus right-click options.
 struct DesktopNote: View {
     let id: String
+    /// Its window, to move it with the note.
+    var window: WindowRef? = nil
     @EnvironmentObject var notes: NotesStore
     @EnvironmentObject var store: ConfigStore
+    @State private var dragStart: (mouse: NSPoint, origin: NSPoint)?
+    @State private var lifted = false
+    @State private var crumple = false
 
     var body: some View {
         if let note = notes.notes.first(where: { $0.id == id }) {
             NoteCard(note: note, live: true)
+                .overlay(alignment: .bottomTrailing) {
+                    if note.content == .text {
+                        // Done with a note of your own: it crumples off the desktop (it stays in Listy's Sticky Notes).
+                        HandCheckButton(ink: note.style.ink, tickInk: Ink.red, size: 15, label: "Done",
+                                        labelFont: .hand(13, bold: true),
+                                        help: "Done with this note: takes it off the desktop (it stays in Sticky Notes in Listy)",
+                                        action: { finishText() })
+                            .padding(.trailing, 22)
+                            .padding(.bottom, 18)
+                    }
+                }
+                // Lifted off the desktop while you hold it: a little bigger, a deeper shadow, a slight turn.
+                .shadow(color: .black.opacity(lifted ? 0.3 : 0), radius: lifted ? 10 : 0, x: 2, y: lifted ? 8 : 0)
+                .scaleEffect(crumple ? 0.1 : (lifted ? 1.03 : 1))
+                .rotationEffect(.degrees(crumple ? 64 : (lifted ? 1.2 : 0)))
+                .opacity(crumple ? 0 : 1)
+                .contentShape(Rectangle())
+                // Press and drag anywhere on the note to move it. A click opens it in Listy to change it
+                // (a "My note" note you just click and type in).
+                .gesture(move.exclusively(before: TapGesture().onEnded {
+                    if note.content != .text { AppModel.shared.showNote(id) }
+                }))
                 .contextMenu {
                     Button("Customize this note…") { AppModel.shared.showNote(id) }
                     Button(note.style.placement == .desktop ? "Keep on top of windows" : "Put back on the desktop") {
@@ -546,6 +574,36 @@ struct DesktopNote: View {
                     Button("Hide all notes") { store.config.notesOnDesktop = false }
                 }
         }
+    }
+
+    /// The note peels off when you start dragging, follows the pointer exactly, and sticks where you let go.
+    /// (Its window saves the new place when it moves.)
+    var move: some Gesture {
+        DragGesture(minimumDistance: 2, coordinateSpace: .global)
+            .onChanged { _ in
+                guard let w = window?.window else { return }
+                let mouse = NSEvent.mouseLocation
+                if dragStart == nil {
+                    dragStart = (mouse, w.frame.origin)
+                    Sounds.play(.peel)
+                    withAnimation(.spring(response: 0.22, dampingFraction: 0.7)) { lifted = true }
+                }
+                if let s = dragStart {
+                    w.setFrameOrigin(NSPoint(x: s.origin.x + mouse.x - s.mouse.x, y: s.origin.y + mouse.y - s.mouse.y))
+                }
+            }
+            .onEnded { _ in
+                dragStart = nil
+                Sounds.play(.stick)
+                withAnimation(.spring(response: 0.25, dampingFraction: 0.6)) { lifted = false }
+            }
+    }
+
+    func finishText() {
+        guard !crumple else { return }
+        Sounds.play(.crumple)
+        withAnimation(.easeIn(duration: 0.36)) { crumple = true }
+        runAfter(0.4) { notes.update(id) { $0.onDesktop = false } }
     }
 }
 
@@ -682,7 +740,14 @@ struct NoteCard: View {
             }
             ForEach(list) { g in
                 HStack(alignment: .firstTextBaseline, spacing: size * 0.4) {
-                    if s.align == .leading { bulletMark }
+                    if live {
+                        // On the desktop each task has a box to tick: Done, and it goes on the spike.
+                        HandCheckButton(ink: s.ink, tickInk: Ink.red, size: size * 1.05, help: "Done: \(g.title)", action: { finish(g) })
+                            .padding(-4)
+                            .alignmentGuide(.firstTextBaseline) { d in d.height * 0.78 }
+                    } else if s.align == .leading {
+                        bulletMark
+                    }
                     VStack(alignment: hAlign, spacing: 1) {
                         Text(g.title).font(s.font.font(size, bold: true)).lineLimit(2)
                         if s.details {
@@ -703,6 +768,13 @@ struct NoteCard: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Done from a note on the desktop.
+    private func finish(_ g: DeadlineGroup) {
+        guard let c = AppModel.shared.completions, !c.isDone(g) else { return }
+        Sounds.play(.serve)
+        c.toggle(g, cal: cal, spike: true)
     }
 
     private var examsView: some View {

@@ -47,6 +47,11 @@ enum Demo {
             if CommandLine.arguments.contains("--demo-desk-only") {
                 for w in NSApp.windows where !(w is NotePanel) && w.frame.width > 600 { w.orderOut(nil) }
             }
+            // Screenshots of writing: the first desktop note or rail ticket opens for writing, as if clicked.
+            if CommandLine.arguments.contains("--demo-write") {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                NotificationCenter.default.post(name: .listyDemoWrite, object: nil)
+            }
             // Screenshots of Done: the first task note crumples or burns.
             if CommandLine.arguments.contains("--demo-finish") {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
@@ -77,6 +82,9 @@ enum Demo {
         if let l = argument("--demo-look"), let look = TaskNoteLook(rawValue: l) { c.taskNoteLook = look }
         if let v = argument("--demo-tasks-view"), let view = TasksView(rawValue: v) { c.tasksView = view }
         if let h = argument("--demo-hide-course") { c.hiddenCourses = [h] }
+        if let v = argument("--demo-desk-view"), let view = TasksView(rawValue: v) { c.deskView = view }
+        if let n = argument("--demo-desk-count").flatMap(Int.init) { c.deskNoteCount = n }
+        c.deskDoneSpike = CommandLine.arguments.contains("--demo-desk-spike")
         if let a = argument("--demo-appearance"), let mode = AppearanceMode(rawValue: a) { c.appearance = mode }
         if let sch = argument("--demo-school"), let t = SchoolTheme(rawValue: sch) { c.school = t }
         return c

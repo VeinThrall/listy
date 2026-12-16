@@ -25,6 +25,14 @@ final class AppModel {
         NSApp.activate()
     }
 
+    /// Opens a task's details (from a note or ticket on the desktop).
+    func showTask(_ key: String) {
+        show(.orders)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            NotificationCenter.default.post(name: .listyOpenTask, object: nil, userInfo: ["key": key])
+        }
+    }
+
     /// Opens Sticky Notes with one note picked, ready to customize.
     func showNote(_ id: String) {
         notes?.selected = id
@@ -144,7 +152,7 @@ struct AnimoShortcuts: AppShortcutsProvider {
                     phrases: ["What's next in \(.applicationName)", "What's due in \(.applicationName)"],
                     shortTitle: "What's next", systemImageName: "list.bullet.rectangle")
         AppShortcut(intent: ServeNextIntent(),
-                    phrases: ["Mark my next task done in \(.applicationName)", "Serve my next ticket in \(.applicationName)"],
+                    phrases: ["Mark my next task done in \(.applicationName)", "Done with my next ticket in \(.applicationName)"],
                     shortTitle: "Next task done", systemImageName: "checkmark.circle")
         AppShortcut(intent: GetCookingIntent(),
                     phrases: ["Get cooking in \(.applicationName)", "Start a focus timer in \(.applicationName)"],

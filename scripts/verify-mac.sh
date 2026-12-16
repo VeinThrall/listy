@@ -189,21 +189,34 @@ NOTECOUNT="$OUT/notecount"
 cat > "$OUT/notecount.swift" <<'SWIFT'
 import CoreGraphics
 import Foundation
-// Sticky notes are small borderless windows above the desktop picture: count the app's windows that aren't on the
-// normal window layer and are at least note-sized (the menu bar icon is much shorter).
+// Desktop notes, the desktop rail and the desktop spike are borderless windows above the desktop picture: count the
+// app's windows that aren't on the normal window layer and are at least note-sized (the menu bar icon is much shorter).
+// With an argument, counts one kind, told apart by size: "notes" (about 280 wide), "rails" (wider than 600),
+// "spikes" (about 200 wide).
 let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-var n = 0
+var notes = 0, rails = 0, spikes = 0
 for w in list {
     let owner = w[kCGWindowOwnerName as String] as? String ?? ""
-    guard owner == "Listy" || owner == "Listy",
+    guard owner == "Listy",
           (w[kCGWindowLayer as String] as? Int ?? 0) != 0,
           let b = w[kCGWindowBounds as String] as? [String: Any],
           let width = b["Width"] as? Double, let height = b["Height"] as? Double, width >= 150, height >= 120 else { continue }
-    n += 1
+    if width > 600 { rails += 1 } else if width > 240 { notes += 1 } else { spikes += 1 }
 }
-print(n)
+switch CommandLine.arguments.dropFirst().first ?? "all" {
+case "notes": print(notes)
+case "rails": print(rails)
+case "spikes": print(spikes)
+default: print(notes + rails + spikes)
+}
 SWIFT
 swiftc -O "$OUT/notecount.swift" -o "$NOTECOUNT" >/dev/null 2>&1
+# desk_is NOTES RAILS SPIKES — the desktop shows exactly that many of each.
+desk_is() {
+    [ "$("$NOTECOUNT" notes 2>/dev/null || echo x)" = "$1" ] && [ "$("$NOTECOUNT" rails 2>/dev/null || echo x)" = "$2" ] &&
+        [ "$("$NOTECOUNT" spikes 2>/dev/null || echo x)" = "$3" ]
+}
+desk_now() { echo "$("$NOTECOUNT" notes) notes, $("$NOTECOUNT" rails) rail, $("$NOTECOUNT" spikes) spike"; }
 notes_shown() { [ "$("$NOTECOUNT" 2>/dev/null || echo 0)" -ge 2 ]; }
 data_before="$(ls -A "$HOME/Library/Application Support/Listy" 2>/dev/null | sort | tr '\n' ' ')"
 before_crashes="$(crash_reports)"
@@ -235,19 +248,63 @@ t "Spike: the Tasks page opens with a full spike" wait_for 30 app_running
 sleep 10
 t "Spike: a spike that's already full burns as soon as the page opens" grep -q "spike burned" "$EVENTS"
 t "Spike: quits cleanly (2)" stop_app
-notes_four() { [ "$("$NOTECOUNT" 2>/dev/null || echo 0)" -ge 4 ]; }
-notes_three() { [ "$("$NOTECOUNT" 2>/dev/null || echo 0)" -eq 3 ]; }
-open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-only
-t "Task notes: four sticky notes appear on the desktop" wait_for 30 notes_four
+# Your tasks on the desktop. The demo has 4 tasks of your own; --demo-desk-count 2 adds the next 2 school tasks.
+rm -f "$EVENTS"
+open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-only --demo-desk-count 2
+t "Desktop, sticky notes: 6 notes and the spike appear (4 of yours + 2 from school)" wait_for 30 desk_is 6 0 1
+log "     desktop now: $(desk_now)"
 sleep 2
-snap "task-notes-sticky"
-t "Task notes: quits cleanly" stop_app
-open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-only --demo-look ticket --demo-finish
-t "Order tickets: four appear on the desktop" wait_for 30 notes_four
-sleep 7
-t "Order tickets: Done burns one away (three left)" notes_three
-snap "task-notes-tickets"
-t "Order tickets: quits cleanly" stop_app
+snap "desk-sticky-notes"
+t "Desktop, sticky notes: quits cleanly" stop_app
+open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-only --demo-desk-count 2 --demo-finish
+t "Desktop, sticky notes: the app starts (Done comes 2.5 seconds in)" wait_for 30 app_running
+sleep 8
+t "Desktop, sticky notes: Done marks the task done" grep -q "desk note done" "$EVENTS"
+# Only the next 2 school tasks are notes here, so the next one takes the free spot: still 6 notes.
+t "Desktop, sticky notes: the next school task takes the free spot (6 notes and the spike)" desk_is 6 0 1
+t "Desktop, sticky notes: quits cleanly (2)" stop_app
+rm -f "$EVENTS"
+open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-view both --demo-desk-only --demo-finish
+t "Desktop, rail + notes, Done: the app starts (Done on your first note comes 2.5 seconds in)" wait_for 30 app_running
+t "Desktop, rail + notes, Done: your note crumples onto the spike (3 of your 4 notes left)" wait_for 20 desk_is 3 1 1
+t "Desktop, rail + notes, Done: the task is marked done" grep -q "desk note done" "$EVENTS"
+t "Desktop, rail + notes, Done: quits cleanly" stop_app
+open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-only --demo-desk-count 2 --demo-look ticket
+t "Desktop with Today's board as tickets: tasks on the desktop are still sticky notes (6 notes + spike, no loose tickets)" wait_for 30 desk_is 6 0 1
+t "Desktop with Today's board as tickets: quits cleanly" stop_app
+open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-only --demo-desk-count 2 --demo-write
+t "Desktop, sticky notes: the app starts (a click on the first note comes 2.5 seconds in)" wait_for 30 app_running
+sleep 6
+t "Desktop, sticky notes: clicking a note opens it for writing" grep -q "desk note writing" "$EVENTS"
+snap "desk-note-writing"
+t "Desktop, sticky notes: quits cleanly (3)" stop_app
+open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-view rail --demo-desk-only --demo-finish
+t "Desktop, rail: the rail appears (no notes, no spike)" wait_for 30 desk_is 0 1 0
+log "     desktop now: $(desk_now)"
+sleep 6
+t "Desktop, rail: Done burns the first ticket" grep -q "desk ticket burned" "$EVENTS"
+snap "desk-rail"
+t "Desktop, rail: quits cleanly" stop_app
+open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-view rail --demo-desk-only --demo-write
+t "Desktop, rail: the rail appears" wait_for 30 desk_is 0 1 0
+sleep 5
+t "Desktop, rail: clicking a ticket opens it for writing" grep -q "ticket writing" "$EVENTS"
+snap "desk-rail-writing"
+t "Desktop, rail: quits cleanly (2)" stop_app
+open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-view rail --demo-desk-spike --demo-desk-only
+t "Desktop, rail that spikes: the rail and the spike appear" wait_for 30 desk_is 0 1 1
+t "Desktop, rail that spikes: quits cleanly" stop_app
+open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-view both --demo-desk-only
+t "Desktop, rail + notes: the rail, your 4 tasks as notes, and the spike" wait_for 30 desk_is 4 1 1
+log "     desktop now: $(desk_now)"
+sleep 2
+snap "desk-both"
+t "Desktop, rail + notes: quits cleanly" stop_app
+open -n "$DEST" --args --demo --demo-page today
+t "Desktop off: the app starts" wait_for 30 window_shown
+sleep 3
+t "Desktop off: nothing on the desktop" desk_is 0 0 0
+t "Desktop off: quits cleanly" stop_app
 eq "No crash reports while opening every screen" "$(crash_reports)" "$before_crashes"
 [ "$(crash_reports)" != "$before_crashes" ] && python3 "$(dirname "$0")/crashdump.py" | tee -a "$REPORT"
 eq "Sample data never touches your real data folder" \

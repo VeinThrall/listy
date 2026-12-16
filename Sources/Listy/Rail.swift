@@ -87,6 +87,18 @@ enum Rail {
         .system(size: size, weight: weight).width(.condensed)
     }
 
+    /// For your own task: saves the title and note you wrote on its ticket. Nil for tasks from school.
+    @MainActor
+    static func rewrite(_ g: DeadlineGroup, engine: SyncEngine) -> ((String, String?) -> Void)? {
+        guard engine.manualTask(for: g) != nil else { return nil }
+        return { title, note in
+            guard var t = engine.manualTask(for: g) else { return }
+            t.title = title
+            t.note = note
+            engine.saveManual(t)
+        }
+    }
+
     struct HoldOption: Hashable {
         let label: String
         let date: Date
@@ -370,7 +382,8 @@ struct RailView: View {
                 let taken = engine.manualTasks.compactMap(\.board)
                 engine.setBoardSpot(t.id, pin ? BoardLayout.free(among: taken, seed: engine.manualTasks.count + taken.count) : nil)
                 Sounds.play(pin ? .stick : .peel)
-            }
+            },
+            onRewrite: Rail.rewrite(g, engine: engine)
         )
     }
 
@@ -460,14 +473,62 @@ struct StationBar: View {
 }
 
 /// The steel bar the tickets hang from.
+/// The ticket rail: a stainless bar with a groove the tickets hang from, bolted at both ends.
 struct SteelRail: View {
+    var inset: CGFloat = Space.l
+
     var body: some View {
-        Capsule()
-            .fill(LinearGradient(colors: [Color(hex: 0xF4F5F7), Color(hex: 0xCBD0D5), Color(hex: 0xA2A9AF)], startPoint: .top, endPoint: .bottom))
-            .frame(height: 6)
-            .shadow(color: .black.opacity(0.12), radius: 1.5, y: 1)
-            .padding(.horizontal, Space.l)
-            .accessibilityHidden(true)
+        ZStack {
+            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                .fill(LinearGradient(colors: [Color(hex: 0xF8F9FA), Color(hex: 0xD5D9DD), Color(hex: 0xAFB5BB), Color(hex: 0xC7CCD1)],
+                                     startPoint: .top, endPoint: .bottom))
+                .overlay(alignment: .top) {
+                    Rectangle().fill(Color.white.opacity(0.85)).frame(height: 1).padding(.horizontal, 3)
+                }
+                .overlay(alignment: .bottom) {
+                    // The groove the steel balls run in.
+                    Capsule().fill(Color.black.opacity(0.3)).frame(height: 2).padding(.horizontal, 10).offset(y: -3)
+                }
+                .overlay(GrainOverlay(strength: 0.25).clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous)))
+                .frame(height: 14)
+            HStack {
+                bracket
+                Spacer()
+                bracket
+            }
+        }
+        .shadow(color: Color.black.opacity(0.18), radius: 2, y: 2)
+        .padding(.horizontal, inset)
+        .accessibilityHidden(true)
+    }
+
+    var bracket: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                .fill(LinearGradient(colors: [Color(hex: 0xC9CED3), Color(hex: 0x8C939A)], startPoint: .top, endPoint: .bottom))
+                .frame(width: 18, height: 24)
+            Circle()
+                .fill(RadialGradient(colors: [Color(hex: 0xE6E9EC), Color(hex: 0x5C636A)], center: UnitPoint(x: 0.4, y: 0.35), startRadius: 0, endRadius: 3))
+                .frame(width: 5, height: 5)
+        }
+        .shadow(color: Color.black.opacity(0.2), radius: 1, y: 1)
+    }
+}
+
+/// A small button printed on the ticket (FIRE, TIMER).
+struct PrintedButtonStyle: ButtonStyle {
+    var tint: Color = Ink.print
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.receipt(10.5, weight: .bold))
+            .foregroundStyle(tint)
+            .labelStyle(.titleAndIcon)
+            .padding(.horizontal, 6)
+            .frame(height: 22)
+            .background(RoundedRectangle(cornerRadius: 4, style: .continuous).stroke(tint.opacity(configuration.isPressed ? 0.7 : 0.32), lineWidth: 1))
+            .opacity(configuration.isPressed ? 0.7 : 1)
+            .contentShape(Rectangle())
     }
 }
 
@@ -558,28 +619,38 @@ struct TicketView: View {
     /// For your own tasks: whether it's on the sticky board on Today (nil for tasks from your school).
     var onBoard: Bool? = nil
     var onPin: (Bool) -> Void = { _ in }
-    @State private var editingNote = false
+    /// For your own tasks: saves a new title and note. Nil for tasks from school (their title stays as it came).
+    var onRewrite: ((String, String?) -> Void)? = nil
+    /// When you start writing on the ticket (on the desktop, the rail takes the keyboard).
+    var onStartWriting: () -> Void = {}
+    /// Demo screenshots: this ticket opens for writing when the demo says so.
+    var writeOnSignal: Bool = false
+    /// Writing on the ticket: click it, type, and Save (or click away).
+    @State private var writing = false
     @State private var draft = ""
 
     var body: some View {
         let undated = group.undated
         let due = group.due(cal: cal)
         let late = !undated && due < now
+        let seed = PaperTone.seed(group.taskKey)
+        let countdown: String = undated ? "Anytime" : Countdown.text(to: due, now: now)
+        let stamp: String? = PaperDue.stamp(due: due, undated: undated, now: now)
 
         VStack(spacing: 0) {
-            // The clip that holds the ticket on the rail.
-            RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-                .fill(Color(hex: 0x3A4047))
-                .frame(width: 26, height: 8)
-                .shadow(color: .black.opacity(0.25), radius: 1, y: 1)
+            // The steel ball that holds the ticket in the rail.
+            RailBall()
                 .zIndex(1)
 
-            VStack(alignment: .leading, spacing: Space.m) {
-                HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text(String(format: "#%03ld", seed % 1000))
+                        .font(.receipt(10, weight: .semibold))
+                        .foregroundStyle(Ink.print.opacity(0.5))
                     Text(station.name.uppercased())
-                        .font(.system(size: 10, weight: .semibold))
-                        .tracking(0.8)
-                        .opacity(0.55)
+                        .font(.receipt(10, weight: .bold))
+                        .padding(.horizontal, 3)
+                        .background(HighlighterShape().fill(station.ink.opacity(0.3)))
                         .lineLimit(1)
                     Spacer(minLength: Space.xs)
                     if onBoard == true {
@@ -588,60 +659,73 @@ struct TicketView: View {
                             .opacity(0.45)
                             .help("On your sticky board on Today")
                     }
-                    Text(undated ? "Anytime" : Countdown.text(to: due, now: now))
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(undated ? Theme.purple : (late ? Theme.late : Countdown.color(to: due, now: now)))
+                    Text(countdown.uppercased())
+                        .font(.receipt(10.5, weight: .bold))
+                        .foregroundStyle(PaperDue.ink(due: due, undated: undated, now: now))
+                        .lineLimit(1)
                 }
+                DashedRule()
 
-                VStack(alignment: .leading, spacing: 3) {
-                    Button(action: onOpen) {
+                if writing {
+                    if onRewrite == nil {
+                        // A task from school keeps its title; you're writing your note under it.
                         Text(group.title)
-                            .font(.system(size: 15, weight: .semibold))
-                            .multilineTextAlignment(.leading)
-                            .lineLimit(4)
+                            .font(.receipt(13, weight: .semibold))
+                            .lineLimit(2)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    .buttonStyle(.plain)
-                    .help("Details")
+                    NoteTextEditor(text: $draft, ink: Ink.print, bottom: 2,
+                                   hint: onRewrite != nil ? "First line is the title" : "Your note on this task",
+                                   font: .receipt(12.5), onSave: finishWriting)
+                        .frame(height: 138)
+                        .background(Color(hex: 0xFFFEF8).opacity(0.7), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).stroke(Ink.print.opacity(0.18), lineWidth: 1))
+                } else {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(group.title)
+                        .font(.receipt(14, weight: .semibold))
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(4)
+                        .fixedSize(horizontal: false, vertical: true)
                     Text(metaLine(group.course, undated ? sourceLabel : dueText, group.repeatRule.map { "↻ " + $0.label }))
-                        .font(.system(size: 11.5))
-                        .opacity(0.6)
+                        .font(.receipt(10.5))
+                        .opacity(0.62)
                         .lineLimit(2)
                 }
 
+                Group {
                 if detailLine != nil || sourceNote != nil {
                     VStack(alignment: .leading, spacing: 3) {
                         if let d = detailLine {
-                            Text(d).font(.system(size: 11.5, weight: .medium)).opacity(0.75).lineLimit(2)
+                            Text(d).font(.receipt(10.5, weight: .medium)).opacity(0.78).lineLimit(2)
                         }
                         if let n = sourceNote {
-                            Text(n).font(.system(size: 11.5)).opacity(0.7).lineLimit(4)
+                            Text(n).font(.receipt(10.5)).opacity(0.7).lineLimit(4)
                         }
                     }
                 }
                 if let n = note, !n.isEmpty {
-                    Button { startNote() } label: {
-                        HStack(alignment: .top, spacing: 6) {
-                            Image(systemName: "pencil.line").font(.system(size: 10, weight: .semibold)).padding(.top, 2)
-                            Text(n).font(.system(size: 12.5, design: .rounded)).multilineTextAlignment(.leading).lineLimit(5)
-                            Spacer(minLength: 0)
-                        }
-                        .padding(8)
-                        .background(station.text.opacity(0.06), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .help("Edit your note")
+                    // Your own note, in blue pen.
+                    Text(n)
+                        .font(.hand(13.5))
+                        .foregroundStyle(Ink.blue)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(5)
+                        .rotationEffect(.degrees(-1), anchor: .leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
                 if !late, let review = reviewLine(due: due) {
                     Label(review, systemImage: "book")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Theme.blue)
+                        .font(.receipt(10.5, weight: .medium))
+                        .foregroundStyle(Ink.blue)
                 }
                 if group.conflict != nil {
                     Label("Dates differ between sources", systemImage: "exclamationmark.triangle")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.gold)
+                        .font(.receipt(10.5))
+                        .foregroundStyle(Ink.soon)
+                }
+                }
                 }
 
                 if !steps.isEmpty { stepList }
@@ -649,27 +733,45 @@ struct TicketView: View {
                 if let f = fired {
                     HStack(spacing: Space.xs) {
                         FlickerFlame()
-                        Text("Cooking since \(fmt.time(f))")
+                        Text("COOKING SINCE \(fmt.time(f).uppercased())")
                         Spacer(minLength: 0)
                         Button(action: onFire) { Image(systemName: "xmark").font(.system(size: 8, weight: .bold)) }
                             .buttonStyle(.plain)
                             .help("Stop")
                     }
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Theme.soon)
+                    .font(.receipt(10, weight: .bold))
+                    .foregroundStyle(Ink.soon)
                 }
 
-                Rectangle().fill(station.text.opacity(0.1)).frame(height: 1)
+                if let stamp {
+                    // Stamped by hand in the space above the tear-off line, never over the printing.
+                    HStack {
+                        Spacer(minLength: 0)
+                        RubberStamp(text: stamp, angle: stamp == "LATE" ? -8 : 6)
+                            .padding(.trailing, 8)
+                    }
+                    .padding(.vertical, -2)
+                }
+
+                DashedRule()
 
                 HStack(spacing: Space.s) {
+                    HandCheckButton(ink: Ink.print, tickInk: Ink.red, size: 17, label: "DONE", labelFont: .receipt(12, weight: .bold),
+                                    help: "Done: it goes on the spike", action: onServe)
+                        .padding(.leading, -4)
+                    Spacer(minLength: 0)
                     if fired == nil {
-                        roundButton("flame", help: "Start cooking (working on it)", active: false, action: onFire)
+                        Button(action: onFire) { Label("FIRE", systemImage: "flame") }
+                            .buttonStyle(PrintedButtonStyle())
+                            .help("Start cooking (working on it)")
                     } else {
-                        roundButton("timer", help: "Focus timer", active: true, action: onCook)
+                        Button(action: onCook) { Label("TIMER", systemImage: "timer") }
+                            .buttonStyle(PrintedButtonStyle(tint: Ink.soon))
+                            .help("Focus timer")
                     }
                     Menu {
                         Button("Details", action: onOpen)
-                        Button(note?.isEmpty == false ? "Edit note" : "Add a note") { startNote() }
+                        Button(onRewrite != nil ? "Edit" : (note?.isEmpty == false ? "Edit your note" : "Write a note")) { startWriting() }
                         if let pinned = onBoard {
                             Button(pinned ? "Take off the sticky board" : "Pin to the sticky board") { onPin(!pinned) }
                         }
@@ -681,65 +783,65 @@ struct TicketView: View {
                         Divider()
                         Button("Take off the rail", role: .destructive, action: onVoid)
                     } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.system(size: 12, weight: .semibold))
-                            .frame(width: 30, height: 30)
-                            .background(station.text.opacity(0.07), in: Circle())
-                            .contentShape(Circle())
+                        Text("···")
+                            .font(.receipt(13, weight: .bold))
+                            .frame(width: 28, height: 24)
+                            .contentShape(Rectangle())
                     }
                     .menuStyle(.button)
                     .buttonStyle(.plain)
                     .menuIndicator(.hidden)
                     .fixedSize()
                     .help("More")
-                    Spacer(minLength: 0)
-                    Button(action: onServe) { Label("Done", systemImage: "checkmark") }
-                        .buttonStyle(ServeButtonStyle())
-                        .help("Done: it goes on the spike")
                 }
             }
-            .padding(EdgeInsets(top: 16, leading: Space.l, bottom: 18, trailing: Space.l))
-            .frame(width: 240, alignment: .leading)
-            .foregroundStyle(station.text)
-            .background(station.paper, in: TicketShape(tooth: 5))
-            .overlay(alignment: .top) { Rectangle().fill(station.ink).frame(height: 3) }
-            .shadow(color: .black.opacity(0.07), radius: 1, y: 1)
-            .shadow(color: .black.opacity(0.09), radius: 12, y: 6)
-            .padding(.top, -4)
+            .padding(EdgeInsets(top: 15, leading: 14, bottom: 20, trailing: 14))
+            .frame(width: 236, alignment: .leading)
+            .foregroundStyle(Ink.print)
+            .background(ReceiptPaper(seed: seed))
+            .contentShape(Rectangle())
+            // One click on the ticket (anywhere but its buttons) to write on it.
+            .gesture(TapGesture().onEnded { startWriting() }, including: writing ? .subviews : .all)
+            .help(writing ? "" : (onRewrite != nil ? "Click to edit" : "Click to write a note"))
+            .onReceive(NotificationCenter.default.publisher(for: .listyStopWriting)) { _ in finishWriting() }
+            .onReceive(NotificationCenter.default.publisher(for: .listyDemoWrite)) { _ in if writeOnSignal { startWriting() } }
+            .padding(.top, -6)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(spokenLabel(late: late))
-        .popover(isPresented: $editingNote, arrowEdge: .bottom) {
-            VStack(alignment: .leading, spacing: Space.s) {
-                Text("Your note").font(.headline)
-                TextEditor(text: $draft)
-                    .font(.system(size: 13, design: .rounded))
-                    .frame(width: 260, height: 110)
-                    .scrollContentBackground(.hidden)
-                    .padding(6)
-                    .background(Theme.fill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                HStack {
-                    if note?.isEmpty == false {
-                        Button("Remove") { onNote(nil); editingNote = false }
-                            .buttonStyle(PillButtonStyle(tint: Theme.late))
-                    }
-                    Spacer()
-                    Button("Save") {
-                        let t = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-                        onNote(t.isEmpty ? nil : t)
-                        editingNote = false
-                    }
-                    .buttonStyle(PillButtonStyle(prominent: true))
-                    .keyboardShortcut(.defaultAction)
-                }
-            }
-            .padding(Space.l)
-        }
     }
 
-    func startNote() {
-        draft = note ?? ""
-        editingNote = true
+    /// Starts writing on the ticket: your own task's title and note, or your note on a task from school.
+    func startWriting() {
+        guard !writing else { return }
+        if onRewrite != nil {
+            // One note per task of your own: a blue-pen note from before joins the task's note.
+            let notes = [sourceNote, note].compactMap { $0 }.filter { !$0.isEmpty }
+            draft = BoardText.join(title: group.title, note: notes.isEmpty ? nil : notes.joined(separator: "\n"))
+        } else {
+            draft = note ?? ""
+        }
+        withAnimation(.easeOut(duration: 0.15)) { writing = true }
+        onStartWriting()
+        Demo.log("ticket writing")
+    }
+
+    /// Keeps what you wrote. An emptied title keeps the old one.
+    func finishWriting() {
+        guard writing else { return }
+        withAnimation(.easeOut(duration: 0.15)) { writing = false }
+        if let onRewrite {
+            let words = BoardText.words(draft)
+            guard !words.title.isEmpty else { return }
+            let hadBlueNote = note?.isEmpty == false
+            if words.title != group.title || (words.note ?? "") != (sourceNote ?? "") || hadBlueNote {
+                onRewrite(words.title, words.note)
+                if hadBlueNote { onNote(nil) }
+            }
+        } else {
+            let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+            if text != (note ?? "") { onNote(text.isEmpty ? nil : text) }
+        }
     }
 
     /// Where it's from, when that adds something (a course name, a section, who sent the email).
@@ -789,32 +891,36 @@ struct TicketView: View {
         return VStack(alignment: .leading, spacing: 5) {
             ForEach(steps.prefix(6)) { st in
                 Button { onToggleStep(st.id) } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-                        Image(systemName: st.done ? "checkmark.circle.fill" : "circle")
-                            .font(.system(size: 12))
-                            .foregroundStyle(st.done ? Theme.accent : station.text.opacity(0.45))
+                    HStack(alignment: .center, spacing: 6) {
+                        ZStack {
+                            HandBox().stroke(Ink.print.opacity(0.55), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
+                            if st.done {
+                                HandTick().stroke(Ink.red, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+                            }
+                        }
+                        .frame(width: 11, height: 11)
                         Text(st.text)
+                            .font(.receipt(11))
                             .strikethrough(st.done)
                             .opacity(st.done ? 0.5 : 0.9)
                             .multilineTextAlignment(.leading)
                     }
-                    .font(.system(size: 12))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(st.done ? .isSelected : [])
             }
             if steps.count > 6 {
-                Text("+\(steps.count - 6) more").font(.caption).opacity(0.6)
+                Text("+\(steps.count - 6) more").font(.receipt(10)).opacity(0.6)
             }
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(station.text.opacity(0.1))
-                    Capsule().fill(Theme.accent)
+                    Capsule().fill(Ink.print.opacity(0.1))
+                    Capsule().fill(Ink.red.opacity(0.75))
                         .frame(width: geo.size.width * CGFloat(done) / CGFloat(max(steps.count, 1)))
                 }
             }
-            .frame(height: 3)
+            .frame(height: 2)
             .padding(.top, 2)
         }
     }
