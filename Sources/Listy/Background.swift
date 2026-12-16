@@ -343,13 +343,6 @@ struct MenuBarPanel: View {
             }
             .font(.callout)
             HStack(spacing: Space.s) {
-                Picker("Look", selection: $store.config.taskNoteLook) {
-                    ForEach(TaskNoteLook.allCases) { l in Text(l.short).tag(l) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .controlSize(.small)
-                .fixedSize()
                 Spacer()
                 Button {
                     // A new sticky note on the desktop, ready to type in.

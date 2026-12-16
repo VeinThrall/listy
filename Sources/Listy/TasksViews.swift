@@ -131,6 +131,7 @@ struct StickyWall: View {
     let onVoid: (DeadlineGroup) -> Void
     var horizontal = false
     @EnvironmentObject var completions: CompletionStore
+    @EnvironmentObject var engine: SyncEngine
 
     var body: some View {
         if horizontal {
@@ -154,11 +155,30 @@ struct StickyWall: View {
     }
 
     func card(_ g: DeadlineGroup, index i: Int) -> some View {
-        StickyTaskCard(group: g, station: Rail.station(g, stations), tilt: BoardLayout.tilts[i % BoardLayout.tilts.count],
-                       fired: completions.fired[g.taskKey] != nil, note: completions.note(g), now: now, cal: cal,
-                       onDone: { onDone(g) }, onOpen: { onOpen(g) }, onFire: { onFire(g) },
-                       onHold: { onHold(g) }, onVoid: { onVoid(g) })
+        let mine = engine.manualTask(for: g)
+        return StickyTaskCard(group: g, station: Rail.station(g, stations), tilt: BoardLayout.tilts[i % BoardLayout.tilts.count],
+                              fired: completions.fired[g.taskKey] != nil, note: mine != nil ? mine?.note : completions.note(g),
+                              now: now, cal: cal,
+                              onDone: { onDone(g) }, onOpen: { onOpen(g) }, onFire: { onFire(g) },
+                              onHold: { onHold(g) }, onVoid: { onVoid(g) },
+                              startText: mine.map { BoardText.join(title: $0.title, note: $0.note) } ?? (completions.note(g) ?? ""),
+                              writeHint: mine != nil ? "First line is the title" : "Your note on this task",
+                              onWrite: { text in write(text, on: g) })
             .transition(.scale(scale: 0.2, anchor: .bottomTrailing).combined(with: .opacity))
+    }
+
+    /// What you wrote on a note: your own task's title and note, or your note on a task from school.
+    func write(_ text: String, on g: DeadlineGroup) {
+        if var t = engine.manualTask(for: g) {
+            let words = BoardText.words(text)
+            guard !words.title.isEmpty else { return }
+            t.title = words.title
+            t.note = words.note
+            engine.saveManual(t)
+        } else {
+            let n = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            completions.setNote(g, n.isEmpty ? nil : n)
+        }
     }
 }
 
@@ -176,9 +196,16 @@ struct StickyTaskCard: View {
     let onFire: () -> Void
     let onHold: () -> Void
     let onVoid: () -> Void
+    /// What you're writing starts as this (your task's title and note, or your note on a school task)…
+    var startText: String = ""
+    var writeHint: String = "Your note on this task"
+    /// …and is kept with this.
+    var onWrite: (String) -> Void = { _ in }
 
     @State private var hovering = false
     @State private var crumple = false
+    @State private var editing = false
+    @State private var text = ""
 
     var undated: Bool { group.lead.undated }
     var due: Date { group.due(cal: cal) }
@@ -191,16 +218,19 @@ struct StickyTaskCard: View {
         let urgent: Bool = !undated && due.timeIntervalSince(now) < 86_400
         StickyFace(paper: PostIt.paper(for: station.color), header: group.course ?? (DeskPick.isMine(group) ? nil : station.name), title: group.title, note: note,
                    due: undated ? "Anytime" : Countdown.text(to: due, now: now), dueUrgent: urgent, cooking: fired,
-                   lifted: hovering, hovering: hovering, onDone: finish)
+                   lifted: hovering && !editing, hovering: hovering, editing: editing, text: $text, editHint: writeHint,
+                   onSave: save, onEdit: begin, onDone: finish)
             .frame(width: 184, height: 176)
-            .scaleEffect(scale)
-            .rotationEffect(.degrees(angle))
+            .scaleEffect(editing ? 1 : scale)
+            .rotationEffect(.degrees(editing ? tilt * 0.3 : angle))
             .opacity(crumple ? 0 : 1)
             .contentShape(Rectangle())
-            .onTapGesture(count: 2, perform: onOpen)
+            // One click to write on it.
+            .gesture(TapGesture().onEnded { begin() }, including: editing ? .subviews : .all)
             .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hovering = h } }
             .contextMenu {
                 Button("Done") { finish() }
+                Button("Edit") { begin() }
                 Button("Details") { onOpen() }
                 Button(fired ? "Stop cooking" : "Start cooking") { onFire() }
                 Divider()
@@ -212,8 +242,21 @@ struct StickyTaskCard: View {
             .accessibilityLabel("\(group.title), \(undated ? "anytime" : Countdown.text(to: due, now: now))")
     }
 
+    func begin() {
+        guard !editing, !crumple else { return }
+        text = startText
+        withAnimation(.easeOut(duration: 0.15)) { editing = true }
+    }
+
+    func save() {
+        guard editing else { return }
+        withAnimation(.easeOut(duration: 0.15)) { editing = false }
+        if text != startText { onWrite(text) }
+    }
+
     func finish() {
         guard !crumple else { return }
+        if editing { save() }
         Sounds.play(.crumple)
         withAnimation(.easeIn(duration: 0.36)) { crumple = true }
         runAfter(0.38) { onDone() }

@@ -261,12 +261,15 @@ t "Desktop, sticky notes: the app starts (Done comes 2.5 seconds in)" wait_for 3
 t "Desktop, sticky notes: Done crumples one onto the spike (5 left)" wait_for 20 desk_is 5 0 1
 t "Desktop, sticky notes: the task is marked done" grep -q "desk note done" "$EVENTS"
 t "Desktop, sticky notes: quits cleanly (2)" stop_app
-open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-only --demo-desk-count 2 --demo-look ticket --demo-finish
-t "Desktop, order tickets: the app starts" wait_for 30 app_running
-t "Desktop, order tickets: Done burns one away (5 left, and no spike: tickets burn)" wait_for 20 desk_is 5 0 0
-t "Desktop, order tickets: the task is marked done" grep -q "desk note burned" "$EVENTS"
-snap "desk-tickets"
-t "Desktop, order tickets: quits cleanly" stop_app
+open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-only --demo-desk-count 2 --demo-look ticket
+t "Desktop with Today's board as tickets: tasks on the desktop are still sticky notes (6 notes + spike, no loose tickets)" wait_for 30 desk_is 6 0 1
+t "Desktop with Today's board as tickets: quits cleanly" stop_app
+open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-only --demo-desk-count 2 --demo-write
+t "Desktop, sticky notes: the app starts (a click on the first note comes 2.5 seconds in)" wait_for 30 app_running
+sleep 6
+t "Desktop, sticky notes: clicking a note opens it for writing" grep -q "desk note writing" "$EVENTS"
+snap "desk-note-writing"
+t "Desktop, sticky notes: quits cleanly (3)" stop_app
 open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-view rail --demo-desk-only --demo-finish
 t "Desktop, rail: the rail appears (no notes, no spike)" wait_for 30 desk_is 0 1 0
 log "     desktop now: $(desk_now)"
@@ -274,6 +277,12 @@ sleep 6
 t "Desktop, rail: Done burns the first ticket" grep -q "desk ticket burned" "$EVENTS"
 snap "desk-rail"
 t "Desktop, rail: quits cleanly" stop_app
+open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-view rail --demo-desk-only --demo-write
+t "Desktop, rail: the rail appears" wait_for 30 desk_is 0 1 0
+sleep 5
+t "Desktop, rail: clicking a ticket opens it for writing" grep -q "ticket writing" "$EVENTS"
+snap "desk-rail-writing"
+t "Desktop, rail: quits cleanly (2)" stop_app
 open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-view rail --demo-desk-spike --demo-desk-only
 t "Desktop, rail that spikes: the rail and the spike appear" wait_for 30 desk_is 0 1 1
 t "Desktop, rail that spikes: quits cleanly" stop_app

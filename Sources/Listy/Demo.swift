@@ -47,6 +47,11 @@ enum Demo {
             if CommandLine.arguments.contains("--demo-desk-only") {
                 for w in NSApp.windows where !(w is NotePanel) && w.frame.width > 600 { w.orderOut(nil) }
             }
+            // Screenshots of writing: the first desktop note or rail ticket opens for writing, as if clicked.
+            if CommandLine.arguments.contains("--demo-write") {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                NotificationCenter.default.post(name: .listyDemoWrite, object: nil)
+            }
             // Screenshots of Done: the first task note crumples or burns.
             if CommandLine.arguments.contains("--demo-finish") {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)

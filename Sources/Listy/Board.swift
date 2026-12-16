@@ -153,7 +153,7 @@ struct TodayBoard: View {
         }
     }
 
-    /// Sticky notes or order tickets: the same choice for the board and the desktop.
+    /// Sticky notes or order tickets, for this board. (On the desktop, notes are sticky notes and tickets hang on the rail.)
     var lookPicker: some View {
         Picker("Look", selection: $store.config.taskNoteLook) {
             ForEach(TaskNoteLook.allCases) { l in
@@ -382,8 +382,8 @@ struct BoardNoteView: View {
         .blur(radius: crumpling ? 2 : 0)
         .opacity(crumpling ? 0 : 1)
         .contentShape(Rectangle())
-        .gesture(moveGesture(center: center), including: mask)
-        .onTapGesture(count: 2) { if !editing { onEdit() } }
+        // One click to write on it; press and drag to move it.
+        .gesture(moveGesture(center: center).exclusively(before: TapGesture().onEnded { if !editing { onEdit() } }), including: mask)
         .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
         .contextMenu { menu }
         .popover(isPresented: $pickingDue, arrowEdge: .bottom) { duePicker }

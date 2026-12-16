@@ -128,7 +128,7 @@ struct TaskNoteFace: View {
             StickyFace(paper: task.board?.paper ?? PostIt.canary, header: task.course, title: task.title, note: task.note,
                        due: dueText, dueUrgent: !undated && task.due.timeIntervalSince(now) < 86_400,
                        lifted: lifted, hovering: hovering, editing: editing, text: $text,
-                       onSave: onSave, onEdit: onEdit, onDone: onDone)
+                       onSave: onSave, onEdit: onEdit, compact: true, onDone: onDone)
         } else {
             ReceiptNoteFace(seed: PaperTone.seed(task.id), station: station, title: task.title, note: task.note,
                             countdown: countdown, countdownInk: PaperDue.ink(due: task.due, undated: undated, now: now),

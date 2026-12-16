@@ -87,6 +87,18 @@ enum Rail {
         .system(size: size, weight: weight).width(.condensed)
     }
 
+    /// For your own task: saves the title and note you wrote on its ticket. Nil for tasks from school.
+    @MainActor
+    static func rewrite(_ g: DeadlineGroup, engine: SyncEngine) -> ((String, String?) -> Void)? {
+        guard engine.manualTask(for: g) != nil else { return nil }
+        return { title, note in
+            guard var t = engine.manualTask(for: g) else { return }
+            t.title = title
+            t.note = note
+            engine.saveManual(t)
+        }
+    }
+
     struct HoldOption: Hashable {
         let label: String
         let date: Date
@@ -370,7 +382,8 @@ struct RailView: View {
                 let taken = engine.manualTasks.compactMap(\.board)
                 engine.setBoardSpot(t.id, pin ? BoardLayout.free(among: taken, seed: engine.manualTasks.count + taken.count) : nil)
                 Sounds.play(pin ? .stick : .peel)
-            }
+            },
+            onRewrite: Rail.rewrite(g, engine: engine)
         )
     }
 
@@ -606,7 +619,14 @@ struct TicketView: View {
     /// For your own tasks: whether it's on the sticky board on Today (nil for tasks from your school).
     var onBoard: Bool? = nil
     var onPin: (Bool) -> Void = { _ in }
-    @State private var editingNote = false
+    /// For your own tasks: saves a new title and note. Nil for tasks from school (their title stays as it came).
+    var onRewrite: ((String, String?) -> Void)? = nil
+    /// When you start writing on the ticket (on the desktop, the rail takes the keyboard).
+    var onStartWriting: () -> Void = {}
+    /// Demo screenshots: this ticket opens for writing when the demo says so.
+    var writeOnSignal: Bool = false
+    /// Writing on the ticket: click it, type, and Save (or click away).
+    @State private var writing = false
     @State private var draft = ""
 
     var body: some View {
@@ -646,16 +666,20 @@ struct TicketView: View {
                 }
                 DashedRule()
 
+                if writing {
+                    NoteTextEditor(text: $draft, ink: Ink.print, bottom: 2,
+                                   hint: onRewrite != nil ? "First line is the title" : "Your note on this task",
+                                   font: .receipt(12.5), onSave: finishWriting)
+                        .frame(height: 138)
+                        .background(Color(hex: 0xFFFEF8).opacity(0.7), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).stroke(Ink.print.opacity(0.18), lineWidth: 1))
+                } else {
                 VStack(alignment: .leading, spacing: 3) {
-                    Button(action: onOpen) {
-                        Text(group.title)
-                            .font(.receipt(14, weight: .semibold))
-                            .multilineTextAlignment(.leading)
-                            .lineLimit(4)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Details")
+                    Text(group.title)
+                        .font(.receipt(14, weight: .semibold))
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(4)
+                        .fixedSize(horizontal: false, vertical: true)
                     Text(metaLine(group.course, undated ? sourceLabel : dueText, group.repeatRule.map { "↻ " + $0.label }))
                         .font(.receipt(10.5))
                         .opacity(0.62)
@@ -675,17 +699,13 @@ struct TicketView: View {
                 }
                 if let n = note, !n.isEmpty {
                     // Your own note, in blue pen.
-                    Button { startNote() } label: {
-                        Text(n)
-                            .font(.hand(13.5))
-                            .foregroundStyle(Ink.blue)
-                            .multilineTextAlignment(.leading)
-                            .lineLimit(5)
-                            .rotationEffect(.degrees(-1), anchor: .leading)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Edit your note")
+                    Text(n)
+                        .font(.hand(13.5))
+                        .foregroundStyle(Ink.blue)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(5)
+                        .rotationEffect(.degrees(-1), anchor: .leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
                 if !late, let review = reviewLine(due: due) {
@@ -697,6 +717,7 @@ struct TicketView: View {
                     Label("Dates differ between sources", systemImage: "exclamationmark.triangle")
                         .font(.receipt(10.5))
                         .foregroundStyle(Ink.soon)
+                }
                 }
                 }
 
@@ -743,7 +764,7 @@ struct TicketView: View {
                     }
                     Menu {
                         Button("Details", action: onOpen)
-                        Button(note?.isEmpty == false ? "Edit note" : "Add a note") { startNote() }
+                        Button(onRewrite != nil ? "Edit" : (note?.isEmpty == false ? "Edit your note" : "Write a note")) { startWriting() }
                         if let pinned = onBoard {
                             Button(pinned ? "Take off the sticky board" : "Pin to the sticky board") { onPin(!pinned) }
                         }
@@ -771,42 +792,49 @@ struct TicketView: View {
             .frame(width: 236, alignment: .leading)
             .foregroundStyle(Ink.print)
             .background(ReceiptPaper(seed: seed))
+            .contentShape(Rectangle())
+            // One click on the ticket (anywhere but its buttons) to write on it.
+            .gesture(TapGesture().onEnded { startWriting() }, including: writing ? .subviews : .all)
+            .help(writing ? "" : (onRewrite != nil ? "Click to edit" : "Click to write a note"))
+            .onReceive(NotificationCenter.default.publisher(for: .listyStopWriting)) { _ in finishWriting() }
+            .onReceive(NotificationCenter.default.publisher(for: .listyDemoWrite)) { _ in if writeOnSignal { startWriting() } }
             .padding(.top, -6)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(spokenLabel(late: late))
-        .popover(isPresented: $editingNote, arrowEdge: .bottom) {
-            VStack(alignment: .leading, spacing: Space.s) {
-                Text("Your note").font(.headline)
-                TextEditor(text: $draft)
-                    .font(.hand(15))
-                    .foregroundStyle(Ink.blue)
-                    .frame(width: 260, height: 110)
-                    .scrollContentBackground(.hidden)
-                    .padding(6)
-                    .background(Color(hex: 0xFFFEF8), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                HStack {
-                    if note?.isEmpty == false {
-                        Button("Remove") { onNote(nil); editingNote = false }
-                            .buttonStyle(PillButtonStyle(tint: Theme.late))
-                    }
-                    Spacer()
-                    Button("Save") {
-                        let t = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-                        onNote(t.isEmpty ? nil : t)
-                        editingNote = false
-                    }
-                    .buttonStyle(PillButtonStyle(prominent: true))
-                    .keyboardShortcut(.defaultAction)
-                }
-            }
-            .padding(Space.l)
-        }
     }
 
-    func startNote() {
-        draft = note ?? ""
-        editingNote = true
+    /// Starts writing on the ticket: your own task's title and note, or your note on a task from school.
+    func startWriting() {
+        guard !writing else { return }
+        if onRewrite != nil {
+            // One note per task of your own: a blue-pen note from before joins the task's note.
+            let notes = [sourceNote, note].compactMap { $0 }.filter { !$0.isEmpty }
+            draft = BoardText.join(title: group.title, note: notes.isEmpty ? nil : notes.joined(separator: "\n"))
+        } else {
+            draft = note ?? ""
+        }
+        withAnimation(.easeOut(duration: 0.15)) { writing = true }
+        onStartWriting()
+        Demo.log("ticket writing")
+    }
+
+    /// Keeps what you wrote. An emptied title keeps the old one.
+    func finishWriting() {
+        guard writing else { return }
+        withAnimation(.easeOut(duration: 0.15)) { writing = false }
+        if let onRewrite {
+            let words = BoardText.words(draft)
+            guard !words.title.isEmpty else { return }
+            let hadBlueNote = note?.isEmpty == false
+            if words.title != group.title || (words.note ?? "") != (sourceNote ?? "") || hadBlueNote {
+                onRewrite(words.title, words.note)
+                if hadBlueNote { onNote(nil) }
+            }
+        } else {
+            let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+            if text != (note ?? "") { onNote(text.isEmpty ? nil : text) }
+        }
     }
 
     /// Where it's from, when that adds something (a course name, a section, who sent the email).
