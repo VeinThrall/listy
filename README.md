@@ -205,6 +205,7 @@ Two-way sync is off by default for both Google and Apple. When you turn it on:
   - If a due date changes in Canvas, the copy moves. If an assignment is removed from Canvas, its future copy is removed too. If Canvas can't be reached, copies are left untouched.
   - Submitted assignments aren't copied.
 - Changes made in Google Calendar or Apple Calendar appear in the app at the next refresh (every 15 minutes by default, or press ⌘R).
+- **How syncing works**: Listy reads all your sources at the same time, every 15 minutes by default, and also right after your Mac wakes up, when the internet comes back, and when you come back to Listy after 10 minutes or more. If one source can't be reached (a Wi-Fi hiccup, AnimoSpace down), its tasks from the last good read stay on your list, Connections says so, and Listy tries again in a minute and a half. When Listy opens, it shows your tasks from the last update straight away while it syncs (saved as `sources-cache.json` in your data folder). If your own tasks were changed on another Mac through iCloud Drive, Listy reads them again when you come back to it.
 
 ---
 
@@ -221,7 +222,14 @@ In **Settings → General**:
 
 ## 8. Tasks: the kitchen
 
-Pick **Tasks** in the sidebar (the checklist). It works like a restaurant kitchen, where you're the one cooking:
+Pick **Tasks** in the sidebar (the checklist). It works like a restaurant kitchen, where you're the one cooking.
+
+**Three ways to see it.** The first time you open Tasks, Listy asks how you want it; switch any time with the buttons at the top right (or **Settings → General → Tasks page**):
+- **Rail**: every task is an order ticket on the kitchen rail (described below).
+- **Sticky notes**: every task is a sticky note on a board, in its station's color. Press the check to crumple it onto the spike; right-click for Details, Start cooking, Hold until tomorrow or Void.
+- **Rail + notes**: school tasks on the rail, and your own tasks as sticky notes underneath.
+
+**Which courses.** **Courses** (top right) lists every course Listy found in AnimoSpace and your other accounts. Untick one to hide its tasks everywhere: the rail, Today, the widgets and reminders. Your own tasks always show. The first time Listy finds courses (and when a new term brings new ones), it asks you once which to show. It's also in **Settings → General → Courses**.
 
 - **Tickets**: every unfinished task due within your planning window hangs on the rail. That covers assignments, quizzes, exams, discussions and deadlines from email. Events and holidays stay on the Calendar tab.
   - The ticket's paper color matches its station (see below). The top line shows the station and how long is left; under the title are the course and the due time. Click the title for details.
@@ -254,7 +262,7 @@ Pick **Tasks** in the sidebar (the checklist). It works like a restaurant kitche
 - **Take off the rail** (in the **⋯** menu): takes a ticket off the rail for good, for things you don't need to act on, like optional readings. Both show **Undo** for a few seconds.
 - **Exam heads-up**: tickets for exams show **Review from Tue Dec 15**, then **Review now** once that day comes, and you get a notification that morning. Set how many days before (Off, 1, 2, 3, 5 or 7) and the time in **Settings → General → Exam heads-up**. A ticket counts as an exam when its type is Exam, its station's name has "exam" in it, or its title mentions exam, midterm or finals.
 - **Done ✓**: marks it done with a soft bell. The ticket drops off the rail onto the **spike** (the metal rod at the bottom right), and **Done** appears with **Undo** for a few seconds.
-- **The spike**: done tickets stack up on it with a little clink. When the seventh goes on, a lighter slides in from the side and burns the stack, with embers. The tasks stay done (they're still under **Done** in the counter); only the slips burn.
+- **The spike**: done tickets are pierced onto it, each with a little clink and a DONE stamp; the tag on its base shows how full it is (**4/7**). When the seventh goes on, wherever you pressed Done (here, Today, the desktop, the widget or Siri), a lighter slides in and burns the stack from the bottom up. If you were on another page, it burns when you come back to Tasks. The flame button by the base burns it right away. The tasks stay done (they're still under **Done** in the counter); only the slips burn.
 - **Task notes** (on **Today** and your desktop) are tasks too: each one hangs on the rail with a pin mark. **⋯ → Pin to the sticky board** turns one of your own tasks into a note.
 - **Details** (click the title, or use the **⋯** menu): opens every source with links back to AnimoSpace, Classroom, the email or the event.
 - **The counter** along the bottom:

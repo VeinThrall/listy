@@ -221,6 +221,20 @@ t "Sticky notes: two notes appear on the desktop" wait_for 30 notes_shown
 sleep 3
 snap "sticky-notes"
 t "Sticky notes: quits cleanly" stop_app
+# The spike: three Dones fill it to seven, and the lighter must burn it (the app notes it in a demo log).
+EVENTS="$(getconf DARWIN_USER_TEMP_DIR)listy-demo-events.log"
+rm -f "$EVENTS"
+open -n "$DEST" --args --demo --demo-page orders --demo-serve 3
+t "Spike: the Tasks page opens" wait_for 30 app_running
+sleep 14
+t "Spike: three Dones fill it to seven and the lighter burns all seven" grep -q "spike burned 7" "$EVENTS"
+t "Spike: quits cleanly" stop_app
+rm -f "$EVENTS"
+open -n "$DEST" --args --demo --demo-page orders --demo-spike 6
+t "Spike: the Tasks page opens with a full spike" wait_for 30 app_running
+sleep 10
+t "Spike: a spike that's already full burns as soon as the page opens" grep -q "spike burned" "$EVENTS"
+t "Spike: quits cleanly (2)" stop_app
 notes_four() { [ "$("$NOTECOUNT" 2>/dev/null || echo 0)" -ge 4 ]; }
 notes_three() { [ "$("$NOTECOUNT" 2>/dev/null || echo 0)" -eq 3 ]; }
 open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-only

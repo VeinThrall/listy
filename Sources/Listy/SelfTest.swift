@@ -508,6 +508,19 @@ enum SelfTest {
         let missingSymbols = symbols.filter { NSImage(systemSymbolName: $0, accessibilityDescription: nil) == nil }
         check("Every sidebar and note icon exists", missingSymbols.isEmpty, "missing: \(missingSymbols)")
         same("The Tasks page has a checklist icon", Page.orders.symbol, "checklist")
+        // Courses you hide leave the lists; your own tasks stay.
+        var a1 = SourceEntry(id: "c1", source: .canvas, title: "Quiz", start: Date())
+        a1.course = "FDNACCT"
+        var a2 = SourceEntry(id: "c2", source: .canvas, title: "Paper", start: Date())
+        a2.course = "NSTP101"
+        var mine = SourceEntry(id: "m1", source: .manual, title: "Mine", start: Date())
+        mine.course = "FDNACCT"
+        same("Courses: found once each, A to Z", CourseInfo.found(in: [a2, a1, a1, mine]).map(\.name), ["FDNACCT", "NSTP101"])
+        same("Courses: a hidden course's tasks leave, your own stay", CourseInfo.visible([a1, a2, mine], hiding: ["FDNACCT"]).map(\.id), ["c2", "m1"])
+        same("Tasks page starts as the rail and asks once", "\(Config().tasksView.rawValue) \(Config().tasksViewAsked)", "rail false")
+        let cached = try? JSONDecoder().decode(SourceCache.self, from: JSONEncoder().encode(SourceCache(dated: [a1], undated: [], saved: Date())))
+        check("The launch cache reads back what it saved", cached?.dated.first?.course == "FDNACCT")
+        check("A source that fails keeps showing its last tasks", SyncEngine.failureNote("Offline.", keeping: [a1]).contains("Showing the 1"))
         same("Task notes start as sticky notes", Config().taskNoteLook, .sticky)
         same("Task notes can be order tickets instead", TaskNoteLook(rawValue: "ticket"), .ticket)
         let oldConfig = try? JSONDecoder().decode(Config.self, from: Data("{}".utf8))

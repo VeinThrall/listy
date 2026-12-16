@@ -69,6 +69,9 @@ struct SourceEntry: Identifiable, Hashable {
     }
 }
 
+/// Saved in the launch cache (sources-cache.json) so tasks show before the first sync.
+extension SourceEntry: Codable {}
+
 /// The same deadline or event, possibly reported by several sources.
 struct DeadlineGroup: Identifiable, Hashable {
     var entries: [SourceEntry]
