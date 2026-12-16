@@ -412,7 +412,8 @@ struct DeskNoteView: View {
             .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
             .contextMenu { menu(g, look: look) }
             .popover(isPresented: $pickingDue, arrowEdge: .bottom) { duePicker }
-            .padding(.top, sticky ? 0 : 28)
+            // A ticket hangs from the top of its spot, clear of the menu bar.
+            .padding(.top, sticky ? 0 : 46)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: sticky ? .center : .top)
             .onReceive(NotificationCenter.default.publisher(for: .listyDemoFinish)) { _ in
                 if engine.demo, DeskWindows.firstNoteKey == key { finish(g, look: look) }
