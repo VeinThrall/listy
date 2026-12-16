@@ -27,6 +27,10 @@ on:
       macs:
         description: "Macs to install and check the app on, as a JSON list"
         default: '["macos-15", "macos-15-intel", "macos-26"]'
+      draft:
+        description: "Publish as a private draft pre-release (only you can see it until it's published)"
+        type: boolean
+        default: false
   push:
     branches: [main]
     tags: ["v*"]
@@ -153,7 +157,9 @@ jobs:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('build-{0}', github.run_number) }}
           name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('Listy (build {0})', github.run_number) }}
           target_commitish: ${{ github.sha }}
-          make_latest: true
+          make_latest: ${{ inputs.draft != true }}
+          draft: ${{ inputs.draft == true }}
+          prerelease: ${{ inputs.draft == true }}
           files: |
             build/Listy.dmg
             build/Install Listy.command
