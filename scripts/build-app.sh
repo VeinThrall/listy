@@ -28,6 +28,16 @@ mkdir -p "$APP/Contents/Resources/Sounds"
 cp Support/Sounds/*.caf "$APP/Contents/Resources/Sounds/"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
+# The public half of the developer's signing key, so the app can check tester codes (it can't make them).
+# Made by Listy Codes on the developer's Mac; the private half never leaves that Mac.
+if [ -s Support/access-public-key.txt ]; then
+    /usr/libexec/PlistBuddy -c "Set :ListyAccessKey $(tr -d ' \n\r' < Support/access-public-key.txt)" "$APP/Contents/Info.plist"
+else
+    echo "note: Support/access-public-key.txt is missing, so this build can't be unlocked (sample-data mode still works)." >&2
+fi
+# Leave out the internal names that make the program easier to take apart.
+strip -x "$APP/Contents/MacOS/Listy" 2>/dev/null || true
+
 # Check the bundle before signing: Info.plist must be valid and the program must run on this Mac.
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 if ! lipo -info "$APP/Contents/MacOS/Listy" >/dev/null 2>&1; then

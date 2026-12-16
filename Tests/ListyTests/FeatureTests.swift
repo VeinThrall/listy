@@ -219,7 +219,7 @@ final class FeatureTests: XCTestCase {
 
     func testEverySignInIsMoved() {
         XCTAssertEqual(Set(SecretKey.allCases.map(\.rawValue)),
-                       ["canvasToken", "canvasFeedURL", "googleClientSecret", "googleRefreshToken", "googleICSURL", "canvasSession"])
+                       ["canvasToken", "canvasFeedURL", "googleClientSecret", "googleRefreshToken", "googleICSURL", "canvasSession", "accessCode"])
         XCTAssertEqual(Keychain.service, "Listy")
     }
 

@@ -15,6 +15,8 @@ struct ListyApp: App {
     @StateObject private var kitchen: Kitchen
     @StateObject private var notes: NotesStore
     @StateObject private var downloader: PrepDownloader
+    /// The alpha lock: nothing loads until a tester code for this release is in.
+    @StateObject private var gate: AccessGate
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     private let noteWindows: NoteWindows
     private let demo: Bool
@@ -43,6 +45,7 @@ struct ListyApp: App {
         let k = Kitchen(engine: e, completions: done, store: s)
         let n = NotesStore()
         let dl = PrepDownloader()
+        let gt = AccessGate(bypass: demo, defaults: demo ? Demo.defaults : .standard)
 
         if demo {
             let cal = s.calendar
@@ -79,6 +82,7 @@ struct ListyApp: App {
         _kitchen = StateObject(wrappedValue: k)
         _notes = StateObject(wrappedValue: n)
         _downloader = StateObject(wrappedValue: dl)
+        _gate = StateObject(wrappedValue: gt)
 
         // Sticky notes get the same data as the main window.
         noteWindows = NoteWindows(notes: n, store: s) { view in
@@ -90,7 +94,9 @@ struct ListyApp: App {
                 .environmentObject(done)
                 .environmentObject(e))
         }
-        noteWindows.start()
+        // Desktop notes show your tasks, so they wait until Listy is unlocked.
+        gt.onOpen = { [noteWindows] in noteWindows.start() }
+        gt.start()
 
         // Siri, Shortcuts, notification taps and sticky notes reach the app through this.
         AppModel.shared.engine = e
@@ -114,7 +120,7 @@ struct ListyApp: App {
 
     var body: some Scene {
         WindowGroup("Listy", id: "main") {
-            RootView()
+            GateView(gate: gate) { RootView() }
                 .environmentObject(completions)
                 .environmentObject(store)
                 .environmentObject(google)
@@ -126,8 +132,10 @@ struct ListyApp: App {
                 .environmentObject(library)
                 .environmentObject(notes)
                 .environmentObject(downloader)
+                .environmentObject(gate)
                 .defaultAppStorage(demo ? Demo.defaults : .standard)
-                .task {
+                .task(id: gate.isOpen) {
+                    guard gate.isOpen else { return }
                     engine.start()
                     guard !demo else { return }
                     // Reports, exam heads-ups and the timer bell all arrive as notifications.
@@ -149,7 +157,7 @@ struct ListyApp: App {
         }
 
         Settings {
-            SettingsView()
+            GateView(gate: gate, compact: true) { SettingsView() }
                 .environmentObject(completions)
                 .environmentObject(store)
                 .environmentObject(google)
@@ -166,7 +174,7 @@ struct ListyApp: App {
         }
 
         MenuBarExtra {
-            MenuBarPanel()
+            GateView(gate: gate, compact: true) { MenuBarPanel() }
                 .environmentObject(completions)
                 .environmentObject(store)
                 .environmentObject(engine)
@@ -174,7 +182,7 @@ struct ListyApp: App {
                 .environmentObject(notes)
                 .tint(Theme.accent)
                 .id(store.config.school)
-                .task { engine.start() }
+                .task(id: gate.isOpen) { if gate.isOpen { engine.start() } }
         } label: {
             MenuBarLabel()
                 .environmentObject(completions)
