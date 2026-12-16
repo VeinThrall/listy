@@ -81,6 +81,14 @@ shot "today-dark" window --demo-page today --demo-appearance dark
 SHOT_WAIT=1.6 shot "tasks-burn-1" window --demo-page orders --demo-spike 6
 SHOT_WAIT=2.8 shot "tasks-burn-2" window --demo-page orders --demo-spike 6
 shot "tasks-spike-dark" window --demo-page orders --demo-spike 5 --demo-appearance dark
+# Task notes on the desktop, both looks, and Done on each (crumple, burn).
+shot "desk-sticky" screen --demo-page today --demo-desk --demo-desk-only
+shot "desk-tickets" screen --demo-page today --demo-desk --demo-desk-only --demo-look ticket
+SHOT_WAIT=2.4 shot "desk-ticket-burning" screen --demo-page today --demo-desk --demo-desk-only --demo-look ticket --demo-finish
+shot "today-tickets" window --demo-page today --demo-look ticket
+SHOT_WAIT=2.2 shot "today-ticket-burning" window --demo-page today --demo-look ticket --demo-finish
+SHOT_WAIT=3.0 shot "today-ticket-burning-2" window --demo-page today --demo-look ticket --demo-finish
+SHOT_WAIT=2.0 shot "today-sticky-crumple" window --demo-page today --demo-finish
 shot "today-up" window --demo-page today --demo-school up
 shot "orders-up" window --demo-page orders --demo-school up
 shot "today-up-dark" window --demo-page today --demo-school up --demo-appearance dark

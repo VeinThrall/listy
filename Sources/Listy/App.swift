@@ -19,6 +19,8 @@ struct ListyApp: App {
     @StateObject private var gate: AccessGate
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     private let noteWindows: NoteWindows
+    /// Task notes (sticky notes or order tickets) on the desktop.
+    private let taskNoteWindows: TaskNoteWindows
     private let demo: Bool
 
     init() {
@@ -96,8 +98,20 @@ struct ListyApp: App {
                 .environmentObject(done)
                 .environmentObject(e))
         }
+        taskNoteWindows = TaskNoteWindows(engine: e, completions: done, store: s) { view in
+            AnyView(view
+                .environmentObject(s)
+                .environmentObject(k)
+                .environmentObject(n)
+                .environmentObject(ck)
+                .environmentObject(done)
+                .environmentObject(e))
+        }
         // Desktop notes show your tasks, so they wait until Listy is unlocked.
-        gt.onOpen = { [noteWindows] in noteWindows.start() }
+        gt.onOpen = { [noteWindows, taskNoteWindows] in
+            noteWindows.start()
+            taskNoteWindows.start()
+        }
         gt.start()
 
         // Siri, Shortcuts, notification taps and sticky notes reach the app through this.

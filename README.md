@@ -8,7 +8,7 @@ Everything you have to do for school, in one calm place. Listy is a native macOS
 
 The window has a sidebar with six places:
 
-- **Today**: what's next, what's due today, your week at a glance, upcoming quizzes and exams, a **No due date** list for activities that never show up in a calendar, and a **sticky note board**: every note is a task too
+- **Today**: what's next, what's due today, your week at a glance, upcoming quizzes and exams, a **No due date** list for activities that never show up in a calendar, and **task notes** (sticky notes or order tickets, your pick) that can sit on your Mac's desktop too
 - **Tasks**: your kitchen. Tasks hang as tickets on a rail. Start **cooking** the ones you're working on, press **Done** and the ticket is pushed onto a metal spike; at seven, a lighter slides in and burns them
   - Steps inside a ticket, **Hold** and **Void**, **Quick add** ("FDNACCT quiz fri 3pm", "Read chapter 4, no due date") and repeating tasks
   - A **No due date** lane at the end of the rail
@@ -255,7 +255,7 @@ Pick **Tasks** in the sidebar (the frying pan). It works like a restaurant kitch
 - **Exam heads-up**: tickets for exams show **Review from Tue Dec 15**, then **Review now** once that day comes, and you get a notification that morning. Set how many days before (Off, 1, 2, 3, 5 or 7) and the time in **Settings → General → Exam heads-up**. A ticket counts as an exam when its type is Exam, its station's name has "exam" in it, or its title mentions exam, midterm or finals.
 - **Done ✓**: marks it done with a soft bell. The ticket drops off the rail onto the **spike** (the metal rod at the bottom right), and **Done** appears with **Undo** for a few seconds.
 - **The spike**: done tickets stack up on it with a little clink. When the seventh goes on, a lighter slides in from the side and burns the stack, with embers. The tasks stay done (they're still under **Done** in the counter); only the slips burn.
-- **Sticky notes** (on **Today**) are tasks too: each one hangs on the rail with a pin mark. **⋯ → Pin to the sticky board** puts one of your own tasks on the board.
+- **Task notes** (on **Today** and your desktop) are tasks too: each one hangs on the rail with a pin mark. **⋯ → Pin to the sticky board** turns one of your own tasks into a note.
 - **Details** (click the title, or use the **⋯** menu): opens every source with links back to AnimoSpace, Classroom, the email or the event.
 - **The counter** along the bottom:
   - **Done** lists everything you've finished, newest first. **Back to rail** reopens one.
@@ -266,13 +266,17 @@ Pick **Tasks** in the sidebar (the frying pan). It works like a restaurant kitch
 - **Done for you**: Classroom work you've turned in is marked done for you, and so is AnimoSpace work you've submitted when you're signed in (or connected with an access token).
 - **Sync status** (toolbar): turns into a red warning when a source has a problem. Click it to see each source's status and any starred emails with no date found.
 
-### The sticky board on Today
+### Task notes: on Today and on your Mac's desktop
 
-- **+ Note** adds a sticky note. Type a title on the first line and anything else under it, then click outside the note (or press ⌘Return). It's added to your Tasks at the same time, in the **No due date** lane.
-- **Move it**: press and drag. The note peels off the board and lifts (you hear the tape); let go and it sticks right there.
-- **Edit it**: double-click the note, or the pencil that shows when you point at it.
-- **Done** (the check at the bottom right): the note crumples away and its ticket goes on the spike. **Undo** shows for a few seconds.
-- **Right-click** for more: **Remind me…** gives it a due date and time (it moves to its date on the rail and you get your usual reminders), **Color**, **Details**, **Take off the board (keep the task)** and **Delete note and task**.
+Task notes are quick to-dos you can see at a glance. Each one is a task too, so it also hangs on the Tasks rail (with a pin mark).
+
+- **Pick the look** (on Today, the **Sticky | Ticket** switch above the notes; also in the menu bar panel and **Settings → General → Task notes**):
+  - **Sticky notes**: soft paper with tape. **Done** crumples the note away and its ticket goes on the spike.
+  - **Order tickets**: kitchen tickets in their station's color. **Done** burns the ticket away, with a flame and embers.
+- **On your desktop**: the same notes also sit on your Mac's desktop, behind your windows (switch it with the window button next to the look, or in the menu bar panel). Drag them anywhere: the note peels off and lifts while you hold it, and sticks where you let go. Listy remembers where each one is.
+- **+ Note** (on Today), **New note** (menu bar panel) or right-click a note → **New note** adds one. Type a title on the first line and anything else under it, then click away (or press ⌘Return).
+- **Edit**: double-click a note, or the pencil that shows when you point at it.
+- **Right-click** for more: **Remind me…** gives it a due date and time (it moves to its date on the rail and you get your usual reminders), **Look**, **Color**, **Open in Listy**, **Take off the board (keep the task)** and **Hide notes on the desktop**.
 - Notes are saved with your tasks (`manual-tasks.json`), on this Mac or in your iCloud Drive.
 
 ### The focus timer
@@ -397,7 +401,7 @@ Listy is in alpha, for invited testers only.
 **For the developer (VeinThrall)**
 - **Listy Codes** (built with private draft releases as `Listy-Codes.zip`) makes the codes. Its signing key is made on your Mac and kept in your Keychain; back it up with **Back up key…** and keep that file somewhere safe and private. The app only contains the matching public key (`Support/access-public-key.txt`), which can check codes but can't make them.
 - For each tester: type their name, pick when it expires (or never) and **Make code**. Send it to them privately. **Switch off** stops a code at the next check.
-- For each update: bump `ListyRelease` in `Support/Info.plist` (for example `1.2.0-alpha.2`), build, and make new codes for that release. Then **Update notice → Save status.json** with the newest and the oldest allowed version, and upload that file to the `access` release on GitHub. Testers on older versions are asked to update.
+- For each update: bump `ListyRelease` in `Support/Info.plist` (for example `1.2.0-alpha.2`), build, and make new codes for that release. Then **Update notice → Save status.json** with the newest and the oldest allowed version (Listy Codes saves its files in **Documents → Project Listy**), and upload that file to the `access` release on GitHub. Testers on older versions are asked to update.
 
 **What this protects, honestly**: codes can't be forged without your private key, a code only opens its own version, and old versions can be stopped. No app on someone else's computer can be made impossible to copy or crack; this raises the bar a lot, it doesn't make it impossible. The bigger protection is the code itself: while this GitHub repository is public, anyone can read and download the source. Make the repository private to keep the code to yourself (GitHub's free Macs for private repositories have a monthly limit).
 
@@ -437,7 +441,8 @@ Sources/Listy/
   RootView.swift       sidebar and pages
   Theme.swift          colors, spacing, cards, buttons: the one look used everywhere
   TodayView.swift      Today page and Quick add bar
-  Board.swift          the sticky board on Today (notes that are tasks)
+  Board.swift          task notes on Today (notes that are tasks)
+  DeskNotes.swift      task notes on the desktop: sticky or ticket look, moving, burning
   Rail.swift           Tasks: ticket rail, stations, counter
   Spike.swift          the order spike, the lighter and the kitchen pass
   Access.swift         the alpha lock: tester code screen and update check

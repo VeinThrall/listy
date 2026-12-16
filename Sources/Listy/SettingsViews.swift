@@ -90,6 +90,15 @@ struct GeneralSettings: View {
             Section("Sticky notes") {
                 Toggle("Show on the desktop", isOn: $store.config.notesOnDesktop)
             }
+            Section("Task notes") {
+                Picker("Look", selection: $store.config.taskNoteLook) {
+                    ForEach(TaskNoteLook.allCases) { l in Text(l.title).tag(l) }
+                }
+                Toggle("Show on the desktop too", isOn: $store.config.taskNotesOnDesktop)
+                Text("Task notes are the notes on Today. Done crumples a sticky note onto the spike, and burns an order ticket.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             BackgroundSettingsSection()
         }
         .formStyle(.grouped)

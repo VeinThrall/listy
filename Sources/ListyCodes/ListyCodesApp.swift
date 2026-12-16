@@ -53,7 +53,13 @@ final class CodesModel: ObservableObject {
         return base.appendingPathComponent("Listy Codes", isDirectory: true)
     }
     static var issuedFile: URL { folder.appendingPathComponent("issued.json") }
-    static var downloads: URL { FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0] }
+    /// Everything Listy Codes saves goes to Documents → Project Listy (made if it isn't there).
+    static var projectFolder: URL {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let folder = docs.appendingPathComponent("Project Listy", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
 
     // MARK: Signing key
 
@@ -101,12 +107,12 @@ final class CodesModel: ObservableObject {
     /// The public half goes into the app (Support/access-public-key.txt). It can check codes but not make them.
     func savePublicKey() {
         guard let p = publicKey else { return }
-        let url = Self.downloads.appendingPathComponent("listy-public-key.txt")
+        let url = Self.projectFolder.appendingPathComponent("listy-public-key.txt")
         do {
             try (p + "\n").write(to: url, atomically: true, encoding: .utf8)
-            note = "Saved listy-public-key.txt in Downloads. It's safe to share: it can't make codes."
+            note = "Saved listy-public-key.txt in Documents → Project Listy. It's safe to share: it can't make codes."
         } catch {
-            note = "Couldn't save to Downloads: \(error.localizedDescription)"
+            note = "Couldn't save to Documents → Project Listy: \(error.localizedDescription)"
         }
     }
 
@@ -174,7 +180,7 @@ final class CodesModel: ObservableObject {
 
     // MARK: Update notice
 
-    /// Saves a signed status.json in Downloads. Upload it to the "access" release on GitHub.
+    /// Saves a signed status.json in Documents → Project Listy. Upload it to the "access" release on GitHub.
     func saveStatus(latest: String, minimum: String, download: String, message: String) {
         guard let k = key else { note = "Make your signing key first."; return }
         let s = AccessCodes.Status(
@@ -190,8 +196,8 @@ final class CodesModel: ObservableObject {
         }
         do {
             let data = try AccessCodes.signedStatus(s, key: k)
-            try data.write(to: Self.downloads.appendingPathComponent("status.json"), options: .atomic)
-            note = "Saved status.json in Downloads. Upload it to the \"access\" release on GitHub (or ask Claude to)."
+            try data.write(to: Self.projectFolder.appendingPathComponent("status.json"), options: .atomic)
+            note = "Saved status.json in Documents → Project Listy. Upload it to the \"access\" release on GitHub (or ask Claude to)."
         } catch {
             note = "Couldn't save status.json: \(error.localizedDescription)"
         }
@@ -263,7 +269,7 @@ struct CodesView: View {
                     Text("Kept in your Keychain. Public half (safe to share):").font(.callout).foregroundStyle(.secondary)
                     Text(p).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
                     HStack {
-                        Button("Save public key to Downloads") { model.savePublicKey() }
+                        Button("Save public key") { model.savePublicKey() }
                         Button("Back up key…") { model.backUpKey() }
                         Spacer()
                     }
@@ -342,7 +348,7 @@ struct CodesView: View {
                 TextField("Oldest allowed release", text: $minimum)
                 TextField("Download link", text: $download)
                 TextField("Message to testers (optional)", text: $message)
-                Button("Save status.json to Downloads") {
+                Button("Save status.json") {
                     model.saveStatus(latest: latest, minimum: minimum, download: download, message: message)
                 }
                 .buttonStyle(.borderedProminent)
