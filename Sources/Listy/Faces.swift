@@ -23,12 +23,23 @@ struct StickyFace: View {
     var onEdit: (() -> Void)? = nil
     /// Smaller writing, for the small notes on Today's board.
     var compact: Bool = false
+    /// While writing your note on a task from school, its title stays in view (you can't change it).
+    var titleWhileWriting: Bool = false
     let onDone: () -> Void
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             if editing, let text {
-                NoteTextEditor(text: text, ink: Ink.pen, bottom: 8, hint: editHint, font: .hand(compact ? 13 : 14), onSave: onSave)
+                VStack(alignment: .leading, spacing: 0) {
+                    if titleWhileWriting {
+                        Text(title)
+                            .font(.hand(compact ? 13 : 15, bold: true))
+                            .foregroundStyle(Ink.pen.opacity(0.75))
+                            .lineLimit(2)
+                            .padding(EdgeInsets(top: 11, leading: 12, bottom: -6, trailing: 10))
+                    }
+                    NoteTextEditor(text: text, ink: Ink.pen, bottom: 8, hint: editHint, font: .hand(compact ? 13 : 14), onSave: onSave)
+                }
             } else {
                 words
             }

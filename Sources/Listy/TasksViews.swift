@@ -219,7 +219,7 @@ struct StickyTaskCard: View {
         StickyFace(paper: PostIt.paper(for: station.color), header: group.course ?? (DeskPick.isMine(group) ? nil : station.name), title: group.title, note: note,
                    due: undated ? "Anytime" : Countdown.text(to: due, now: now), dueUrgent: urgent, cooking: fired,
                    lifted: hovering && !editing, hovering: hovering, editing: editing, text: $text, editHint: writeHint,
-                   onSave: save, onEdit: begin, onDone: finish)
+                   onSave: save, onEdit: begin, titleWhileWriting: !DeskPick.isMine(group), onDone: finish)
             .frame(width: 184, height: 176)
             .scaleEffect(editing ? 1 : scale)
             .rotationEffect(.degrees(editing ? tilt * 0.3 : angle))

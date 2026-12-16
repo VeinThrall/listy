@@ -667,6 +667,13 @@ struct TicketView: View {
                 DashedRule()
 
                 if writing {
+                    if onRewrite == nil {
+                        // A task from school keeps its title; you're writing your note under it.
+                        Text(group.title)
+                            .font(.receipt(13, weight: .semibold))
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     NoteTextEditor(text: $draft, ink: Ink.print, bottom: 2,
                                    hint: onRewrite != nil ? "First line is the title" : "Your note on this task",
                                    font: .receipt(12.5), onSave: finishWriting)

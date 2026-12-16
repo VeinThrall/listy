@@ -142,7 +142,7 @@ final class DeskWindows {
     static let noteArea = CGSize(width: 220, height: 228)
     static let margin: CGFloat = 30
     static let spikeMargin: CGFloat = 12
-    static let railHeight: CGFloat = 360
+    static let railHeight: CGFloat = 410
     /// A note made from the menu bar or another note: it opens ready to type in.
     static var editOnOpen: Set<String> = []
     /// The first note, for demo screenshots of Done.
@@ -442,7 +442,7 @@ struct DeskNoteView: View {
                           title: g.title, note: note, due: countdown, dueUrgent: !undated && due.timeIntervalSince(now) < 86_400,
                           cooking: completions.fired[g.taskKey] != nil, lifted: lifted, hovering: hovering,
                           editing: editing, text: $text, editHint: hint,
-                          onSave: { save(g) }, onEdit: { begin(g) }, onDone: { finish(g) })
+                          onSave: { save(g) }, onEdit: { begin(g) }, titleWhileWriting: mine == nil, onDone: { finish(g) })
     }
 
     // MARK: Moving
