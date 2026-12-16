@@ -485,7 +485,7 @@ struct TicketPicker: View {
             VStack(alignment: .leading, spacing: 6) {
                 Button { pick(nil) } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: "flame.fill")
+                        Image(systemName: "scope")
                             .foregroundStyle(orange)
                             .frame(width: 30, height: 30)
                             .background(orange.opacity(0.18), in: Circle())

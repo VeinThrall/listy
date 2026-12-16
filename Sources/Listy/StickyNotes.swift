@@ -23,12 +23,12 @@ enum NoteContent: String, Codable, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
-        case .upNext: return "list.bullet"
+        case .upNext: return "arrow.forward.circle"
         case .today: return "sun.max"
         case .exams: return "graduationcap"
         case .anytime: return "infinity"
         case .week: return "chart.pie"
-        case .focus: return "flame"
+        case .focus: return "timer"
         case .text: return "pencil"
         }
     }

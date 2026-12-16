@@ -21,7 +21,7 @@ enum Page: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .today: return "sun.max"
-        case .orders: return "frying.pan"
+        case .orders: return "checklist"
         case .calendar: return "calendar"
         case .prep: return "graduationcap"
         case .notes: return "note.text"
