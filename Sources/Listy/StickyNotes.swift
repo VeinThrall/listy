@@ -553,8 +553,10 @@ struct DesktopNote: View {
                             .padding(.bottom, 18)
                     }
                 }
+                // Lifted off the desktop while you hold it: a little bigger, a deeper shadow, a slight turn.
+                .shadow(color: .black.opacity(lifted ? 0.3 : 0), radius: lifted ? 10 : 0, x: 2, y: lifted ? 8 : 0)
                 .scaleEffect(crumple ? 0.1 : (lifted ? 1.03 : 1))
-                .rotationEffect(.degrees(crumple ? 64 : 0))
+                .rotationEffect(.degrees(crumple ? 64 : (lifted ? 1.2 : 0)))
                 .opacity(crumple ? 0 : 1)
                 .contentShape(Rectangle())
                 // Press and drag anywhere on the note to move it. A click opens it in Listy to change it

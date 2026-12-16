@@ -261,7 +261,7 @@ enum SelfTest {
         t.repeatRule = .weekly
         let e = t.entries(stations: StationDef.defaults, until: at(2026, 12, 31), cal: cal)
         same("A weekly task has one ticket per week", e.map { stamp($0.start) }, ["2026-12-04 23:59", "2026-12-11 23:59", "2026-12-18 23:59", "2026-12-25 23:59"])
-        same("Each date can be served on its own", Set(e.map(\.id)).count, 4)
+        same("Each date can be marked done on its own", Set(e.map(\.id)).count, 4)
         check("Every date knows its series", e.allSatisfy { $0.seriesID == t.id })
         same("A date's id leads back to its series", e.count > 2 ? ManualTask.seriesID(of: e[2].id) : "", t.id)
     }

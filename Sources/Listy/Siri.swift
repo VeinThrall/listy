@@ -152,7 +152,7 @@ struct AnimoShortcuts: AppShortcutsProvider {
                     phrases: ["What's next in \(.applicationName)", "What's due in \(.applicationName)"],
                     shortTitle: "What's next", systemImageName: "list.bullet.rectangle")
         AppShortcut(intent: ServeNextIntent(),
-                    phrases: ["Mark my next task done in \(.applicationName)", "Serve my next ticket in \(.applicationName)"],
+                    phrases: ["Mark my next task done in \(.applicationName)", "Done with my next ticket in \(.applicationName)"],
                     shortTitle: "Next task done", systemImageName: "checkmark.circle")
         AppShortcut(intent: GetCookingIntent(),
                     phrases: ["Get cooking in \(.applicationName)", "Start a focus timer in \(.applicationName)"],
