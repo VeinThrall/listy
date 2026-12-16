@@ -175,14 +175,16 @@ final class SyncEngine: ObservableObject {
         let googleFeed = Keychain.get(.googleICSURL)
         let account = google.email
         let write = cfg.googleWriteEnabled && google.canWrite
+        // A fixed copy for the reads that run at the same time (a var can't be shared between them safely).
+        let token = gToken
 
         async let canvasRead = Self.readCanvas(cfg.canvasEnabled, cfg: cfg, token: canvasToken, feed: canvasFeed, cookies: cookies,
                                                from: from, to: to, tz: tz)
-        async let gmailRead = Self.readGmail(cfg.gmailEnabled ? gToken : nil, query: cfg.gmailQuery, max: cfg.gmailMax,
+        async let gmailRead = Self.readGmail(cfg.gmailEnabled ? token : nil, query: cfg.gmailQuery, max: cfg.gmailMax,
                                              from: from, to: to, tz: tz, account: account)
-        async let classroomRead = Self.readClassroom(cfg.classroomEnabled ? gToken : nil, from: from, to: to, tz: tz)
+        async let classroomRead = Self.readClassroom(cfg.classroomEnabled ? token : nil, from: from, to: to, tz: tz)
         async let googleRead = Self.readGoogle(cfg.googleCalendarEnabled, fallback: cfg.googleICSFallback, feed: googleFeed,
-                                               token: gToken, ids: cfg.googleCalendarIDs, write: write, from: from, to: to, tz: tz)
+                                               token: token, ids: cfg.googleCalendarIDs, write: write, from: from, to: to, tz: tz)
         let (r1, r2, r5, r4) = await (canvasRead, gmailRead, classroomRead, googleRead)
 
         // Canvas. If a read fails, the tasks from the last good read stay on the rail (a hiccup never empties it).

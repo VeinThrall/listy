@@ -417,6 +417,10 @@ struct DeskNoteView: View {
             .onReceive(NotificationCenter.default.publisher(for: .listyDemoFinish)) { _ in
                 if engine.demo, DeskWindows.firstNoteKey == key { finish(g, look: look) }
             }
+            // Click anywhere else and what you wrote is kept, like putting the pen down.
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification, object: window.window)) { _ in
+                if editing { save(g) }
+            }
             .onAppear {
                 if DeskWindows.editOnOpen.remove(key) != nil {
                     text = ""

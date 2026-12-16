@@ -9,11 +9,12 @@ on:
     inputs:
       mac:
         description: "Mac for the unit tests and screenshots"
-        default: macos-15
+        default: macos-15-intel
 
 jobs:
   preview:
-    runs-on: ${{ inputs.mac || 'macos-15' }}
+    # Intel Macs: the Apple silicon kind isn't available to this project, so a push would wait for one forever.
+    runs-on: ${{ inputs.mac || 'macos-15-intel' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
