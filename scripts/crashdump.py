@@ -3,9 +3,12 @@
 Used by the Mac checks so a crash on any Mac can be fixed from the build log."""
 import glob, json, os, sys
 
+# Which program's report: Listy by default; "xctest" for a unit-test crash.
+names = sys.argv[1:] or ['Listy']
 paths = []
 for d in [os.path.expanduser('~/Library/Logs/DiagnosticReports'), '/Library/Logs/DiagnosticReports']:
-    paths += glob.glob(os.path.join(d, 'Listy*'))
+    for n in names:
+        paths += glob.glob(os.path.join(d, n + '*'))
 if not paths:
     print('CRASH no crash report found'); sys.exit(0)
 newest = max(paths, key=os.path.getmtime)

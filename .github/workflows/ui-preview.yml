@@ -6,15 +6,25 @@ on:
   push:
     branches: [dev]
   workflow_dispatch:
+    inputs:
+      mac:
+        description: "Mac for the unit tests and screenshots"
+        default: macos-15
 
 jobs:
   preview:
-    runs-on: macos-15
+    runs-on: ${{ inputs.mac || 'macos-15' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Unit tests
-        run: set -o pipefail; swift test 2>&1 | tail -60
+        run: |
+          set +e
+          swift test > tests.log 2>&1
+          code=$?
+          tail -80 tests.log
+          if [ $code -ne 0 ]; then python3 scripts/crashdump.py xctest ListyPackageTests; fi
+          exit $code
       - name: Build the app
         run: ./scripts/build-app.sh
       - name: Self-test

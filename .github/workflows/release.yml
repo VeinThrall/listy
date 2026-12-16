@@ -53,7 +53,13 @@ jobs:
           swift --version
 
       - name: Run the tests
-        run: swift test
+        run: |
+          set +e
+          swift test
+          code=$?
+          # A crash in the tests: print the crash report so it can be fixed from this log.
+          if [ $code -ne 0 ]; then python3 scripts/crashdump.py xctest ListyPackageTests; fi
+          exit $code
 
       - name: Import the signing certificate
         if: env.HAS_SIGNING == 'true'
