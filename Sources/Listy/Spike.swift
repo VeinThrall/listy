@@ -180,7 +180,7 @@ struct SpikeView: View {
     // MARK: Slips
 
     /// Where slip `i`'s hole sits on the rod (0 = the oldest, at the bottom).
-    func restY(_ i: Int) -> CGFloat { baseY - 30 - CGFloat(i) * 8 }
+    func restY(_ i: Int) -> CGFloat { baseY - 60 - CGFloat(i) * 8 }
 
     func slipView(_ slip: SpikeSlip, index i: Int, depth: Int) -> some View {
         let isDown: Bool = landed.contains(slip.id)
@@ -207,7 +207,7 @@ struct SpikeView: View {
     var lighter: some View {
         LighterShape(lit: lit)
             .rotationEffect(.degrees(-32), anchor: .bottom)
-            .position(x: rodX + 66, y: baseY - 58)
+            .position(x: rodX + 58, y: baseY - 72)
             .offset(x: lighterIn ? 0 : 560)
             .opacity(lighterIn ? 1 : 0)
             .allowsHitTesting(false)

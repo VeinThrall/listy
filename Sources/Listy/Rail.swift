@@ -228,7 +228,7 @@ struct RailView: View {
         .overlay(alignment: .bottomTrailing) {
             // The order spike on the counter: done tickets go here, and at seven the lighter burns them.
             SpikeView(slips: completions.spike, stripe: { slipColors($0, list).ink }, onBurned: { completions.burnSpike() })
-                .padding(.trailing, Space.l)
+                .padding(.trailing, 30)
                 .padding(.bottom, Space.xs)
         }
         .animation(.easeOut(duration: 0.2), value: toast)

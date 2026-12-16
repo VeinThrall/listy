@@ -154,6 +154,8 @@ struct RootView: View {
             let open = openWindow
             AppModel.shared.openMain = { open(id: "main") }
             if Demo.isOn { demoSheets() }
+            // Courses found before this window opened (from the last update) are asked about too.
+            checkNewCourses()
         }
         .onReceive(NotificationCenter.default.publisher(for: .animoNewTask)) { _ in newTask() }
     }
