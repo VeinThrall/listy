@@ -262,6 +262,12 @@ struct UnlockView: View {
                 if gate.busy { ProgressView().controlSize(.small) } else { Text("Try again") }
             }
             .buttonStyle(PillButtonStyle(prominent: true))
+            // If the check keeps failing, the newest version may live somewhere new: offer the last known download.
+            if let s = gate.cachedStatus, let url = URL(string: s.download), url.scheme == "https" {
+                Link("Get the newest version", destination: url)
+                    .font(.callout)
+                    .foregroundStyle(Theme.ink)
+            }
         }
     }
 

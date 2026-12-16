@@ -111,7 +111,12 @@ struct SpikeView: View {
         let c = look(slip)
         let isDown = landed.contains(slip.id)
         // Each slip catches a moment after the one below it.
-        let local = max(0, min(1, burn * 1.5 - CGFloat(i) * 0.07))
+        let local: CGFloat = max(0, min(1, burn * 1.5 - CGFloat(i) * 0.07))
+        let char: CGFloat = 48 * local
+        let squashX: CGFloat = 1 - local * 0.15
+        let squashY: CGFloat = 1 - local * 0.55
+        let fade: Double = Double(1 - max(0, local - 0.55) / 0.45)
+        let y: CGFloat = isDown ? restY(i) - 4 : tipY - 60
         return ZStack(alignment: .top) {
             RoundedRectangle(cornerRadius: 2, style: .continuous).fill(c.paper)
             Rectangle().fill(c.ink).frame(height: 3)
@@ -139,7 +144,7 @@ struct SpikeView: View {
                     Spacer(minLength: 0)
                     LinearGradient(colors: [Color(hex: 0xFFB347).opacity(0.95), Color(hex: 0x3A2A20), Color.black.opacity(0.95)],
                                    startPoint: .top, endPoint: .bottom)
-                        .frame(height: 48 * local)
+                        .frame(height: char)
                 }
             }
         }
@@ -147,9 +152,9 @@ struct SpikeView: View {
         .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
         .shadow(color: .black.opacity(0.14), radius: 1.5, y: 1)
         .rotationEffect(.degrees(slip.angle), anchor: .center)
-        .scaleEffect(x: 1 - local * 0.15, y: 1 - local * 0.55, anchor: .bottom)
-        .opacity(Double(1 - max(0, local - 0.55) / 0.45))
-        .position(x: rodX, y: isDown ? restY(i) - 4 : tipY - 60)
+        .scaleEffect(x: squashX, y: squashY, anchor: .bottom)
+        .opacity(fade)
+        .position(x: rodX, y: y)
         .opacity(isDown ? 1 : 0)
     }
 
@@ -207,6 +212,9 @@ struct LighterShape: View {
     let lit: Bool
     @State private var flicker = false
 
+    var flameX: CGFloat { flicker ? 0.9 : 1.06 }
+    var flameY: CGFloat { flicker ? 1.1 : 0.92 }
+
     var body: some View {
         VStack(spacing: 0) {
             ZStack(alignment: .bottom) {
@@ -215,7 +223,7 @@ struct LighterShape: View {
                         .fill(RadialGradient(colors: [Color(hex: 0xFFF4C2), Color(hex: 0xFFB13B), Color(hex: 0xFF5E1A).opacity(0.85)],
                                              center: UnitPoint(x: 0.5, y: 0.78), startRadius: 1, endRadius: 22))
                         .frame(width: 18, height: 34)
-                        .scaleEffect(x: flicker ? 0.9 : 1.06, y: flicker ? 1.1 : 0.92, anchor: .bottom)
+                        .scaleEffect(x: flameX, y: flameY, anchor: .bottom)
                         .shadow(color: Color(hex: 0xFF8A2A).opacity(0.7), radius: 8)
                         .transition(.scale(scale: 0.2, anchor: .bottom).combined(with: .opacity))
                         .onAppear {
@@ -268,25 +276,52 @@ struct Flame: Shape {
 struct Embers: View {
     let active: Bool
     @State private var rise = false
-    private let seeds: [(x: CGFloat, delay: Double, size: CGFloat)] = (0..<14).map { i in
-        (x: CGFloat((i * 37) % 80), delay: Double(i % 7) * 0.12, size: CGFloat(2 + (i % 3)))
+
+    struct Seed {
+        let x: CGFloat
+        let drift: CGFloat
+        let delay: Double
+        let size: CGFloat
+        let color: UInt32
+    }
+
+    static let seeds: [Seed] = makeSeeds()
+
+    static func makeSeeds() -> [Seed] {
+        var out: [Seed] = []
+        for i in 0..<14 {
+            let x = CGFloat((i * 37) % 80)
+            let drift = CGFloat((i % 5) - 2) * 6
+            let delay = Double(i % 7) * 0.12
+            let size = CGFloat(2 + i % 3)
+            let color: UInt32 = i % 2 == 0 ? 0xFFB347 : 0xFF6A2B
+            out.append(Seed(x: x, drift: drift, delay: delay, size: size, color: color))
+        }
+        return out
     }
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
-            ForEach(seeds.indices, id: \.self) { i in
-                let s = seeds[i]
-                Circle()
-                    .fill(Color(hex: i % 2 == 0 ? 0xFFB347 : 0xFF6A2B))
-                    .frame(width: s.size, height: s.size)
-                    .offset(x: s.x + (rise ? CGFloat((i % 5) - 2) * 6 : 0), y: rise ? -130 : 0)
-                    .opacity(rise ? 0 : (active ? 0.95 : 0))
-                    .animation(.easeOut(duration: 1.1).repeatForever(autoreverses: false).delay(s.delay), value: rise)
+            ForEach(0..<Self.seeds.count, id: \.self) { i in
+                ember(Self.seeds[i])
             }
         }
         .frame(width: 80, height: 140, alignment: .bottomLeading)
         .onAppear { rise = true }
         .allowsHitTesting(false)
+    }
+
+    func ember(_ s: Seed) -> some View {
+        let dx: CGFloat = rise ? s.drift : 0
+        let dy: CGFloat = rise ? -130 : 0
+        let shown: Double = rise ? 0 : (active ? 0.95 : 0)
+        let motion: Animation = .easeOut(duration: 1.1).repeatForever(autoreverses: false).delay(s.delay)
+        return Circle()
+            .fill(Color(hex: s.color))
+            .frame(width: s.size, height: s.size)
+            .offset(x: s.x + dx, y: dy)
+            .opacity(shown)
+            .animation(motion, value: rise)
     }
 }
 
@@ -305,23 +340,23 @@ struct KitchenPass: View {
 
     var body: some View {
         let dark = scheme == .dark
+        let shelf: [Color] = dark ? [Color(hex: 0x2A2E33), Color(hex: 0x1E2125)] : [Color(hex: 0xF3F4F6), Color(hex: 0xE3E6E9)]
+        let sheen: Color = Color.white.opacity(dark ? 0.06 : 0.5)
+        let lamp: Color = Color(hex: 0xFFB45C).opacity(dark ? 0.16 : 0.13)
         ZStack(alignment: .top) {
             // Steel shelf.
             RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(LinearGradient(
-                    colors: dark ? [Color(hex: 0x2A2E33), Color(hex: 0x1E2125)]
-                                 : [Color(hex: 0xF3F4F6), Color(hex: 0xE3E6E9)],
-                    startPoint: .top, endPoint: .bottom))
+                .fill(LinearGradient(colors: shelf, startPoint: .top, endPoint: .bottom))
                 .opacity(dark ? 0.75 : 0.6)
             // A soft sheen along the top edge, like brushed metal catching the light.
             RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(LinearGradient(colors: [Color.white.opacity(dark ? 0.06 : 0.5), .clear], startPoint: .top, endPoint: .init(x: 0.5, y: 0.18)))
+                .fill(LinearGradient(colors: [sheen, Color.clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.18)))
             // Three heat lamps keeping the orders warm.
             GeometryReader { geo in
                 HStack(spacing: 0) {
                     ForEach(0..<3, id: \.self) { _ in
                         Ellipse()
-                            .fill(RadialGradient(colors: [Color(hex: 0xFFB45C).opacity(dark ? 0.16 : 0.13), .clear],
+                            .fill(RadialGradient(colors: [lamp, Color.clear],
                                                  center: .center, startRadius: 4, endRadius: geo.size.width / 6))
                             .frame(width: geo.size.width / 3, height: min(260, geo.size.height * 0.6))
                     }

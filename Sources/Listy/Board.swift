@@ -317,6 +317,13 @@ struct BoardNoteView: View {
 
     var body: some View {
         let center = BoardLayout.center(spot, in: board)
+        let scale: CGFloat = crumpling ? 0.1 : (lifted ? 1.07 : (pressed ? 0.97 : 1))
+        let angle: Double = crumpling ? spot.tilt + 70 : (lifted ? spot.tilt * 0.3 + 2 : spot.tilt)
+        let shade: Double = lifted ? 0.26 : 0.13
+        let blurRadius: CGFloat = lifted ? 18 : 3
+        let lift: CGSize = lifted ? CGSize(width: 4, height: 16) : CGSize(width: 0, height: 2)
+        let layer: Double = lifted ? 30 : (editing ? 20 : 0)
+        let mask: GestureMask = editing ? .subviews : .all
         paper
             .frame(width: BoardLayout.note.width, height: BoardLayout.note.height)
             .overlay(alignment: .top) { Tape(lifted: lifted).offset(y: -9) }
@@ -336,13 +343,13 @@ struct BoardNoteView: View {
                     .transition(.opacity)
                 }
             }
-            .shadow(color: .black.opacity(lifted ? 0.26 : 0.13), radius: lifted ? 18 : 3, x: lifted ? 4 : 0, y: lifted ? 16 : 2)
-            .scaleEffect(crumpling ? 0.1 : (lifted ? 1.07 : (pressed ? 0.97 : 1)))
-            .rotationEffect(.degrees(crumpling ? spot.tilt + 70 : (lifted ? spot.tilt * 0.3 + 2 : spot.tilt)))
+            .shadow(color: Color.black.opacity(shade), radius: blurRadius, x: lift.width, y: lift.height)
+            .scaleEffect(scale)
+            .rotationEffect(.degrees(angle))
             .blur(radius: crumpling ? 2 : 0)
             .opacity(crumpling ? 0 : 1)
             .contentShape(Rectangle())
-            .gesture(moveGesture(center: center), including: editing ? .subviews : .all)
+            .gesture(moveGesture(center: center), including: mask)
             .onTapGesture(count: 2) { if !editing { onEdit() } }
             .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
             .contextMenu { menu }
@@ -350,7 +357,7 @@ struct BoardNoteView: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Sticky note: \(task.title)")
             .position(x: center.x + drag.width, y: center.y + drag.height)
-            .zIndex(lifted ? 30 : (editing ? 20 : 0))
+            .zIndex(layer)
             .transition(.scale(scale: 0.6).combined(with: .opacity))
     }
 
