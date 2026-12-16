@@ -84,6 +84,11 @@ final class AccessTests: XCTestCase {
         XCTAssertEqual(back.minimum, s.minimum)
         XCTAssertEqual(back.revoked, ["ABC234"])
         XCTAssertEqual(back.message, "Please update")
+        XCTAssertEqual(back, s, "reads back exactly, dates included")
+        for _ in 0..<50 {
+            let c = AccessCodes.Code(name: "Round trip", release: thisRelease, issued: Date(), expires: Date().addingTimeInterval(86_400.5))
+            XCTAssertEqual(try AccessCodes.read(AccessCodes.make(c, key: key), publicKey: key.publicKey), c)
+        }
         // Someone edits the notice to let an old version in again: the signature no longer matches.
         var text = String(data: data, encoding: .utf8)!
         let payload = String(data: try JSONEncoder().encode(["x": 1]), encoding: .utf8)!

@@ -573,7 +573,8 @@ enum SelfTest {
         let s = AccessCodes.Status(latest: "1.2.0-alpha.2", minimum: "1.2.0-alpha.2", download: "https://example.com", revoked: [c.id])
         same("A switched-off code stops working", AccessCodes.problem(with: c, release: "1.2.0-alpha.1", status: s), .switchedOff)
         let signed = try? AccessCodes.signedStatus(s, key: key)
-        check("The update notice checks out", signed.flatMap { try? AccessCodes.readStatus($0, publicKey: key.publicKey) } == s)
+        let read = signed.flatMap { try? AccessCodes.readStatus($0, publicKey: key.publicKey) }
+        check("The update notice checks out", read?.latest == s.latest && read?.minimum == s.minimum && read?.revoked == s.revoked && read == s)
         check("A notice signed by someone else is refused", signed.flatMap { try? AccessCodes.readStatus($0, publicKey: other.publicKey) } == nil)
         same("Older releases sort first", AccessCodes.compare("1.2.0-alpha.1", "1.2.0-alpha.2"), .orderedAscending)
         same("A full release comes after its alphas", AccessCodes.compare("1.2.0", "1.2.0-alpha.9"), .orderedDescending)

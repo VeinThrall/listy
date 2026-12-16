@@ -28,8 +28,9 @@ public enum AccessCodes {
             self.id = id
             self.name = name
             self.release = release
-            self.issued = issued
-            self.expires = expires
+            // Whole seconds, so a code reads back exactly as it was made.
+            self.issued = AccessCodes.wholeSeconds(issued)
+            self.expires = expires.map(AccessCodes.wholeSeconds)
         }
 
         enum CodingKeys: String, CodingKey {
@@ -56,7 +57,7 @@ public enum AccessCodes {
             self.minimum = minimum
             self.download = download
             self.revoked = revoked
-            self.issued = issued
+            self.issued = AccessCodes.wholeSeconds(issued)
             self.message = message
         }
     }
@@ -170,6 +171,11 @@ public enum AccessCodes {
     }
 
     // MARK: Plumbing
+
+    /// Dates are saved as seconds; dropping the fraction keeps them exactly equal after a round trip.
+    public static func wholeSeconds(_ d: Date) -> Date {
+        Date(timeIntervalSince1970: d.timeIntervalSince1970.rounded(.down))
+    }
 
     struct Envelope: Codable {
         var status: String
