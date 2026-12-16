@@ -8,6 +8,8 @@ enum SecretKey: String, CaseIterable {
     case canvasToken, canvasFeedURL, googleClientSecret, googleRefreshToken, googleICSURL
     /// Your AnimoSpace sign-in, kept so you don't have to sign in every time. Only on this Mac.
     case canvasSession
+    /// The alpha tester code for this release. Only on this Mac.
+    case accessCode
 }
 
 enum Keychain {

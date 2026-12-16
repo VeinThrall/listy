@@ -1,5 +1,7 @@
 import Foundation
 import SwiftUI
+import CryptoKit
+import ListyAccess
 
 /// A self-check built into the app: `"Listy.app/Contents/MacOS/Listy" --self-test`.
 /// It runs the app's own parsing, grouping, date and color logic inside the shipped program and prints one line
@@ -77,6 +79,7 @@ enum SelfTest {
         storage()
         looks()
         movingFromAnimoDeadlines()
+        testerCodes()
         bundle()
         print("\(passed) passed, \(failed) failed")
         return failed == 0 ? 0 : 1
@@ -528,6 +531,39 @@ enum SelfTest {
     }
 
     /// The running app's own bundle: what macOS sees when it opens the app.
+    /// The alpha lock, with a throwaway key made just for this check (never the developer's real one).
+    private static func testerCodes() {
+        let key = Curve25519.Signing.PrivateKey()
+        let other = Curve25519.Signing.PrivateKey()
+        let c = AccessCodes.Code(name: "Tester", release: "1.2.0-alpha.1")
+        guard let text = try? AccessCodes.make(c, key: key) else { check("A tester code can be made", false); return }
+        let back = try? AccessCodes.read(text, publicKey: key.publicKey)
+        same("A tester code reads back", back?.id, c.id)
+        check("A code made with another key is refused", (try? AccessCodes.read(text, publicKey: other.publicKey)) == nil)
+        var bent = Array(text)
+        bent[AccessCodes.prefix.count + 3] = bent[AccessCodes.prefix.count + 3] == "a" ? "b" : "a"
+        check("A changed code is refused", (try? AccessCodes.read(String(bent), publicKey: key.publicKey)) == nil)
+        same("A code only opens its own release", AccessCodes.problem(with: c, release: "1.2.0-alpha.2", status: nil), .wrongRelease("1.2.0-alpha.1"))
+        let s = AccessCodes.Status(latest: "1.2.0-alpha.2", minimum: "1.2.0-alpha.2", download: "https://example.com", revoked: [c.id])
+        same("A switched-off code stops working", AccessCodes.problem(with: c, release: "1.2.0-alpha.1", status: s), .switchedOff)
+        let signed = try? AccessCodes.signedStatus(s, key: key)
+        check("The update notice checks out", signed.flatMap { try? AccessCodes.readStatus($0, publicKey: key.publicKey) } == s)
+        check("A notice signed by someone else is refused", signed.flatMap { try? AccessCodes.readStatus($0, publicKey: other.publicKey) } == nil)
+        same("Older releases sort first", AccessCodes.compare("1.2.0-alpha.1", "1.2.0-alpha.2"), .orderedAscending)
+        same("A full release comes after its alphas", AccessCodes.compare("1.2.0", "1.2.0-alpha.9"), .orderedDescending)
+        same("The alpha badge reads ALPHA 1", AlphaBadge(release: "1.2.0-alpha.1").label, "ALPHA 1")
+        let info = Bundle.main.infoDictionary ?? [:]
+        if let rel = info["ListyRelease"] as? String {
+            check("This build names its release (\(rel))", !rel.isEmpty)
+        }
+        if let url = info["ListyStatusURL"] as? String {
+            check("The update notice is read over https", url.hasPrefix("https://"))
+        }
+        if let k = info["ListyAccessKey"] as? String, !k.isEmpty {
+            check("The built-in key is a valid public key", AccessCodes.publicKey(base64: k) != nil)
+        }
+    }
+
     private static func bundle() {
         let b = Bundle.main
         same("Bundle identifier", b.bundleIdentifier, "local.listy.app")

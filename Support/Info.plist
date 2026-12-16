@@ -11,7 +11,7 @@
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
     <key>NSHumanReadableCopyright</key>
-    <string>Made for DLSU students. Your data stays on this Mac.</string>
+    <string>© 2026 VeinThrall. All rights reserved. Alpha for invited testers only.</string>
     <key>CFBundleExecutable</key>
     <string>Listy</string>
     <key>CFBundleIdentifier</key>
@@ -23,9 +23,15 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.1.0</string>
+    <string>1.2.0</string>
     <key>CFBundleVersion</key>
-    <string>5</string>
+    <string>6</string>
+    <key>ListyRelease</key>
+    <string>1.2.0-alpha.1</string>
+    <key>ListyStatusURL</key>
+    <string>https://github.com/VeinThrall/listy/releases/download/access/status.json</string>
+    <key>ListyAccessKey</key>
+    <string></string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSApplicationCategoryType</key>
