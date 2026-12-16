@@ -225,7 +225,7 @@ struct CodesView: View {
     @State private var made: String?
     @State private var latest = ""
     @State private var minimum = ""
-    @State private var download = "https://github.com/VeinThrall/listy/releases/latest"
+    @State private var download = "https://github.com/VeinThrall/listy/releases"
     @State private var message = ""
 
     var body: some View {

@@ -176,8 +176,10 @@ struct TodayBoard: View {
     func dueText(_ t: ManualTask) -> String? {
         guard !t.isUndated else { return nil }
         let fmt = Fmt(tz: store.timeZone)
-        let day = fmt.string(t.due, "EEE MMM d")
-        return t.allDay ? day : day + ", " + fmt.time(t.due)
+        // Short enough to fit beside the Done button: "Thu 6:00 PM" this week, "Dec 28" later.
+        let soon = t.due.timeIntervalSinceNow < 6 * 86_400
+        let day = fmt.string(t.due, soon ? "EEE" : "MMM d")
+        return t.allDay || !soon ? day : day + " " + fmt.time(t.due)
     }
 
     // MARK: Changes
