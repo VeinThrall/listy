@@ -253,7 +253,9 @@ final class CompletionStore: ObservableObject {
     /// Done because the source says so (turned in on Classroom, submitted on Canvas with a token).
     func isAutoDone(_ g: DeadlineGroup) -> Bool { g.done && items[g.taskKey] == nil }
 
-    func toggle(_ g: DeadlineGroup, cal: Calendar) {
+    /// Done or not done. `spike: false` is for a ticket that burned away on the board or desktop: it's done,
+    /// but it doesn't go on the spike.
+    func toggle(_ g: DeadlineGroup, cal: Calendar, spike: Bool = true) {
         let key = g.taskKey
         if items[key] != nil {
             items.removeValue(forKey: key)
@@ -261,7 +263,12 @@ final class CompletionStore: ObservableObject {
         } else if !g.done {
             items[key] = CompletedTask(id: key, title: g.title, course: g.course, due: g.due(cal: cal), completedAt: Date())
             if fired.removeValue(forKey: key) != nil { saveFired() }
-            spikeIt(key: key, title: g.title, course: g.course, kind: g.kind)
+            if spike {
+                spikeIt(key: key, title: g.title, course: g.course, kind: g.kind)
+            } else {
+                extras.burned += 1
+                saveExtras()
+            }
             Sounds.play(.serve)
             lastServed = Date()
         }

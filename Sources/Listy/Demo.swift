@@ -22,6 +22,15 @@ enum Demo {
             if CommandLine.arguments.contains("--demo-newtask") {
                 NotificationCenter.default.post(name: .animoNewTask, object: nil)
             }
+            // Screenshots of the desktop: put the main window away so the task notes show.
+            if CommandLine.arguments.contains("--demo-desk-only") {
+                for w in NSApp.windows where !(w is NotePanel) && w.frame.width > 600 { w.orderOut(nil) }
+            }
+            // Screenshots of Done: the first task note crumples or burns.
+            if CommandLine.arguments.contains("--demo-finish") {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                NotificationCenter.default.post(name: .listyDemoFinish, object: nil)
+            }
             if argument("--demo-settings") != nil, let appMenu = NSApp.mainMenu?.items.first?.submenu,
                let i = appMenu.items.firstIndex(where: { $0.title.hasPrefix("Settings") || $0.title.hasPrefix("Preferences") }) {
                 appMenu.performActionForItem(at: i)
@@ -43,6 +52,8 @@ enum Demo {
         c.appleEnabled = true
         c.overviewRange = .week
         c.notesOnDesktop = CommandLine.arguments.contains("--demo-notes")
+        c.taskNotesOnDesktop = CommandLine.arguments.contains("--demo-desk")
+        if let l = argument("--demo-look"), let look = TaskNoteLook(rawValue: l) { c.taskNoteLook = look }
         if let a = argument("--demo-appearance"), let mode = AppearanceMode(rawValue: a) { c.appearance = mode }
         if let sch = argument("--demo-school"), let t = SchoolTheme(rawValue: sch) { c.school = t }
         return c

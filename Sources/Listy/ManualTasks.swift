@@ -20,6 +20,8 @@ struct ManualTask: Codable, Identifiable, Hashable {
     var noDueDate: Bool?
     /// Where it sits on the sticky board on Today, if it's pinned there. (Optional so older files still load.)
     var board: BoardSpot?
+    /// Where its note sits on your Mac's desktop, once you've moved it there.
+    var desk: DeskSpot?
 
     var isUndated: Bool { noDueDate == true }
 

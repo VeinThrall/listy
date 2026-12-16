@@ -551,6 +551,13 @@ final class SyncEngine: ObservableObject {
         ManualTaskFile.save(manualTasks)
     }
 
+    /// Where a task's note sits on the desktop. Saved without regrouping.
+    func setDeskSpot(_ id: String, _ spot: DeskSpot?) {
+        guard let i = manualTasks.firstIndex(where: { $0.id == id }) else { return }
+        manualTasks[i].desk = spot
+        ManualTaskFile.save(manualTasks)
+    }
+
     /// Demo mode: sample notes on the board.
     func loadDemoBoard(_ tasks: [ManualTask]) {
         guard demo else { return }

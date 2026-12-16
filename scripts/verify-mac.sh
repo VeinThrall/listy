@@ -216,6 +216,19 @@ t "Sticky notes: two notes appear on the desktop" wait_for 30 notes_shown
 sleep 3
 snap "sticky-notes"
 t "Sticky notes: quits cleanly" stop_app
+notes_four() { [ "$("$NOTECOUNT" 2>/dev/null || echo 0)" -ge 4 ]; }
+notes_three() { [ "$("$NOTECOUNT" 2>/dev/null || echo 0)" -eq 3 ]; }
+open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-only
+t "Task notes: four sticky notes appear on the desktop" wait_for 30 notes_four
+sleep 2
+snap "task-notes-sticky"
+t "Task notes: quits cleanly" stop_app
+open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-only --demo-look ticket --demo-finish
+t "Order tickets: four appear on the desktop" wait_for 30 notes_four
+sleep 7
+t "Order tickets: Done burns one away (three left)" notes_three
+snap "task-notes-tickets"
+t "Order tickets: quits cleanly" stop_app
 eq "No crash reports while opening every screen" "$(crash_reports)" "$before_crashes"
 [ "$(crash_reports)" != "$before_crashes" ] && python3 "$(dirname "$0")/crashdump.py" | tee -a "$REPORT"
 eq "Sample data never touches your real data folder" \

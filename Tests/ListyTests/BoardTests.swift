@@ -104,6 +104,62 @@ final class BoardTests: XCTestCase {
         XCTAssertTrue(x.notes.isEmpty)
     }
 
+    // MARK: Look and the desktop
+
+    func testNoteLookSettings() throws {
+        let fresh = Config()
+        XCTAssertEqual(fresh.taskNoteLook, .sticky, "sticky notes to start with")
+        XCTAssertTrue(fresh.taskNotesOnDesktop)
+        // Settings saved before this version still load, with the defaults.
+        let old = try JSONDecoder().decode(Config.self, from: Data("{\"notesOnDesktop\":false}".utf8))
+        XCTAssertEqual(old.taskNoteLook, .sticky)
+        XCTAssertFalse(old.notesOnDesktop)
+        var c = Config()
+        c.taskNoteLook = .ticket
+        c.taskNotesOnDesktop = false
+        let back = try JSONDecoder().decode(Config.self, from: JSONEncoder().encode(c))
+        XCTAssertEqual(back.taskNoteLook, .ticket)
+        XCTAssertFalse(back.taskNotesOnDesktop)
+        XCTAssertEqual(TaskNoteLook.allCases.map(\.rawValue), ["sticky", "ticket"])
+        let odd = try JSONDecoder().decode(Config.self, from: Data("{\"taskNoteLook\":\"poster\"}".utf8))
+        XCTAssertEqual(odd.taskNoteLook, .sticky, "an unknown look falls back to sticky notes")
+    }
+
+    func testDesktopSpotIsSaved() throws {
+        var t = ManualTask(due: Date(timeIntervalSince1970: 1_800_000_000))
+        t.title = "Print waiver"
+        t.board = BoardSpot(x: 0.1, y: 0.3, paper: 0xFFF1B8, tilt: -2.4)
+        t.desk = DeskSpot(x: 312, y: 640)
+        let enc = JSONEncoder()
+        enc.dateEncodingStrategy = .iso8601
+        let dec = JSONDecoder()
+        dec.dateDecodingStrategy = .iso8601
+        let back = try dec.decode(ManualTask.self, from: enc.encode(t))
+        XCTAssertEqual(back.desk, DeskSpot(x: 312, y: 640))
+        XCTAssertEqual(back, t)
+    }
+
+    @MainActor
+    func testBurnedTicketsAreDoneButNotOnTheSpike() throws {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("listy-burn-\(UUID().uuidString)")
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let before = Storage.demoFolder
+        Storage.demoFolder = dir
+        defer {
+            Storage.demoFolder = before
+            try? fm.removeItem(at: dir)
+        }
+        let store = CompletionStore(demo: true)
+        let g = DeadlineGroup(entries: [SourceEntry(id: "burn-me", source: .manual, title: "Order ticket", start: Date())])
+        store.toggle(g, cal: Calendar(identifier: .gregorian), spike: false)
+        XCTAssertTrue(store.isDone(g))
+        XCTAssertTrue(store.spike.isEmpty, "a burned ticket doesn't go on the spike")
+        XCTAssertEqual(CompletionStore(demo: true).isDone(key: "burn-me"), true, "saved")
+        store.undo("burn-me")
+        XCTAssertFalse(store.isDone(g))
+    }
+
     // MARK: The spike
 
     @MainActor

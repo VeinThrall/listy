@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import AppKit
 import CryptoKit
 import ListyAccess
 
@@ -501,6 +502,15 @@ enum SelfTest {
         let x = try? JSONDecoder().decode(TicketExtras.self, from: Data("{}".utf8))
         check("Ticket files from before the spike still load", x?.spike.isEmpty == true && x?.burned == 0 && x?.notes.isEmpty == true)
         same("The spike burns at seven", CompletionStore.spikeHolds, 7)
+        same("Task notes start as sticky notes", Config().taskNoteLook, .sticky)
+        same("Task notes can be order tickets instead", TaskNoteLook(rawValue: "ticket"), .ticket)
+        let oldConfig = try? JSONDecoder().decode(Config.self, from: Data("{}".utf8))
+        check("Settings from before task notes still load", oldConfig?.taskNoteLook == .sticky && oldConfig?.taskNotesOnDesktop == true)
+        if let screen = NSScreen.main?.visibleFrame {
+            let spots = (0..<8).map { TaskNoteWindows.defaultOrigin(index: $0) }
+            check("Desktop task notes start on the screen", spots.allSatisfy { screen.insetBy(dx: -1, dy: -400).contains($0) })
+            check("Desktop task notes don't start on top of each other", Set(spots.map { "\($0.x),\($0.y)" }).count == 8)
+        }
         let flame = Flame().path(in: CGRect(x: 0, y: 0, width: 18, height: 34))
         check("The lighter's flame draws", !flame.isEmpty && flame.boundingRect.height > 30)
     }
