@@ -103,7 +103,7 @@ final class DeskTests: XCTestCase {
     }
 
     func testStationsBecomeRealStickyNoteColors() {
-        let paper = Dictionary(uniqueKeysWithValues: Stations.defaults.map { ($0.id, PostIt.paper(for: $0.color)) })
+        let paper = Dictionary(uniqueKeysWithValues: StationDef.defaults.map { ($0.id, PostIt.paper(for: $0.color)) })
         XCTAssertEqual(paper["exam"], PostIt.pink)
         XCTAssertEqual(paper["quiz"], PostIt.blue)
         XCTAssertEqual(paper["assignment"], PostIt.canary)
