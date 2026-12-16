@@ -25,6 +25,14 @@ final class AppModel {
         NSApp.activate()
     }
 
+    /// Opens a task's details (from a note or ticket on the desktop).
+    func showTask(_ key: String) {
+        show(.orders)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            NotificationCenter.default.post(name: .listyOpenTask, object: nil, userInfo: ["key": key])
+        }
+    }
+
     /// Opens Sticky Notes with one note picked, ready to customize.
     func showNote(_ id: String) {
         notes?.selected = id

@@ -77,6 +77,9 @@ enum Demo {
         if let l = argument("--demo-look"), let look = TaskNoteLook(rawValue: l) { c.taskNoteLook = look }
         if let v = argument("--demo-tasks-view"), let view = TasksView(rawValue: v) { c.tasksView = view }
         if let h = argument("--demo-hide-course") { c.hiddenCourses = [h] }
+        if let v = argument("--demo-desk-view"), let view = TasksView(rawValue: v) { c.deskView = view }
+        if let n = argument("--demo-desk-count").flatMap(Int.init) { c.deskNoteCount = n }
+        c.deskDoneSpike = CommandLine.arguments.contains("--demo-desk-spike")
         if let a = argument("--demo-appearance"), let mode = AppearanceMode(rawValue: a) { c.appearance = mode }
         if let sch = argument("--demo-school"), let t = SchoolTheme(rawValue: sch) { c.school = t }
         return c

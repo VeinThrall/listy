@@ -16,17 +16,17 @@ enum BoardLayout {
     static let note = CGSize(width: 158, height: 132)
     static let height: CGFloat = 300
     /// Soft pastels, matching the desktop notes.
-    static let papers: [UInt32] = [0xFFF1B8, 0xF9DCE1, 0xDCE8F7, 0xDCEFD9, 0xE7E1F7, 0xFBE1CC]
+    static let papers: [UInt32] = PostIt.all
     static let tilts: [Double] = [-2.4, 1.8, -1.1, 2.6, -0.5, 1.2]
 
     static func paperName(_ c: UInt32) -> String {
         switch c {
-        case 0xFFF1B8: return "Yellow"
-        case 0xF9DCE1: return "Pink"
-        case 0xDCE8F7: return "Blue"
-        case 0xDCEFD9: return "Green"
-        case 0xE7E1F7: return "Lilac"
-        default: return "Peach"
+        case PostIt.canary, 0xFFF1B8: return "Yellow"
+        case PostIt.pink, 0xF9DCE1: return "Pink"
+        case PostIt.blue, 0xDCE8F7: return "Blue"
+        case PostIt.green, 0xDCEFD9: return "Green"
+        case PostIt.lilac, 0xE7E1F7: return "Lilac"
+        default: return "Orange"
         }
     }
 
@@ -148,7 +148,8 @@ struct TodayBoard: View {
         .card()
         .animation(.easeOut(duration: 0.2), value: finishedKey)
         .onReceive(NotificationCenter.default.publisher(for: .listyDemoFinish)) { _ in
-            if engine.demo, let first = notes.first { finish(first) }
+            // (With the desktop on, the demo's Done is for the desktop's first note instead.)
+            if engine.demo, !store.config.taskNotesOnDesktop, let first = notes.first { finish(first) }
         }
     }
 
@@ -167,16 +168,22 @@ struct TodayBoard: View {
         .onChange(of: store.config.taskNoteLook) { _, _ in Sounds.play(.toggleOn) }
     }
 
+    /// What your Mac's desktop shows: sticky notes, a rail, both, or nothing.
     var desktopSwitch: some View {
-        Toggle(isOn: $store.config.taskNotesOnDesktop) {
-            Label("Desktop", systemImage: "menubar.dock.rectangle")
-                .labelStyle(.iconOnly)
+        Menu {
+            Picker("On your desktop", selection: $store.config.deskChoice) {
+                ForEach(DeskChoice.allCases) { c in
+                    Label(c.title, systemImage: c.symbol).tag(c)
+                }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            Label("Desktop: " + store.config.deskChoice.title, systemImage: "menubar.dock.rectangle")
         }
-        .toggleStyle(.button)
         .controlSize(.small)
-        .help(store.config.taskNotesOnDesktop ? "These notes are on your Mac's desktop too. Click to take them off."
-                                              : "Put these notes on your Mac's desktop too")
-        .onChange(of: store.config.taskNotesOnDesktop) { _, on in Sounds.play(on ? .toggleOn : .toggleOff) }
+        .fixedSize()
+        .help("Show your tasks on your Mac's desktop: sticky notes, a rail, or both")
+        .onChange(of: store.config.deskChoice) { _, c in Sounds.play(c == .off ? .toggleOff : .toggleOn) }
     }
 
     func note(_ t: ManualTask, board: CGSize) -> some View {

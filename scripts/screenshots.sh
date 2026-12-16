@@ -91,10 +91,16 @@ shot "tasks-hide-course" window --demo-page orders --demo-hide-course FDNACCT
 SHOT_WAIT=2.3 shot "spike-serve-full" window --demo-page orders --demo-serve 3
 SHOT_WAIT=4.6 shot "spike-serve-burning" window --demo-page orders --demo-serve 3
 SHOT_WAIT=8.5 shot "spike-serve-after" window --demo-page orders --demo-serve 3
-# Task notes on the desktop, both looks, and Done on each (crumple, burn).
+# Your tasks on the desktop: sticky notes (both looks), the rail, rail + notes, Done on each, and the one-time question.
 shot "desk-sticky" screen --demo-page today --demo-desk --demo-desk-only
 shot "desk-tickets" screen --demo-page today --demo-desk --demo-desk-only --demo-look ticket
+shot "desk-rail" screen --demo-page today --demo-desk --demo-desk-view rail --demo-desk-only
+shot "desk-both" screen --demo-page today --demo-desk --demo-desk-view both --demo-desk-only
+shot "desk-both-tickets" screen --demo-page today --demo-desk --demo-desk-view both --demo-desk-only --demo-look ticket --demo-appearance dark
 SHOT_WAIT=2.4 shot "desk-ticket-burning" screen --demo-page today --demo-desk --demo-desk-only --demo-look ticket --demo-finish
+SHOT_WAIT=2.3 shot "desk-rail-burning" screen --demo-page today --demo-desk --demo-desk-view rail --demo-desk-only --demo-finish
+SHOT_WAIT=4.5 shot "desk-sticky-done" screen --demo-page today --demo-desk --demo-desk-only --demo-finish
+SHOT_WAIT=5 shot "desk-ask" window --demo-page today --demo-ask-desk
 shot "today-tickets" window --demo-page today --demo-look ticket
 SHOT_WAIT=2.2 shot "today-ticket-burning" window --demo-page today --demo-look ticket --demo-finish
 SHOT_WAIT=3.0 shot "today-ticket-burning-2" window --demo-page today --demo-look ticket --demo-finish

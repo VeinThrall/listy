@@ -1,0 +1,219 @@
+import SwiftUI
+
+// MARK: - A task written on a sticky note
+
+/// A task as a sticky note: handwriting on square paper, the due date in red pen, a box to tick.
+/// Used on the Today board, the Tasks page and your Mac's desktop.
+struct StickyFace: View {
+    let paper: UInt32
+    /// Small line above the title (the course).
+    var header: String? = nil
+    let title: String
+    var note: String? = nil
+    var due: String? = nil
+    var dueUrgent: Bool = false
+    var cooking: Bool = false
+    var lifted: Bool = false
+    var hovering: Bool = false
+    /// Typing in the note: the binding to type into, and what the first line means.
+    var editing: Bool = false
+    var text: Binding<String>? = nil
+    var editHint: String = "First line is the title"
+    var onSave: () -> Void = {}
+    var onEdit: (() -> Void)? = nil
+    let onDone: () -> Void
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            if editing, let text {
+                NoteTextEditor(text: text, ink: Ink.pen, bottom: 8, hint: editHint, font: .hand(14), onSave: onSave)
+            } else {
+                words
+            }
+        }
+        .background(PostItPaper(color: paper, lifted: lifted))
+        .overlay(alignment: .topTrailing) {
+            if let onEdit, hovering && !editing && !lifted {
+                Button(action: onEdit) {
+                    Image(systemName: "pencil")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Ink.pen.opacity(0.65))
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(5)
+                .help("Edit (or double-click the note)")
+                .transition(.opacity)
+            }
+        }
+    }
+
+    var words: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if let header, !header.isEmpty {
+                Text(header)
+                    .font(.hand(11.5))
+                    .foregroundStyle(Ink.pen.opacity(0.55))
+                    .lineLimit(1)
+            }
+            Text(title.isEmpty ? "New note" : title)
+                .font(.hand(16, bold: true))
+                .foregroundStyle(Ink.pen)
+                .lineLimit(4)
+                .minimumScaleFactor(0.8)
+                .fixedSize(horizontal: false, vertical: true)
+            if let note, !note.isEmpty {
+                Text(note)
+                    .font(.hand(13))
+                    .foregroundStyle(Ink.pen.opacity(0.82))
+                    .lineLimit(4)
+                    .padding(.top, 1)
+            }
+            Spacer(minLength: 0)
+            HStack(alignment: .bottom, spacing: 6) {
+                if let due {
+                    VStack(alignment: .leading, spacing: -2) {
+                        Text(due)
+                            .font(.hand(13, bold: dueUrgent))
+                            .foregroundStyle(dueUrgent ? Ink.red : Ink.pen.opacity(0.72))
+                            .lineLimit(1)
+                        if dueUrgent {
+                            Squiggle()
+                                .stroke(Ink.red.opacity(0.8), style: StrokeStyle(lineWidth: 1.3, lineCap: .round))
+                                .frame(width: 54, height: 5)
+                        }
+                    }
+                }
+                if cooking {
+                    Image(systemName: "flame.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Ink.soon)
+                        .help("Cooking")
+                }
+                Spacer(minLength: 2)
+                HandCheckButton(ink: Ink.pen, tickInk: Ink.red, size: 19, help: "Done", action: onDone)
+            }
+        }
+        .padding(EdgeInsets(top: 13, leading: 13, bottom: 7, trailing: 7))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+// MARK: - A task printed on a small ticket
+
+/// A task as a small kitchen ticket (the "Order tickets" look for notes): printed, torn off, ticked when done.
+struct ReceiptNoteFace: View {
+    let seed: Int
+    let station: StationDef
+    let title: String
+    var note: String? = nil
+    var countdown: String? = nil
+    var countdownInk: Color = Ink.print
+    var stamp: String? = nil
+    var hovering: Bool = false
+    var editing: Bool = false
+    var text: Binding<String>? = nil
+    var editHint: String = "First line is the title"
+    var onSave: () -> Void = {}
+    var onEdit: (() -> Void)? = nil
+    let onDone: () -> Void
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            if editing, let text {
+                NoteTextEditor(text: text, ink: Ink.print, bottom: 14, hint: editHint, font: .receipt(12.5), onSave: onSave)
+            } else {
+                printed
+            }
+        }
+        .background(ReceiptPaper(seed: seed))
+        .overlay(alignment: .top) { RailBall().offset(y: -5) }
+        .overlay(alignment: .topTrailing) {
+            if let stamp, !editing {
+                RubberStamp(text: stamp, angle: 9).padding(.top, 34).padding(.trailing, 10)
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if let onEdit, hovering && !editing {
+                Button(action: onEdit) {
+                    Image(systemName: "pencil")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Ink.print.opacity(0.6))
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 8)
+                .padding(.trailing, 6)
+                .help("Edit (or double-click the ticket)")
+            }
+        }
+    }
+
+    var printed: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text(String(format: "#%03ld", seed % 1000))
+                    .font(.receipt(9.5, weight: .semibold))
+                    .foregroundStyle(Ink.print.opacity(0.5))
+                Text(station.name.uppercased())
+                    .font(.receipt(9.5, weight: .bold))
+                    .foregroundStyle(Ink.print)
+                    .padding(.horizontal, 3)
+                    .background(HighlighterShape().fill(station.ink.opacity(0.32)))
+                    .lineLimit(1)
+                Spacer(minLength: 2)
+                if let countdown {
+                    Text(countdown.uppercased())
+                        .font(.receipt(9.5, weight: .bold))
+                        .foregroundStyle(countdownInk)
+                        .lineLimit(1)
+                }
+            }
+            DashedRule()
+            Text(title.isEmpty ? "New note" : title)
+                .font(.receipt(13, weight: .semibold))
+                .foregroundStyle(Ink.print)
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
+            if let note, !note.isEmpty {
+                Text(note)
+                    .font(.hand(13))
+                    .foregroundStyle(Ink.blue)
+                    .lineLimit(3)
+                    .rotationEffect(.degrees(-1.2), anchor: .leading)
+            }
+            Spacer(minLength: 0)
+            DashedRule()
+            HandCheckButton(ink: Ink.print, tickInk: Ink.red, size: 16, label: "DONE", labelFont: .receipt(11.5, weight: .bold),
+                            help: "Done: the ticket burns", action: onDone)
+                .padding(.leading, -4)
+        }
+        .padding(EdgeInsets(top: 13, leading: 12, bottom: 12, trailing: 12))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+// MARK: - Countdown wording for paper
+
+enum PaperDue {
+    /// The ink for a countdown printed or written on paper (paper stays light in dark mode).
+    static func ink(due: Date, undated: Bool, now: Date) -> Color {
+        if undated { return Ink.violet }
+        let left = due.timeIntervalSince(now)
+        if left < 0 { return Ink.red }
+        if left < 86_400 { return Ink.red }
+        if left < 3 * 86_400 { return Ink.soon }
+        return Ink.print.opacity(0.7)
+    }
+
+    /// RUSH within a day, LATE once it's past due.
+    static func stamp(due: Date, undated: Bool, now: Date) -> String? {
+        guard !undated else { return nil }
+        let left = due.timeIntervalSince(now)
+        if left < 0 { return "LATE" }
+        if left < 86_400 { return "RUSH" }
+        return nil
+    }
+}

@@ -526,10 +526,29 @@ enum SelfTest {
         let oldConfig = try? JSONDecoder().decode(Config.self, from: Data("{}".utf8))
         check("Settings from before task notes still load", oldConfig?.taskNoteLook == .sticky && oldConfig?.taskNotesOnDesktop == true)
         if let screen = NSScreen.main?.visibleFrame {
-            let spots = (0..<8).map { TaskNoteWindows.defaultOrigin(index: $0) }
+            let spots = (0..<8).map { DeskWindows.noteOrigin(index: $0) }
             check("Desktop task notes start on the screen", spots.allSatisfy { screen.insetBy(dx: -1, dy: -400).contains($0) })
             check("Desktop task notes don't start on top of each other", Set(spots.map { "\($0.x),\($0.y)" }).count == 8)
         }
+        // Your desktop: sticky notes, a rail, or both.
+        var desk = Config()
+        desk.deskChoice = .rail
+        check("Desktop: choosing the rail turns the desktop on as a rail", desk.taskNotesOnDesktop && desk.deskView == .rail && desk.deskChoice == .rail)
+        desk.deskChoice = .off
+        check("Desktop: choosing nothing clears it", !desk.taskNotesOnDesktop && desk.deskChoice == .off)
+        desk.deskChoice = .both
+        check("Desktop: rail + notes", desk.taskNotesOnDesktop && desk.deskView == .both)
+        let school = (1...5).map { i in DeadlineGroup(entries: [SourceEntry(id: "s\(i)", source: .canvas, title: "School \(i)", start: Date())]) }
+        let own = (1...2).map { i in DeadlineGroup(entries: [SourceEntry(id: "manual:m\(i)", source: .manual, title: "Mine \(i)", start: Date())]) }
+        desk.deskChoice = .notes
+        desk.deskNoteCount = 3
+        same("Desktop notes: the next 3 school tasks and all of yours", DeskPick.notes(school + own, config: desk).map(\.id), ["s1", "s2", "s3", "manual:m1", "manual:m2"])
+        check("Desktop notes: no rail", DeskPick.rail(school + own, config: desk).isEmpty)
+        desk.deskChoice = .both
+        same("Rail + notes: your tasks are the notes", DeskPick.notes(school + own, config: desk).map(\.id), ["manual:m1", "manual:m2"])
+        same("Rail + notes: school tasks are on the rail", DeskPick.rail(school + own, config: desk).count, 5)
+        check("Handwriting for the notes is on this Mac", NSFont(name: "Noteworthy-Bold", size: 14) != nil && NSFont(name: "Noteworthy-Light", size: 14) != nil)
+        check("Desktop settings from before this update load", oldConfig?.deskView == .notes && oldConfig?.deskAsked == false && oldConfig?.deskNoteCount == 8)
         let flame = Flame().path(in: CGRect(x: 0, y: 0, width: 18, height: 34))
         check("The lighter's flame draws", !flame.isEmpty && flame.boundingRect.height > 30)
     }

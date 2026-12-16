@@ -259,6 +259,13 @@ struct Config: Codable, Equatable {
     var taskNoteLook: TaskNoteLook = .sticky
     /// Task notes also show on your Mac's desktop.
     var taskNotesOnDesktop: Bool = true
+    /// Your desktop: your tasks as sticky notes, a rail, or both (on or off is `taskNotesOnDesktop`). Asked once.
+    var deskView: TasksView = .notes
+    var deskAsked: Bool = false
+    /// How many school tasks get a sticky note on the desktop (0 = all of them). Your own tasks always do.
+    var deskNoteCount: Int = 8
+    /// Done on the desktop rail: false burns the ticket where it hangs, true puts it on the spike.
+    var deskDoneSpike: Bool = false
     /// The Tasks page as a rail, sticky notes, or both. Asked the first time you open it.
     var tasksView: TasksView = .rail
     var tasksViewAsked: Bool = false
@@ -291,7 +298,7 @@ struct Config: Codable, Equatable {
     init() {}
 
     enum CodingKeys: String, CodingKey {
-        case timeZoneID, refreshMinutes, daysAhead, daysBack, onboardingDone, appearance, backgroundID, backgroundImageName, backgroundDim, overviewRange, termStart, termEnd, keepInMenuBar, hideDockIcon, reminderLead, soundEffects, soundVolume, school, stations, reportDay, dailyReport, dailyReportMinute, examHeadsUpDays, examHeadsUpMinute, cookMinutes, dataLocation, notesOnDesktop, taskNoteLook, taskNotesOnDesktop, tasksView, tasksViewAsked, hiddenCourses, knownCourses, autoPrep, canvasEnabled, canvasMode, canvasBaseURL, classroomEnabled, googleClientID, googleGrantedScopes, googleEmail, gmailEnabled, gmailQuery, gmailMax, googleCalendarEnabled, googleCalendarIDs, googleWriteEnabled, googleMirrorCalendarID, googleICSFallback, appleEnabled, appleCalendarIDs, appleWriteEnabled, appleMirrorCalendarID
+        case timeZoneID, refreshMinutes, daysAhead, daysBack, onboardingDone, appearance, backgroundID, backgroundImageName, backgroundDim, overviewRange, termStart, termEnd, keepInMenuBar, hideDockIcon, reminderLead, soundEffects, soundVolume, school, stations, reportDay, dailyReport, dailyReportMinute, examHeadsUpDays, examHeadsUpMinute, cookMinutes, dataLocation, notesOnDesktop, taskNoteLook, taskNotesOnDesktop, tasksView, tasksViewAsked, hiddenCourses, knownCourses, deskView, deskAsked, deskNoteCount, deskDoneSpike, autoPrep, canvasEnabled, canvasMode, canvasBaseURL, classroomEnabled, googleClientID, googleGrantedScopes, googleEmail, gmailEnabled, gmailQuery, gmailMax, googleCalendarEnabled, googleCalendarIDs, googleWriteEnabled, googleMirrorCalendarID, googleICSFallback, appleEnabled, appleCalendarIDs, appleWriteEnabled, appleMirrorCalendarID
     }
 
     // Missing keys fall back to defaults, so adding settings in an update never resets the user's setup.
@@ -331,6 +338,10 @@ struct Config: Codable, Equatable {
         tasksViewAsked = (try? c.decodeIfPresent(Bool.self, forKey: .tasksViewAsked)) ?? d.tasksViewAsked
         hiddenCourses = (try? c.decodeIfPresent([String].self, forKey: .hiddenCourses)) ?? d.hiddenCourses
         knownCourses = (try? c.decodeIfPresent([String].self, forKey: .knownCourses)) ?? d.knownCourses
+        deskView = (try? c.decodeIfPresent(TasksView.self, forKey: .deskView)) ?? d.deskView
+        deskAsked = (try? c.decodeIfPresent(Bool.self, forKey: .deskAsked)) ?? d.deskAsked
+        deskNoteCount = (try? c.decodeIfPresent(Int.self, forKey: .deskNoteCount)) ?? d.deskNoteCount
+        deskDoneSpike = (try? c.decodeIfPresent(Bool.self, forKey: .deskDoneSpike)) ?? d.deskDoneSpike
         autoPrep = (try? c.decodeIfPresent(Bool.self, forKey: .autoPrep)) ?? d.autoPrep
         canvasEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .canvasEnabled)) ?? d.canvasEnabled
         canvasMode = (try? c.decodeIfPresent(CanvasMode.self, forKey: .canvasMode)) ?? d.canvasMode

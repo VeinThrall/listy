@@ -55,10 +55,19 @@ struct RootView: View {
     @State private var shown: Set<SourceKind> = Set(SourceKind.allCases)
     /// New courses to ask about (your first sync, or a new term).
     @State private var askCourses: CourseAsk?
+    /// Asked once after this update: how your desktop should look.
+    @State private var askDesk = false
+
+    /// Asks once how your desktop should look (sticky notes, a rail, both, or nothing).
+    func checkDesk() {
+        guard store.config.onboardingDone, !store.config.deskAsked else { return }
+        if engine.demo && !CommandLine.arguments.contains("--demo-ask-desk") { return }
+        askDesk = true
+    }
 
     /// Asks which courses to show when Listy finds ones it hasn't asked about, once nothing else is open.
     func checkNewCourses() {
-        guard store.config.onboardingDone, askCourses == nil, selection == nil, taskEdit == nil, draft == nil, taskList == nil else { return }
+        guard store.config.onboardingDone, !askDesk, askCourses == nil, selection == nil, taskEdit == nil, draft == nil, taskList == nil else { return }
         if engine.demo && !CommandLine.arguments.contains("--demo-ask-courses") { return }
         let known = Set(store.config.knownCourses)
         let fresh = engine.courses.filter { !known.contains($0.name) }
@@ -116,6 +125,16 @@ struct RootView: View {
                 .environmentObject(apple)
                 .environmentObject(session)
         }
+        .sheet(isPresented: $askDesk, onDismiss: { checkNewCourses() }) {
+            DeskChooserSheet { askDesk = false }
+                .environmentObject(store)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .listyOpenTask)) { note in
+            // Details for a note or ticket clicked on the desktop.
+            guard let key = note.userInfo?["key"] as? String,
+                  let g = (engine.groups + engine.anytime).first(where: { $0.taskKey == key }) else { return }
+            selection = g
+        }
         .sheet(item: $askCourses) { ask in
             CourseAskSheet(courses: ask.courses) { askCourses = nil }
                 .environmentObject(engine)
@@ -154,8 +173,13 @@ struct RootView: View {
             let open = openWindow
             AppModel.shared.openMain = { open(id: "main") }
             if Demo.isOn { demoSheets() }
-            // Courses found before this window opened (from the last update) are asked about too.
+            // Asked once each: how the desktop should look, then which courses to show.
+            checkDesk()
             checkNewCourses()
+        }
+        .onChange(of: store.config.onboardingDone) { _, done in
+            // Right after setting up, once the setup sheet has gone.
+            if done { runAfter(0.8) { checkDesk() } }
         }
         .onReceive(NotificationCenter.default.publisher(for: .animoNewTask)) { _ in newTask() }
     }

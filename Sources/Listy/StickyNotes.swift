@@ -425,7 +425,7 @@ final class NoteWindows {
         p.level = note.style.placement == .desktop ? Self.desktopLevel : .floating
         p.minSize = NSSize(width: 170, height: 140)
         p.title = "Sticky note: \(note.content.title)"
-        p.contentView = NSHostingView(rootView: wrap(AnyView(DesktopNote(id: note.id))))
+        p.contentView = DeskHosting(rootView: wrap(AnyView(DesktopNote(id: note.id))))
         p.orderFrontRegardless()
         panels[note.id] = p
         placements[note.id] = note.style.placement

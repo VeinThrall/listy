@@ -188,74 +188,28 @@ struct StickyTaskCard: View {
     var body: some View {
         let scale: CGFloat = crumple ? 0.1 : (hovering ? 1.03 : 1)
         let angle: Double = crumple ? tilt + 70 : (hovering ? tilt * 0.4 : tilt)
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 4) {
-                Text((group.course ?? station.name).uppercased())
-                    .font(.system(size: 9, weight: .bold))
-                    .tracking(0.7)
-                    .opacity(0.55)
-                    .lineLimit(1)
-                Spacer(minLength: 2)
-                if fired {
-                    Image(systemName: "flame.fill").font(.system(size: 10)).foregroundStyle(Theme.soon)
-                        .help("Cooking")
-                }
+        let urgent: Bool = !undated && due.timeIntervalSince(now) < 86_400
+        StickyFace(paper: PostIt.paper(for: station.color), header: group.course ?? station.name, title: group.title, note: note,
+                   due: undated ? "Anytime" : Countdown.text(to: due, now: now), dueUrgent: urgent, cooking: fired,
+                   lifted: hovering, hovering: hovering, onDone: finish)
+            .frame(width: 184, height: 176)
+            .scaleEffect(scale)
+            .rotationEffect(.degrees(angle))
+            .opacity(crumple ? 0 : 1)
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2, perform: onOpen)
+            .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hovering = h } }
+            .contextMenu {
+                Button("Done") { finish() }
+                Button("Details") { onOpen() }
+                Button(fired ? "Stop cooking" : "Start cooking") { onFire() }
+                Divider()
+                Button("Hold until tomorrow") { onHold() }
+                Button("Void (not for me)") { onVoid() }
             }
-            Text(group.title)
-                .font(.system(size: 13.5, weight: .semibold, design: .rounded))
-                .lineLimit(4)
-                .fixedSize(horizontal: false, vertical: true)
-            if let n = note, !n.isEmpty {
-                Text(n).font(.system(size: 11, design: .rounded)).opacity(0.7).lineLimit(3)
-            }
-            Spacer(minLength: 0)
-            HStack(alignment: .center) {
-                Text(undated ? "Anytime" : Countdown.text(to: due, now: now))
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(late ? Theme.late : ink.opacity(0.7))
-                Spacer(minLength: 4)
-                Button(action: finish) {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(Color.white)
-                        .frame(width: 26, height: 26)
-                        .background(Theme.accent, in: Circle())
-                        .shadow(color: Color.black.opacity(0.18), radius: 2, y: 1)
-                }
-                .buttonStyle(.plain)
-                .help("Done: crumple it onto the spike")
-                .accessibilityLabel("Done: \(group.title)")
-            }
-        }
-        .foregroundStyle(ink)
-        .padding(EdgeInsets(top: 18, leading: 12, bottom: 10, trailing: 10))
-        .frame(width: 184, height: 168, alignment: .topLeading)
-        .background(
-            ZStack {
-                RoundedRectangle(cornerRadius: 3, style: .continuous).fill(station.paper)
-                RoundedRectangle(cornerRadius: 3, style: .continuous)
-                    .fill(LinearGradient(colors: [Color.clear, Color.black.opacity(0.07)], startPoint: .center, endPoint: .bottomTrailing))
-            }
-        )
-        .overlay(alignment: .top) { Tape(lifted: hovering).offset(y: -9) }
-        .shadow(color: Color.black.opacity(hovering ? 0.2 : 0.12), radius: hovering ? 10 : 3, y: hovering ? 8 : 2)
-        .scaleEffect(scale)
-        .rotationEffect(.degrees(angle))
-        .opacity(crumple ? 0 : 1)
-        .contentShape(Rectangle())
-        .onTapGesture(count: 2, perform: onOpen)
-        .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hovering = h } }
-        .contextMenu {
-            Button("Done") { finish() }
-            Button("Details") { onOpen() }
-            Button(fired ? "Stop cooking" : "Start cooking") { onFire() }
-            Divider()
-            Button("Hold until tomorrow") { onHold() }
-            Button("Void (not for me)") { onVoid() }
-        }
-        .padding(.top, 10)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(group.title), \(undated ? "anytime" : Countdown.text(to: due, now: now))")
+            .padding(.top, 10)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("\(group.title), \(undated ? "anytime" : Countdown.text(to: due, now: now))")
     }
 
     func finish() {

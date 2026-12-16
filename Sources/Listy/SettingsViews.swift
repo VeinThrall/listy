@@ -103,12 +103,21 @@ struct GeneralSettings: View {
                     }
                 }
             }
-            Section("Task notes") {
-                Picker("Look", selection: $store.config.taskNoteLook) {
+            Section("Your desktop") {
+                Picker("On your desktop", selection: $store.config.deskChoice) {
+                    ForEach(DeskChoice.allCases) { c in Text(c.title).tag(c) }
+                }
+                Picker("Notes look like", selection: $store.config.taskNoteLook) {
                     ForEach(TaskNoteLook.allCases) { l in Text(l.title).tag(l) }
                 }
-                Toggle("Show on the desktop too", isOn: $store.config.taskNotesOnDesktop)
-                Text("Task notes are the notes on Today. Done crumples a sticky note onto the spike, and burns an order ticket.")
+                Picker("School tasks as notes", selection: $store.config.deskNoteCount) {
+                    Text("Next 4").tag(4)
+                    Text("Next 8").tag(8)
+                    Text("Next 12").tag(12)
+                    Text("All of them").tag(0)
+                }
+                Toggle("Done on the rail puts the ticket on the spike (instead of burning it)", isOn: $store.config.deskDoneSpike)
+                Text("Your tasks sit on your Mac's desktop, behind your windows. Drag them anywhere, double-click to write on them, right-click for more. A sticky note crumples onto the spike when done; an order ticket burns.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
