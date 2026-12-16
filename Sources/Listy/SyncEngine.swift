@@ -1,4 +1,5 @@
 import Foundation
+import AppKit
 import Combine
 import WidgetKit
 
@@ -29,6 +30,17 @@ final class SyncEngine: ObservableObject {
     let demo: Bool
     private var timer: Timer?
     private var inboxTimer: Timer?
+    /// One more try after a source fails.
+    private var retry: Timer?
+    private var retried = false
+    /// A refresh asked for while one is running runs right after it, so no change is missed.
+    private var again = false
+    /// The last good read of each source, kept while a source can't be reached.
+    private var lastGood: [SourceKind: [SourceEntry]] = [:]
+    private var lastGoodUndated: [SourceKind: [SourceEntry]] = [:]
+    private var wake: [NSObjectProtocol] = []
+    /// Courses found in your sources (before any are hidden), for the course picker.
+    @Published private(set) var courses: [CourseInfo] = []
     private var started = false
     weak var completions: CompletionStore?
     private var configWatch: AnyCancellable?
@@ -70,6 +82,8 @@ final class SyncEngine: ObservableObject {
             regroup()
             return
         }
+        loadCache()
+        watchForReturns()
         scheduleTimer()
         // Serves made from the desktop widget arrive through a small inbox file in the App Group.
         inboxTimer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in
@@ -117,9 +131,19 @@ final class SyncEngine: ObservableObject {
     // MARK: Refresh
 
     func refresh() async {
-        if syncing || demo { return }
+        if demo { return }
+        if syncing {
+            again = true
+            return
+        }
         syncing = true
-        defer { syncing = false }
+        defer {
+            syncing = false
+            if again {
+                again = false
+                Task { @MainActor in await self.refresh() }
+            }
+        }
 
         let cfg = store.config
         let tz = store.timeZone
@@ -133,50 +157,72 @@ final class SyncEngine: ObservableObject {
         var entries: [SourceEntry] = []
         var undatedMail: [SourceEntry] = []
 
-        // Canvas
-        var canvasEntries: [SourceEntry] = []
-        var canvasOK = false
-        if cfg.canvasEnabled {
-            if cfg.canvasMode == .signIn, session.state == .checking { await session.verify() }
-            let r1 = await Self.fetchCanvas(cfg: cfg, token: Keychain.get(.canvasToken), feed: Keychain.get(.canvasFeedURL),
-                                            cookies: session.client() == nil ? nil : session.cookies, from: from, to: to, tz: tz)
-            switch r1 {
-            case .success(let r):
-                canvasEntries = r.entries
-                canvasOK = true
-                newStatus[.canvas] = r.note.map { .warning($0) } ?? .ok(r.entries.count)
-            case .failure(let err):
-                newStatus[.canvas] = .error(err.localizedDescription)
-            }
-        } else {
-            newStatus[.canvas] = .off
-        }
-
-        // Google token (shared by Gmail and Calendar)
+        // Google token first (shared by Gmail, Classroom and Calendar), then every source is read at the same time.
         var gToken: String?
+        var tokenError: String?
         let needsAPI = cfg.gmailEnabled || cfg.classroomEnabled || (cfg.googleCalendarEnabled && !cfg.googleICSFallback)
         if needsAPI {
             do {
                 gToken = try await google.accessToken()
             } catch {
-                if cfg.gmailEnabled { newStatus[.gmail] = .error(error.localizedDescription) }
-                if cfg.classroomEnabled { newStatus[.classroom] = .error(error.localizedDescription) }
-                if cfg.googleCalendarEnabled && !cfg.googleICSFallback { newStatus[.google] = .error(error.localizedDescription) }
+                tokenError = error.localizedDescription
             }
+        }
+        if cfg.canvasEnabled, cfg.canvasMode == .signIn, session.state == .checking { await session.verify() }
+        let canvasToken = Keychain.get(.canvasToken)
+        let canvasFeed = Keychain.get(.canvasFeedURL)
+        let cookies = session.client() == nil ? nil : session.cookies
+        let googleFeed = Keychain.get(.googleICSURL)
+        let account = google.email
+        let write = cfg.googleWriteEnabled && google.canWrite
+
+        async let canvasRead = Self.readCanvas(cfg.canvasEnabled, cfg: cfg, token: canvasToken, feed: canvasFeed, cookies: cookies,
+                                               from: from, to: to, tz: tz)
+        async let gmailRead = Self.readGmail(cfg.gmailEnabled ? gToken : nil, query: cfg.gmailQuery, max: cfg.gmailMax,
+                                             from: from, to: to, tz: tz, account: account)
+        async let classroomRead = Self.readClassroom(cfg.classroomEnabled ? gToken : nil, from: from, to: to, tz: tz)
+        async let googleRead = Self.readGoogle(cfg.googleCalendarEnabled, fallback: cfg.googleICSFallback, feed: googleFeed,
+                                               token: gToken, ids: cfg.googleCalendarIDs, write: write, from: from, to: to, tz: tz)
+        let (r1, r2, r5, r4) = await (canvasRead, gmailRead, classroomRead, googleRead)
+
+        // Canvas. If a read fails, the tasks from the last good read stay on the rail (a hiccup never empties it).
+        var canvasEntries: [SourceEntry] = []
+        var canvasOK = false
+        switch r1 {
+        case nil:
+            newStatus[.canvas] = .off
+            lastGood[.canvas] = nil
+        case .success(let r)?:
+            canvasEntries = r.entries
+            canvasOK = true
+            lastGood[.canvas] = r.entries
+            newStatus[.canvas] = r.note.map { .warning($0) } ?? .ok(r.entries.count)
+        case .failure(let err)?:
+            canvasEntries = lastGood[.canvas] ?? []
+            newStatus[.canvas] = .error(Self.failureNote(err.localizedDescription, keeping: lastGood[.canvas]))
         }
 
         // Gmail
         if !cfg.gmailEnabled {
             newStatus[.gmail] = .off
-        } else if let t = gToken {
-            let r2 = await Self.fetchGmail(token: t, query: cfg.gmailQuery, max: cfg.gmailMax, from: from, to: to, tz: tz, account: google.email)
+            lastGood[.gmail] = nil
+            lastGoodUndated[.gmail] = nil
+        } else {
             switch r2 {
-            case .success(let r):
+            case .success(let r)?:
                 entries += r.dated
                 undatedMail = r.undated
+                lastGood[.gmail] = r.dated
+                lastGoodUndated[.gmail] = r.undated
                 newStatus[.gmail] = .ok(r.dated.count)
-            case .failure(let err):
-                newStatus[.gmail] = .error(err.localizedDescription)
+            case .failure(let err)?:
+                entries += lastGood[.gmail] ?? []
+                undatedMail = lastGoodUndated[.gmail] ?? []
+                newStatus[.gmail] = .error(Self.failureNote(err.localizedDescription, keeping: lastGood[.gmail]))
+            case nil:
+                entries += lastGood[.gmail] ?? []
+                undatedMail = lastGoodUndated[.gmail] ?? []
+                newStatus[.gmail] = .error(Self.failureNote(tokenError ?? "Sign in to Google again.", keeping: lastGood[.gmail]))
             }
         }
 
@@ -184,44 +230,49 @@ final class SyncEngine: ObservableObject {
         var classroomUndated: [SourceEntry] = []
         if !cfg.classroomEnabled {
             newStatus[.classroom] = .off
-        } else if let t = gToken {
-            let r5 = await Self.fetchClassroom(token: t, from: from, to: to, tz: tz)
+            lastGood[.classroom] = nil
+            lastGoodUndated[.classroom] = nil
+        } else {
             switch r5 {
-            case .success(let e):
-                entries += e.filter { !$0.undated }
+            case .success(let e)?:
+                let dated = e.filter { !$0.undated }
+                entries += dated
                 classroomUndated = e.filter { $0.undated }
+                lastGood[.classroom] = dated
+                lastGoodUndated[.classroom] = classroomUndated
                 newStatus[.classroom] = .ok(e.count)
-            case .failure(let err):
-                newStatus[.classroom] = .error(err.localizedDescription)
+            case .failure(let err)?:
+                entries += lastGood[.classroom] ?? []
+                classroomUndated = lastGoodUndated[.classroom] ?? []
+                newStatus[.classroom] = .error(Self.failureNote(err.localizedDescription, keeping: lastGood[.classroom]))
+            case nil:
+                entries += lastGood[.classroom] ?? []
+                classroomUndated = lastGoodUndated[.classroom] ?? []
+                newStatus[.classroom] = .error(Self.failureNote(tokenError ?? "Sign in to Google again.", keeping: lastGood[.classroom]))
             }
         }
 
         // Google Calendar
         if !cfg.googleCalendarEnabled {
             newStatus[.google] = .off
-        } else if cfg.googleICSFallback {
-            let r3 = await Self.fetchFeed(link: Keychain.get(.googleICSURL), source: .google, from: from, to: to, tz: tz)
-            switch r3 {
-            case .success(let e):
-                entries += e
-                newStatus[.google] = .ok(e.count)
-            case .failure(let err):
-                newStatus[.google] = .error(err.localizedDescription)
-            }
-        } else if let t = gToken {
-            let write = cfg.googleWriteEnabled && google.canWrite
-            let r4 = await Self.fetchGoogle(token: t, ids: cfg.googleCalendarIDs, write: write, from: from, to: to, tz: tz)
+            lastGood[.google] = nil
+        } else {
             switch r4 {
-            case .success(let r):
+            case .success(let r)?:
                 entries += r.entries
-                googleCalendars = r.calendars
+                if let cals = r.calendars { googleCalendars = cals }
+                lastGood[.google] = r.entries
                 newStatus[.google] = .ok(r.entries.count)
-            case .failure(let err):
-                newStatus[.google] = .error(err.localizedDescription)
+            case .failure(let err)?:
+                entries += lastGood[.google] ?? []
+                newStatus[.google] = .error(Self.failureNote(err.localizedDescription, keeping: lastGood[.google]))
+            case nil:
+                entries += lastGood[.google] ?? []
+                newStatus[.google] = .error(Self.failureNote(tokenError ?? "Sign in to Google again.", keeping: lastGood[.google]))
             }
         }
 
-        // Apple Calendar
+        // Apple Calendar (on this Mac, so it's read directly)
         if !cfg.appleEnabled {
             newStatus[.apple] = .off
         } else if apple.hasAccess {
@@ -266,13 +317,65 @@ final class SyncEngine: ObservableObject {
 
         fetched = entries
         fetchedUndated = (cfg.canvasEnabled ? library.undated : []) + classroomUndated + starred
-        groups = Grouper.group(entries + manualEntries().filter { !$0.undated }, cal: cal)
-        anytime = Self.anytimeGroups(fetchedUndated + manualEntries().filter { $0.undated })
         undated = undatedMail
         status = newStatus
         lastMessage = messages.isEmpty ? nil : messages.joined(separator: "\n")
         lastSync = Date()
-        publish()
+        rebuild()
+        SourceCache.save(SourceCache(dated: fetched, undated: fetchedUndated, saved: Date()))
+
+        // A source that failed (often just the Wi-Fi) is tried again in a minute and a half, once.
+        retry?.invalidate()
+        if newStatus.values.contains(where: { if case .error = $0 { return true } else { return false } }) && !retried {
+            retried = true
+            retry = Timer.scheduledTimer(withTimeInterval: 90, repeats: false) { [weak self] _ in
+                Task { @MainActor in await self?.refresh() }
+            }
+        } else {
+            retried = false
+        }
+    }
+
+    /// The error text for a source that couldn't be read, and whether its tasks from last time are still shown.
+    nonisolated static func failureNote(_ message: String, keeping last: [SourceEntry]?) -> String {
+        guard let last, !last.isEmpty else { return message }
+        return message + " Showing the \(last.count) from the last update."
+    }
+
+    // MARK: Readers (each one is skipped when its source is off; they all run at the same time)
+
+    nonisolated static func readCanvas(_ on: Bool, cfg: Config, token: String?, feed: String?, cookies: String?, from: Date, to: Date,
+                                       tz: TimeZone) async -> Result<(entries: [SourceEntry], note: String?), Error>? {
+        guard on else { return nil }
+        return await fetchCanvas(cfg: cfg, token: token, feed: feed, cookies: cookies, from: from, to: to, tz: tz)
+    }
+
+    nonisolated static func readGmail(_ token: String?, query: String, max: Int, from: Date, to: Date, tz: TimeZone,
+                                      account: String?) async -> Result<(dated: [SourceEntry], undated: [SourceEntry]), Error>? {
+        guard let token else { return nil }
+        return await fetchGmail(token: token, query: query, max: max, from: from, to: to, tz: tz, account: account)
+    }
+
+    nonisolated static func readClassroom(_ token: String?, from: Date, to: Date, tz: TimeZone) async -> Result<[SourceEntry], Error>? {
+        guard let token else { return nil }
+        return await fetchClassroom(token: token, from: from, to: to, tz: tz)
+    }
+
+    /// Google Calendar, through its secret iCal address or the API. `calendars` is nil for the iCal address.
+    nonisolated static func readGoogle(_ on: Bool, fallback: Bool, feed: String?, token: String?, ids: [String], write: Bool,
+                                       from: Date, to: Date, tz: TimeZone) async -> Result<(entries: [SourceEntry], calendars: [GCalendar]?), Error>? {
+        guard on else { return nil }
+        if fallback {
+            switch await fetchFeed(link: feed, source: .google, from: from, to: to, tz: tz) {
+            case .success(let e): return .success((entries: e, calendars: nil))
+            case .failure(let err): return .failure(err)
+            }
+        }
+        guard let token else { return nil }
+        switch await fetchGoogle(token: token, ids: ids, write: write, from: from, to: to, tz: tz) {
+        case .success(let r): return .success((entries: r.entries, calendars: Optional(r.calendars)))
+        case .failure(let err): return .failure(err)
+        }
     }
 
     // MARK: Fetchers (run off the main actor)
@@ -566,11 +669,53 @@ final class SyncEngine: ObservableObject {
     }
 
     /// Rebuilds the groups from the last sync plus your own tasks, without reading any source again.
-    func regroup() {
+    func regroup() { rebuild() }
+
+    /// The one place the rail, Today, widgets and reminders get their tasks from: what the sources sent,
+    /// minus courses you've hidden, plus your own tasks.
+    func rebuild() {
+        let hidden = Set(store.config.hiddenCourses)
+        courses = CourseInfo.found(in: fetched + fetchedUndated)
         let manual = manualEntries()
-        groups = Grouper.group(fetched + manual.filter { !$0.undated }, cal: store.calendar)
-        anytime = Self.anytimeGroups(fetchedUndated + manual.filter { $0.undated })
+        let dated = CourseInfo.visible(fetched, hiding: hidden) + manual.filter { !$0.undated }
+        groups = Grouper.group(dated, cal: store.calendar)
+        anytime = Self.anytimeGroups(CourseInfo.visible(fetchedUndated, hiding: hidden) + manual.filter { $0.undated })
         publish()
+    }
+
+    /// Shows the tasks from the last update right away at launch (and when offline), until the first sync finishes.
+    func loadCache() {
+        guard !demo, fetched.isEmpty, let c = SourceCache.load() else { return }
+        fetched = c.dated
+        fetchedUndated = c.undated
+        for e in c.dated { lastGood[e.source, default: []].append(e) }
+        lastSync = lastSync ?? c.saved
+        rebuild()
+    }
+
+    /// Syncs again when the Mac wakes up, when the internet comes back, and when you come back to Listy
+    /// after a while.
+    func watchForReturns() {
+        let ws = NSWorkspace.shared.notificationCenter
+        wake.append(ws.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 6_000_000_000)
+                await self?.refresh()
+            }
+        })
+        wake.append(NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                // Your own tasks changed on another Mac (iCloud Drive): read them again.
+                if ManualTaskFile.changedElsewhere { self.reloadManual() }
+                guard let last = self.lastSync, Date().timeIntervalSince(last) > 10 * 60 else { return }
+                await self.refresh()
+            }
+        })
+        Connectivity.shared.onReturn = { [weak self] in
+            Task { @MainActor in await self?.refresh() }
+        }
+        Connectivity.shared.start()
     }
 
     /// Demo mode: sample tasks instead of your accounts.

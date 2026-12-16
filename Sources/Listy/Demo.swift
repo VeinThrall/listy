@@ -16,11 +16,32 @@ enum Demo {
     static let defaults: UserDefaults = UserDefaults(suiteName: "local.listy.demo") ?? .standard
 
     /// Screenshot helpers: open the New Task sheet or Settings a moment after the window appears.
+    /// Demo mode only: notes what happened (for example the spike burning) in a small log the Mac checks can read.
+    static func log(_ event: String) {
+        guard CommandLine.arguments.contains("--demo") else { return }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("listy-demo-events.log")
+        let line = Data((event + "\n").utf8)
+        if let h = try? FileHandle(forWritingTo: url) {
+            h.seekToEndOfFile()
+            h.write(line)
+            try? h.close()
+        } else {
+            try? line.write(to: url)
+        }
+    }
+
     @MainActor static func afterLaunch() {
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             if CommandLine.arguments.contains("--demo-newtask") {
                 NotificationCenter.default.post(name: .animoNewTask, object: nil)
+            }
+            // Screenshots of the spike: press Done on the next ticket a few times, like a person would.
+            if let n = argument("--demo-serve").flatMap(Int.init), n > 0 {
+                for _ in 0..<min(n, 12) {
+                    try? await Task.sleep(nanoseconds: 450_000_000)
+                    NotificationCenter.default.post(name: .listyDemoServe, object: nil)
+                }
             }
             // Screenshots of the desktop: put the main window away so the task notes show.
             if CommandLine.arguments.contains("--demo-desk-only") {
@@ -54,6 +75,8 @@ enum Demo {
         c.notesOnDesktop = CommandLine.arguments.contains("--demo-notes")
         c.taskNotesOnDesktop = CommandLine.arguments.contains("--demo-desk")
         if let l = argument("--demo-look"), let look = TaskNoteLook(rawValue: l) { c.taskNoteLook = look }
+        if let v = argument("--demo-tasks-view"), let view = TasksView(rawValue: v) { c.tasksView = view }
+        if let h = argument("--demo-hide-course") { c.hiddenCourses = [h] }
         if let a = argument("--demo-appearance"), let mode = AppearanceMode(rawValue: a) { c.appearance = mode }
         if let sch = argument("--demo-school"), let t = SchoolTheme(rawValue: sch) { c.school = t }
         return c

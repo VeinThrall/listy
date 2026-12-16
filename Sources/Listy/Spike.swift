@@ -1,13 +1,14 @@
 import SwiftUI
 
 /// The order spike on the kitchen counter. Done tickets are pushed down onto it; when it holds
-/// `CompletionStore.spikeHolds` (7), a lighter slides in from the side and burns them.
+/// `CompletionStore.spikeHolds` (7), a lighter slides in from the side and burns them. You can also
+/// light it yourself with the small Burn button.
 /// No Canvas here (it crashed on Intel Macs before): only shapes and plain views.
 struct SpikeView: View {
     /// Oldest first.
     let slips: [SpikeSlip]
-    /// The paper, ink and text colors of a slip's station.
-    let look: (SpikeSlip) -> (paper: Color, ink: Color, text: Color)
+    /// The ink (stripe) color of a slip's station.
+    let stripe: (SpikeSlip) -> Color
     /// Called once the flames are out, so the store can clear the spike.
     let onBurned: () -> Void
 
@@ -19,48 +20,64 @@ struct SpikeView: View {
     @State private var burn: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    static let size = CGSize(width: 150, height: 236)
-    private let rodX: CGFloat = 75
-    private let baseY: CGFloat = 220
-    private let tipY: CGFloat = 18
+    static let size = CGSize(width: 176, height: 258)
+    static let slip = CGSize(width: 122, height: 66)
+    /// Where the spike pierces each slip, from its top edge.
+    static let holeY: CGFloat = 15
+    private let rodX: CGFloat = 88
+    private let baseY: CGFloat = 238
+    private let tipY: CGFloat = 12
 
     var body: some View {
-        let shownSlips = Array(slips.suffix(CompletionStore.spikeHolds))
+        let shown: [SpikeSlip] = Array(slips.suffix(CompletionStore.spikeHolds))
+        let full: Bool = slips.count >= CompletionStore.spikeHolds
         ZStack(alignment: .topLeading) {
-            rod
-            ForEach(Array(shownSlips.enumerated()), id: \.element.id) { i, slip in
-                slipView(slip, index: i)
+            ZStack(alignment: .topLeading) {
+                rod
+                ForEach(Array(shown.enumerated()), id: \.element.id) { i, slip in
+                    slipView(slip, index: i, depth: shown.count - 1 - i)
+                }
+                rodThrough(top: shown.last.map { landed.contains($0.id) } ?? false, count: shown.count)
+                base
+                countTag
+                lighter
             }
-            base
-            if burning { Embers(active: burn > 0.05 && burn < 0.95).offset(x: rodX - 40, y: baseY - 150) }
-            lighter
+            // It sits in front of the rail but never blocks a ticket's buttons; only the Burn button takes clicks.
+            .allowsHitTesting(false)
+            burnButton
         }
         .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
-        // It sits in front of the rail but never blocks a ticket's buttons.
-        .allowsHitTesting(false)
-        .accessibilityElement(children: .ignore)
+        .accessibilityElement(children: .contain)
         .accessibilityLabel("Order spike, \(slips.count) of \(CompletionStore.spikeHolds) done tickets")
         .onAppear {
-            // What's already there when the page opens just sits on the spike.
+            // What's already on the spike when the page opens just sits there.
             landed = Set(slips.map(\.id))
             ready = true
-            burnIfFull()
         }
         .onChange(of: slips.map(\.id)) { _, ids in
             guard ready else { return }
-            let fresh = ids.filter { !landed.contains($0) }
-            landed.formIntersection(ids)
-            for (n, id) in fresh.enumerated() {
-                let delay = 0.12 + Double(n) * 0.18
-                let drop: Animation = reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.42, dampingFraction: 0.62)
-                runAfter(delay) {
-                    withAnimation(drop) { _ = landed.insert(id) }
-                }
-                runAfter(delay + 0.22) { Sounds.play(.spike, force: false) }
+            dropNew(ids)
+        }
+        // The burn follows the data: whenever the spike is full (when the page opens, after a Done here,
+        // or after Dones on Today, the desktop, Siri or the widget), the lighter comes. It never reads an
+        // old copy of the list.
+        .task(id: full) {
+            guard full else { return }
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            startBurn()
+        }
+    }
+
+    func dropNew(_ ids: [String]) {
+        let fresh = ids.filter { !landed.contains($0) }
+        landed.formIntersection(ids)
+        let drop: Animation = reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.42, dampingFraction: 0.62)
+        for (n, id) in fresh.enumerated() {
+            let delay = 0.08 + Double(n) * 0.16
+            runAfter(delay) {
+                withAnimation(drop) { _ = landed.insert(id) }
             }
-            if ids.count >= CompletionStore.spikeHolds {
-                runAfter(0.2 + Double(fresh.count) * 0.18) { burnIfFull() }
-            }
+            runAfter(delay + 0.2) { Sounds.play(.spike, force: false) }
         }
     }
 
@@ -72,126 +89,215 @@ struct SpikeView: View {
             Rectangle()
                 .fill(LinearGradient(colors: [Color(hex: 0x9AA2AA), Color(hex: 0xF2F4F6), Color(hex: 0x7C848C)],
                                      startPoint: .leading, endPoint: .trailing))
-                .frame(width: 3.2, height: baseY - tipY - 8)
+                .frame(width: 3.4, height: baseY - tipY - 8)
                 .offset(y: 8)
-            // The sharp point.
             SpikeTip()
                 .fill(LinearGradient(colors: [Color(hex: 0xB8BEC4), Color(hex: 0xF5F6F8), Color(hex: 0x8A9198)],
                                      startPoint: .leading, endPoint: .trailing))
-                .frame(width: 3.2, height: 10)
+                .frame(width: 3.4, height: 10)
         }
-        .shadow(color: .black.opacity(0.18), radius: 0.8, x: 1, y: 0)
+        .shadow(color: Color.black.opacity(0.18), radius: 0.8, x: 1, y: 0)
         .position(x: rodX, y: (baseY + tipY) / 2)
+    }
+
+    /// The part of the rod above the top slip, drawn in front of it, so the slips look pierced.
+    @ViewBuilder func rodThrough(top landedTop: Bool, count: Int) -> some View {
+        if count > 0 && landedTop && !burning {
+            let holeY: CGFloat = restY(count - 1)
+            let length: CGFloat = max(0, holeY - tipY)
+            ZStack(alignment: .top) {
+                Rectangle()
+                    .fill(LinearGradient(colors: [Color(hex: 0x9AA2AA), Color(hex: 0xF2F4F6), Color(hex: 0x7C848C)],
+                                         startPoint: .leading, endPoint: .trailing))
+                    .frame(width: 3.4, height: max(0, length - 8))
+                    .offset(y: 8)
+                SpikeTip()
+                    .fill(LinearGradient(colors: [Color(hex: 0xB8BEC4), Color(hex: 0xF5F6F8), Color(hex: 0x8A9198)],
+                                         startPoint: .leading, endPoint: .trailing))
+                    .frame(width: 3.4, height: 10)
+            }
+            .frame(height: length, alignment: .top)
+            .shadow(color: Color.black.opacity(0.25), radius: 1, x: 1, y: 0)
+            .position(x: rodX, y: tipY + length / 2)
+            // The torn rim of the hole around the rod.
+            Ellipse()
+                .stroke(Color.black.opacity(0.28), lineWidth: 1)
+                .frame(width: 7, height: 3.5)
+                .position(x: rodX, y: holeY)
+        }
     }
 
     var base: some View {
         ZStack {
             Ellipse()
-                .fill(Color.black.opacity(0.18))
-                .frame(width: 84, height: 14)
+                .fill(Color.black.opacity(0.2))
+                .frame(width: 96, height: 16)
                 .blur(radius: 3)
-                .offset(y: 5)
+                .offset(y: 6)
             Ellipse()
                 .fill(LinearGradient(colors: [Color(hex: 0x5B636B), Color(hex: 0x2C3237)], startPoint: .top, endPoint: .bottom))
-                .frame(width: 72, height: 18)
+                .frame(width: 82, height: 20)
             Ellipse()
                 .fill(LinearGradient(colors: [Color(hex: 0xE9ECEF), Color(hex: 0x9CA4AC)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                .frame(width: 70, height: 13)
-                .offset(y: -2.5)
+                .frame(width: 80, height: 14)
+                .offset(y: -3)
         }
         .position(x: rodX, y: baseY)
     }
 
+    /// "4/7": how close the stack is to burning.
+    @ViewBuilder var countTag: some View {
+        if !slips.isEmpty && !burning {
+            Text("\(min(slips.count, CompletionStore.spikeHolds))/\(CompletionStore.spikeHolds)")
+                .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(Color.white)
+                .padding(.horizontal, 6)
+                .frame(height: 15)
+                .background(Color(hex: 0x2C3237), in: Capsule())
+                .position(x: rodX, y: baseY + 12)
+                .accessibilityHidden(true)
+        }
+    }
+
+    /// Light it now, without waiting for seven.
+    @ViewBuilder var burnButton: some View {
+        if !slips.isEmpty && !burning {
+            Button(action: startBurn) {
+                Image(systemName: "flame.fill")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Color(hex: 0xFF7A2B))
+                    .frame(width: 22, height: 22)
+                    .background(Color(hex: 0x2C3237).opacity(0.08), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .help("Burn the done tickets now")
+            .accessibilityLabel("Burn the done tickets now")
+            .position(x: rodX + 54, y: baseY + 4)
+        }
+    }
+
     // MARK: Slips
 
-    /// Where slip `i` (0 = the oldest, at the bottom) rests on the rod.
-    func restY(_ i: Int) -> CGFloat { baseY - 16 - CGFloat(i) * 9 }
+    /// Where slip `i`'s hole sits on the rod (0 = the oldest, at the bottom).
+    func restY(_ i: Int) -> CGFloat { baseY - 60 - CGFloat(i) * 8 }
 
-    func slipView(_ slip: SpikeSlip, index i: Int) -> some View {
-        let c = look(slip)
-        let isDown = landed.contains(slip.id)
+    func slipView(_ slip: SpikeSlip, index i: Int, depth: Int) -> some View {
+        let isDown: Bool = landed.contains(slip.id)
         // Each slip catches a moment after the one below it.
-        let local: CGFloat = max(0, min(1, burn * 1.5 - CGFloat(i) * 0.07))
-        let char: CGFloat = 48 * local
-        let squashX: CGFloat = 1 - local * 0.15
-        let squashY: CGFloat = 1 - local * 0.55
-        let fade: Double = Double(1 - max(0, local - 0.55) / 0.45)
-        let y: CGFloat = isDown ? restY(i) - 4 : tipY - 60
-        return ZStack(alignment: .top) {
-            RoundedRectangle(cornerRadius: 2, style: .continuous).fill(c.paper)
-            Rectangle().fill(c.ink).frame(height: 3)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(slip.title)
-                    .font(.system(size: 8.5, weight: .semibold))
-                    .lineLimit(2)
-                if let course = slip.course {
-                    Text(course).font(.system(size: 7.5)).opacity(0.6).lineLimit(1)
-                }
-            }
-            .foregroundStyle(c.text)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 6)
-            .padding(.top, 6)
-            // The hole the spike went through.
-            Circle()
-                .fill(Color.black.opacity(0.45))
-                .frame(width: 4.5, height: 4.5)
-                .overlay(Circle().stroke(Color.white.opacity(0.35), lineWidth: 0.5).offset(y: 0.6))
-                .offset(y: 21.5)
-            // Burning: char creeps up from the bottom edge with a glowing rim.
-            if burning {
-                VStack(spacing: 0) {
-                    Spacer(minLength: 0)
-                    LinearGradient(colors: [Color(hex: 0xFFB347).opacity(0.95), Color(hex: 0x3A2A20), Color.black.opacity(0.95)],
-                                   startPoint: .top, endPoint: .bottom)
-                        .frame(height: char)
-                }
-            }
-        }
-        .frame(width: 96, height: 48)
-        .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
-        .shadow(color: .black.opacity(0.14), radius: 1.5, y: 1)
-        .rotationEffect(.degrees(slip.angle), anchor: .center)
-        .scaleEffect(x: squashX, y: squashY, anchor: .bottom)
-        .opacity(fade)
-        .position(x: rodX, y: y)
-        .opacity(isDown ? 1 : 0)
+        let local: CGFloat = max(0, min(1, burn * 1.6 - CGFloat(i) * 0.08))
+        let holeY: CGFloat = isDown ? restY(i) : tipY - 70
+        // A slip pivots on the rod, so it's placed by its hole.
+        let centerY: CGFloat = holeY + Self.slip.height / 2 - Self.holeY
+        let shade: Double = min(0.22, Double(depth) * 0.035)
+        let pivot = UnitPoint(x: 0.5, y: Self.holeY / Self.slip.height)
+        return SpikeSlipFace(slip: slip, stripe: stripe(slip), stamped: depth == 0)
+            .frame(width: Self.slip.width, height: Self.slip.height)
+            // Older slips sit lower in the stack and look a little worn.
+            .overlay(TicketShape(tooth: 3).fill(Color.black.opacity(shade)))
+            .modifier(BurnAway(progress: local, embers: i == 0))
+            .shadow(color: Color.black.opacity(0.16), radius: 1.6, y: 1.2)
+            .rotationEffect(.degrees(slip.angle * 0.8), anchor: pivot)
+            .position(x: rodX, y: centerY)
+            .opacity(isDown ? 1 : 0)
     }
 
     // MARK: The lighter
 
     var lighter: some View {
         LighterShape(lit: lit)
-            .rotationEffect(.degrees(-28), anchor: .bottom)
-            .position(x: rodX + 58, y: baseY - 52)
-            .offset(x: lighterIn ? 0 : 520)
+            .rotationEffect(.degrees(-32), anchor: .bottom)
+            .position(x: rodX + 58, y: baseY - 72)
+            .offset(x: lighterIn ? 0 : 560)
             .opacity(lighterIn ? 1 : 0)
             .allowsHitTesting(false)
     }
 
-    func burnIfFull() {
-        guard !burning, slips.count >= CompletionStore.spikeHolds else { return }
+    /// The lighter slides in, clicks, and the stack burns from the bottom up.
+    func startBurn() {
+        guard !burning, !slips.isEmpty else { return }
         burning = true
+        landed = Set(slips.map(\.id))
         let slide: Animation = reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.6, dampingFraction: 0.82)
-        runAfter(0.5) { withAnimation(slide) { lighterIn = true } }
-        runAfter(1.05) {
+        withAnimation(slide) { lighterIn = true }
+        runAfter(0.55) {
             Sounds.play(.lighter, force: false)
             withAnimation(.easeOut(duration: 0.18)) { lit = true }
         }
-        runAfter(1.35) {
+        runAfter(0.85) {
             Sounds.play(.burn, force: false)
             withAnimation(.easeIn(duration: 2.4)) { burn = 1 }
         }
-        runAfter(3.9) {
+        runAfter(3.4) {
             withAnimation(.easeOut(duration: 0.2)) { lit = false }
             withAnimation(slide.delay(0.25)) { lighterIn = false }
         }
-        runAfter(4.6) {
+        runAfter(4.1) {
             onBurned()
             burning = false
             burn = 0
             landed = []
         }
+    }
+}
+
+/// One done ticket on the spike: printed slip paper, the station's stripe, a torn bottom edge, a DONE stamp.
+struct SpikeSlipFace: View {
+    let slip: SpikeSlip
+    let stripe: Color
+    let stamped: Bool
+
+    var doneAt: String {
+        let f = DateFormatter()
+        f.dateFormat = "h:mm a"
+        return f.string(from: slip.at)
+    }
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            TicketShape(tooth: 3).fill(Color(hex: 0xFBF8F1))
+            Rectangle().fill(stripe).frame(height: 3.5)
+            VStack(alignment: .leading, spacing: 1.5) {
+                HStack(spacing: 4) {
+                    Text((slip.course ?? slip.kind).uppercased())
+                        .font(.system(size: 7, weight: .bold))
+                        .tracking(0.6)
+                        .opacity(0.5)
+                        .lineLimit(1)
+                    Spacer(minLength: 2)
+                    Text("✓ " + doneAt)
+                        .font(.system(size: 7, weight: .semibold))
+                        .opacity(0.5)
+                }
+                .padding(.trailing, 4)
+                Text(slip.title)
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(Color(hex: 0x2A2722))
+            .padding(.horizontal, 8)
+            .padding(.top, SpikeView.holeY + 5)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // The hole the spike went through.
+            Circle()
+                .fill(Color.black.opacity(0.4))
+                .frame(width: 4.5, height: 4.5)
+                .position(x: SpikeView.slip.width / 2, y: SpikeView.holeY)
+            if stamped {
+                Text("DONE")
+                    .font(.system(size: 9, weight: .heavy, design: .rounded))
+                    .tracking(1)
+                    .foregroundStyle(Color(hex: 0xC8102E).opacity(0.7))
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 1)
+                    .overlay(RoundedRectangle(cornerRadius: 2).stroke(Color(hex: 0xC8102E).opacity(0.6), lineWidth: 1.2))
+                    .rotationEffect(.degrees(-12))
+                    .position(x: SpikeView.slip.width - 24, y: SpikeView.slip.height - 15)
+            }
+        }
+        .clipShape(TicketShape(tooth: 3))
+        .accessibilityHidden(true)
     }
 }
 

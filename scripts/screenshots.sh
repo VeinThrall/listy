@@ -81,6 +81,16 @@ shot "today-dark" window --demo-page today --demo-appearance dark
 SHOT_WAIT=1.6 shot "tasks-burn-1" window --demo-page orders --demo-spike 6
 SHOT_WAIT=2.8 shot "tasks-burn-2" window --demo-page orders --demo-spike 6
 shot "tasks-spike-dark" window --demo-page orders --demo-spike 5 --demo-appearance dark
+# The Tasks page three ways, the first-visit question, and the course picker.
+shot "tasks-notes" window --demo-page orders --demo-tasks-view notes
+shot "tasks-both" window --demo-page orders --demo-tasks-view both
+shot "tasks-ask-view" window --demo-page orders --demo-ask-view
+SHOT_WAIT=5 shot "courses-ask" window --demo-page today --demo-ask-courses
+shot "tasks-hide-course" window --demo-page orders --demo-hide-course FDNACCT
+# Done pressed three times on the Tasks page fills the spike to seven: the lighter must come and burn it.
+SHOT_WAIT=2.3 shot "spike-serve-full" window --demo-page orders --demo-serve 3
+SHOT_WAIT=4.6 shot "spike-serve-burning" window --demo-page orders --demo-serve 3
+SHOT_WAIT=8.5 shot "spike-serve-after" window --demo-page orders --demo-serve 3
 # Task notes on the desktop, both looks, and Done on each (crumple, burn).
 shot "desk-sticky" screen --demo-page today --demo-desk --demo-desk-only
 shot "desk-tickets" screen --demo-page today --demo-desk --demo-desk-only --demo-look ticket

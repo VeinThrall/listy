@@ -53,6 +53,18 @@ struct RootView: View {
     @State private var draft: EventDraft?
     @State private var taskEdit: TaskEdit?
     @State private var shown: Set<SourceKind> = Set(SourceKind.allCases)
+    /// New courses to ask about (your first sync, or a new term).
+    @State private var askCourses: CourseAsk?
+
+    /// Asks which courses to show when Listy finds ones it hasn't asked about, once nothing else is open.
+    func checkNewCourses() {
+        guard store.config.onboardingDone, askCourses == nil, selection == nil, taskEdit == nil, draft == nil, taskList == nil else { return }
+        if engine.demo && !CommandLine.arguments.contains("--demo-ask-courses") { return }
+        let known = Set(store.config.knownCourses)
+        let fresh = engine.courses.filter { !known.contains($0.name) }
+        guard !fresh.isEmpty else { return }
+        runAfter(1.2) { askCourses = CourseAsk(courses: fresh) }
+    }
 
     var visibleGroups: [DeadlineGroup] {
         engine.groups.filter { g in g.entries.contains { shown.contains($0.source) } }
@@ -104,6 +116,12 @@ struct RootView: View {
                 .environmentObject(apple)
                 .environmentObject(session)
         }
+        .sheet(item: $askCourses) { ask in
+            CourseAskSheet(courses: ask.courses) { askCourses = nil }
+                .environmentObject(engine)
+                .environmentObject(store)
+        }
+        .onChange(of: engine.courses) { _, _ in checkNewCourses() }
         .sheet(isPresented: $session.showingSignIn) {
             CanvasSignInSheet().environmentObject(session)
         }
@@ -136,6 +154,8 @@ struct RootView: View {
             let open = openWindow
             AppModel.shared.openMain = { open(id: "main") }
             if Demo.isOn { demoSheets() }
+            // Courses found before this window opened (from the last update) are asked about too.
+            checkNewCourses()
         }
         .onReceive(NotificationCenter.default.publisher(for: .animoNewTask)) { _ in newTask() }
     }
@@ -434,4 +454,10 @@ struct TaskRow: View {
         let fmt = Fmt(tz: store.timeZone)
         return fmt.string(group.start, group.allDay ? "EEE MMM d" : "EEE MMM d, h:mm a")
     }
+}
+
+/// New courses to ask about.
+struct CourseAsk: Identifiable {
+    let id = UUID()
+    let courses: [CourseInfo]
 }

@@ -1,0 +1,119 @@
+import Foundation
+import Network
+
+// MARK: - Courses
+
+/// A course found in your sources, for the "Which courses?" picker.
+struct CourseInfo: Identifiable, Hashable {
+    let name: String
+    let sources: [SourceKind]
+    let count: Int
+
+    var id: String { name }
+
+    /// "AnimoSpace", "AnimoSpace · Gmail"…
+    var from: String { sources.map(\.label).joined(separator: " · ") }
+
+    /// Every course named in these entries (your own tasks aren't counted), A to Z.
+    static func found(in entries: [SourceEntry]) -> [CourseInfo] {
+        var kinds: [String: Set<SourceKind>] = [:]
+        var counts: [String: Int] = [:]
+        for e in entries where e.source != .manual {
+            guard let c = e.course?.trimmingCharacters(in: .whitespacesAndNewlines), !c.isEmpty else { continue }
+            kinds[c, default: []].insert(e.source)
+            counts[c, default: 0] += 1
+        }
+        return kinds.keys.sorted().map { name in
+            let set = kinds[name] ?? []
+            return CourseInfo(name: name, sources: SourceKind.allCases.filter { set.contains($0) }, count: counts[name] ?? 0)
+        }
+    }
+
+    /// Leaves out tasks from hidden courses. Your own tasks always stay.
+    static func visible(_ entries: [SourceEntry], hiding hidden: Set<String>) -> [SourceEntry] {
+        guard !hidden.isEmpty else { return entries }
+        return entries.filter { e in
+            guard e.source != .manual, let c = e.course?.trimmingCharacters(in: .whitespacesAndNewlines) else { return true }
+            return !hidden.contains(c)
+        }
+    }
+}
+
+// MARK: - The last update, kept on this Mac
+
+/// What the sources sent last time, so Listy shows your tasks the moment it opens (and while offline) instead of
+/// an empty rail. Saved in your data folder (on this Mac or in your iCloud Drive), never anywhere else.
+struct SourceCache: Codable {
+    var dated: [SourceEntry]
+    var undated: [SourceEntry]
+    var saved: Date
+
+    static let file = "sources-cache.json"
+
+    static func load() -> SourceCache? { Storage.load(SourceCache.self, from: file) }
+
+    static func save(_ c: SourceCache) { Storage.save(c, to: file) }
+}
+
+// MARK: - Internet coming back
+
+/// Tells Listy when the internet comes back after being off, so it can sync right away.
+@MainActor
+final class Connectivity {
+    static let shared = Connectivity()
+
+    var onReturn: (() -> Void)?
+    private let monitor = NWPathMonitor()
+    private var offline = false
+    private var started = false
+
+    func start() {
+        guard !started else { return }
+        started = true
+        monitor.pathUpdateHandler = { [weak self] path in
+            let online = path.status == .satisfied
+            Task { @MainActor in self?.update(online: online) }
+        }
+        monitor.start(queue: DispatchQueue(label: "local.listy.network"))
+    }
+
+    private func update(online: Bool) {
+        if online && offline { onReturn?() }
+        offline = !online
+    }
+}
+
+// MARK: - How the Tasks page looks
+
+/// The Tasks page as a rail of order tickets, a wall of sticky notes, or both.
+enum TasksView: String, Codable, CaseIterable, Identifiable {
+    case rail
+    case notes
+    case both
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .rail: return "Rail"
+        case .notes: return "Sticky notes"
+        case .both: return "Rail + notes"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .rail: return "Every task is an order ticket on the kitchen rail."
+        case .notes: return "Every task is a sticky note on a board."
+        case .both: return "School tasks on the rail, your own tasks as sticky notes."
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .rail: return "ticket"
+        case .notes: return "note.text"
+        case .both: return "rectangle.split.1x2"
+        }
+    }
+}

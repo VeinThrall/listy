@@ -139,6 +139,7 @@ final class CompletionStore: ObservableObject {
     /// After the lighter has done its work.
     func burnSpike() {
         guard !extras.spike.isEmpty else { return }
+        if demo { Demo.log("spike burned \(extras.spike.count)") }
         extras.burned += extras.spike.count
         extras.spike.removeAll()
         saveExtras()

@@ -90,6 +90,19 @@ struct GeneralSettings: View {
             Section("Sticky notes") {
                 Toggle("Show on the desktop", isOn: $store.config.notesOnDesktop)
             }
+            Group {
+                Section("Courses") {
+                    CourseToggles()
+                    Text("Unticked courses are hidden everywhere: the rail, Today, widgets and reminders.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Section("Tasks page") {
+                    Picker("Show tasks as", selection: $store.config.tasksView) {
+                        ForEach(TasksView.allCases) { v in Text(v.title).tag(v) }
+                    }
+                }
+            }
             Section("Task notes") {
                 Picker("Look", selection: $store.config.taskNoteLook) {
                     ForEach(TaskNoteLook.allCases) { l in Text(l.title).tag(l) }

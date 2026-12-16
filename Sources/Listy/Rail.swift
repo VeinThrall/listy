@@ -160,37 +160,43 @@ struct RailView: View {
         let shown = filtered(kitchen.open, current, list)
         let anytime = filtered(kitchen.anytime, current, list)
 
+        let view = store.config.tasksView
         VStack(alignment: .leading, spacing: 0) {
-            PageHeader("Tasks", subtitle: subtitle)
-                .padding(.horizontal, Space.page)
-                .padding(.top, Space.xl)
+            PageHeader(title: "Tasks", subtitle: subtitle) {
+                HStack(spacing: Space.m) {
+                    CoursesMenu()
+                    TasksViewPicker()
+                }
+            }
+            .padding(.horizontal, Space.page)
+            .padding(.top, Space.xl)
             StationBar(list: list, open: kitchen.open + kitchen.anytime, current: current) { station = $0?.id ?? "All" }
                 .padding(.horizontal, Space.page)
                 .padding(.top, Space.l)
-            VStack(spacing: 0) {
-                SteelRail()
-                    .padding(.top, Space.l)
-                if shown.isEmpty && anytime.isEmpty {
-                    EmptyRail(text: emptyText(current))
-                } else {
-                    ScrollView(.horizontal) {
-                        LazyHStack(alignment: .top, spacing: Space.xl) {
-                            ForEach(shown) { g in ticket(g, list: list, now: now, cal: cal, fmt: fmt).transition(completions.isDone(g) ? Self.toSpike : .opacity) }
-                            if !anytime.isEmpty {
-                                LaneMarker(title: "No due date", count: anytime.count)
-                                ForEach(anytime) { g in ticket(g, list: list, now: now, cal: cal, fmt: fmt).transition(completions.isDone(g) ? Self.toSpike : .opacity) }
-                            }
-                        }
-                        .padding(.horizontal, Space.page)
-                        .padding(.bottom, 110)
-                    }
-                    .padding(.top, -10)
+            switch view {
+            case .rail:
+                railArea(shown, anytime, current: current, list: list, now: now, cal: cal, fmt: fmt, bottom: 110)
+            case .notes:
+                notesArea(shown + anytime, list: list, now: now, cal: cal, horizontal: false)
                     .frame(maxHeight: .infinity, alignment: .top)
+                    .padding(.top, Space.m)
+            case .both:
+                let school = shown.filter { !Self.isMine($0) }
+                let schoolAnytime = anytime.filter { !Self.isMine($0) }
+                let mine = (shown + anytime).filter(Self.isMine)
+                VStack(alignment: .leading, spacing: 0) {
+                    railArea(school, schoolAnytime, current: current, list: list, now: now, cal: cal, fmt: fmt, bottom: Space.l)
+                    if !mine.isEmpty {
+                        Label("Your own tasks", systemImage: "note.text")
+                            .font(.headline)
+                            .padding(.horizontal, Space.page)
+                            .padding(.top, Space.s)
+                        notesArea(mine, list: list, now: now, cal: cal, horizontal: true)
+                            .frame(height: 206)
+                    }
                 }
+                .padding(.bottom, 92)
             }
-            .frame(maxHeight: .infinity, alignment: .top)
-            .background(KitchenPass().padding(.top, Space.m))
-            .padding(.top, Space.s)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .overlay(alignment: .bottom) {
@@ -213,17 +219,34 @@ struct RailView: View {
             .padding(.trailing, Space.page + SpikeView.size.width * 0.75)
             .padding(.bottom, Space.l)
         }
+        .onReceive(NotificationCenter.default.publisher(for: .listyDemoServe)) { _ in
+            // Demo screenshots only: the same Done as the button on a ticket.
+            if engine.demo, let g = kitchen.open.first(where: { !completions.isDone($0) && $0.isTask }) {
+                serve(g, cal: store.calendar)
+            }
+        }
         .overlay(alignment: .bottomTrailing) {
             // The order spike on the counter: done tickets go here, and at seven the lighter burns them.
-            SpikeView(slips: completions.spike, look: { slipColors($0, list) }, onBurned: { completions.burnSpike() })
-                .padding(.trailing, Space.l)
+            SpikeView(slips: completions.spike, stripe: { slipColors($0, list).ink }, onBurned: { completions.burnSpike() })
+                .padding(.trailing, 30)
                 .padding(.bottom, Space.xs)
         }
         .animation(.easeOut(duration: 0.2), value: toast)
         .animation(.easeInOut(duration: 0.42), value: shown.map(\.id))
+        .animation(.easeInOut(duration: 0.25), value: view)
         .onReceive(NotificationCenter.default.publisher(for: .animoTaskAdded)) { note in
             if let title = note.userInfo?["title"] as? String, let key = note.userInfo?["id"] as? String {
                 show(RailToast(kind: .added, key: key, text: title))
+            }
+        }
+        // Asked once, on top of everything else on the page.
+        .overlay {
+            if askHowItLooks {
+                ZStack {
+                    Color.black.opacity(0.16)
+                    TasksViewChooser()
+                }
+                .transition(.opacity)
             }
         }
     }
@@ -236,6 +259,67 @@ struct RailView: View {
         if !kitchen.anytime.isEmpty { parts.append("\(kitchen.anytime.count) anytime") }
         if !completions.spike.isEmpty { parts.append("\(completions.spike.count) on the spike") }
         return parts.joined(separator: " · ")
+    }
+
+    /// Your own tasks (made in Listy), as opposed to ones from school accounts.
+    static func isMine(_ g: DeadlineGroup) -> Bool { g.entries.allSatisfy { $0.source == .manual } }
+
+    /// The steel rail with tickets hanging from it.
+    func railArea(_ shown: [DeadlineGroup], _ anytime: [DeadlineGroup], current: StationDef?, list: [StationDef],
+                  now: Date, cal: Calendar, fmt: Fmt, bottom: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            SteelRail()
+                .padding(.top, Space.l)
+            if shown.isEmpty && anytime.isEmpty {
+                EmptyRail(text: emptyText(current))
+            } else {
+                ScrollView(.horizontal) {
+                    LazyHStack(alignment: .top, spacing: Space.xl) {
+                        ForEach(shown) { g in ticket(g, list: list, now: now, cal: cal, fmt: fmt).transition(completions.isDone(g) ? Self.toSpike : .opacity) }
+                        if !anytime.isEmpty {
+                            LaneMarker(title: "No due date", count: anytime.count)
+                            ForEach(anytime) { g in ticket(g, list: list, now: now, cal: cal, fmt: fmt).transition(completions.isDone(g) ? Self.toSpike : .opacity) }
+                        }
+                    }
+                    .padding(.horizontal, Space.page)
+                    .padding(.bottom, bottom)
+                }
+                .padding(.top, -10)
+                .frame(maxHeight: .infinity, alignment: .top)
+            }
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(KitchenPass().padding(.top, Space.m))
+        .padding(.top, Space.s)
+    }
+
+    /// Tasks as sticky notes: a wall (Sticky notes) or a strip under the rail (Rail + notes).
+    @ViewBuilder func notesArea(_ groups: [DeadlineGroup], list: [StationDef], now: Date, cal: Calendar, horizontal: Bool) -> some View {
+        if groups.isEmpty {
+            EmptyState(symbol: "note.text", title: "No sticky notes", message: "Kitchen's clean. Nothing cooking.")
+        } else {
+            StickyWall(
+                groups: groups, stations: list, now: now, cal: cal,
+                onDone: { serve($0, cal: cal) },
+                onOpen: { selection = $0 },
+                onFire: { completions.toggleFire($0) },
+                onHold: { g in
+                    let tomorrow = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: Date())) ?? Date().addingTimeInterval(86_400)
+                    completions.hold(g, until: tomorrow)
+                    show(RailToast(kind: .held, key: g.taskKey, text: "Until tomorrow"))
+                },
+                onVoid: { g in
+                    completions.void(g)
+                    show(RailToast(kind: .voided, key: g.taskKey, text: g.title))
+                },
+                horizontal: horizontal
+            )
+        }
+    }
+
+    /// Asked once, the first time you open Tasks (not in screenshots of sample data unless asked for).
+    var askHowItLooks: Bool {
+        !store.config.tasksViewAsked && (!engine.demo || CommandLine.arguments.contains("--demo-ask-view"))
     }
 
     /// A done ticket flies down toward the spike at the bottom right (held and voided ones just fade).

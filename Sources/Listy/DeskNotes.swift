@@ -297,6 +297,8 @@ struct NoteTextEditor: View {
 /// `progress` goes from 0 (whole) to 1 (gone).
 struct BurnAway: ViewModifier, Animatable {
     var progress: CGFloat
+    /// Sparks rising from the flames (left off for all but one slip on the spike).
+    var embers: Bool = true
 
     var animatableData: CGFloat {
         get { progress }
@@ -333,8 +335,10 @@ struct BurnAway: ViewModifier, Animatable {
                         FlameRow()
                             .frame(width: geo.size.width, height: 22)
                             .offset(y: geo.size.height * (1 - charred) - 18)
-                        Embers(active: true)
-                            .offset(x: geo.size.width / 2 - 40, y: geo.size.height * (1 - charred) - 140)
+                        if embers {
+                            Embers(active: true)
+                                .offset(x: geo.size.width / 2 - 40, y: geo.size.height * (1 - charred) - 140)
+                        }
                     }
                 }
                 .allowsHitTesting(false)
@@ -376,6 +380,8 @@ struct FlameRow: View {
 extension Notification.Name {
     /// Demo screenshots only: the first task note is marked done.
     static let listyDemoFinish = Notification.Name("listyDemoFinish")
+    /// Demo screenshots only: Done on the next ticket on the rail.
+    static let listyDemoServe = Notification.Name("listyDemoServe")
 }
 
 /// Lets a note's view move its own window.

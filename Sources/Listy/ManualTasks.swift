@@ -80,13 +80,28 @@ struct ManualTask: Codable, Identifiable, Hashable {
 
 enum ManualTaskFile {
     static let name = "manual-tasks.json"
+    /// When the file was last read or written here, so a change made on another Mac (through iCloud) is noticed.
+    static var lastSeen: Date?
 
     static func load() -> [ManualTask] {
-        Storage.load([ManualTask].self, from: name) ?? []
+        lastSeen = modified
+        return Storage.load([ManualTask].self, from: name) ?? []
     }
 
     static func save(_ list: [ManualTask]) {
         Storage.save(list, to: name)
+        lastSeen = modified
+    }
+
+    static var modified: Date? {
+        (try? FileManager.default.attributesOfItem(atPath: Storage.url(name).path))?[.modificationDate] as? Date
+    }
+
+    /// True when the file changed since Listy last read or wrote it (edited on another Mac, say).
+    static var changedElsewhere: Bool {
+        guard let now = modified else { return false }
+        guard let seen = lastSeen else { return true }
+        return now.timeIntervalSince(seen) > 1
     }
 }
 
