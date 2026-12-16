@@ -98,7 +98,7 @@ shot "desk-rail" screen --demo-page today --demo-desk --demo-desk-view rail --de
 shot "desk-both" screen --demo-page today --demo-desk --demo-desk-view both --demo-desk-only
 shot "desk-both-tickets" screen --demo-page today --demo-desk --demo-desk-view both --demo-desk-only --demo-look ticket --demo-appearance dark
 SHOT_WAIT=2.4 shot "desk-ticket-burning" screen --demo-page today --demo-desk --demo-desk-only --demo-look ticket --demo-finish
-SHOT_WAIT=2.3 shot "desk-rail-burning" screen --demo-page today --demo-desk --demo-desk-view rail --demo-desk-only --demo-finish
+SHOT_WAIT=1.4 shot "desk-rail-burning" screen --demo-page today --demo-desk --demo-desk-view rail --demo-desk-only --demo-finish
 SHOT_WAIT=4.5 shot "desk-sticky-done" screen --demo-page today --demo-desk --demo-desk-only --demo-finish
 SHOT_WAIT=5 shot "desk-ask" window --demo-page today --demo-ask-desk
 shot "today-tickets" window --demo-page today --demo-look ticket

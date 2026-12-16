@@ -180,9 +180,35 @@ enum PostIt {
     static let lilac: UInt32 = 0xE3DAF3
     static let all: [UInt32] = [canary, pink, blue, green, orange, lilac]
 
-    /// A station's color as sticky-note paper: soft enough to write on.
+    /// A station's color as a real sticky-note color: the classic pad color nearest its hue, so a pale pink
+    /// station is a pink sticky note and a blue one is blue. White or grey stations get canary yellow.
     static func paper(for station: UInt32) -> UInt32 {
-        StationColor.isDark(station) ? PaperTone.lighter(station, 0.78) : PaperTone.lighter(station, 0.25)
+        let (hue, saturation) = hueAndSaturation(station)
+        if saturation < 0.045 { return canary }
+        let pads: [(color: UInt32, hue: Double)] = [(canary, 52), (orange, 30), (pink, 345), (lilac, 262), (blue, 207), (green, 97)]
+        func apart(_ a: Double, _ b: Double) -> Double {
+            let d = abs(a - b).truncatingRemainder(dividingBy: 360)
+            return min(d, 360 - d)
+        }
+        return pads.min { apart($0.hue, hue) < apart($1.hue, hue) }?.color ?? canary
+    }
+
+    /// Hue in degrees (0–360) and saturation (0–1) of an 0xRRGGBB color.
+    static func hueAndSaturation(_ c: UInt32) -> (Double, Double) {
+        let r = Double((c >> 16) & 0xFF) / 255, g = Double((c >> 8) & 0xFF) / 255, b = Double(c & 0xFF) / 255
+        let hi = max(r, g, b), lo = min(r, g, b), d = hi - lo
+        let saturation = hi == 0 ? 0 : d / hi
+        guard d > 0 else { return (0, saturation) }
+        var hue: Double
+        if hi == r {
+            hue = 60 * ((g - b) / d).truncatingRemainder(dividingBy: 6)
+        } else if hi == g {
+            hue = 60 * ((b - r) / d + 2)
+        } else {
+            hue = 60 * ((r - g) / d + 4)
+        }
+        if hue < 0 { hue += 360 }
+        return (hue, saturation)
     }
 }
 

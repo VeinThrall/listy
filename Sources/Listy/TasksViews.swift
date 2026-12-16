@@ -189,7 +189,7 @@ struct StickyTaskCard: View {
         let scale: CGFloat = crumple ? 0.1 : (hovering ? 1.03 : 1)
         let angle: Double = crumple ? tilt + 70 : (hovering ? tilt * 0.4 : tilt)
         let urgent: Bool = !undated && due.timeIntervalSince(now) < 86_400
-        StickyFace(paper: PostIt.paper(for: station.color), header: group.course ?? station.name, title: group.title, note: note,
+        StickyFace(paper: PostIt.paper(for: station.color), header: group.course ?? (DeskPick.isMine(group) ? nil : station.name), title: group.title, note: note,
                    due: undated ? "Anytime" : Countdown.text(to: due, now: now), dueUrgent: urgent, cooking: fired,
                    lifted: hovering, hovering: hovering, onDone: finish)
             .frame(width: 184, height: 176)

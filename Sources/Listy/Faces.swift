@@ -49,23 +49,26 @@ struct StickyFace: View {
         }
     }
 
+    /// Short titles are written bigger, the way you'd fill a sticky note by hand.
+    var titleSize: CGFloat { title.count <= 18 ? 21 : (title.count <= 34 ? 19 : 17) }
+
     var words: some View {
         VStack(alignment: .leading, spacing: 2) {
             if let header, !header.isEmpty {
                 Text(header)
-                    .font(.hand(11.5))
+                    .font(.hand(12.5))
                     .foregroundStyle(Ink.pen.opacity(0.55))
                     .lineLimit(1)
             }
             Text(title.isEmpty ? "New note" : title)
-                .font(.hand(16, bold: true))
+                .font(.hand(titleSize, bold: true))
                 .foregroundStyle(Ink.pen)
                 .lineLimit(4)
-                .minimumScaleFactor(0.8)
+                .minimumScaleFactor(0.75)
                 .fixedSize(horizontal: false, vertical: true)
             if let note, !note.isEmpty {
                 Text(note)
-                    .font(.hand(13))
+                    .font(.hand(14))
                     .foregroundStyle(Ink.pen.opacity(0.82))
                     .lineLimit(4)
                     .padding(.top, 1)
@@ -75,7 +78,7 @@ struct StickyFace: View {
                 if let due {
                     VStack(alignment: .leading, spacing: -2) {
                         Text(due)
-                            .font(.hand(13, bold: dueUrgent))
+                            .font(.hand(14, bold: dueUrgent))
                             .foregroundStyle(dueUrgent ? Ink.red : Ink.pen.opacity(0.72))
                             .lineLimit(1)
                         if dueUrgent {
@@ -130,11 +133,6 @@ struct ReceiptNoteFace: View {
         .background(ReceiptPaper(seed: seed))
         .overlay(alignment: .top) { RailBall().offset(y: -5) }
         .overlay(alignment: .topTrailing) {
-            if let stamp, !editing {
-                RubberStamp(text: stamp, angle: 9).padding(.top, 34).padding(.trailing, 10)
-            }
-        }
-        .overlay(alignment: .topTrailing) {
             if let onEdit, hovering && !editing {
                 Button(action: onEdit) {
                     Image(systemName: "pencil")
@@ -185,6 +183,14 @@ struct ReceiptNoteFace: View {
                     .rotationEffect(.degrees(-1.2), anchor: .leading)
             }
             Spacer(minLength: 0)
+            if let stamp {
+                HStack {
+                    Spacer(minLength: 0)
+                    RubberStamp(text: stamp, angle: stamp == "LATE" ? -8 : 6)
+                        .padding(.trailing, 6)
+                }
+                .padding(.vertical, -2)
+            }
             DashedRule()
             HandCheckButton(ink: Ink.print, tickInk: Ink.red, size: 16, label: "DONE", labelFont: .receipt(11.5, weight: .bold),
                             help: "Done: the ticket burns", action: onDone)

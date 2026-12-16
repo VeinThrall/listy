@@ -715,6 +715,16 @@ struct TicketView: View {
                     .foregroundStyle(Ink.soon)
                 }
 
+                if let stamp {
+                    // Stamped by hand in the space above the tear-off line, never over the printing.
+                    HStack {
+                        Spacer(minLength: 0)
+                        RubberStamp(text: stamp, angle: stamp == "LATE" ? -8 : 6)
+                            .padding(.trailing, 8)
+                    }
+                    .padding(.vertical, -2)
+                }
+
                 DashedRule()
 
                 HStack(spacing: Space.s) {
@@ -761,13 +771,6 @@ struct TicketView: View {
             .frame(width: 236, alignment: .leading)
             .foregroundStyle(Ink.print)
             .background(ReceiptPaper(seed: seed))
-            .overlay(alignment: .bottomTrailing) {
-                if let stamp {
-                    RubberStamp(text: stamp, angle: stamp == "LATE" ? -11 : 8)
-                        .padding(.bottom, 52)
-                        .padding(.trailing, 14)
-                }
-            }
             .padding(.top, -6)
         }
         .accessibilityElement(children: .contain)

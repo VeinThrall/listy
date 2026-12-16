@@ -102,6 +102,19 @@ final class DeskTests: XCTestCase {
         XCTAssertNil(PaperDue.stamp(due: now, undated: true, now: now))
     }
 
+    func testStationsBecomeRealStickyNoteColors() {
+        let paper = Dictionary(uniqueKeysWithValues: Stations.defaults.map { ($0.id, PostIt.paper(for: $0.color)) })
+        XCTAssertEqual(paper["exam"], PostIt.pink)
+        XCTAssertEqual(paper["quiz"], PostIt.blue)
+        XCTAssertEqual(paper["assignment"], PostIt.canary)
+        XCTAssertEqual(paper["discussion"], PostIt.green)
+        XCTAssertEqual(paper["deadline"], PostIt.canary)
+        XCTAssertEqual(paper["other"], PostIt.lilac)
+        XCTAssertEqual(PostIt.paper(for: 0xF7E1CF), PostIt.orange)
+        XCTAssertEqual(PostIt.paper(for: 0xFFFFFF), PostIt.canary)
+        XCTAssertEqual(PostIt.paper(for: 0x000000), PostIt.canary)
+    }
+
     func testPaperSeedIsStableAndNeverNegative() {
         XCTAssertEqual(PaperTone.seed("url:https://x/1"), PaperTone.seed("url:https://x/1"))
         for key in ["", "a", "manual:demo-waiver", String(repeating: "z", count: 300)] {

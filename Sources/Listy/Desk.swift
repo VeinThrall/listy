@@ -142,7 +142,7 @@ final class DeskWindows {
     static let noteArea = CGSize(width: 220, height: 228)
     static let margin: CGFloat = 30
     static let spikeMargin: CGFloat = 12
-    static let railHeight: CGFloat = 430
+    static let railHeight: CGFloat = 360
     /// A note made from the menu bar or another note: it opens ready to type in.
     static var editOnOpen: Set<String> = []
     /// The first note, for demo screenshots of Done.
@@ -197,8 +197,8 @@ final class DeskWindows {
             panel.orderOut(nil)
             notes[key] = nil
         }
-        for (i, g) in wanted.enumerated() where notes[g.taskKey] == nil {
-            openNote(g, index: i)
+        for g in wanted where notes[g.taskKey] == nil {
+            openNote(g)
         }
 
         let wantRail = on && cfg.deskView != .notes
@@ -239,8 +239,8 @@ final class DeskWindows {
         let slot = index % capacity
         let col = CGFloat(slot % perRow)
         let row = CGFloat(slot / perRow)
-        let jx = CGFloat((index * 37) % 21) - 10
-        let jy = CGFloat((index * 53) % 17) - 8
+        let jx = CGFloat((index * 37) % 31) - 15
+        let jy = CGFloat((index * 53) % 23) - 11
         return NSPoint(x: s.maxX - 12 - (col + 1) * w + jx - pile * 24, y: s.maxY - 6 - (row + 1) * h + jy - pile * 20)
     }
 
@@ -278,11 +278,22 @@ final class DeskWindows {
         return p
     }
 
-    private func openNote(_ g: DeadlineGroup, index: Int) {
+    /// The first spot (top right first) where a new note doesn't cover one that's already up.
+    private func freeOrigin() -> NSPoint {
+        let size = Self.noteWindow
+        let taken = notes.values.map { $0.frame.insetBy(dx: 70, dy: 70) }
+        for i in 0..<80 {
+            let o = Self.noteOrigin(index: i)
+            if !taken.contains(where: { $0.intersects(NSRect(origin: o, size: size).insetBy(dx: 70, dy: 70)) }) { return o }
+        }
+        return Self.noteOrigin(index: notes.count)
+    }
+
+    private func openNote(_ g: DeadlineGroup) {
         let size = Self.noteWindow
         let mine = engine.manualTask(for: g)
         let saved = DeskPlaces.shared.spot("note:" + g.taskKey) ?? mine?.desk
-        let origin = Self.onScreen(saved, size: size) ?? Self.noteOrigin(index: index)
+        let origin = Self.onScreen(saved, size: size) ?? freeOrigin()
         let p = panel(NSRect(origin: origin, size: size), title: "Listy note: \(g.title)")
         let ref = WindowRef()
         ref.window = p
@@ -370,7 +381,7 @@ struct DeskNoteView: View {
     var group: DeadlineGroup? { (kitchen.open + kitchen.anytime).first { $0.taskKey == key } }
 
     static func tilt(_ key: String) -> Double {
-        let tilts: [Double] = [-2.6, 1.9, -1.2, 2.4, -0.6, 1.3, -1.9]
+        let tilts: [Double] = [-3.2, 2.1, -1.4, 2.8, -0.7, 1.5, -2.3, 3.4, -2.8]
         return tilts[PaperTone.seed(key) % tilts.count]
     }
 
@@ -386,8 +397,10 @@ struct DeskNoteView: View {
         let scale: CGFloat = crumple ? 0.1 : (lifted ? 1.06 : (pressed ? 0.97 : 1))
         let angle: Double = crumple ? tilt + 70 : (lifted ? tilt * 0.3 + 1.5 : tilt)
         let mask: GestureMask = editing ? .subviews : .all
+        let sticky = look == .sticky
         return face(g, look: look)
-            .frame(width: look == .sticky ? 206 : 214, height: look == .sticky ? 206 : 222)
+            .frame(width: sticky ? 206 : 196, height: sticky ? 206 : (editing ? 210 : nil))
+            .fixedSize(horizontal: false, vertical: !sticky && !editing)
             .modifier(BurnAway(progress: burn, embers: true))
             .scaleEffect(scale)
             .rotationEffect(.degrees(angle))
@@ -399,7 +412,8 @@ struct DeskNoteView: View {
             .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
             .contextMenu { menu(g, look: look) }
             .popover(isPresented: $pickingDue, arrowEdge: .bottom) { duePicker }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.top, sticky ? 0 : 28)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: sticky ? .center : .top)
             .onReceive(NotificationCenter.default.publisher(for: .listyDemoFinish)) { _ in
                 if engine.demo, DeskWindows.firstNoteKey == key { finish(g, look: look) }
             }
@@ -422,7 +436,7 @@ struct DeskNoteView: View {
         let note: String? = mine != nil ? mine?.note : completions.note(g)
         let hint: String = mine != nil ? "First line is the title" : "Your note on this task"
         if look == .sticky {
-            StickyFace(paper: mine?.board?.paper ?? PostIt.paper(for: station.color), header: g.course ?? station.name, title: g.title,
+            StickyFace(paper: mine?.board?.paper ?? PostIt.paper(for: station.color), header: g.course ?? (mine == nil ? station.name : nil), title: g.title,
                        note: note, due: countdown, dueUrgent: !undated && due.timeIntervalSince(now) < 86_400,
                        cooking: completions.fired[g.taskKey] != nil, lifted: lifted, hovering: hovering,
                        editing: editing, text: $text, editHint: hint,
@@ -603,6 +617,8 @@ struct DeskRailView: View {
 
     @State private var burning: [String: CGFloat] = [:]
     @State private var dragStart: (mouse: NSPoint, origin: NSPoint)?
+    /// The ticket the knobs last slid to.
+    @State private var target: String?
 
     var body: some View {
         let tickets = DeskWindows.railGroups(kitchen: kitchen, config: store.config)
@@ -611,26 +627,37 @@ struct DeskRailView: View {
         let fmt = Fmt(tz: store.timeZone)
         let list = Stations.list(store.config)
         VStack(spacing: 0) {
-            SteelRail(inset: 4)
-                .padding(.vertical, 6)
-                .background(Color.black.opacity(0.01))
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 2, coordinateSpace: .global)
-                        .onChanged { _ in WindowDrag(window: window, place: "rail").changed(&dragStart) }
-                        .onEnded { _ in
-                            dragStart = nil
-                            WindowDrag(window: window, place: "rail").ended()
-                            Sounds.play(.stick)
-                        }
-                )
-                .help("Drag the rail to move it")
-                .contextMenu {
-                    DeskSettingsMenu()
-                    Divider()
-                    Button("New note") { DeskActions.newNote(engine: engine, store: store, near: nil) }
-                    Button("Open Listy") { AppModel.shared.show(.orders) }
+            ZStack {
+                SteelRail(inset: 4)
+                    .padding(.vertical, 6)
+                    .background(Color.black.opacity(0.01))
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                            .onChanged { _ in WindowDrag(window: window, place: "rail").changed(&dragStart) }
+                            .onEnded { _ in
+                                dragStart = nil
+                                WindowDrag(window: window, place: "rail").ended()
+                                Sounds.play(.stick)
+                            }
+                    )
+                    .help("Drag the rail to move it")
+                    .contextMenu {
+                        DeskSettingsMenu()
+                        Divider()
+                        Button("New task…") { DeskActions.newNote(engine: engine, store: store, near: nil) }
+                        Button("Open Listy") { AppModel.shared.show(.orders) }
+                    }
+                if tickets.count > 3 {
+                    // Slide the tickets along the rail, like pushing them down the line by hand.
+                    HStack {
+                        RailKnob(symbol: "chevron.left", help: "Slide the tickets right") { slide(-1, tickets) }
+                        Spacer(minLength: 0)
+                        RailKnob(symbol: "chevron.right", help: "Slide the tickets left") { slide(1, tickets) }
+                    }
+                    .padding(.horizontal, 14)
                 }
+            }
             if tickets.isEmpty {
                 VStack(spacing: 4) {
                     Text("KITCHEN'S CLEAN")
@@ -647,16 +674,25 @@ struct DeskRailView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, 40)
             } else {
-                ScrollView(.horizontal) {
-                    LazyHStack(alignment: .top, spacing: 16) {
-                        ForEach(tickets) { g in
-                            ticket(g, list: list, now: now, cal: cal, fmt: fmt)
-                                .modifier(BurnAway(progress: burning[g.taskKey] ?? 0, embers: true))
-                                .transition(.opacity)
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal) {
+                        LazyHStack(alignment: .top, spacing: 16) {
+                            ForEach(tickets) { g in
+                                ticket(g, list: list, now: now, cal: cal, fmt: fmt)
+                                    .modifier(BurnAway(progress: burning[g.taskKey] ?? 0, embers: true))
+                                    .transition(.opacity)
+                                    .id(g.id)
+                            }
                         }
+                        .padding(.horizontal, 22)
+                        .padding(.bottom, 34)
                     }
-                    .padding(.horizontal, 22)
-                    .padding(.bottom, 34)
+                    // No scroll bar hanging under the tickets: slide with the knobs, a trackpad or Shift-scroll.
+                    .scrollIndicators(.never)
+                    .onChange(of: target) { _, id in
+                        guard let id else { return }
+                        withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { proxy.scrollTo(id, anchor: .leading) }
+                    }
                 }
                 .padding(.top, -14)
                 .onReceive(NotificationCenter.default.publisher(for: .listyDemoFinish)) { _ in
@@ -666,6 +702,15 @@ struct DeskRailView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .animation(.easeInOut(duration: 0.3), value: tickets.map(\.id))
+    }
+
+    /// Moves the rail three tickets along.
+    func slide(_ direction: Int, _ tickets: [DeadlineGroup]) {
+        guard !tickets.isEmpty else { return }
+        let now = tickets.firstIndex { $0.id == target } ?? 0
+        let next = max(0, min(tickets.count - 1, now + direction * 3))
+        target = tickets[next].id
+        Sounds.play(.peel)
     }
 
     func ticket(_ g: DeadlineGroup, list: [StationDef], now: Date, cal: Calendar, fmt: Fmt) -> some View {
@@ -714,6 +759,34 @@ struct DeskRailView: View {
             burning[key] = nil
             if engine.demo { Demo.log("desk ticket burned") }
         }
+    }
+}
+
+/// A small steel knob at the end of the rail.
+struct RailKnob: View {
+    let symbol: String
+    let help: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 8.5, weight: .heavy))
+                .foregroundStyle(Color(hex: 0x3A4047))
+                .frame(width: 20, height: 20)
+                .background(
+                    Circle().fill(RadialGradient(colors: [Color(hex: 0xFBFCFD), Color(hex: 0xB9C0C7), Color(hex: 0x6E757C)],
+                                                 center: UnitPoint(x: 0.35, y: 0.3), startRadius: 0.5, endRadius: 13))
+                )
+                .shadow(color: Color.black.opacity(hovering ? 0.4 : 0.28), radius: hovering ? 2 : 1, y: 1)
+                .scaleEffect(hovering ? 1.08 : 1)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
+        .help(help)
+        .accessibilityLabel(help)
     }
 }
 
@@ -792,9 +865,17 @@ struct DeskSettingsMenu: View {
 
 @MainActor
 enum DeskActions {
-    /// A new sticky note of your own, ready to type in.
+    /// A new task of your own. As a sticky note it opens ready to type in; with the rail only, Listy's New Task
+    /// sheet opens and the task hangs on the rail once you add it.
     static func newNote(engine: SyncEngine, store: ConfigStore, near: NSWindow?) {
-        if !store.config.taskNotesOnDesktop || store.config.deskView == .rail { store.config.deskChoice = .notes }
+        if store.config.taskNotesOnDesktop && store.config.deskView == .rail {
+            AppModel.shared.show(.orders)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                NotificationCenter.default.post(name: .animoNewTask, object: nil)
+            }
+            return
+        }
+        if !store.config.taskNotesOnDesktop { store.config.deskChoice = .notes }
         var spot: DeskSpot?
         if let w = near { spot = DeskSpot(x: Double(w.frame.origin.x - 40), y: Double(w.frame.origin.y - 40)) }
         let n = TaskNotes.newTask(engine: engine, cal: store.calendar, desk: spot)
