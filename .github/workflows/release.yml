@@ -31,6 +31,9 @@ on:
         description: "Publish as a private draft pre-release (only you can see it until it's published)"
         type: boolean
         default: false
+      attempt:
+        description: "Filled in by the workflow itself when GitHub had no Mac free and it asks again (leave as 1)"
+        default: "1"
   push:
     branches: [main]
     tags: ["v*"]
@@ -154,6 +157,29 @@ jobs:
         with:
           name: verify-${{ matrix.mac }}
           path: build/verify
+
+  # Sometimes GitHub has no Mac free for a while: the build then ends without ever starting ("not acquired").
+  # Instead of giving up, ask again with the same choices, up to 16 times (about 4 hours of asking).
+  # Never after a real failure (the build ran), and never when you cancelled the run yourself.
+  ask-again:
+    needs: build
+    if: ${{ !cancelled() && needs.build.result == 'cancelled' && github.event_name == 'workflow_dispatch' && fromJSON(inputs.attempt || '1') < 16 }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Ask GitHub for a Mac again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT: ${{ inputs.draft }}
+          MACS: ${{ inputs.macs }}
+          BUILD_MAC: ${{ inputs.build_mac }}
+          ATTEMPT: ${{ inputs.attempt || '1' }}
+        run: |
+          next=$((ATTEMPT + 1))
+          echo "No Mac was free (try $ATTEMPT). Asking again (try $next)."
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" \
+            -f draft="$DRAFT" -f macs="$MACS" -f build_mac="$BUILD_MAC" -f attempt="$next"
 
   release:
     needs: verify
