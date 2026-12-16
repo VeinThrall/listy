@@ -258,9 +258,17 @@ snap "desk-sticky-notes"
 t "Desktop, sticky notes: quits cleanly" stop_app
 open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-only --demo-desk-count 2 --demo-finish
 t "Desktop, sticky notes: the app starts (Done comes 2.5 seconds in)" wait_for 30 app_running
-t "Desktop, sticky notes: Done crumples one onto the spike (5 left)" wait_for 20 desk_is 5 0 1
-t "Desktop, sticky notes: the task is marked done" grep -q "desk note done" "$EVENTS"
+sleep 8
+t "Desktop, sticky notes: Done marks the task done" grep -q "desk note done" "$EVENTS"
+# Only the next 2 school tasks are notes here, so the next one takes the free spot: still 6 notes.
+t "Desktop, sticky notes: the next school task takes the free spot (6 notes and the spike)" desk_is 6 0 1
 t "Desktop, sticky notes: quits cleanly (2)" stop_app
+rm -f "$EVENTS"
+open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-view both --demo-desk-only --demo-finish
+t "Desktop, rail + notes, Done: the app starts (Done on your first note comes 2.5 seconds in)" wait_for 30 app_running
+t "Desktop, rail + notes, Done: your note crumples onto the spike (3 of your 4 notes left)" wait_for 20 desk_is 3 1 1
+t "Desktop, rail + notes, Done: the task is marked done" grep -q "desk note done" "$EVENTS"
+t "Desktop, rail + notes, Done: quits cleanly" stop_app
 open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-only --demo-desk-count 2 --demo-look ticket
 t "Desktop with Today's board as tickets: tasks on the desktop are still sticky notes (6 notes + spike, no loose tickets)" wait_for 30 desk_is 6 0 1
 t "Desktop with Today's board as tickets: quits cleanly" stop_app
