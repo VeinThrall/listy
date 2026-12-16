@@ -31,7 +31,7 @@ printf 'APPL????' > "$APP/Contents/PkgInfo"
 # The public half of the developer's signing key, so the app can check tester codes (it can't make them).
 # Made by Listy Codes on the developer's Mac; the private half never leaves that Mac.
 if [ -s Support/access-public-key.txt ]; then
-    /usr/libexec/PlistBuddy -c "Set :ListyAccessKey $(tr -d ' \n\r' < Support/access-public-key.txt)" "$APP/Contents/Info.plist"
+    plutil -replace ListyAccessKey -string "$(tr -d ' \n\r' < Support/access-public-key.txt)" "$APP/Contents/Info.plist"
 else
     echo "note: Support/access-public-key.txt is missing, so this build can't be unlocked (sample-data mode still works)." >&2
 fi
