@@ -12,7 +12,9 @@ Don't have a Mac to build on, or want a download link for friends?
 
 To remove it later: double-click "Uninstall Listy.command".
 
-First launch: sign in to AnimoSpace and allow Calendar access. Each is one button.
+First launch: paste the tester code you were given (Listy is in alpha, for invited
+testers only; each update needs a new code). Then sign in to AnimoSpace and allow
+Calendar access. Each is one button.
 Your data stays on this Mac (or your own iCloud Drive, if you choose). Nothing is uploaded.
 
 Everything else (Exam Prep, sticky notes, calendars, widgets, Siri)

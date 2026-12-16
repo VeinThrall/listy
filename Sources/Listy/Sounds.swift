@@ -11,7 +11,7 @@ enum SoundEffect: String, CaseIterable {
     case add
     /// Starting a task ("Fire").
     case fire
-    /// Marking a task done ("Serve").
+    /// Marking a task done.
     case serve
     /// Undoing something.
     case undo
@@ -27,6 +27,14 @@ enum SoundEffect: String, CaseIterable {
     case allDone
     /// Something didn't work.
     case error
+    /// A done ticket pushed down onto the spike.
+    case spike
+    /// A sticky note lifted off the board, and pressed back on.
+    case peel, stick
+    /// A finished sticky note scrunched up.
+    case crumple
+    /// The lighter flicking on, and the spike's tickets burning.
+    case lighter, burn
 
     /// The name shown in Settings when you try the sounds.
     var label: String {
@@ -45,6 +53,12 @@ enum SoundEffect: String, CaseIterable {
         case .timerDone: return "Timer done"
         case .allDone: return "All done for today"
         case .error: return "Couldn't do that"
+        case .spike: return "On the spike"
+        case .peel: return "Note lifted"
+        case .stick: return "Note stuck down"
+        case .crumple: return "Note finished"
+        case .lighter: return "Lighter"
+        case .burn: return "Tickets burning"
         }
     }
 }

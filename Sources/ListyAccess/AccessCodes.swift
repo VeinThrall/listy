@@ -133,6 +133,13 @@ public enum AccessCodes {
 
     // MARK: Release numbers
 
+    /// "ALPHA 1" for 1.2.0-alpha.1, nothing for a normal release.
+    public static func badge(for release: String) -> String? {
+        let parts = release.split(separator: "-", maxSplits: 1)
+        guard parts.count == 2 else { return nil }
+        return parts[1].replacingOccurrences(of: ".", with: " ").uppercased()
+    }
+
     /// Compares releases like 1.2.0-alpha.1 < 1.2.0-alpha.2 < 1.2.0-beta.1 < 1.2.0 < 1.2.1.
     public static func compare(_ a: String, _ b: String) -> ComparisonResult {
         func pieces(_ s: String) -> (main: [Int], pre: [String]) {

@@ -18,6 +18,7 @@ struct TodayView: View {
                 header
                 QuickAddBar(more: newTask)
                 if nothingSetUp { setupCard }
+                TodayBoard(selection: $selection)
                 HStack(alignment: .top, spacing: Space.l) {
                     VStack(spacing: Space.l) {
                         NextUpCard(selection: $selection)
@@ -254,7 +255,7 @@ struct NextUpCard: View {
                     .font(.callout)
                 }
                 HStack(spacing: Space.s) {
-                    Button { completions.toggle(g, cal: cal) } label: { Label("Serve", systemImage: "checkmark") }
+                    Button { completions.toggle(g, cal: cal) } label: { Label("Done", systemImage: "checkmark") }
                         .buttonStyle(PillButtonStyle(prominent: true))
                     Button { cook.open(for: g) } label: { Label("Focus", systemImage: "timer") }
                         .buttonStyle(PillButtonStyle())
@@ -300,7 +301,7 @@ struct WeekCard: View {
                 }
                 .frame(width: 84, height: 84)
                 VStack(alignment: .leading, spacing: Space.s) {
-                    stat("Served", o.completed.count, Theme.accent) { taskList = .completed }
+                    stat("Done", o.completed.count, Theme.accent) { taskList = .completed }
                     stat("To do", o.pending.count, Theme.second) { taskList = .pending }
                     stat("Missed", o.missing.count, Theme.late) { taskList = .missing }
                 }

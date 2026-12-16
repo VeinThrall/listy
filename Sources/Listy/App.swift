@@ -52,6 +52,8 @@ struct ListyApp: App {
             let now = Date()
             lib.load(courses: Demo.library(now: now), undated: [])
             e.loadDemo(dated: Demo.dated(cal: cal), undated: Demo.undated(now: now))
+            e.loadDemoBoard(Demo.board(cal: cal, now: now))
+            done.loadDemoSpike(Demo.spike(now: now))
             // A couple of tasks already served this week, so the counts look lived-in.
             for g in e.groups.filter({ $0.title.hasPrefix("Peer") }) { done.toggle(g, cal: cal) }
             if let first = e.groups.first(where: { $0.title.hasPrefix("Quiz 4") }) { done.addStep(first, "Re-read chapter 5") }

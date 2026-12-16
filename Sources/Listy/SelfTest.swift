@@ -78,6 +78,7 @@ enum SelfTest {
         stickyNotes()
         storage()
         looks()
+        kitchenBoard()
         movingFromAnimoDeadlines()
         testerCodes()
         bundle()
@@ -479,6 +480,31 @@ enum SelfTest {
     }
 
     /// School colors, settings for sounds and colors, and the newer sticky note options.
+    /// The sticky board on Today and the order spike on the Tasks page.
+    private static func kitchenBoard() {
+        let size = CGSize(width: 800, height: BoardLayout.height)
+        var taken: [BoardSpot] = []
+        for i in 0..<10 { taken.append(BoardLayout.free(among: taken, seed: i)) }
+        same("Sticky board: ten new notes get ten different spots", Set(taken.map { "\($0.x),\($0.y)" }).count, 10)
+        let c = BoardLayout.center(BoardSpot(x: 3, y: -2, paper: 0, tilt: 0), in: size)
+        check("Sticky board: a note dropped off the edge stays on the board",
+              c.x + BoardLayout.note.width / 2 <= size.width && c.y - BoardLayout.note.height / 2 >= 0)
+        let moved = BoardLayout.spot(taken[0], droppedAt: CGPoint(x: 400, y: 150), in: size)
+        check("Sticky board: a note sticks where it's let go", abs(moved.x - 0.5) < 0.001 && abs(moved.y - 0.5) < 0.001)
+        let w = BoardText.words("Email Ms. Reyes\nAsk about the quiz")
+        check("Sticky board: the first line is the title", w.title == "Email Ms. Reyes" && w.note == "Ask about the quiz")
+        let old = Data("{\"id\":\"manual:1\",\"title\":\"Read\",\"kind\":\"Assignment\",\"due\":\"2026-12-18T15:59:00Z\",\"allDay\":false}".utf8)
+        let dec = JSONDecoder()
+        dec.dateDecodingStrategy = .iso8601
+        let task = try? dec.decode(ManualTask.self, from: old)
+        check("Tasks saved before the sticky board still load", task != nil && task?.board == nil)
+        let x = try? JSONDecoder().decode(TicketExtras.self, from: Data("{}".utf8))
+        check("Ticket files from before the spike still load", x?.spike.isEmpty == true && x?.burned == 0 && x?.notes.isEmpty == true)
+        same("The spike burns at seven", CompletionStore.spikeHolds, 7)
+        let flame = Flame().path(in: CGRect(x: 0, y: 0, width: 18, height: 34))
+        check("The lighter's flame draws", !flame.isEmpty && flame.boundingRect.height > 30)
+    }
+
     private static func looks() {
         check("New installs use De La Salle colors", Config().school == .dlsu)
         check("Sounds start on, at a comfortable volume", Config().soundEffects && Config().soundVolume > 0.3 && Config().soundVolume < 0.9)

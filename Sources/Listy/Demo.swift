@@ -67,6 +67,37 @@ enum Demo {
         return e
     }
 
+    /// Sticky notes on the Today board (each is a task on the rail too).
+    static func board(cal: Calendar, now: Date = Date()) -> [ManualTask] {
+        func note(_ id: String, _ title: String, _ text: String?, _ x: Double, _ y: Double, _ look: Int, due: Date? = nil) -> ManualTask {
+            var t = ManualTask(id: "manual:demo-\(id)", due: due ?? now)
+            t.title = title
+            t.note = text
+            t.kind = "To-do"
+            t.noDueDate = due == nil
+            t.board = BoardSpot(x: x, y: y, paper: BoardLayout.papers[look], tilt: BoardLayout.tilts[look])
+            return t
+        }
+        return [
+            note("waiver", "Print NSTP waiver", "Bring it to Tuesday's class", 0.11, 0.3, 0),
+            note("email", "Email Ms. Reyes", "Ask what the FDNACCT quiz covers", 0.33, 0.68, 2, due: at(1, hour: 18, cal: cal, now: now)),
+            note("cards", "Buy index cards", nil, 0.56, 0.3, 3),
+            note("call", "Group call for FDNMANP", "Split the case study parts", 0.8, 0.64, 1, due: at(2, hour: 20, cal: cal, now: now)),
+        ]
+    }
+
+    /// Done tickets already on the spike. `--demo-spike 6` puts six there, so the next Done lights the lighter.
+    static func spike(now: Date) -> [SpikeSlip] {
+        let titles = [("Reading log 3", "FDNECON"), ("Problem set 2", "FDNACCT"), ("Reflection paper", "NSTP101"),
+                      ("Discussion post", "FDNBUSM"), ("Lab worksheet", "FDNMANP"), ("Peer review", "FDNECON"),
+                      ("Case notes", "FDNMANP")]
+        let n = min(titles.count, max(0, argument("--demo-spike").flatMap(Int.init) ?? 3))
+        return titles.prefix(n).enumerated().map { i, t in
+            SpikeSlip(id: "demo-spike-\(i)", title: t.0, course: t.1, kind: i % 2 == 0 ? "Assignment" : "Quiz",
+                      at: now.addingTimeInterval(Double(i - n) * 3600), angle: [-6, 4, -2, 7, -5, 3, -8][i])
+        }
+    }
+
     static func dated(cal: Calendar) -> [SourceEntry] {
         [
             entry("1", "Reflection Journal: Week 10", "FDNECON", "Assignment", at(0, hour: 23, minute: 59, cal: cal)),

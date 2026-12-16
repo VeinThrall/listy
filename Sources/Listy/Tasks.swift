@@ -41,6 +41,12 @@ struct TicketExtras: Codable {
     /// Voided tickets stay off the rail until you bring them back.
     var voided: [String: Date] = [:]
     var cooked: [CookEntry] = []
+    /// Your own notes on tickets.
+    var notes: [String: String] = [:]
+    /// Done tickets waiting on the spike (newest last). After 7 the lighter burns them.
+    var spike: [SpikeSlip] = []
+    /// How many tickets have gone up in flames, for fun.
+    var burned: Int = 0
 
     init() {}
 
@@ -50,7 +56,21 @@ struct TicketExtras: Codable {
         held = (try? c.decodeIfPresent([String: Date].self, forKey: .held)) ?? [:]
         voided = (try? c.decodeIfPresent([String: Date].self, forKey: .voided)) ?? [:]
         cooked = (try? c.decodeIfPresent([CookEntry].self, forKey: .cooked)) ?? []
+        notes = (try? c.decodeIfPresent([String: String].self, forKey: .notes)) ?? [:]
+        spike = (try? c.decodeIfPresent([SpikeSlip].self, forKey: .spike)) ?? []
+        burned = (try? c.decodeIfPresent(Int.self, forKey: .burned)) ?? 0
     }
+}
+
+/// A done ticket on the spike.
+struct SpikeSlip: Codable, Hashable, Identifiable {
+    var id: String
+    var title: String
+    var course: String?
+    var kind: String
+    var at: Date
+    /// A small random turn, so the stack looks like real paper.
+    var angle: Double
 }
 
 // MARK: - Completed tasks, kept on this Mac only
@@ -98,6 +118,31 @@ final class CompletionStore: ObservableObject {
     // MARK: Steps
 
     func steps(_ g: DeadlineGroup) -> [TicketStep] { extras.steps[g.taskKey] ?? [] }
+
+    // MARK: Notes
+
+    func note(_ g: DeadlineGroup) -> String? { extras.notes[g.taskKey] }
+
+    func setNote(_ g: DeadlineGroup, _ text: String?) {
+        let t = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if t.isEmpty { extras.notes.removeValue(forKey: g.taskKey) } else { extras.notes[g.taskKey] = t }
+        saveExtras(notify: true)
+    }
+
+    // MARK: The spike
+
+    static let spikeHolds = 7
+
+    var spike: [SpikeSlip] { extras.spike }
+    var spikeIsFull: Bool { extras.spike.count >= Self.spikeHolds }
+
+    /// After the lighter has done its work.
+    func burnSpike() {
+        guard !extras.spike.isEmpty else { return }
+        extras.burned += extras.spike.count
+        extras.spike.removeAll()
+        saveExtras()
+    }
 
     func addStep(_ g: DeadlineGroup, _ text: String) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -196,6 +241,15 @@ final class CompletionStore: ObservableObject {
 
     func isDone(_ g: DeadlineGroup) -> Bool { g.done || items[g.taskKey] != nil }
 
+    /// Done by its key, for a task that isn't on the rail right now (a sticky-board note due later than the rail shows).
+    func isDone(key: String) -> Bool { items[key] != nil }
+
+    /// Demo mode: a few done tickets already on the spike.
+    func loadDemoSpike(_ slips: [SpikeSlip]) {
+        guard demo else { return }
+        extras.spike = slips + extras.spike
+    }
+
     /// Done because the source says so (turned in on Classroom, submitted on Canvas with a token).
     func isAutoDone(_ g: DeadlineGroup) -> Bool { g.done && items[g.taskKey] == nil }
 
@@ -207,15 +261,30 @@ final class CompletionStore: ObservableObject {
         } else if !g.done {
             items[key] = CompletedTask(id: key, title: g.title, course: g.course, due: g.due(cal: cal), completedAt: Date())
             if fired.removeValue(forKey: key) != nil { saveFired() }
+            spikeIt(key: key, title: g.title, course: g.course, kind: g.kind)
             Sounds.play(.serve)
             lastServed = Date()
         }
+        if items[key] == nil { unspike(key) }
         save()
     }
 
     func undo(_ key: String) {
         if items.removeValue(forKey: key) != nil { Sounds.play(.undo) }
+        unspike(key)
         save()
+    }
+
+    private func spikeIt(key: String, title: String, course: String?, kind: String) {
+        extras.spike.removeAll { $0.id == key }
+        extras.spike.append(SpikeSlip(id: key, title: title, course: course, kind: kind, at: Date(), angle: Double.random(in: -9...9)))
+        saveExtras()
+    }
+
+    private func unspike(_ key: String) {
+        guard extras.spike.contains(where: { $0.id == key }) else { return }
+        extras.spike.removeAll { $0.id == key }
+        saveExtras()
     }
 
     var history: [CompletedTask] { items.values.sorted { $0.completedAt > $1.completedAt } }
@@ -368,7 +437,7 @@ struct OverviewCard: View {
                 .frame(width: 190)
             }
             HStack(spacing: 8) {
-                StatTile(label: "Served", count: o.completed.count, color: Theme.green) { showing = .completed }
+                StatTile(label: "Done", count: o.completed.count, color: Theme.green) { showing = .completed }
                 StatTile(label: "Pending", count: o.pending.count, color: SourceKind.google.color) { showing = .pending }
                 StatTile(label: "Missed", count: o.missing.count, color: Theme.red) { showing = .missing }
             }
@@ -453,7 +522,7 @@ struct TaskListSheet: View {
         case .completed:
             let auto = engine.groups.filter { $0.isTask && completions.isAutoDone($0) }
             if completions.history.isEmpty && auto.isEmpty {
-                EmptyState(symbol: "checkmark.circle", title: "Nothing served yet", message: "Press Serve on a ticket when you finish it.")
+                EmptyState(symbol: "checkmark.circle", title: "Nothing done yet", message: "Press Done on a ticket when you finish it.")
             }
             ForEach(completions.history) { t in
                 TaskListRow(symbol: "checkmark.circle.fill", tint: Theme.ink, title: t.title, struck: true,
@@ -484,13 +553,13 @@ struct TaskListSheet: View {
             if items.isEmpty {
                 EmptyState(symbol: kind == .pending ? "tray" : "hand.thumbsup",
                            title: kind == .pending ? "Nothing pending" : "Nothing missed",
-                           message: kind == .pending ? "Nothing is waiting in this range." : "Nice work. Everything past due has been served.")
+                           message: kind == .pending ? "Nothing is waiting in this range." : "Nice work. Everything past due is done.")
             }
             ForEach(items) { g in
                 TaskListRow(symbol: kind == .missing ? "exclamationmark.circle.fill" : "circle", tint: kind == .missing ? Theme.red : Color.secondary,
                             title: g.title, metaTint: kind == .missing ? Theme.red : nil,
                             meta: metaLine(g.course, "Due " + fmt.string(g.start, g.allDay ? "EEE MMM d" : "EEE MMM d, h:mm a"))) {
-                    Button("Serve ✓") { completions.toggle(g, cal: cal) }.buttonStyle(PillButtonStyle(prominent: true))
+                    Button("Done ✓") { completions.toggle(g, cal: cal) }.buttonStyle(PillButtonStyle(prominent: true))
                 }
             }
         }
@@ -512,8 +581,8 @@ struct TaskListSheet: View {
     }
 
     func subtitle(_ o: OverviewResult, _ fmt: Fmt) -> String {
-        if kind == .completed { return "Everything you've served, newest first." }
-        if kind == .missing { return "Past due and not served. Serve anything you actually finished." }
+        if kind == .completed { return "Everything you've finished, newest first." }
+        if kind == .missing { return "Past due and not done. Mark anything you actually finished as done." }
         if kind == .held { return "Held tickets come back on their date. Voided ones stay off the rail until you bring them back." }
         let end = o.window.end.addingTimeInterval(-1)
         return store.config.overviewRange.title + ": " + fmt.string(o.window.start, "MMM d") + " – " + fmt.string(end, "MMM d")

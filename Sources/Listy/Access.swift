@@ -294,9 +294,5 @@ struct AlphaBadge: View {
     }
 
     /// "ALPHA 1" for 1.2.0-alpha.1, nothing for a normal release.
-    var label: String? {
-        let parts = release.split(separator: "-", maxSplits: 1)
-        guard parts.count == 2 else { return nil }
-        return parts[1].replacingOccurrences(of: ".", with: " ").uppercased()
-    }
+    var label: String? { AccessCodes.badge(for: release) }
 }

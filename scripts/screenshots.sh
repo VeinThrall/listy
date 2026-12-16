@@ -36,7 +36,7 @@ shot() { # shot NAME [window|screen] args…
     open -n "$APP" --args --demo "$@"
     local id=0
     for _ in $(seq 1 30); do id="$("$OUT/winid")"; [ "$id" != "0" ] && break; sleep 1; done
-    sleep 4
+    sleep "${SHOT_WAIT:-4}"
     if [ "$kind" = "window" ] && [ "$id" != "0" ]; then
         screencapture -x -o -l "$id" "$OUT/$name.png"
         emit "$name" 1400
@@ -77,6 +77,10 @@ for page in today orders calendar prep notes report connections; do
     shot "$page" window --demo-page "$page"
 done
 shot "today-dark" window --demo-page today --demo-appearance dark
+# The spike filled up: the lighter slides in and burns the done tickets (two moments of it).
+SHOT_WAIT=1.6 shot "tasks-burn-1" window --demo-page orders --demo-spike 6
+SHOT_WAIT=2.8 shot "tasks-burn-2" window --demo-page orders --demo-spike 6
+shot "tasks-spike-dark" window --demo-page orders --demo-spike 5 --demo-appearance dark
 shot "today-up" window --demo-page today --demo-school up
 shot "orders-up" window --demo-page orders --demo-school up
 shot "today-up-dark" window --demo-page today --demo-school up --demo-appearance dark

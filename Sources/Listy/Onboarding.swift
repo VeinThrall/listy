@@ -169,7 +169,7 @@ struct OnboardingView: View {
     var planStep: some View {
         VStack(alignment: .leading, spacing: Space.m) {
             QuestionTitle(title: "How far ahead do you want to plan?",
-                          subtitle: "For your served, to do and missed counts.")
+                          subtitle: "For your done, to do and missed counts.")
             ChoiceCard(title: "This week", subtitle: "Focus on the next few days", selected: horizon == .week) { horizon = .week }
             ChoiceCard(title: "Two weeks", subtitle: "This week and next", selected: horizon == .twoWeeks) { horizon = .twoWeeks }
             ChoiceCard(title: "The whole term", subtitle: "From the first day of term to the last", selected: horizon == .term) { horizon = .term }
@@ -194,7 +194,7 @@ struct OnboardingView: View {
             Toggle(isOn: $dailyReport) {
                 VStack(alignment: .leading, spacing: Space.xxs) {
                     Text("Also send a short daily report").font(.body.weight(.semibold))
-                    Text("Every evening at 8:00 PM: what you served today and what's due tomorrow.").font(.callout).foregroundStyle(.secondary)
+                    Text("Every evening at 8:00 PM: what you finished today and what's due tomorrow.").font(.callout).foregroundStyle(.secondary)
                 }
             }
             .toggleStyle(.switch)

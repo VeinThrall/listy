@@ -93,7 +93,7 @@ struct NextUpIntent: AppIntent {
 }
 
 struct ServeNextIntent: AppIntent {
-    static let title: LocalizedStringResource = "Serve my next ticket"
+    static let title: LocalizedStringResource = "Mark my next task done"
     static let description = IntentDescription("Marks the ticket you're working on (or the next one due) as done.")
     static let openAppWhenRun: Bool = false
 
@@ -103,10 +103,10 @@ struct ServeNextIntent: AppIntent {
         let cal = store.calendar
         let open = Rail.tickets(groups: engine.groups, completions: completions, config: store.config, cal: cal)
         guard let g = open.first(where: { completions.isFired($0) }) ?? open.first(where: { $0.due(cal: cal) >= Date() }) ?? open.first else {
-            return .result(dialog: "There's nothing on the rail to serve.")
+            return .result(dialog: "Nothing's cooking: no tasks on the rail.")
         }
         completions.toggle(g, cal: cal)
-        return .result(dialog: "\("Served “\(g.title)”. Order up!")")
+        return .result(dialog: "\("Done: “\(g.title)”. It's on the spike.")")
     }
 }
 
@@ -144,8 +144,8 @@ struct AnimoShortcuts: AppShortcutsProvider {
                     phrases: ["What's next in \(.applicationName)", "What's due in \(.applicationName)"],
                     shortTitle: "What's next", systemImageName: "list.bullet.rectangle")
         AppShortcut(intent: ServeNextIntent(),
-                    phrases: ["Serve my next ticket in \(.applicationName)"],
-                    shortTitle: "Serve next ticket", systemImageName: "checkmark.circle")
+                    phrases: ["Mark my next task done in \(.applicationName)", "Serve my next ticket in \(.applicationName)"],
+                    shortTitle: "Next task done", systemImageName: "checkmark.circle")
         AppShortcut(intent: GetCookingIntent(),
                     phrases: ["Get cooking in \(.applicationName)", "Start a focus timer in \(.applicationName)"],
                     shortTitle: "Focus timer", systemImageName: "timer")
