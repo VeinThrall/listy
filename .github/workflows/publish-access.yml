@@ -1,0 +1,38 @@
+# Publishes the Listy alpha's signed update notice, access/status.json, as the file the app checks:
+#   https://github.com/VeinThrall/listy/releases/download/access/status.json
+# Make status.json in Listy Codes (section 3), put it in access/status.json, then run this workflow.
+# The file is signed with the developer's key, so nobody can change what it says without that key.
+name: Publish access notice
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the notice is a signed Listy notice
+        run: |
+          python3 - <<'PY'
+          import json, base64
+          e = json.load(open('access/status.json'))
+          s = json.loads(base64.b64decode(e['status']))
+          assert len(base64.b64decode(e['sig'])) == 64, 'no signature'
+          for k in ('latest', 'minimum', 'download', 'revoked'):
+              assert k in s, k
+          assert s['download'].startswith('https://'), 'download link must be https'
+          print('Notice: latest', s['latest'], '| oldest allowed', s['minimum'], '|', len(s['revoked']), 'codes switched off')
+          PY
+      - name: Publish it
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: access
+          name: Listy access notice
+          body: The signed update notice the Listy alpha checks (status.json), made with Listy Codes. Not an app download.
+          prerelease: true
+          make_latest: false
+          files: access/status.json
