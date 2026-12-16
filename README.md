@@ -1,13 +1,15 @@
 # Listy for Mac
 
+> **Alpha 1 (1.2.0-alpha.1), for invited testers only.** Listy is proprietary: see [LICENSE](LICENSE). It opens only with a tester code from the developer, and each update needs a new code (see [Alpha testing and tester codes](#alpha-testing-and-tester-codes)).
+
 Everything you have to do for school, in one calm place. Listy is a native macOS app that brings together AnimoSpace (Canvas), your calendars, and (if you like) Gmail and Google Classroom. It keeps everything on your Mac.
 
 > **Listy used to be called Animo Deadlines.** Updating keeps your tasks, sticky notes, settings and sign-ins. The installer replaces the old app (and its Dock and Desktop shortcuts). If you install from the .dmg instead, Listy offers once to move the old Animo Deadlines app to the Trash. Because macOS treats Listy as a new app, it asks once more for Calendar and notification access, and may ask once to let Listy use the sign-ins Animo Deadlines saved.
 
 The window has a sidebar with six places:
 
-- **Today**: what's next, what's due today, your week at a glance, upcoming quizzes and exams, and a **No due date** list for activities that never show up in a calendar
-- **Orders**: your tasks hang as kitchen tickets on a rail. **Fire** the ones you're working on and **Serve** them when they're done
+- **Today**: what's next, what's due today, your week at a glance, upcoming quizzes and exams, a **No due date** list for activities that never show up in a calendar, and a **sticky note board**: every note is a task too
+- **Tasks**: your kitchen. Tasks hang as tickets on a rail. Start **cooking** the ones you're working on, press **Done** and the ticket is pushed onto a metal spike; at seven, a lighter slides in and burns them
   - Steps inside a ticket, **Hold** and **Void**, **Quick add** ("FDNACCT quiz fri 3pm", "Read chapter 4, no due date") and repeating tasks
   - A **No due date** lane at the end of the rail
 - **Calendar**: week and month views of everything combined
@@ -17,7 +19,7 @@ The window has a sidebar with six places:
 
 Plus a **focus timer**, exam heads-ups, a menu bar panel, desktop widgets, Siri and Shortcuts, gentle sounds made for the app, **DLSU or UP school colors**, and Light, Dark or Black appearance with your own background.
 
-**Your data stays yours.** Tasks, ticks, steps and sticky notes are saved on this Mac, or in your own iCloud Drive if you choose. Sign-ins live in the macOS Keychain. Nothing is ever uploaded to GitHub, to the app's makers, or to any server of ours. There isn't one. See [Privacy](#privacy-and-safety).
+**Your data stays yours.** Tasks, ticks, steps, notes and sticky notes are saved on this Mac, or in your own iCloud Drive if you choose. Sign-ins live in the macOS Keychain. Nothing is ever uploaded to GitHub, to the app's makers, or to any server of ours. There isn't one. See [Privacy](#privacy-and-safety).
 
 ---
 
@@ -217,9 +219,9 @@ In **Settings → General**:
   - Use **Dim** to darken a busy photo, or **Remove image** to go back to plain.
   - Over a background, calendar cards turn slightly see-through so deadlines stay readable.
 
-## 8. Orders: the ticket rail
+## 8. Tasks: the kitchen
 
-Pick **Orders** in the sidebar. It works like a restaurant kitchen's ticket rail:
+Pick **Tasks** in the sidebar (the frying pan). It works like a restaurant kitchen, where you're the one cooking:
 
 - **Tickets**: every unfinished task due within your planning window hangs on the rail. That covers assignments, quizzes, exams, discussions and deadlines from email. Events and holidays stay on the Calendar tab.
   - The ticket's paper color matches its station (see below). The top line shows the station and how long is left; under the title are the course and the due time. Click the title for details.
@@ -234,7 +236,7 @@ Pick **Orders** in the sidebar. It works like a restaurant kitchen's ticket rail
     - It understands today, tonight, tomorrow, weekdays ("fri", "next mon"), dates ("dec 18", "18 dec", "12/18"), "in 3 days", times ("3pm", "3:30 pm", "15:00", "noon"), repeats ("daily", "weekly", "every 2 weeks", "monthly", "every friday"), your course codes, and your station names and words.
     - A weekday means the next one, counting today. With no time, it's due at 11:59 PM. A time that has already passed today, with no day, means tomorrow.
   - Or fill in the fields yourself: a title, an optional course, one of your stations, a due date and time (or all day, or **No due date**), **Repeat** (Never, Daily, Weekly, Every 2 weeks, Monthly) and a note.
-  - **Repeating tasks** show only their next date on the rail, so a weekly task doesn't fill it up; the Calendar shows every date. Each date is served on its own. **Edit** or **Delete** changes the whole series. Monthly repeats keep the same day of the month, using the last day in shorter months.
+  - **Repeating tasks** show only their next date on the rail, so a weekly task doesn't fill it up; the Calendar shows every date. Each date is done on its own. **Edit** or **Delete** changes the whole series. Monthly repeats keep the same day of the month, using the last day in shorter months.
   - It hangs on the rail in its station's color, shows on the Calendar tab, and counts toward your plates and reminders.
   - Open **Details** to **Edit** or **Delete** it. On the Calendar tab, **+** asks whether you want a new task or a calendar event.
   - Your tasks are saved in `manual-tasks.json`, on this Mac or in your iCloud Drive (Settings → Privacy).
@@ -245,21 +247,33 @@ Pick **Orders** in the sidebar. It works like a restaurant kitchen's ticket rail
     - Add words that send tasks there, like `lab, practical`. Change the order with the arrows, delete stations you don't use, or **+ Add station**.
     - A ticket goes to the first station, top to bottom, whose name matches its type or whose words appear in its title. Anything else goes to the last station (Other), which you can rename and recolor but not delete.
     - **Restore the default stations** puts the six back.
-- **Fire** (the flame button): marks a ticket as in progress and shows **Started 3:40 PM**; the ✕ next to it stops it. Once a ticket is on the fire, the flame becomes a timer button that opens the focus timer for it.
+- **Start cooking** (the flame button): marks a ticket as in progress and shows **Cooking since 3:40 PM** with a little flame; the ✕ next to it stops it. Once a ticket is cooking, the flame becomes a timer button that opens the focus timer for it.
+- **Details and notes on the ticket**: tickets show the useful part of each task's description, and your own note. **⋯ → Add a note** (or click the note) to write one.
 - **Steps**: break a ticket into smaller pieces in **Details** (for example "Outline", "First draft", "Cite sources", "Submit"). The steps show on the ticket with tick circles and a thin progress bar; tick them right on the ticket.
 - **Hold until** (in the **⋯** menu): takes a ticket off the rail until a date you pick: tomorrow, in 3 days, next week, or 2 days before it's due. It comes back on its own.
 - **Take off the rail** (in the **⋯** menu): takes a ticket off the rail for good, for things you don't need to act on, like optional readings. Both show **Undo** for a few seconds.
 - **Exam heads-up**: tickets for exams show **Review from Tue Dec 15**, then **Review now** once that day comes, and you get a notification that morning. Set how many days before (Off, 1, 2, 3, 5 or 7) and the time in **Settings → General → Exam heads-up**. A ticket counts as an exam when its type is Exam, its station's name has "exam" in it, or its title mentions exam, midterm or finals.
-- **Serve ✓**: marks it done with a soft bell. The ticket leaves the rail, and **Served** appears with **Undo** for a few seconds.
+- **Done ✓**: marks it done with a soft bell. The ticket drops off the rail onto the **spike** (the metal rod at the bottom right), and **Done** appears with **Undo** for a few seconds.
+- **The spike**: done tickets stack up on it with a little clink. When the seventh goes on, a lighter slides in from the side and burns the stack, with embers. The tasks stay done (they're still under **Done** in the counter); only the slips burn.
+- **Sticky notes** (on **Today**) are tasks too: each one hangs on the rail with a pin mark. **⋯ → Pin to the sticky board** puts one of your own tasks on the board.
 - **Details** (click the title, or use the **⋯** menu): opens every source with links back to AnimoSpace, Classroom, the email or the event.
 - **The counter** along the bottom:
-  - **Served** opens the spike, everything you've served, newest first. **Back to rail** reopens one.
+  - **Done** lists everything you've finished, newest first. **Back to rail** reopens one.
   - **Held** lists held tickets and the ones you took off the rail, with **Back to rail** for each.
-  - **Missed** lists everything past due and not served. Serve anything you actually finished from there.
-- **No due date lane**: at the end of the rail, after a marker, hang the activities with no due date: AnimoSpace work that never shows in its calendar, undated Classroom work, and your own undated tasks. Serve them whenever you finish.
-- **This week** (on **Today**): a ring with served, to do and missed for this week, two weeks, or the term. The range starts from your setup answer. Change it or the term dates in **Settings → General → Task overview**.
-- **Automatic serves**: Classroom work you've turned in is served for you, and so is AnimoSpace work you've submitted when you're signed in (or connected with an access token).
+  - **Missed** lists everything past due and not done. Mark anything you actually finished as done from there.
+- **No due date lane**: at the end of the rail, after a marker, hang the activities with no due date: AnimoSpace work that never shows in its calendar, undated Classroom work, and your own undated tasks. Mark them done whenever you finish.
+- **This week** (on **Today**): a ring with done, to do and missed for this week, two weeks, or the term. The range starts from your setup answer. Change it or the term dates in **Settings → General → Task overview**.
+- **Done for you**: Classroom work you've turned in is marked done for you, and so is AnimoSpace work you've submitted when you're signed in (or connected with an access token).
 - **Sync status** (toolbar): turns into a red warning when a source has a problem. Click it to see each source's status and any starred emails with no date found.
+
+### The sticky board on Today
+
+- **+ Note** adds a sticky note. Type a title on the first line and anything else under it, then click outside the note (or press ⌘Return). It's added to your Tasks at the same time, in the **No due date** lane.
+- **Move it**: press and drag. The note peels off the board and lifts (you hear the tape); let go and it sticks right there.
+- **Edit it**: double-click the note, or the pencil that shows when you point at it.
+- **Done** (the check at the bottom right): the note crumples away and its ticket goes on the spike. **Undo** shows for a few seconds.
+- **Right-click** for more: **Remind me…** gives it a due date and time (it moves to its date on the rail and you get your usual reminders), **Color**, **Details**, **Take off the board (keep the task)** and **Delete note and task**.
+- Notes are saved with your tasks (`manual-tasks.json`), on this Mac or in your iCloud Drive.
 
 ### The focus timer
 
@@ -268,26 +282,26 @@ Click the timer button in the toolbar (⌘K), or the timer button on a ticket th
 - It starts at **50 minutes**. Pick **25**, **50** or **90**, use **−** and **+** for 5 minutes less or more, or type any length from 1 to 240 minutes. Change where it starts in **Settings → General → Focus timer**.
 - The ticket you're working on sits at the top as a paper slip. Click it to pick another: your tickets appear as slips in their station colors, grouped into **Started**, **Up next** and **Missed**, each with its countdown, steps done and time focused. Or pick **Nothing in particular**. The slip is locked while the timer runs.
 - **Start**, then **Pause**, **+5 min** or **Stop**. The timer keeps running if you go back to the rail or close the window, and the toolbar shows the time left.
-- When time's up, a chime plays and a notification arrives. Then **Serve**, take **10 more min**, or go **Back**.
+- When time's up, a chime plays and a notification arrives. Then **Done**, take **10 more min**, or go **Back**.
 - The minutes you focus are logged to the ticket (**Focused 1h 15m**) and to your reports.
 
 ### Reports
 
 The **Report** tab has two parts:
 
-- **Daily report**: what you served today, what's still due, what slipped, how long you focused, and what's due tomorrow. It also arrives as a notification every evening (8:00 PM by default).
+- **Daily report**: what you finished today, what's still due, what slipped, how long you focused, and what's due tomorrow. It also arrives as a notification every evening (8:00 PM by default).
 - **Weekly shift report**, on the day you chose in setup:
   - **Friday evening** looks back on the work week, Monday to Friday.
   - **Sunday evening** looks back on the entire week, weekend included.
   - **Monday morning** looks forward at the new week: what's due each day, your busiest day and any exams coming.
-  - The look-back reports show served, missed, on-time rate, time focused, serves by station, your best day, and what to follow up on.
+  - The look-back reports show done, missed, on-time rate, time focused, done by station, your best day, and what to follow up on.
   - The ★ marks your report day; click the other days to peek at them.
 
 Change the report day, turn the daily report on or off, or change its time in **Settings → General → Reports**. Clicking a report notification opens the Report tab.
 
-**Sounds**: short, soft sounds made for Listy play when you serve, fire, hold, undo, add a task or a note, start and finish the focus timer, and when you clear everything due today. Set the volume or turn them off in **Settings → General → Sounds**; **Try a sound** plays each one.
+**Sounds**: short, soft sounds made for Listy play when you finish a task, start cooking, hold, undo, add a task or a note, move a sticky note (peel and stick), put a ticket on the spike and when the lighter burns it, start and finish the focus timer, and when you clear everything due today. Set the volume or turn them off in **Settings → General → Sounds**; **Try a sound** plays each one.
 
-Serves, steps, holds, voids and time focused are saved on your Mac only (`~/Library/Application Support/Listy/completed.json` and `tickets.json`, plus the app's preferences). Nothing is changed in Canvas, Classroom or your calendars.
+Done tasks, steps, notes, holds, voids, the spike and time focused are saved on your Mac only (`~/Library/Application Support/Listy/completed.json` and `tickets.json`, plus the app's preferences). Nothing is changed in Canvas, Classroom or your calendars.
 
 ## 8b. Exam Prep
 
@@ -319,11 +333,11 @@ Under **Settings → General → Running in the background**:
 - **Keep running in the menu bar when the window is closed** (on by default). Closing the window doesn't quit. The app keeps syncing on your refresh schedule, and the graduation-cap icon stays in the menu bar.
 - **Open at login** starts the app when you log in. It works best with the app in your Applications folder.
 - **Hide the Dock icon** makes it a menu-bar-only app. Open the window from the menu bar panel.
-- **Deadline reminders**: Off, 1 hour before, 1 day before, or both. These are notifications for tasks you haven't served. macOS asks for permission the first time you open the app, because reports, exam heads-ups and the timer bell are notifications too.
+- **Deadline reminders**: Off, 1 hour before, 1 day before, or both. These are notifications for tasks you haven't finished. macOS asks for permission the first time you open the app, because reports, exam heads-ups and the timer bell are notifications too.
 
 ### Menu bar panel
 Click the graduation-cap icon in the menu bar. It shows a number when tasks are due in the next 24 hours.
-- The panel shows your Served, Pending and Missed counts and the next six tickets, each with a checkbox that serves it.
+- The panel shows your Done, Pending and Missed counts and the next six tickets, each with a checkbox that marks it done.
 - It has buttons to refresh, open the app, open Settings, or quit.
 - It works in both builds.
 
@@ -332,7 +346,7 @@ Click the graduation-cap icon in the menu bar. It shows a number when tasks are 
 - **Medium**: the three counts plus the next three tasks.
 - **Large**: counts, the next tasks and anything missed.
 
-The medium and large widgets are **interactive**: click the ○ next to a ticket to serve it without opening the app. The widget updates right away, and the app picks up the serve within a few seconds (or the next time it opens). Clicking anywhere else opens the app. The widgets update after every sync and every tick, and refresh on their own about every 15 minutes, while the app is running in the background.
+The medium and large widgets are **interactive**: click the ○ next to a ticket to mark it done without opening the app. The widget updates right away, and the app picks it up within a few seconds (or the next time it opens). Clicking anywhere else opens the app. The widgets update after every sync and every tick, and refresh on their own about every 15 minutes, while the app is running in the background.
 
 macOS only loads widgets from apps signed in Xcode with a team, so widgets need the Xcode build:
 
@@ -350,10 +364,10 @@ Say or type these to Siri, or find them in the Shortcuts app and Spotlight:
 
 - **"Add a task in Listy"**: Siri asks what you need to do, and you answer the Quick add way ("FDNACCT quiz Friday 3pm").
 - **"What's next in Listy"**: the next ticket due, and how many are on the rail and missed.
-- **"Serve my next ticket in Listy"**: serves the ticket on the fire, or the next one due.
+- **"Mark my next task done in Listy"** (or the old "Serve my next ticket in Listy"): marks the task you're cooking, or the next one due, as done.
 - **"Start a focus timer in Listy"** (or **"Get cooking in Listy"**): starts the focus timer for the ticket on the fire.
 
-Siri phrases and the widget's serve buttons need the **Xcode build** (see above). Xcode processes the App Intents that make them work; the script build leaves them out.
+Siri phrases and the widget's done buttons need the **Xcode build** (see above). Xcode processes the App Intents that make them work; the script build leaves them out.
 
 ## Privacy and safety
 
@@ -366,7 +380,26 @@ Siri phrases and the widget's serve buttons need the **Xcode build** (see above)
 
 **What leaves your Mac**: only requests to AnimoSpace (`dlsu.instructure.com` or your school's address), Google's APIs if you connect them, and your Mac's own Calendar database. No analytics, no tracking, no crash reporting. Nothing is ever uploaded to GitHub or anywhere else. The GitHub project holds only the app's code. Its `.gitignore` blocks data files, and a check fails the build if one is ever added.
 
+**The alpha's update check**: about every six hours, the alpha downloads one small signed file, `status.json`, from this project's GitHub releases. It says which version is the newest, which versions may still open, and which tester codes were switched off. Listy sends nothing about you or your tasks; like any download, GitHub sees your IP address. Your tester code is kept in the Keychain.
+
 **Start fresh**: **Settings → Privacy → Delete all my data from this Mac…** removes your tasks, ticks, steps, sticky notes and every sign-in the app saved. Disconnecting Google also revokes the app's access on Google's side.
+
+## Alpha testing and tester codes
+
+Listy is in alpha, for invited testers only.
+
+**For testers**
+- Open Listy and paste the tester code you were given (it starts with `LISTY1-`). You only paste it once per version; it works every time you open that version.
+- **Each update needs a new code.** The code for one version doesn't open another. When an update is out, the developer may stop older versions from opening: Listy then shows **Please update Listy** with a download button. Install the update and ask for its code.
+- Listy checks for that notice at least every 3 days, so it needs the internet now and then. Offline for longer, it asks you to connect.
+- Your code is personal. Please don't share it, the app or screenshots of unreleased features.
+
+**For the developer (VeinThrall)**
+- **Listy Codes** (built with private draft releases as `Listy-Codes.zip`) makes the codes. Its signing key is made on your Mac and kept in your Keychain; back it up with **Back up key…** and keep that file somewhere safe and private. The app only contains the matching public key (`Support/access-public-key.txt`), which can check codes but can't make them.
+- For each tester: type their name, pick when it expires (or never) and **Make code**. Send it to them privately. **Switch off** stops a code at the next check.
+- For each update: bump `ListyRelease` in `Support/Info.plist` (for example `1.2.0-alpha.2`), build, and make new codes for that release. Then **Update notice → Save status.json** with the newest and the oldest allowed version, and upload that file to the `access` release on GitHub. Testers on older versions are asked to update.
+
+**What this protects, honestly**: codes can't be forged without your private key, a code only opens its own version, and old versions can be stopped. No app on someone else's computer can be made impossible to copy or crack; this raises the bar a lot, it doesn't make it impossible. The bigger protection is the code itself: while this GitHub repository is public, anyone can read and download the source. Make the repository private to keep the code to yourself (GitHub's free Macs for private repositories have a monthly limit).
 
 ## Known limits
 
@@ -404,7 +437,10 @@ Sources/Listy/
   RootView.swift       sidebar and pages
   Theme.swift          colors, spacing, cards, buttons: the one look used everywhere
   TodayView.swift      Today page and Quick add bar
-  Rail.swift           Orders: ticket rail, stations, counter
+  Board.swift          the sticky board on Today (notes that are tasks)
+  Rail.swift           Tasks: ticket rail, stations, counter
+  Spike.swift          the order spike, the lighter and the kitchen pass
+  Access.swift         the alpha lock: tester code screen and update check
   CalendarViews.swift  week and month grids
   PrepView.swift       Exam Prep page
   Prep.swift           gathers news, coverage, files and recordings; Download all
@@ -426,7 +462,9 @@ Sources/Listy/
   Background.swift, Siri.swift, Sounds.swift, Appearance.swift, DetailViews.swift, WidgetSnapshot.swift
   Demo.swift           sample data for --demo (a throwaway folder; reads no accounts)
   SelfTest.swift       the built-in --self-test
+Sources/ListyAccess/      tester codes and the signed update notice (shared by Listy and Listy Codes)
+Sources/ListyCodes/       Listy Codes: the developer's tool that makes tester codes
 Widget/ListyWidget.swift  desktop and Notification Center widget
-Support/                  Info.plists, entitlements, privacy manifest, icon, and the 14 interface sounds (Sounds/, made by scripts/make-sounds.py)
+Support/                  Info.plists, entitlements, privacy manifest, icon, and the 20 interface sounds (Sounds/, made by scripts/make-sounds.py)
 Tests/ListyTests/ swift test
 ```

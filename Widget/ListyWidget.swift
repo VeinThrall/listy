@@ -15,7 +15,7 @@ private let red = wColor(0xB8291E)
 
 /// The ○ button on a widget row. Runs in the widget, without opening the app (macOS 14 interactive widgets).
 struct ServeTicketIntent: AppIntent {
-    static let title: LocalizedStringResource = "Serve ticket"
+    static let title: LocalizedStringResource = "Mark task done"
     static let description = IntentDescription("Marks a ticket as done in Listy.")
     static let isDiscoverable: Bool = false
 
@@ -122,7 +122,7 @@ struct ListyWidgetView: View {
 
     private var counts: some View {
         HStack(spacing: 6) {
-            count(snap.completed, "Served", green)
+            count(snap.completed, "Done", green)
             count(snap.pending, "Pending", blue)
             count(snap.missing, "Missed", red)
         }
@@ -151,8 +151,8 @@ struct ListyWidgetView: View {
                     .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
-            .help("Serve")
-            .accessibilityLabel("Serve " + i.title)
+            .help("Done")
+            .accessibilityLabel("Mark done: " + i.title)
             RoundedRectangle(cornerRadius: 1).fill(wColor(i.colorHex)).frame(width: 3, height: 26)
             VStack(alignment: .leading, spacing: 1) {
                 Text(i.title).font(.caption.weight(.semibold)).lineLimit(1)

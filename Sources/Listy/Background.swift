@@ -148,7 +148,7 @@ enum Reminders {
             if cal.isDate(at, inSameDayAs: now) {
                 body = Report.daily(groups: groups, completions: completions, cal: cal, now: now).summary
             } else {
-                body = "Your daily report is ready: what you served today and what's due tomorrow."
+                body = "Your daily report is ready: what you finished today and what's due tomorrow."
             }
             add("report-daily", "Daily report", body, at: at, tab: "report")
         }
@@ -312,7 +312,7 @@ struct MenuBarPanel: View {
                 .disabled(engine.syncing)
             }
             HStack(spacing: Space.s) {
-                StatTile(label: "Served", count: o.completed.count, color: Theme.green) { openMain(.today) }
+                StatTile(label: "Done", count: o.completed.count, color: Theme.green) { openMain(.today) }
                 StatTile(label: "To do", count: o.pending.count, color: Theme.blue) { openMain(.orders) }
                 StatTile(label: "Missed", count: o.missing.count, color: Theme.red) { openMain(.orders) }
             }

@@ -536,6 +536,28 @@ final class SyncEngine: ObservableObject {
         regroup()
     }
 
+    // MARK: The sticky board on Today
+
+    /// Your own task behind a ticket, if it is one.
+    func manualTask(for g: DeadlineGroup) -> ManualTask? {
+        g.entries.first { $0.source == .manual }.flatMap { manualTask(id: $0.id) }
+    }
+
+    /// Moves a note on the board, pins a task to it (a spot) or takes it off (nil).
+    /// Only the board changes, so the tasks aren't regrouped.
+    func setBoardSpot(_ id: String, _ spot: BoardSpot?) {
+        guard let i = manualTasks.firstIndex(where: { $0.id == id }) else { return }
+        manualTasks[i].board = spot
+        ManualTaskFile.save(manualTasks)
+    }
+
+    /// Demo mode: sample notes on the board.
+    func loadDemoBoard(_ tasks: [ManualTask]) {
+        guard demo else { return }
+        manualTasks = tasks
+        regroup()
+    }
+
     /// Rebuilds the groups from the last sync plus your own tasks, without reading any source again.
     func regroup() {
         let manual = manualEntries()

@@ -148,7 +148,7 @@ final class CookTimer: ObservableObject {
         let content = UNMutableNotificationContent()
         content.title = "Time's up"
         let lead: String = ticketTitle.map { "“\($0)”: " } ?? ""
-        content.body = lead + "\(total / 60) minutes of focus. Serve it, or take another round."
+        content.body = lead + "\(total / 60) minutes of focus. Mark it done, or take another round."
         content.sound = .default
         content.userInfo = ["tab": "cook"]
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, e.timeIntervalSinceNow), repeats: false)
@@ -374,7 +374,7 @@ struct CookView: View {
     func actions(open: [DeadlineGroup]) -> some View {
         if cook.finished {
             if let key = cook.ticketKey, let g = engine.groups.first(where: { $0.taskKey == key }), !completions.isDone(g) {
-                bigButton("Serve", primary: true) {
+                bigButton("Done", primary: true) {
                     completions.toggle(g, cal: store.calendar)
                     cook.reset()
                     cook.showing = false

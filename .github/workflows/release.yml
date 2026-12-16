@@ -53,7 +53,13 @@ jobs:
           swift --version
 
       - name: Run the tests
-        run: swift test
+        run: |
+          set +e
+          swift test
+          code=$?
+          # If the tests crash, run them once more in the debugger so the log shows where.
+          if [ $code -ne 0 ]; then ./scripts/test-backtrace.sh; fi
+          exit $code
 
       - name: Import the signing certificate
         if: env.HAS_SIGNING == 'true'

@@ -51,7 +51,7 @@ struct DetailSheet: View {
                         Button {
                             completions.toggle(group, cal: store.calendar)
                         } label: {
-                            Label(isDone ? "Send back to rail" : "Serve ✓", systemImage: isDone ? "arrow.uturn.backward.circle" : "checkmark.circle")
+                            Label(isDone ? "Send back to rail" : "Done ✓", systemImage: isDone ? "arrow.uturn.backward.circle" : "checkmark.circle")
                         }
                         .buttonStyle(PillButtonStyle(prominent: !isDone))
                     }

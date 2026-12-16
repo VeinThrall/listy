@@ -18,6 +18,8 @@ struct ManualTask: Codable, Identifiable, Hashable {
     var repeatRule: RepeatRule?
     /// True for a task with no due date. (Optional so task files from earlier versions still load.)
     var noDueDate: Bool?
+    /// Where it sits on the sticky board on Today, if it's pinned there. (Optional so older files still load.)
+    var board: BoardSpot?
 
     var isUndated: Bool { noDueDate == true }
 

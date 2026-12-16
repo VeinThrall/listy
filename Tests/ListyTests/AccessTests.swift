@@ -4,10 +4,12 @@ import ListyAccess
 @testable import Listy
 
 /// Tester codes and the update notice: made with a throwaway key here, never the real one.
-@MainActor
+/// (No @MainActor on the class and no stored properties: XCTest makes one of these per test, off the main actor.)
 final class AccessTests: XCTestCase {
-    let key = Curve25519.Signing.PrivateKey()
-    let release = "1.2.0-alpha.1"
+    static let testKey = Curve25519.Signing.PrivateKey()
+    var key: Curve25519.Signing.PrivateKey { Self.testKey }
+    /// (Not called `release`: on an XCTestCase that name would replace Objective-C's memory-management method.)
+    var thisRelease: String { "1.2.0-alpha.1" }
 
     func code(_ release: String = "1.2.0-alpha.1", expires: Date? = nil) throws -> (AccessCodes.Code, String) {
         let c = AccessCodes.Code(name: "Juan Dela Cruz", release: release, expires: expires)
@@ -20,8 +22,8 @@ final class AccessTests: XCTestCase {
         let back = try AccessCodes.read(text, publicKey: key.publicKey)
         XCTAssertEqual(back.id, c.id)
         XCTAssertEqual(back.name, "Juan Dela Cruz")
-        XCTAssertEqual(back.release, release)
-        XCTAssertNil(AccessCodes.problem(with: back, release: release, status: nil))
+        XCTAssertEqual(back.release, thisRelease)
+        XCTAssertNil(AccessCodes.problem(with: back, release: thisRelease, status: nil))
     }
 
     func testCodeCanBeUsedAgainAndAgain() throws {
@@ -45,7 +47,7 @@ final class AccessTests: XCTestCase {
 
     func testCodeFromAnotherKeyIsRejected() throws {
         let other = Curve25519.Signing.PrivateKey()
-        let fake = try AccessCodes.make(AccessCodes.Code(name: "Someone", release: release), key: other)
+        let fake = try AccessCodes.make(AccessCodes.Code(name: "Someone", release: thisRelease), key: other)
         XCTAssertThrowsError(try AccessCodes.read(fake, publicKey: key.publicKey)) { e in
             XCTAssertEqual(e as? AccessCodes.Problem, .badSignature)
         }
@@ -65,13 +67,13 @@ final class AccessTests: XCTestCase {
 
     func testExpiredCode() throws {
         let (c, _) = try code(expires: Date().addingTimeInterval(-60))
-        XCTAssertEqual(AccessCodes.problem(with: c, release: release, status: nil), .expired)
+        XCTAssertEqual(AccessCodes.problem(with: c, release: thisRelease, status: nil), .expired)
     }
 
     func testSwitchedOffCode() throws {
         let (c, _) = try code()
-        let s = AccessCodes.Status(latest: release, minimum: release, download: "https://example.com", revoked: [c.id])
-        XCTAssertEqual(AccessCodes.problem(with: c, release: release, status: s), .switchedOff)
+        let s = AccessCodes.Status(latest: thisRelease, minimum: thisRelease, download: "https://example.com", revoked: [c.id])
+        XCTAssertEqual(AccessCodes.problem(with: c, release: thisRelease, status: s), .switchedOff)
     }
 
     func testStatusRoundTripAndTampering() throws {
@@ -114,7 +116,8 @@ final class AccessTests: XCTestCase {
     }
 
     func testAlphaBadge() {
-        XCTAssertEqual(AlphaBadge(release: "1.2.0-alpha.1").label, "ALPHA 1")
-        XCTAssertNil(AlphaBadge(release: "1.2.0").label)
+        XCTAssertEqual(AccessCodes.badge(for: "1.2.0-alpha.1"), "ALPHA 1")
+        XCTAssertEqual(AccessCodes.badge(for: "1.3.0-beta.2"), "BETA 2")
+        XCTAssertNil(AccessCodes.badge(for: "1.2.0"))
     }
 }

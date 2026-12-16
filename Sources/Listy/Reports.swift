@@ -25,7 +25,7 @@ enum ReportDay: String, Codable, CaseIterable, Identifiable {
 
     var blurb: String {
         switch self {
-        case .friday: return "A look back on the work week: what you served and missed Monday to Friday, before the weekend starts."
+        case .friday: return "A look back on the work week: what you finished and missed Monday to Friday, before the weekend starts."
         case .sunday: return "A look back on the entire week, weekend included, so you start Monday with a clean slate."
         case .monday: return "A look forward at the new week: what's due each day, your busiest day and any exams coming up."
         }
@@ -66,7 +66,7 @@ enum Report {
 
         var summary: String {
             let ticketWord: String = served.count == 1 ? "ticket" : "tickets"
-            var s: String = "You served \(served.count) \(ticketWord) and focused for \(Report.duration(cookedMinutes)) today."
+            var s: String = "You finished \(served.count) \(ticketWord) and focused for \(Report.duration(cookedMinutes)) today."
             var bits: [String] = []
             if !stillDue.isEmpty { bits.append("\(stillDue.count) still due later today") }
             if !slipped.isEmpty {
@@ -233,10 +233,10 @@ enum Report {
             perDay[day, default: 0] += 1
         }
         let best = perDay.max { a, b in a.value < b.value }
-        var bestText: String = "No serves yet this week."
+        var bestText: String = "Nothing done yet this week."
         if let b = best {
             let word: String = b.value == 1 ? "ticket" : "tickets"
-            bestText = "\(fmt.string(b.key, "EEEE")): you served \(b.value) \(word)."
+            bestText = "\(fmt.string(b.key, "EEEE")): you finished \(b.value) \(word)."
         }
         var notes: [Note] = [Note(label: "Best day", text: bestText, color: green)]
         if !missed.isEmpty {
@@ -251,7 +251,7 @@ enum Report {
             onTimeText = "\(pct)%"
         }
         let tiles: [Tile] = [
-            Tile(label: "Served", value: "\(served.count)", color: green),
+            Tile(label: "Done", value: "\(served.count)", color: green),
             Tile(label: "Missed", value: "\(missed.count)", color: red),
             Tile(label: "On time", value: onTimeText, color: blue),
             Tile(label: "Focused", value: duration(cooked), color: orange)
@@ -265,7 +265,7 @@ enum Report {
             heading: heading,
             caption: caption,
             tiles: tiles,
-            barsTitle: "Served by station", bars: bars(served),
+            barsTitle: "Done by station", bars: bars(served),
             listTitle: missed.isEmpty ? "Carried into next week" : "Missed — worth a follow-up",
             list: Array(leftover.prefix(6)), listIsBad: !missed.isEmpty,
             notes: notes)
@@ -310,13 +310,13 @@ struct ReportView: View {
             }
             Text(daily.summary).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
-                tile("Served", "\(daily.served.count)", Theme.accent, small: true)
+                tile("Done", "\(daily.served.count)", Theme.accent, small: true)
                 tile("Due today", "\(daily.stillDue.count)", Theme.second, small: true)
                 tile("Missed", "\(daily.missedCount)", Theme.late, small: true)
                 tile("Focused", Report.duration(daily.cookedMinutes), Theme.soon, small: true)
             }
             section("Today") {
-                ForEach(daily.served) { g in line(g, stations, meta: "Served", bad: false, struck: true, fmt: fmt) }
+                ForEach(daily.served) { g in line(g, stations, meta: "Done", bad: false, struck: true, fmt: fmt) }
                 ForEach(daily.stillDue + daily.slipped) { g in
                     line(g, stations, meta: g.allDay ? "Today" : fmt.time(g.start), bad: g.due(cal: cal) < Date(), struck: false, fmt: fmt)
                 }
@@ -365,7 +365,7 @@ struct ReportView: View {
                     ForEach(weekly.bars) { b in
                         StationBarRow(bar: b, maxCount: maxN)
                     }
-                    if weekly.bars.isEmpty { Text(weekly.mode.looksAhead ? "Nothing due this week." : "Nothing served this week yet.").foregroundStyle(.secondary) }
+                    if weekly.bars.isEmpty { Text(weekly.mode.looksAhead ? "Nothing due this week." : "Nothing done this week yet.").foregroundStyle(.secondary) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 section(weekly.listTitle) {

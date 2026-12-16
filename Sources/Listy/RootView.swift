@@ -9,7 +9,7 @@ enum Page: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .today: return "Today"
-        case .orders: return "Orders"
+        case .orders: return "Tasks"
         case .calendar: return "Calendar"
         case .prep: return "Exam Prep"
         case .notes: return "Sticky Notes"
@@ -21,7 +21,7 @@ enum Page: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .today: return "sun.max"
-        case .orders: return "tray.full"
+        case .orders: return "frying.pan"
         case .calendar: return "calendar"
         case .prep: return "graduationcap"
         case .notes: return "note.text"
@@ -231,6 +231,18 @@ struct Sidebar: View {
             }
         }
         .listStyle(.sidebar)
+        .safeAreaInset(edge: .top) {
+            // Which build this is: testers see they're on the alpha.
+            if let release = Bundle.main.object(forInfoDictionaryKey: "ListyRelease") as? String, release.contains("-") {
+                HStack(spacing: Space.s) {
+                    AlphaBadge(release: release)
+                    Text(release).font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, Space.l)
+                .padding(.top, Space.xs)
+            }
+        }
         .safeAreaInset(edge: .bottom) {
             ConnectionsMini(selected: page == .connections) { page = .connections }
                 .padding(Space.m)

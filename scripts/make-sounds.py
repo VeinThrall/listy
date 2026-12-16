@@ -93,7 +93,8 @@ def finish(y, wet=0.14, target_rms_db=-24.0, tail=0.25, boost=5.0):
     return y
 
 PEAK = {'serve': -9, 'fire': -10, 'undo': -13, 'add': -12, 'tap': -15, 'toggleOn': -14, 'toggleOff': -15,
-        'hold': -12, 'void': -13, 'note': -15, 'timerStart': -9, 'timerDone': -5, 'allDone': -7, 'error': -12}
+        'hold': -12, 'void': -13, 'note': -15, 'timerStart': -9, 'timerDone': -5, 'allDone': -7, 'error': -12,
+        'spike': -10, 'peel': -16, 'stick': -15, 'crumple': -14, 'lighter': -12, 'burn': -15}
 CURRENT = ['']
 class _S(dict):
     pass
@@ -151,6 +152,53 @@ CURRENT[0] = 'note'; S['note'] = finish(tailfade(flick) + 0.25 * bar(1650, 0.09,
 CURRENT[0] = 'error'; S['error'] = finish(place([(0.0, marimba(note(E5) / 2, 0.5, 0.11), 0.9), (0.14, marimba(note(D5) / 2, 0.9, 0.22), 0.8)], 1.1),
                     target_rms_db=-25)
 
+# --- Kitchen sounds for the alpha: the spike, sticky notes and the lighter. ---
+
+def crackle(dur, rate, lo, hi, decay=None, gain=1.0, grain=0.004):
+    """Random short clicks (paper, tape, fire): `rate` clicks a second, band-limited."""
+    n = int(SR * dur); out = np.zeros(n)
+    count = int(rate * dur)
+    for _ in range(count):
+        at = rng.random() ** (1.6 if decay else 1.0)
+        i = int(at * (n - int(SR * grain) - 1))
+        g = rng.uniform(0.25, 1.0) * (np.exp(-at * dur / decay) if decay else 1.0)
+        m = int(SR * rng.uniform(0.4, 1.0) * grain)
+        out[i:i + m] += g * rng.standard_normal(m) * np.hanning(m)
+    return gain * band(out, lo, hi)
+
+# spike: a paper slip pushed down a steel spike. A crisp "tchk" of paper, a tiny metal ping, and the stack settling.
+pierce = tailfade(band(noise(0.05), 1600, 4800) * env(int(SR * 0.05), 0.0004, 0.008))
+ping = bar(2350, 0.35, [(1.0, 1.0, 0.11), (2.76, 0.35, 0.05), (5.4, 0.12, 0.02)], attack=0.0006)
+settle = tailfade(lowpass(noise(0.12), 700) * env(int(SR * 0.12), 0.002, 0.03))
+CURRENT[0] = 'spike'; S['spike'] = finish(place([(0.0, pierce, 1.0), (0.004, ping, 0.22), (0.035, settle, 1.0),
+                                               (0.04, wood(note(D5) / 2), 0.35)], 0.5), wet=0.10, target_rms_db=-24, tail=0.1)
+# peel: a sticky note lifted off: a short tape peel that brightens as it comes away.
+n = int(SR * 0.32); sweep = np.linspace(0, 1, n)
+peel = crackle(0.32, 240, 1100, 5200, gain=0.9) * np.sin(np.pi * sweep) ** 0.8 * (0.5 + 0.5 * sweep)
+CURRENT[0] = 'peel'; S['peel'] = finish(tailfade(peel + 0.2 * band(noise(0.32), 1800, 5000) * np.sin(np.pi * sweep) ** 2),
+                                        wet=0.06, target_rms_db=-28, tail=0.05)
+# stick: a note pressed back onto the board: a soft pat and a tiny tape tick.
+pat = tailfade(lowpass(noise(0.06), 900) * env(int(SR * 0.06), 0.001, 0.012))
+CURRENT[0] = 'stick'; S['stick'] = finish(place([(0.0, pat, 1.0), (0.0, wood(note(A5) / 2, 0.12), 0.4),
+                                               (0.012, crackle(0.05, 300, 1500, 4500, gain=0.4), 1.0)], 0.2),
+                                          wet=0.06, target_rms_db=-28, tail=0.05)
+# crumple: a finished note scrunched up: a quick burst of paper crackle that thins out.
+CURRENT[0] = 'crumple'; S['crumple'] = finish(tailfade(crackle(0.5, 320, 600, 4600, decay=0.16, gain=1.0, grain=0.007)),
+                                              wet=0.08, target_rms_db=-25, tail=0.08)
+# lighter: the flint wheel, a spark, and the flame catching with a soft whoomp.
+wheel = crackle(0.09, 650, 1800, 6500, gain=0.7, grain=0.002)
+n = int(SR * 0.7); x = np.linspace(0, 1, n)
+whoomp = lowpass(noise(0.7), 500) * (np.minimum(1, x / 0.12) * np.exp(-np.maximum(0, x - 0.12) / 0.35))
+roar = band(noise(0.7), 150, 1200) * 0.35 * np.sin(np.pi * x) ** 0.6
+CURRENT[0] = 'lighter'; S['lighter'] = finish(place([(0.0, tailfade(wheel), 1.0), (0.1, tailfade(whoomp + roar), 1.1)], 0.9),
+                                              wet=0.12, target_rms_db=-23, tail=0.1)
+# burn: the tickets going up: a warm roar with crackles, rising then dying down.
+dur = 2.8; n = int(SR * dur); x = np.linspace(0, 1, n)
+shape = np.sin(np.pi * np.minimum(1, x * 1.15)) ** 0.7
+roar = lowpass(noise(dur), 420) * 1.3 + band(noise(dur), 300, 1400) * 0.35
+pops = crackle(dur, 45, 600, 3800, gain=1.2, grain=0.0035)
+CURRENT[0] = 'burn'; S['burn'] = finish(tailfade((roar + pops) * shape, frac=0.25, max_s=0.4), wet=0.16, target_rms_db=-24, tail=0.2)
+
 meta = {}
 for name, y in S.items():
     tmp = f'{OUT}/{name}.f32'
@@ -170,7 +218,7 @@ for k, v in meta.items(): print(f'{k:11s}', v)
 
 # A preview: every sound in order with a pause between, as a small AAC file.
 order = ['tap', 'toggleOn', 'toggleOff', 'add', 'fire', 'serve', 'undo', 'hold', 'void', 'note', 'timerStart',
-         'timerDone', 'allDone', 'error']
+         'timerDone', 'allDone', 'error', 'spike', 'peel', 'stick', 'crumple', 'lighter', 'burn']
 gap = np.zeros(int(SR * 0.75))
 prev = np.concatenate([np.concatenate([S[k], gap]) for k in order])
 prev.astype('<f4').tofile(f'{OUT}/preview.f32')

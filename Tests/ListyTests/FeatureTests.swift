@@ -246,9 +246,9 @@ final class FeatureTests: XCTestCase {
     }
 
     func testSoundSet() {
-        XCTAssertEqual(SoundEffect.allCases.count, 14)
-        XCTAssertEqual(Set(SoundEffect.allCases.map(\.rawValue)).count, 14)
-        XCTAssertEqual(Set(SoundEffect.allCases.map(\.label)).count, 14)
+        XCTAssertEqual(SoundEffect.allCases.count, 20)
+        XCTAssertEqual(Set(SoundEffect.allCases.map(\.rawValue)).count, 20)
+        XCTAssertEqual(Set(SoundEffect.allCases.map(\.label)).count, 20)
     }
 
     func testSoundFilesExistInTheProject() {
