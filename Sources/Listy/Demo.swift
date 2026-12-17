@@ -56,6 +56,12 @@ enum Demo {
             if CommandLine.arguments.contains("--demo-finish") {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 NotificationCenter.default.post(name: .listyDemoFinish, object: nil)
+                // Checks of Undo: press Undo on the slip that comes up after Done, like a person would.
+                if CommandLine.arguments.contains("--demo-undo") {
+                    try? await Task.sleep(nanoseconds: 3_000_000_000)
+                    DeskUndo.shared.undoNow()
+                    log("undo pressed")
+                }
             }
             if argument("--demo-settings") != nil, let appMenu = NSApp.mainMenu?.items.first?.submenu,
                let i = appMenu.items.firstIndex(where: { $0.title.hasPrefix("Settings") || $0.title.hasPrefix("Preferences") }) {

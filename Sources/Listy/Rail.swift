@@ -757,7 +757,11 @@ struct TicketView: View {
 
                 HStack(spacing: Space.s) {
                     HandCheckButton(ink: Ink.print, tickInk: Ink.red, size: 17, label: "DONE", labelFont: .receipt(12, weight: .bold),
-                                    help: "Done: it goes on the spike", action: onServe)
+                                    help: "Done: it goes on the spike", action: {
+                                        // Anything being written on it is kept first.
+                                        finishWriting()
+                                        onServe()
+                                    })
                         .padding(.leading, -4)
                     Spacer(minLength: 0)
                     if fired == nil {

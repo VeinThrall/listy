@@ -525,10 +525,16 @@ enum SelfTest {
         same("Task notes can be order tickets instead", TaskNoteLook(rawValue: "ticket"), .ticket)
         let oldConfig = try? JSONDecoder().decode(Config.self, from: Data("{}".utf8))
         check("Settings from before task notes still load", oldConfig?.taskNoteLook == .sticky && oldConfig?.taskNotesOnDesktop == true)
-        if let screen = NSScreen.main?.visibleFrame {
+        if let screen = (NSScreen.screens.first ?? NSScreen.main)?.visibleFrame {
             let spots = (0..<8).map { DeskWindows.noteOrigin(index: $0) }
             check("Desktop task notes start on the screen", spots.allSatisfy { screen.insetBy(dx: -1, dy: -400).contains($0) })
             check("Desktop task notes don't start on top of each other", Set(spots.map { "\($0.x),\($0.y)" }).count == 8)
+            // Notes from the Sticky Notes page: ten of them never start off the bottom (or side) of the screen.
+            let infoNotes = (0..<10).map { NoteWindows.defaultRect(index: $0) }
+            check("Sticky Notes on the desktop all start on the screen", infoNotes.allSatisfy { NoteWindows.visible($0) && $0.minY >= screen.minY - 1 })
+            check("Sticky Notes on the desktop don't start on top of each other", Set(infoNotes.map { "\($0.minX),\($0.minY)" }).count == 10)
+            check("A place on a screen that isn't there any more doesn't count as visible", !NoteWindows.visible(NSRect(x: screen.maxX + 5000, y: 0, width: 260, height: 230)))
+            check("The rail and the spike start on the screen", screen.intersects(DeskWindows.railFrame()) && screen.contains(DeskWindows.spikeOrigin()))
         }
         // Your desktop: sticky notes, a rail, or both.
         var desk = Config()

@@ -58,6 +58,14 @@ struct RootView: View {
     /// Asked once after this update: how your desktop should look.
     @State private var askDesk = false
 
+    /// Details for a note or ticket clicked on the desktop, once this window is up.
+    func openPendingTask() {
+        guard let key = AppModel.shared.pendingTask else { return }
+        AppModel.shared.pendingTask = nil
+        guard let g = (engine.groups + engine.anytime).first(where: { $0.taskKey == key }) else { return }
+        selection = g
+    }
+
     /// Asks once how your desktop should look (sticky notes, a rail, both, or nothing).
     func checkDesk() {
         guard store.config.onboardingDone, !store.config.deskAsked else { return }
@@ -129,12 +137,7 @@ struct RootView: View {
             DeskChooserSheet { askDesk = false }
                 .environmentObject(store)
         }
-        .onReceive(NotificationCenter.default.publisher(for: .listyOpenTask)) { note in
-            // Details for a note or ticket clicked on the desktop.
-            guard let key = note.userInfo?["key"] as? String,
-                  let g = (engine.groups + engine.anytime).first(where: { $0.taskKey == key }) else { return }
-            selection = g
-        }
+        .onReceive(NotificationCenter.default.publisher(for: .listyOpenTask)) { _ in openPendingTask() }
         .sheet(item: $askCourses) { ask in
             CourseAskSheet(courses: ask.courses) { askCourses = nil }
                 .environmentObject(engine)
@@ -176,6 +179,8 @@ struct RootView: View {
             // Asked once each: how the desktop should look, then which courses to show.
             checkDesk()
             checkNewCourses()
+            // Opened to show a task's details (Details on a desktop note): show them.
+            runAfter(0.3) { openPendingTask() }
         }
         .onChange(of: store.config.onboardingDone) { _, done in
             // Right after setting up, once the setup sheet has gone.

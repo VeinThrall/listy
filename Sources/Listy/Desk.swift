@@ -124,6 +124,15 @@ final class DeskPlaces {
         UserDefaults.standard.set(data, forKey: key)
     }
 
+    /// Forgets the places of notes for tasks that are gone (done long ago, deleted), once there are many.
+    func prune(keeping live: Set<String>) {
+        load()
+        guard spots.count > 150 else { return }
+        spots = spots.filter { !$0.key.hasPrefix("note:") || live.contains($0.key) }
+        guard !Demo.isOn, let data = try? JSONEncoder().encode(spots) else { return }
+        UserDefaults.standard.set(data, forKey: key)
+    }
+
     private func load() {
         guard !loaded else { return }
         loaded = true
@@ -152,6 +161,7 @@ final class DeskWindows {
     private var rail: NotePanel?
     private var spike: NotePanel?
     private var watch: AnyCancellable?
+    private var screens: AnyCancellable?
     private let engine: SyncEngine
     private let completions: CompletionStore
     private let store: ConfigStore
@@ -176,7 +186,26 @@ final class DeskWindows {
         watch = Publishers.MergeMany(changes)
             .debounce(for: .milliseconds(80), scheduler: RunLoop.main)
             .sink { [weak self] _ in self?.sync() }
+        screens = NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
+            .debounce(for: .milliseconds(300), scheduler: RunLoop.main)
+            .sink { [weak self] _ in self?.rescue() }
         sync()
+    }
+
+    /// After a screen is unplugged or changes size, anything no longer on a screen comes back where it can be seen.
+    func rescue() {
+        for (key, p) in notes where Self.onScreen(DeskSpot(x: Double(p.frame.minX), y: Double(p.frame.minY)), size: p.frame.size) == nil {
+            p.setFrameOrigin(freeOrigin(ignoring: key))
+            DeskPlaces.shared.set("note:" + key, DeskSpot(x: Double(p.frame.minX), y: Double(p.frame.minY)))
+        }
+        if let r = rail, Self.onScreen(DeskSpot(x: Double(r.frame.minX), y: Double(r.frame.minY)), size: r.frame.size) == nil {
+            r.setFrameOrigin(Self.railFrame().origin)
+            DeskPlaces.shared.set("rail", DeskSpot(x: Double(r.frame.minX), y: Double(r.frame.minY)))
+        }
+        if let sp = spike, Self.onScreen(DeskSpot(x: Double(sp.frame.minX), y: Double(sp.frame.minY)), size: sp.frame.size) == nil {
+            sp.setFrameOrigin(Self.spikeOrigin())
+            DeskPlaces.shared.set("spike", DeskSpot(x: Double(sp.frame.minX), y: Double(sp.frame.minY)))
+        }
     }
 
     static func noteGroups(kitchen: Kitchen, config: Config) -> [DeadlineGroup] {
@@ -193,6 +222,7 @@ final class DeskWindows {
         let wanted = Self.noteGroups(kitchen: kitchen, config: cfg)
         Self.firstNoteKey = wanted.first?.taskKey
         let keys = Set(wanted.map(\.taskKey))
+        DeskPlaces.shared.prune(keeping: Set((kitchen.open + kitchen.anytime).map { "note:" + $0.taskKey }))
         for (key, panel) in notes where !keys.contains(key) {
             panel.orderOut(nil)
             notes[key] = nil
@@ -222,7 +252,8 @@ final class DeskWindows {
 
     // MARK: Places
 
-    static var screen: NSRect { NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900) }
+    /// The screen with the menu bar (NSScreen.main is whichever screen has the active window, which moves around).
+    static var screen: NSRect { (NSScreen.screens.first ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900) }
 
     static var noteWindow: NSSize { NSSize(width: noteArea.width + margin * 2, height: noteArea.height + margin * 2) }
 
@@ -279,9 +310,9 @@ final class DeskWindows {
     }
 
     /// The first spot (top right first) where a new note doesn't cover one that's already up.
-    private func freeOrigin() -> NSPoint {
+    private func freeOrigin(ignoring skip: String? = nil) -> NSPoint {
         let size = Self.noteWindow
-        let taken = notes.values.map { $0.frame.insetBy(dx: 70, dy: 70) }
+        let taken = notes.filter { $0.key != skip }.values.map { $0.frame.insetBy(dx: 70, dy: 70) }
         for i in 0..<80 {
             let o = Self.noteOrigin(index: i)
             if !taken.contains(where: { $0.intersects(NSRect(origin: o, size: size).insetBy(dx: 70, dy: 70)) }) { return o }
@@ -517,6 +548,7 @@ struct DeskNoteView: View {
         runAfter(0.42) {
             if !completions.isDone(g) { completions.toggle(g, cal: cal, spike: true) }
             if engine.demo { Demo.log("desk note done") }
+            DeskUndo.shared.offer("Done: \(g.title)") { [completions] in completions.undo(g.taskKey) }
         }
     }
 
@@ -556,10 +588,11 @@ struct DeskNoteView: View {
         Divider()
         Button("New note") { DeskActions.newNote(engine: engine, store: store, near: window.window) }
         Button("Open Listy") { AppModel.shared.show(.orders) }
-        if mine == nil {
-            Button("Not for me (take it off)") { completions.void(g) }
+        if let t = mine {
+            // (By the task's own id: a repeating task's notes carry the date in theirs.)
+            Button("Delete this task", role: .destructive) { engine.deleteManual(id: t.id) }
         } else {
-            Button("Delete this task", role: .destructive) { engine.deleteManual(id: g.lead.id) }
+            Button("Not for me (take it off)") { completions.void(g) }
         }
     }
 
@@ -738,6 +771,7 @@ struct DeskRailView: View {
         guard burning[key] == nil, !completions.isDone(g) else { return }
         if store.config.deskDoneSpike {
             completions.toggle(g, cal: cal, spike: true)
+            DeskUndo.shared.offer("Done: \(g.title)") { [completions] in completions.undo(key) }
             return
         }
         Sounds.play(.lighter)
@@ -750,6 +784,7 @@ struct DeskRailView: View {
             if !completions.isDone(g) { completions.toggle(g, cal: cal, spike: false) }
             burning[key] = nil
             if engine.demo { Demo.log("desk ticket burned") }
+            DeskUndo.shared.offer("Done: \(g.title)") { [completions] in completions.undo(key) }
         }
     }
 }
@@ -842,6 +877,87 @@ struct DeskSpikeView: View {
         }
         .frame(width: SpikeView.size.width, height: SpikeView.size.height)
         .padding(DeskWindows.spikeMargin)
+    }
+}
+
+// MARK: - Undo, right after Done
+
+/// After Done on the desktop: a small slip by the pointer for a few seconds, with Undo, in case it was a slip of the hand.
+@MainActor
+final class DeskUndo {
+    static let shared = DeskUndo()
+    private var panel: NotePanel?
+    private var shown = UUID()
+    private var action: (@MainActor () -> Void)?
+
+    func offer(_ text: String, undo: @escaping @MainActor () -> Void) {
+        close()
+        action = undo
+        let size = NSSize(width: 236, height: 70)
+        let mouse = NSEvent.mouseLocation
+        var origin = NSPoint(x: mouse.x - size.width / 2, y: mouse.y - size.height - 18)
+        if let s = (NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.screens.first)?.visibleFrame {
+            origin.x = min(max(origin.x, s.minX + 6), s.maxX - size.width - 6)
+            origin.y = min(max(origin.y, s.minY + 6), s.maxY - size.height - 6)
+        }
+        let p = NotePanel(contentRect: NSRect(origin: origin, size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        p.isOpaque = false
+        p.backgroundColor = .clear
+        p.hasShadow = false
+        p.hidesOnDeactivate = false
+        p.isReleasedWhenClosed = false
+        p.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
+        p.level = NoteWindows.desktopLevel
+        p.title = "Listy: Undo"
+        p.contentView = DeskHosting(rootView: UndoSlip(text: text, undo: { [weak self] in
+            undo()
+            self?.close()
+        }))
+        p.orderFrontRegardless()
+        panel = p
+        let id = UUID()
+        shown = id
+        runAfter(6) { [weak self] in
+            if self?.shown == id { self?.close() }
+        }
+    }
+
+    /// The same as pressing UNDO on the slip that's up (used by the demo's checks).
+    func undoNow() {
+        let undo = action
+        close()
+        undo?()
+    }
+
+    func close() {
+        shown = UUID()
+        action = nil
+        panel?.orderOut(nil)
+        panel = nil
+    }
+}
+
+/// "Done: <task>  UNDO", torn off a receipt roll.
+struct UndoSlip: View {
+    let text: String
+    let undo: @MainActor () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(text)
+                .font(.receipt(11, weight: .semibold))
+                .foregroundStyle(Ink.print)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button("UNDO", action: undo)
+                .buttonStyle(PrintedButtonStyle(tint: Ink.red))
+                .help("Not done after all: bring it back")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(ReceiptPaper(seed: 3))
+        .padding(8)
+        .transition(.opacity)
     }
 }
 

@@ -194,19 +194,23 @@ import Foundation
 // With an argument, counts one kind, told apart by size: "notes" (about 280 wide), "rails" (wider than 600),
 // "spikes" (about 200 wide).
 let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-var notes = 0, rails = 0, spikes = 0
+var notes = 0, rails = 0, spikes = 0, slips = 0
 for w in list {
     let owner = w[kCGWindowOwnerName as String] as? String ?? ""
     guard owner == "Listy",
           (w[kCGWindowLayer as String] as? Int ?? 0) != 0,
           let b = w[kCGWindowBounds as String] as? [String: Any],
-          let width = b["Width"] as? Double, let height = b["Height"] as? Double, width >= 150, height >= 120 else { continue }
+          let width = b["Width"] as? Double, let height = b["Height"] as? Double else { continue }
+    // The Undo slip after Done: about 236 x 70.
+    if height >= 50, height < 110, width >= 200, width <= 300 { slips += 1; continue }
+    guard width >= 150, height >= 120 else { continue }
     if width > 600 { rails += 1 } else if width > 240 { notes += 1 } else { spikes += 1 }
 }
 switch CommandLine.arguments.dropFirst().first ?? "all" {
 case "notes": print(notes)
 case "rails": print(rails)
 case "spikes": print(spikes)
+case "slips": print(slips)
 default: print(notes + rails + spikes)
 }
 SWIFT
@@ -217,6 +221,7 @@ desk_is() {
         [ "$("$NOTECOUNT" spikes 2>/dev/null || echo x)" = "$3" ]
 }
 desk_now() { echo "$("$NOTECOUNT" notes) notes, $("$NOTECOUNT" rails) rail, $("$NOTECOUNT" spikes) spike"; }
+undo_slips_are() { [ "$("$NOTECOUNT" slips 2>/dev/null || echo x)" = "$1" ]; }
 notes_shown() { [ "$("$NOTECOUNT" 2>/dev/null || echo 0)" -ge 2 ]; }
 data_before="$(ls -A "$HOME/Library/Application Support/Listy" 2>/dev/null | sort | tr '\n' ' ')"
 before_crashes="$(crash_reports)"
@@ -258,7 +263,8 @@ snap "desk-sticky-notes"
 t "Desktop, sticky notes: quits cleanly" stop_app
 open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-only --demo-desk-count 2 --demo-finish
 t "Desktop, sticky notes: the app starts (Done comes 2.5 seconds in)" wait_for 30 app_running
-sleep 8
+t "Desktop, sticky notes: after Done, an Undo slip comes up" wait_for 15 undo_slips_are 1
+t "Desktop, sticky notes: the Undo slip goes away by itself" wait_for 15 undo_slips_are 0
 t "Desktop, sticky notes: Done marks the task done" grep -q "desk note done" "$EVENTS"
 # Only the next 2 school tasks are notes here, so the next one takes the free spot: still 6 notes.
 t "Desktop, sticky notes: the next school task takes the free spot (6 notes and the spike)" desk_is 6 0 1
@@ -269,6 +275,13 @@ t "Desktop, rail + notes, Done: the app starts (Done on your first note comes 2.
 t "Desktop, rail + notes, Done: your note crumples onto the spike (3 of your 4 notes left)" wait_for 20 desk_is 3 1 1
 t "Desktop, rail + notes, Done: the task is marked done" grep -q "desk note done" "$EVENTS"
 t "Desktop, rail + notes, Done: quits cleanly" stop_app
+rm -f "$EVENTS"
+open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-view both --demo-desk-only --demo-finish --demo-undo
+t "Desktop, Undo: the app starts (Done, then Undo 3 seconds later)" wait_for 30 app_running
+t "Desktop, Undo: Done takes your note away (3 left)" wait_for 20 desk_is 3 1 1
+t "Desktop, Undo: Undo brings it back (4 again)" wait_for 20 desk_is 4 1 1
+t "Desktop, Undo: Undo was pressed" grep -q "undo pressed" "$EVENTS"
+t "Desktop, Undo: quits cleanly" stop_app
 open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-only --demo-desk-count 2 --demo-look ticket
 t "Desktop with Today's board as tickets: tasks on the desktop are still sticky notes (6 notes + spike, no loose tickets)" wait_for 30 desk_is 6 0 1
 t "Desktop with Today's board as tickets: quits cleanly" stop_app

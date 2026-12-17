@@ -359,7 +359,8 @@ final class NoteWindows {
     private var panels: [String: NotePanel] = [:]
     private var placements: [String: NotePlacement] = [:]
     private var watch: AnyCancellable?
-    private var observers: [NSObjectProtocol] = []
+    private var observers: [String: [NSObjectProtocol]] = [:]
+    private var screens: AnyCancellable?
     private let notes: NotesStore
     private let store: ConfigStore
     private let wrap: (AnyView) -> AnyView
@@ -376,6 +377,25 @@ final class NoteWindows {
             .combineLatest(store.$config.map(\.notesOnDesktop).removeDuplicates())
             .receive(on: RunLoop.main)
             .sink { [weak self] list, enabled in self?.sync(list, enabled: enabled) }
+        // A screen unplugged or resized: bring back any note left off every screen.
+        screens = NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
+            .debounce(for: .milliseconds(300), scheduler: RunLoop.main)
+            .sink { [weak self] _ in self?.rescue() }
+    }
+
+    /// Whether enough of a window's rectangle is on one of the screens to see and grab it.
+    static func visible(_ rect: NSRect) -> Bool {
+        NSScreen.screens.contains { $0.visibleFrame.intersects(rect.insetBy(dx: rect.width * 0.3, dy: rect.height * 0.3)) }
+    }
+
+    private func rescue() {
+        for (i, entry) in panels.sorted(by: { $0.key < $1.key }).enumerated() {
+            let p = entry.value
+            guard !Self.visible(p.frame) else { continue }
+            let r = Self.defaultRect(index: i)
+            p.setFrame(NSRect(origin: r.origin, size: p.frame.size), display: true)
+            notes.setFrame(entry.key, p.frame)
+        }
     }
 
     static let desktopLevel = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
@@ -387,6 +407,8 @@ final class NoteWindows {
             panel.orderOut(nil)
             panels[id] = nil
             placements[id] = nil
+            observers[id]?.forEach { NotificationCenter.default.removeObserver($0) }
+            observers[id] = nil
         }
         for (i, note) in wanted.enumerated() {
             if let panel = panels[note.id] {
@@ -403,17 +425,21 @@ final class NoteWindows {
         }
     }
 
-    /// Where a new note goes: the top-right of the screen, each one a little lower.
+    /// Where a new note goes: down the right side of the main screen, then the next column to the left
+    /// (never off the bottom of the screen).
     static func defaultRect(index: Int) -> NSRect {
         let size = NSSize(width: 260, height: 230)
-        let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        return NSRect(x: screen.maxX - size.width - 40 - CGFloat(index) * 24,
-                      y: screen.maxY - size.height - 40 - CGFloat(index) * 260,
+        let screen = (NSScreen.screens.first ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let rows = max(1, Int((screen.height - 40) / 250))
+        let col = CGFloat(index / rows), row = CGFloat(index % rows)
+        return NSRect(x: max(screen.minX + 10, screen.maxX - size.width - 40 - col * (size.width + 24)),
+                      y: screen.maxY - size.height - 40 - row * 250,
                       width: size.width, height: size.height)
     }
 
     private func open(_ note: StickyNote, index: Int) {
-        let rect = note.frame?.rect ?? Self.defaultRect(index: index)
+        let saved = note.frame?.rect
+        let rect = saved.flatMap { Self.visible($0) ? $0 : nil } ?? Self.defaultRect(index: index)
         let p = NotePanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel, .resizable], backing: .buffered, defer: false)
         p.isOpaque = false
         p.backgroundColor = .clear
@@ -432,7 +458,7 @@ final class NoteWindows {
         placements[note.id] = note.style.placement
         let id = note.id
         for name in [NSWindow.didMoveNotification, NSWindow.didEndLiveResizeNotification] {
-            observers.append(NotificationCenter.default.addObserver(forName: name, object: p, queue: .main) { [weak self, weak p] _ in
+            observers[id, default: []].append(NotificationCenter.default.addObserver(forName: name, object: p, queue: .main) { [weak self, weak p] _ in
                 Task { @MainActor in
                     guard let self, let p else { return }
                     self.notes.setFrame(id, p.frame)
@@ -603,7 +629,10 @@ struct DesktopNote: View {
         guard !crumple else { return }
         Sounds.play(.crumple)
         withAnimation(.easeIn(duration: 0.36)) { crumple = true }
-        runAfter(0.4) { notes.update(id) { $0.onDesktop = false } }
+        runAfter(0.4) {
+            notes.update(id) { $0.onDesktop = false }
+            DeskUndo.shared.offer("Note taken off the desktop") { [notes, id] in notes.update(id) { $0.onDesktop = true } }
+        }
     }
 }
 
@@ -773,8 +802,9 @@ struct NoteCard: View {
     /// Done from a note on the desktop.
     private func finish(_ g: DeadlineGroup) {
         guard let c = AppModel.shared.completions, !c.isDone(g) else { return }
-        Sounds.play(.serve)
         c.toggle(g, cal: cal, spike: true)
+        let key = g.taskKey
+        DeskUndo.shared.offer("Done: \(g.title)") { c.undo(key) }
     }
 
     private var examsView: some View {
