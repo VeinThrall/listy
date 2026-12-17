@@ -196,9 +196,9 @@ struct BurnAway: ViewModifier, Animatable {
         let p: CGFloat = min(1, progress)
         // The bands open up as the fire takes hold, so the first moment doesn't jump.
         let ramp: CGFloat = min(1, p * 14)
-        let rim: CGFloat = 2.4 * ramp
-        let char: CGFloat = 7.5 * ramp
-        let scorch: CGFloat = 14 * ramp
+        let rim: CGFloat = 2.6 * ramp
+        let char: CGFloat = 10 * ramp
+        let scorch: CGFloat = 17 * ramp
         let curl: Double = Double(p) * 9
         return content
             .overlay {
@@ -264,7 +264,7 @@ struct BurnFire: View {
         // Flames grow as it catches and die down at the end.
         let strength: CGFloat = min(1, progress * 9) * min(1, (1 - progress) * 7)
         let count: Int = max(3, Int(size.width / 20))
-        let tall: CGFloat = min(30, max(11, size.width * 0.1))
+        let tall: CGFloat = min(36, max(12, size.width * 0.13))
         let middle: CGFloat = g.y(0.5)
         return ZStack(alignment: .topLeading) {
             if particles {
@@ -316,7 +316,7 @@ struct BurnFire: View {
         let drift: CGFloat = phase * 16 * (BurnNoise.unit(k, seed &+ 9) - 0.5) * 2
         let x: CGFloat = u * size.width + CGFloat(sin(t * 0.8 + Double(k) * 1.3)) * 8 + drift
         let d: CGFloat = 10 + phase * 34
-        let shown: CGFloat = 0.2 * sin(CGFloat.pi * phase) * strength
+        let shown: CGFloat = 0.28 * sin(CGFloat.pi * phase) * strength
         return Circle()
             .fill(Color(hex: 0x4A4541))
             .frame(width: d, height: d)

@@ -31,6 +31,10 @@ struct ListyApp: App {
         if CommandLine.arguments.contains("--self-test") {
             exit(SelfTest.run())
         }
+        // Release checks only: pictures of paper burning at fixed moments (no windows, no accounts).
+        if let i = CommandLine.arguments.firstIndex(of: "--burn-frames"), i + 1 < CommandLine.arguments.count {
+            exit(BurnFrames.run(folder: CommandLine.arguments[i + 1]))
+        }
         let demo = Demo.isOn
         self.demo = demo
         if demo { Storage.demoFolder = Demo.prepareFolder() } else { LegacyMigration.run() }

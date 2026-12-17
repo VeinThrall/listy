@@ -50,12 +50,14 @@ exit(CGImageDestinationFinalize(dst) ? 0 : 1)
 SWIFT
 swiftc -O "$OUT/crop.swift" -o "$OUT/crop" 2>&1 | grep "error" | head -5
 
-shot() { # shot NAME [window|screen] args…
+shot() { # shot NAME [window|screen] args…   (NOWAIT=1: SHOT_WAIT counts from launch, not from the window appearing)
     local name="$1" kind="$2"; shift 2
     pkill -x Listy >/dev/null 2>&1; sleep 1
     open -n "$APP" --args --demo "$@"
     local id=0
-    for _ in $(seq 1 30); do id="$("$OUT/winid")"; [ "$id" != "0" ] && break; sleep 1; done
+    if [ -z "${NOWAIT:-}" ]; then
+        for _ in $(seq 1 30); do id="$("$OUT/winid")"; [ "$id" != "0" ] && break; sleep 1; done
+    fi
     sleep "${SHOT_WAIT:-4}"
     if [ "$kind" = "window" ] && [ "$id" != "0" ]; then
         screencapture -x -o -l "$id" "$OUT/$name.png"
@@ -135,15 +137,19 @@ SHOT_WAIT=9.5 shot "printer-spiked" screen $P --demo-print --demo-tear --demo-sp
 CROP="0 0 760 800" shot "printer-dark" screen $P --demo-appearance dark
 shot "printer-with-notes" screen $P --demo-desk --demo-desk-view both
 CROP="0 0 760 800" SHOT_WAIT=5 shot "printer-task" screen --demo-page today --demo-printer --demo-desk --demo-desk-only --demo-desk-count 2 --demo-finish
-# Burning: a receipt, a ticket on the rail and the stack on the spike, each caught at three moments.
-for w in 6.0 6.7 7.4; do
-    CROP="220 60 640 760" SHOT_WAIT=$w shot "burn-receipt-$w" screen $P --demo-print --demo-tear --demo-burn-receipt
+# Burning, drawn by the app itself at fixed moments (a ticket, a spike slip, a receipt), then caught live on the
+# desktop: a receipt, a ticket on the rail and the stack on the spike (times counted from launch).
+"$EXE" --burn-frames "$OUT/burn" && for f in "$OUT"/burn/*.png; do
+    cp "$f" "$OUT/frames-$(basename "$f")"; emit "frames-$(basename "$f" .png)" 1400
 done
-for w in 0.9 1.5 2.1; do
-    CROP="240 480 560 560" SHOT_WAIT=$w shot "burn-rail-$w" screen --demo-page today --demo-desk --demo-desk-view rail --demo-desk-only --demo-finish
+for w in 8.0 8.7 9.4 10.1; do
+    NOWAIT=1 CROP="220 60 640 760" SHOT_WAIT=$w shot "burn-receipt-$w" screen $P --demo-print --demo-tear --demo-burn-receipt
 done
-for w in 3.4 4.1 4.8; do
-    CROP="1500 420 420 620" SHOT_WAIT=$w shot "burn-spike-$w" screen --demo-page today --demo-desk --demo-desk-only --demo-desk-count 2 --demo-spike 6 --demo-finish
+for w in 3.6 4.2 4.8 5.4; do
+    NOWAIT=1 CROP="240 480 560 560" SHOT_WAIT=$w shot "burn-rail-$w" screen --demo-page today --demo-desk --demo-desk-view rail --demo-desk-only --demo-finish
+done
+for w in 5.4 6.1 6.8 7.5; do
+    NOWAIT=1 CROP="1500 420 420 620" SHOT_WAIT=$w shot "burn-spike-$w" screen --demo-page today --demo-desk --demo-desk-only --demo-desk-count 2 --demo-spike 6 --demo-finish
 done
 shot "today-tickets" window --demo-page today --demo-look ticket
 SHOT_WAIT=2.2 shot "today-ticket-burning" window --demo-page today --demo-look ticket --demo-finish
