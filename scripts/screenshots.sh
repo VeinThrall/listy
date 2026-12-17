@@ -149,7 +149,7 @@ for w in 3.6 4.2 4.8 5.4; do
     NOWAIT=1 CROP="240 480 560 560" SHOT_WAIT=$w shot "burn-rail-$w" screen --demo-page today --demo-desk --demo-desk-view rail --demo-desk-only --demo-finish
 done
 for w in 5.4 6.1 6.8 7.5; do
-    NOWAIT=1 CROP="1500 420 420 620" SHOT_WAIT=$w shot "burn-spike-$w" screen --demo-page today --demo-desk --demo-desk-only --demo-desk-count 2 --demo-spike 6 --demo-finish
+    NOWAIT=1 CROP="1500 420 420 620" SHOT_WAIT=$w shot "burn-spike-$w" screen --demo-page today --demo-desk --demo-desk-only --demo-desk-count 2 --demo-spike 5 --demo-finish
 done
 shot "today-tickets" window --demo-page today --demo-look ticket
 SHOT_WAIT=2.2 shot "today-ticket-burning" window --demo-page today --demo-look ticket --demo-finish

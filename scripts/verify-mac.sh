@@ -374,9 +374,10 @@ t "Receipt printer, burn it: it burns away" wait_for 20 events_have "receipt bur
 t "Receipt printer, burn it: nothing left on the desktop (0 receipts)" wait_for 10 printer_is 1 0 1
 t "Receipt printer, burn it: still running after the fire" app_running
 t "Receipt printer, burn it: quits cleanly" stop_app
-# The spike on the desktop: six done tickets, Done on a note makes seven, and the lighter burns the stack.
+# The spike on the desktop: six done tickets (five, and the sample task already done), Done on a note makes seven,
+# and the lighter burns the stack.
 rm -f "$EVENTS"
-open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-only --demo-desk-count 2 --demo-spike 6 --demo-finish
+open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-only --demo-desk-count 2 --demo-spike 5 --demo-finish
 t "Desktop spike burn: the app starts" wait_for 30 app_running
 t "Desktop spike burn: Done on a note makes seven" wait_for 20 events_have "desk note done"
 sleep 3
