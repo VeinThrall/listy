@@ -176,6 +176,11 @@ final class ReceiptTests: XCTestCase {
         XCTAssertEqual(ReceiptFormat.money(0, symbol: "$"), "$0.00")
         XCTAssertEqual(ReceiptFormat.number(213), "No. 000213")
         XCTAssertEqual(ReceiptFormat.amount(line("x")), "✓")
+        XCTAssertEqual(ReceiptFormat.amount(line("essay", key: "essay")), "DONE", "a finished task with no time says DONE")
+        XCTAssertEqual(ReceiptFormat.amount(line("essay", minutes: 25, key: "essay")), "25M")
+        XCTAssertEqual(ReceiptFormat.spikeTitle(ReceiptTotals([line("a", minutes: 60), line("b", minutes: 135)])), "2 ITEMS · 3H 15M")
+        XCTAssertEqual(ReceiptFormat.spikeTitle(ReceiptTotals([line("a")])), "1 ITEM")
+        XCTAssertTrue(ReceiptFormat.spikeTitle(ReceiptTotals([line("a", cents: 500)])).hasPrefix("1 ITEM · "))
         XCTAssertEqual(ReceiptFormat.amount(line("x", minutes: 90)), "1H 30M")
         XCTAssertTrue(ReceiptFormat.amount(line("x", minutes: 30, cents: 250)).hasPrefix("30M "))
     }
@@ -330,7 +335,7 @@ final class ReceiptTests: XCTestCase {
             XCTAssertTrue(store.book.loose.isEmpty)
             XCTAssertEqual(done.spike.last?.id, r.id)
             XCTAssertEqual(done.spike.last?.kind, "Receipt")
-            XCTAssertEqual(done.spike.last?.title, "TODAY'S RECEIPT · 2 ITEMS")
+            XCTAssertEqual(done.spike.last?.title, "2 ITEMS · 1H", "short enough for the slip on the spike")
             store.spike(r.id)
             XCTAssertEqual(done.spike.filter { $0.id == r.id }.count, 1, "spiked once")
         }

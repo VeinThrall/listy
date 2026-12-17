@@ -576,6 +576,8 @@ enum SelfTest {
         let t = ReceiptTotals(b.current)
         check("Receipt: totals add up (3 items, 2H 30M, 145.00)", t.items == 3 && t.minutes == 150 && t.cents == 14_500)
         same("Receipt: focus time prints like 2H 30M", ReceiptFormat.duration(t.minutes), "2H 30M")
+        same("Receipt: on the spike it reads 3 ITEMS · 2H 30M", ReceiptFormat.spikeTitle(t), "3 ITEMS · 2H 30M")
+        same("Receipt: a finished task with no focus time says DONE", ReceiptFormat.amount(line("essay", key: "essay")), "DONE")
         b.finish(at: evening)
         b.add(line("late", key: "late"))
         check("Receipt: after PRINT, new lines wait for the next receipt", b.finished && b.current.count == 3 && b.waiting.count == 1 && !b.canLog)

@@ -108,7 +108,7 @@ struct ReceiptLineRow: View {
         HStack(alignment: .firstTextBaseline, spacing: 3) {
             Text(ReceiptFormat.time(line.at, tz: tz))
                 .fixedSize()
-            Text((line.taskKey != nil ? "✓ " : "") + line.text.lowercased())
+            Text(line.text.lowercased())
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .layoutPriority(1)
@@ -320,8 +320,8 @@ struct PrinterPanel: View {
                         .foregroundStyle(Ink.print.opacity(0.55))
                 }
             }
-            TextField(book.finished ? "Rip off the receipt to start a new one"
-                      : book.isFull ? "The paper's full: PRINT, then rip it off" : "What did you do?", text: $text)
+            TextField(book.finished ? "Rip it off to start again" : book.isFull ? "Paper's full: press PRINT" : "What did you do?",
+                      text: $text)
                 .textFieldStyle(.plain)
                 .font(.receipt(13))
                 .foregroundStyle(Ink.print)

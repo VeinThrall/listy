@@ -195,12 +195,22 @@ enum ReceiptFormat {
         symbol + String(format: "%d.%02d", cents / 100, abs(cents % 100))
     }
 
-    /// What goes at the right end of a line: the time it took, what it cost, or both.
+    /// What goes at the right end of a line: the time it took, what it cost, or both. With neither, a task you
+    /// finished says DONE and anything else gets a tick.
     static func amount(_ line: ReceiptLine) -> String {
         var parts: [String] = []
         if let m = line.minutes, m > 0 { parts.append(duration(m)) }
         if let c = line.cents, c > 0 { parts.append(money(c)) }
-        return parts.isEmpty ? "✓" : parts.joined(separator: " ")
+        if parts.isEmpty { return line.taskKey != nil ? "DONE" : "✓" }
+        return parts.joined(separator: " ")
+    }
+
+    /// The short title a receipt has on the spike: "4 ITEMS · 3H 15M" (its label already says RECEIPT).
+    static func spikeTitle(_ t: ReceiptTotals) -> String {
+        let items = "\(t.items) \(t.items == 1 ? "ITEM" : "ITEMS")"
+        if t.minutes > 0 { return items + " · " + duration(t.minutes) }
+        if t.cents > 0 { return items + " · " + money(t.cents) }
+        return items
     }
 
     /// "No. 000123"
@@ -351,8 +361,7 @@ final class ReceiptStore: ObservableObject {
     func spike(_ id: String) {
         guard let r = book.takeLoose(id) else { return }
         save()
-        let t = r.totals
-        AppModel.shared.completions?.spikeReceipt(id: r.id, title: "TODAY'S RECEIPT · \(t.items) \(t.items == 1 ? "ITEM" : "ITEMS")")
+        AppModel.shared.completions?.spikeReceipt(id: r.id, title: ReceiptFormat.spikeTitle(r.totals))
         if demo { Demo.log("receipt spiked") }
     }
 
