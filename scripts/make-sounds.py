@@ -94,7 +94,8 @@ def finish(y, wet=0.14, target_rms_db=-24.0, tail=0.25, boost=5.0):
 
 PEAK = {'serve': -9, 'fire': -10, 'undo': -13, 'add': -12, 'tap': -15, 'toggleOn': -14, 'toggleOff': -15,
         'hold': -12, 'void': -13, 'note': -15, 'timerStart': -9, 'timerDone': -5, 'allDone': -7, 'error': -12,
-        'spike': -10, 'peel': -16, 'stick': -15, 'crumple': -14, 'lighter': -12, 'burn': -15}
+        'spike': -10, 'peel': -16, 'stick': -15, 'crumple': -14, 'lighter': -12, 'burn': -15,
+        'printLine': -15, 'printTotals': -15, 'tear': -13}
 CURRENT = ['']
 class _S(dict):
     pass
@@ -199,6 +200,47 @@ roar = lowpass(noise(dur), 420) * 1.3 + band(noise(dur), 300, 1400) * 0.35
 pops = crackle(dur, 45, 600, 3800, gain=1.2, grain=0.0035)
 CURRENT[0] = 'burn'; S['burn'] = finish(tailfade((roar + pops) * shape, frac=0.25, max_s=0.4), wet=0.16, target_rms_db=-24, tail=0.2)
 
+# --- The receipt printer (added at the end, so every sound above stays exactly the same). ---
+
+def stepper(dur, steps_hz, lo=600, hi=4200, whine=0.0, rise=0.0):
+    """A thermal printer's head and stepper motor: a fast train of tiny clicks, with a faint motor whine."""
+    n = int(SR * dur); x = np.arange(n) / SR
+    f = steps_hz * (1 + rise * x / max(dur, 1e-6))
+    phase = np.cumsum(f) / SR
+    frac = phase - np.floor(phase)
+    pulse = np.exp(-frac / 0.06)
+    clicks = band(pulse * (0.6 * rng.standard_normal(n) + 0.4), lo, hi)
+    tone = 0.5 * np.sin(2 * np.pi * np.cumsum(f * 4) / SR) + 0.2 * np.sin(2 * np.pi * np.cumsum(f * 8) / SR)
+    # The motor's own hum under the clicks, so it has some body.
+    hum = lowpass(np.sin(2 * np.pi * phase) + 0.5 * np.sin(4 * np.pi * phase) + 0.3 * np.sin(6 * np.pi * phase), 900) * 0.05
+    return lowpass(clicks, 4800) + whine * tone + hum
+
+def printburst(dur, hz=230, am_hz=38.0, whine=0.07, rise=0.04):
+    """One burst of printing: the head firing dot rows (a flutter) while the paper steps forward."""
+    n = int(SR * dur); x = np.arange(n) / SR
+    y = stepper(dur, hz, whine=whine, rise=rise)
+    am = 0.72 + 0.28 * np.sin(2 * np.pi * am_hz * x + rng.uniform(0, 2 * np.pi)) if am_hz > 0 else np.ones(n)
+    gate = np.clip(np.minimum(x / 0.008, (dur - x) / 0.02), 0, 1)
+    return tailfade(y * am * gate, frac=0.1, max_s=0.02)
+
+# printLine: one line printing, "brrt", then the paper feeding on a little.
+CURRENT[0] = 'printLine'; S['printLine'] = finish(place([(0.0, printburst(0.24), 1.0),
+                                                       (0.26, printburst(0.1, hz=310, am_hz=0, whine=0.03), 0.5)], 0.42),
+                                                  wet=0.05, tail=0.05)
+# printTotals: the totals, the thank-you and the barcode, row by row, then a longer feed to tear against.
+rows = [(0.0, 0.15, 1.0), (0.2, 0.15, 0.95), (0.4, 0.15, 1.0), (0.6, 0.2, 0.95), (0.82, 0.42, 1.0), (1.3, 0.12, 0.9)]
+parts = [(at, printburst(d, hz=230 + 12 * i, whine=0.1 if d > 0.3 else 0.07), g) for i, (at, d, g) in enumerate(rows)]
+parts.append((1.46, printburst(0.26, hz=320, am_hz=0, whine=0.03), 0.5))
+CURRENT[0] = 'printTotals'; S['printTotals'] = finish(place(parts, 1.8), wet=0.05, tail=0.05)
+# tear: the paper ripped against the printer's teeth: a fast fibrous rip that comes free with a soft flap.
+n = int(SR * 0.3); x = np.linspace(0, 1, n)
+rip = crackle(0.3, 900, 900, 7000, gain=1.0, grain=0.0025)
+fibre = band(noise(0.3), 2000, 7500) * 0.35
+shape = np.minimum(1, x / 0.15) ** 0.7 * np.exp(-np.maximum(0, x - 0.55) / 0.12)
+flap = tailfade(lowpass(noise(0.08), 800) * env(int(SR * 0.08), 0.001, 0.015))
+CURRENT[0] = 'tear'; S['tear'] = finish(place([(0.0, tailfade((rip + fibre) * shape), 1.0), (0.24, flap, 0.6)], 0.42),
+                                        wet=0.07, tail=0.06)
+
 meta = {}
 for name, y in S.items():
     tmp = f'{OUT}/{name}.f32'
@@ -218,7 +260,8 @@ for k, v in meta.items(): print(f'{k:11s}', v)
 
 # A preview: every sound in order with a pause between, as a small AAC file.
 order = ['tap', 'toggleOn', 'toggleOff', 'add', 'fire', 'serve', 'undo', 'hold', 'void', 'note', 'timerStart',
-         'timerDone', 'allDone', 'error', 'spike', 'peel', 'stick', 'crumple', 'lighter', 'burn']
+         'timerDone', 'allDone', 'error', 'spike', 'peel', 'stick', 'crumple', 'lighter', 'burn',
+         'printLine', 'printTotals', 'tear']
 gap = np.zeros(int(SR * 0.75))
 prev = np.concatenate([np.concatenate([S[k], gap]) for k in order])
 prev.astype('<f4').tofile(f'{OUT}/preview.f32')

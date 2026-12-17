@@ -261,6 +261,7 @@ final class CompletionStore: ObservableObject {
         if items[key] != nil {
             items.removeValue(forKey: key)
             Sounds.play(.undo)
+            NotificationCenter.default.post(name: .listyTaskUnfinished, object: nil, userInfo: ["key": key])
         } else if !g.done {
             items[key] = CompletedTask(id: key, title: g.title, course: g.course, due: g.due(cal: cal), completedAt: Date())
             if fired.removeValue(forKey: key) != nil { saveFired() }
@@ -272,15 +273,27 @@ final class CompletionStore: ObservableObject {
             }
             Sounds.play(.serve)
             lastServed = Date()
+            // It prints on today's receipt (with the time you cooked it, if you used the focus timer).
+            NotificationCenter.default.post(name: .listyTaskFinished, object: nil,
+                                            userInfo: ["key": key, "title": g.title, "minutes": cookedMinutes(key)])
         }
         if items[key] == nil { unspike(key) }
         save()
     }
 
     func undo(_ key: String) {
-        if items.removeValue(forKey: key) != nil { Sounds.play(.undo) }
+        if items.removeValue(forKey: key) != nil {
+            Sounds.play(.undo)
+            NotificationCenter.default.post(name: .listyTaskUnfinished, object: nil, userInfo: ["key": key])
+        }
         unspike(key)
         save()
+    }
+
+    /// A receipt from the printer, pushed onto the spike: it sits with the done tickets and burns with them.
+    func spikeReceipt(id: String, title: String) {
+        // (The spike plays its click as the receipt lands on it.)
+        spikeIt(key: id, title: title, course: nil, kind: "Receipt")
     }
 
     private func spikeIt(key: String, title: String, course: String?, kind: String) {

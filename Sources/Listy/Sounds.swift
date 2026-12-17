@@ -35,6 +35,10 @@ enum SoundEffect: String, CaseIterable {
     case crumple
     /// The lighter flicking on, and the spike's tickets burning.
     case lighter, burn
+    /// The receipt printer printing a line, and printing the totals.
+    case printLine, printTotals
+    /// A receipt ripped off the printer.
+    case tear
 
     /// The name shown in Settings when you try the sounds.
     var label: String {
@@ -59,6 +63,9 @@ enum SoundEffect: String, CaseIterable {
         case .crumple: return "Note finished"
         case .lighter: return "Lighter"
         case .burn: return "Tickets burning"
+        case .printLine: return "Receipt line"
+        case .printTotals: return "Receipt printing"
+        case .tear: return "Receipt torn off"
         }
     }
 }

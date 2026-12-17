@@ -21,6 +21,8 @@ struct ListyApp: App {
     private let noteWindows: NoteWindows
     /// Task notes (sticky notes or order tickets) on the desktop.
     private let deskWindows: DeskWindows
+    /// The receipt printer on the desktop, and the receipts torn off it.
+    private let printerWindows: PrinterWindows
     private let demo: Bool
 
     init() {
@@ -75,6 +77,10 @@ struct ListyApp: App {
             Demo.defaults.set(k.exams.first?.taskKey ?? "", forKey: "prepSelection")
         }
 
+        // Made after the demo's sample tasks are marked done, so they don't print.
+        let rs = ReceiptStore(demo: demo)
+        if demo && CommandLine.arguments.contains("--demo-receipt") { rs.demoFill() }
+
         _store = StateObject(wrappedValue: s)
         _google = StateObject(wrappedValue: g)
         _apple = StateObject(wrappedValue: a)
@@ -107,10 +113,17 @@ struct ListyApp: App {
                 .environmentObject(done)
                 .environmentObject(e))
         }
+        printerWindows = PrinterWindows(store: s, receipts: rs) { view in
+            AnyView(view
+                .environmentObject(s)
+                .environmentObject(rs)
+                .environmentObject(done))
+        }
         // Desktop notes show your tasks, so they wait until Listy is unlocked.
-        gt.onOpen = { [noteWindows, deskWindows] in
+        gt.onOpen = { [noteWindows, deskWindows, printerWindows] in
             noteWindows.start()
             deskWindows.start()
+            printerWindows.start()
         }
         gt.start()
 
@@ -120,6 +133,7 @@ struct ListyApp: App {
         AppModel.shared.store = s
         AppModel.shared.cook = ck
         AppModel.shared.notes = n
+        AppModel.shared.receipts = rs
         // Exam Prep: after each AnimoSpace read, get the packs for quizzes and exams in their review window ready.
         AppModel.shared.autoPrepWatch = lib.$updated
             .dropFirst()

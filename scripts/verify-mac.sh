@@ -192,9 +192,9 @@ import Foundation
 // Desktop notes, the desktop rail and the desktop spike are borderless windows above the desktop picture: count the
 // app's windows that aren't on the normal window layer and are at least note-sized (the menu bar icon is much shorter).
 // With an argument, counts one kind, told apart by size: "notes" (about 280 wide), "rails" (wider than 600),
-// "spikes" (about 200 wide).
+// "spikes" (about 200 wide), "printers" (the receipt printer, 520 wide) and "receipts" (torn-off receipts, 314 wide).
 let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-var notes = 0, rails = 0, spikes = 0, slips = 0
+var notes = 0, rails = 0, spikes = 0, slips = 0, printers = 0, receipts = 0
 for w in list {
     let owner = w[kCGWindowOwnerName as String] as? String ?? ""
     guard owner == "Listy",
@@ -204,13 +204,19 @@ for w in list {
     // The Undo slip after Done: about 236 x 70.
     if height >= 50, height < 110, width >= 200, width <= 300 { slips += 1; continue }
     guard width >= 150, height >= 120 else { continue }
-    if width > 600 { rails += 1 } else if width > 240 { notes += 1 } else { spikes += 1 }
+    if width > 600 { rails += 1 }
+    else if width >= 480 { printers += 1 }
+    else if width >= 300 { receipts += 1 }
+    else if width > 240 { notes += 1 }
+    else { spikes += 1 }
 }
 switch CommandLine.arguments.dropFirst().first ?? "all" {
 case "notes": print(notes)
 case "rails": print(rails)
 case "spikes": print(spikes)
 case "slips": print(slips)
+case "printers": print(printers)
+case "receipts": print(receipts)
 default: print(notes + rails + spikes)
 }
 SWIFT
@@ -222,6 +228,14 @@ desk_is() {
 }
 desk_now() { echo "$("$NOTECOUNT" notes) notes, $("$NOTECOUNT" rails) rail, $("$NOTECOUNT" spikes) spike"; }
 undo_slips_are() { [ "$("$NOTECOUNT" slips 2>/dev/null || echo x)" = "$1" ]; }
+# printer_is PRINTERS RECEIPTS SPIKES — the receipt printer, receipts torn off it, and the spike.
+printer_is() {
+    [ "$("$NOTECOUNT" printers 2>/dev/null || echo x)" = "$1" ] && [ "$("$NOTECOUNT" receipts 2>/dev/null || echo x)" = "$2" ] &&
+        [ "$("$NOTECOUNT" spikes 2>/dev/null || echo x)" = "$3" ]
+}
+printer_now() { echo "$("$NOTECOUNT" printers) printer, $("$NOTECOUNT" receipts) receipts, $("$NOTECOUNT" spikes) spike"; }
+events_have() { grep -q "$1" "$EVENTS" 2>/dev/null; }
+events_count() { local n; n="$(grep -c "$1" "$EVENTS" 2>/dev/null)"; echo "${n:-0}"; }
 notes_shown() { [ "$("$NOTECOUNT" 2>/dev/null || echo 0)" -ge 2 ]; }
 data_before="$(ls -A "$HOME/Library/Application Support/Listy" 2>/dev/null | sort | tr '\n' ' ')"
 before_crashes="$(crash_reports)"
@@ -317,7 +331,52 @@ open -n "$DEST" --args --demo --demo-page today
 t "Desktop off: the app starts" wait_for 30 window_shown
 sleep 3
 t "Desktop off: nothing on the desktop" desk_is 0 0 0
+t "Desktop off: no receipt printer either" printer_is 0 0 0
 t "Desktop off: quits cleanly" stop_app
+# The receipt printer: today's receipt with four lines, PRINT for the totals, rip it off, spike it.
+rm -f "$EVENTS"
+open -n "$DEST" --args --demo --demo-page today --demo-printer --demo-receipt --demo-desk-only
+t "Receipt printer: the printer appears, with the spike for its receipts" wait_for 30 printer_is 1 0 1
+log "     desktop now: $(printer_now)"
+t "Receipt printer: no task notes or rail with the desktop off" desk_is 0 0 1
+sleep 3
+snap "printer"
+t "Receipt printer: still running" app_running
+t "Receipt printer: quits cleanly" stop_app
+rm -f "$EVENTS"
+open -n "$DEST" --args --demo --demo-page today --demo-printer --demo-receipt --demo-desk-only --demo-print --demo-tear
+t "Receipt printer, PRINT: the app starts" wait_for 30 app_running
+t "Receipt printer, PRINT: the totals print" wait_for 20 events_have "receipt printed"
+sleep 1
+snap "printer-printed"
+t "Receipt printer, rip it off: the receipt comes off" wait_for 20 events_have "receipt torn"
+t "Receipt printer, rip it off: it lies on the desktop (1 receipt)" wait_for 10 printer_is 1 1 1
+log "     desktop now: $(printer_now)"
+sleep 2
+snap "printer-torn"
+t "Receipt printer, rip it off: quits cleanly" stop_app
+rm -f "$EVENTS"
+open -n "$DEST" --args --demo --demo-page today --demo-printer --demo-receipt --demo-desk-only --demo-print --demo-tear --demo-spike-receipt
+t "Receipt printer, spike it: the app starts" wait_for 30 app_running
+t "Receipt printer, spike it: it goes onto the spike" wait_for 25 events_have "receipt spiked"
+t "Receipt printer, spike it: it's gone from the desktop (0 receipts)" wait_for 10 printer_is 1 0 1
+sleep 2
+snap "printer-spiked"
+t "Receipt printer, spike it: quits cleanly" stop_app
+rm -f "$EVENTS"
+open -n "$DEST" --args --demo --demo-page today --demo-printer --demo-desk --demo-desk-only --demo-desk-count 2 --demo-finish
+t "Receipt printer + notes: the printer, 6 notes and the spike" wait_for 30 printer_is 1 0 1
+t "Receipt printer + notes: Done on a note marks the task done" wait_for 20 events_have "desk note done"
+t "Receipt printer + notes: the task you finished prints on the receipt by itself" wait_for 10 events_have "receipt task printed"
+eq "Receipt printer + notes: it prints once" "$(events_count "receipt task printed")" "1"
+sleep 2
+snap "printer-task-printed"
+t "Receipt printer + notes: quits cleanly" stop_app
+open -n "$DEST" --args --demo --demo-page today --demo-printer --demo-receipt --demo-desk-only --demo-appearance dark
+t "Receipt printer in Dark Mode: the printer appears" wait_for 30 printer_is 1 0 1
+sleep 3
+snap "printer-dark"
+t "Receipt printer in Dark Mode: quits cleanly" stop_app
 eq "No crash reports while opening every screen" "$(crash_reports)" "$before_crashes"
 [ "$(crash_reports)" != "$before_crashes" ] && python3 "$(dirname "$0")/crashdump.py" | tee -a "$REPORT"
 eq "Sample data never touches your real data folder" \

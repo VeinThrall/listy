@@ -25,7 +25,7 @@ enum DataLocation: String, Codable, CaseIterable, Identifiable {
 
 enum Storage {
     /// The data files this app writes. Settings stay in macOS preferences; secrets stay in the Keychain on this Mac.
-    static let dataFiles = ["completed.json", "tickets.json", "manual-tasks.json", "notes.json", "sources-cache.json"]
+    static let dataFiles = ["completed.json", "tickets.json", "manual-tasks.json", "notes.json", "sources-cache.json", "receipt.json"]
 
     /// Set from settings when the app starts, so file access doesn't re-read settings each time.
     static var current: DataLocation = .thisMac

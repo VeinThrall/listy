@@ -13,6 +13,7 @@ final class AppModel {
     weak var store: ConfigStore?
     weak var cook: CookTimer?
     weak var notes: NotesStore?
+    weak var receipts: ReceiptStore?
     /// Opens (or brings back) the main window. Set by a view that can open windows.
     var openMain: (() -> Void)?
     /// Keeps Exam Prep's automatic downloads listening for new AnimoSpace reads.

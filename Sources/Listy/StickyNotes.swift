@@ -428,13 +428,21 @@ final class NoteWindows {
     /// Where a new note goes: down the right side of the main screen, then the next column to the left
     /// (never off the bottom of the screen).
     static func defaultRect(index: Int) -> NSRect {
+        defaultRect(index: index, screen: (NSScreen.screens.first ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900))
+    }
+
+    /// Columns from the top right, as many as fit on the screen; when they run out, the next notes pile on a little
+    /// lower and to the left, so no two notes ever start in the same place (even on a small screen).
+    static func defaultRect(index: Int, screen: NSRect) -> NSRect {
         let size = NSSize(width: 260, height: 230)
-        let screen = (NSScreen.screens.first ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let rows = max(1, Int((screen.height - 40) / 250))
-        let col = CGFloat(index / rows), row = CGFloat(index % rows)
-        return NSRect(x: max(screen.minX + 10, screen.maxX - size.width - 40 - col * (size.width + 24)),
-                      y: screen.maxY - size.height - 40 - row * 250,
-                      width: size.width, height: size.height)
+        let columns = max(1, Int((screen.width - 50) / (size.width + 24)))
+        let capacity = rows * columns
+        let pile = CGFloat(index / capacity), slot = index % capacity
+        let col = CGFloat(slot / rows), row = CGFloat(slot % rows)
+        let x = screen.maxX - size.width - 40 - col * (size.width + 24) - pile * 24
+        let y = screen.maxY - size.height - 40 - row * 250 - pile * 20
+        return NSRect(x: max(screen.minX + 10, x), y: max(screen.minY + 10, y), width: size.width, height: size.height)
     }
 
     private func open(_ note: StickyNote, index: Int) {

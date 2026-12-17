@@ -12,6 +12,7 @@ tickets.json
 manual-tasks.json
 notes.json
 sources-cache.json
+receipt.json
 config.json
 *.ics
 *.ical

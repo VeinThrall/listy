@@ -63,6 +63,19 @@ enum Demo {
                     log("undo pressed")
                 }
             }
+            // The receipt printer: PRINT, rip it off, spike it, like a person would.
+            if CommandLine.arguments.contains("--demo-print") {
+                try? await Task.sleep(nanoseconds: 1_200_000_000)
+                AppModel.shared.receipts?.printReceipt()
+            }
+            if CommandLine.arguments.contains("--demo-tear") {
+                try? await Task.sleep(nanoseconds: 2_200_000_000)
+                PrinterWindows.shared?.demoTear()
+            }
+            if CommandLine.arguments.contains("--demo-spike-receipt") {
+                try? await Task.sleep(nanoseconds: 1_800_000_000)
+                PrinterWindows.shared?.demoSpike()
+            }
             if argument("--demo-settings") != nil, let appMenu = NSApp.mainMenu?.items.first?.submenu,
                let i = appMenu.items.firstIndex(where: { $0.title.hasPrefix("Settings") || $0.title.hasPrefix("Preferences") }) {
                 appMenu.performActionForItem(at: i)
@@ -91,6 +104,7 @@ enum Demo {
         if let v = argument("--demo-desk-view"), let view = TasksView(rawValue: v) { c.deskView = view }
         if let n = argument("--demo-desk-count").flatMap(Int.init) { c.deskNoteCount = n }
         c.deskDoneSpike = CommandLine.arguments.contains("--demo-desk-spike")
+        c.deskPrinter = CommandLine.arguments.contains("--demo-printer")
         if let a = argument("--demo-appearance"), let mode = AppearanceMode(rawValue: a) { c.appearance = mode }
         if let sch = argument("--demo-school"), let t = SchoolTheme(rawValue: sch) { c.school = t }
         return c

@@ -156,6 +156,8 @@ final class DeskWindows {
     static var editOnOpen: Set<String> = []
     /// The first note, for demo screenshots of Done.
     static var firstNoteKey: String?
+    /// The spike's window, where receipts from the printer can be dropped.
+    static weak var spikeWindow: NSWindow?
 
     private var notes: [String: NotePanel] = [:]
     private var rail: NotePanel?
@@ -242,12 +244,14 @@ final class DeskWindows {
         // The spike is where done sticky notes go (and rail tickets, if you spike them).
         let stickyDones = on && cfg.deskView != .rail
         let railSpikes = on && cfg.deskView != .notes && cfg.deskDoneSpike
-        if stickyDones || railSpikes {
+        // The receipt printer's receipts get spiked too.
+        if stickyDones || railSpikes || cfg.deskPrinter {
             if spike == nil { openSpike() }
         } else if let s = spike {
             s.orderOut(nil)
             spike = nil
         }
+        Self.spikeWindow = spike
     }
 
     // MARK: Places
@@ -973,6 +977,8 @@ struct DeskSettingsMenu: View {
             ForEach(DeskChoice.allCases) { c in
                 Button((store.config.deskChoice == c ? "✓ " : "") + c.title) { store.config.deskChoice = c }
             }
+            Divider()
+            Button((store.config.deskPrinter ? "✓ " : "") + "Receipt printer") { store.config.deskPrinter.toggle() }
         }
         if !engine.courses.isEmpty {
             Menu("Courses") {

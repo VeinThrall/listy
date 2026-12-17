@@ -30,6 +30,26 @@ emit() {
     echo "SCREENSHOT-BEGIN $1"; base64 -b 120 -i "$OUT/$1.jpg"; echo "SCREENSHOT-END $1"
 }
 
+# A close-up of part of the screen (in points from the top left of the main screen), at full detail.
+cat > "$OUT/crop.swift" <<'SWIFT'
+import AppKit
+import ImageIO
+import UniformTypeIdentifiers
+let a = CommandLine.arguments
+guard a.count == 7, let x = Double(a[3]), let y = Double(a[4]), let w = Double(a[5]), let h = Double(a[6]),
+      let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: a[1]) as CFURL, nil),
+      let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else { exit(1) }
+let screenWidth: CGFloat = NSScreen.screens.first?.frame.width ?? CGFloat(img.width)
+let scale: Double = Double(img.width) / Double(screenWidth)
+let full = CGRect(x: 0, y: 0, width: CGFloat(img.width), height: CGFloat(img.height))
+let rect = CGRect(x: CGFloat(x * scale), y: CGFloat(y * scale), width: CGFloat(w * scale), height: CGFloat(h * scale)).intersection(full)
+guard let part = img.cropping(to: rect),
+      let dst = CGImageDestinationCreateWithURL(URL(fileURLWithPath: a[2]) as CFURL, UTType.png.identifier as CFString, 1, nil) else { exit(1) }
+CGImageDestinationAddImage(dst, part, nil)
+exit(CGImageDestinationFinalize(dst) ? 0 : 1)
+SWIFT
+swiftc -O "$OUT/crop.swift" -o "$OUT/crop" 2>&1 | grep "error" | head -5
+
 shot() { # shot NAME [window|screen] args…
     local name="$1" kind="$2"; shift 2
     pkill -x Listy >/dev/null 2>&1; sleep 1
@@ -43,6 +63,10 @@ shot() { # shot NAME [window|screen] args…
     else
         screencapture -x "$OUT/$name.png"
         emit "$name" 1400
+        # CROP="x y w h": also a close-up of that part of the screen.
+        if [ -n "${CROP:-}" ] && [ -x "$OUT/crop" ] && "$OUT/crop" "$OUT/$name.png" "$OUT/$name-close.png" $CROP 2>/dev/null; then
+            emit "$name-close" 1400
+        fi
     fi
     pkill -x Listy >/dev/null 2>&1
     echo "shot $name (window $id)"
@@ -101,6 +125,16 @@ SHOT_WAIT=4 shot "desk-rail-writing" screen --demo-page today --demo-desk --demo
 SHOT_WAIT=1.4 shot "desk-rail-burning" screen --demo-page today --demo-desk --demo-desk-view rail --demo-desk-only --demo-finish
 SHOT_WAIT=4.5 shot "desk-sticky-done" screen --demo-page today --demo-desk --demo-desk-only --demo-finish
 SHOT_WAIT=5 shot "desk-ask" window --demo-page today --demo-ask-desk
+# The receipt printer: today's receipt, PRINT, torn off, onto the spike; a task you finish printing by itself.
+P="--demo-page today --demo-printer --demo-receipt --demo-desk-only"
+CROP="0 0 760 800" shot "printer" screen $P
+CROP="0 0 760 800" SHOT_WAIT=4.6 shot "printer-printed" screen $P --demo-print
+CROP="0 0 760 800" SHOT_WAIT=6.8 shot "printer-torn" screen $P --demo-print --demo-tear
+SHOT_WAIT=7.0 shot "printer-spiking" screen $P --demo-print --demo-tear --demo-spike-receipt
+SHOT_WAIT=9.5 shot "printer-spiked" screen $P --demo-print --demo-tear --demo-spike-receipt
+CROP="0 0 760 800" shot "printer-dark" screen $P --demo-appearance dark
+shot "printer-with-notes" screen $P --demo-desk --demo-desk-view both
+CROP="0 0 760 800" SHOT_WAIT=5 shot "printer-task" screen --demo-page today --demo-printer --demo-desk --demo-desk-only --demo-desk-count 2 --demo-finish
 shot "today-tickets" window --demo-page today --demo-look ticket
 SHOT_WAIT=2.2 shot "today-ticket-burning" window --demo-page today --demo-look ticket --demo-finish
 SHOT_WAIT=3.0 shot "today-ticket-burning-2" window --demo-page today --demo-look ticket --demo-finish
