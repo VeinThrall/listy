@@ -364,6 +364,27 @@ sleep 2
 snap "printer-spiked"
 t "Receipt printer, spike it: quits cleanly" stop_app
 rm -f "$EVENTS"
+rm -f "$EVENTS"
+open -n "$DEST" --args --demo --demo-page today --demo-printer --demo-receipt --demo-desk-only --demo-print --demo-tear --demo-burn-receipt
+t "Receipt printer, burn it: the app starts" wait_for 30 app_running
+t "Receipt printer, burn it: the receipt comes off first" wait_for 20 events_have "receipt torn"
+sleep 3
+snap "printer-burning"
+t "Receipt printer, burn it: it burns away" wait_for 20 events_have "receipt burned"
+t "Receipt printer, burn it: nothing left on the desktop (0 receipts)" wait_for 10 printer_is 1 0 1
+t "Receipt printer, burn it: still running after the fire" app_running
+t "Receipt printer, burn it: quits cleanly" stop_app
+# The spike on the desktop: six done tickets, Done on a note makes seven, and the lighter burns the stack.
+rm -f "$EVENTS"
+open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-only --demo-desk-count 2 --demo-spike 6 --demo-finish
+t "Desktop spike burn: the app starts" wait_for 30 app_running
+t "Desktop spike burn: Done on a note makes seven" wait_for 20 events_have "desk note done"
+sleep 3
+snap "desk-spike-burning"
+t "Desktop spike burn: the lighter burns all seven" wait_for 20 events_have "spike burned 7"
+t "Desktop spike burn: still running after the fire" app_running
+t "Desktop spike burn: quits cleanly" stop_app
+rm -f "$EVENTS"
 open -n "$DEST" --args --demo --demo-page today --demo-printer --demo-desk --demo-desk-only --demo-desk-count 2 --demo-finish
 t "Receipt printer + notes: the printer, 6 notes and the spike" wait_for 30 printer_is 1 0 1
 t "Receipt printer + notes: Done on a note marks the task done" wait_for 20 events_have "desk note done"

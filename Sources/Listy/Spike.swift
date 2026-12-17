@@ -207,7 +207,8 @@ struct SpikeView: View {
             .frame(width: Self.slip.width, height: Self.slip.height)
             // Older slips sit lower in the stack and look a little worn.
             .overlay(ReceiptShape(seed: PaperTone.seed(slip.id), tooth: 3).fill(Color.black.opacity(shade)))
-            .modifier(BurnAway(progress: local, embers: i == 0))
+            // The lighter is on the right, so that side catches first.
+            .modifier(BurnAway(progress: local, embers: i == 0, seed: PaperTone.seed(slip.id), slant: 0.55))
             .shadow(color: Color.black.opacity(0.16), radius: 1.6, y: 1.2)
             .rotationEffect(.degrees(slip.angle * 0.8), anchor: pivot)
             .position(x: rodX, y: centerY)
@@ -270,9 +271,15 @@ struct SpikeSlipFace: View {
 
     var body: some View {
         let seed = PaperTone.seed(slip.id)
+        let tone = ReceiptPaper.tones(dark: false)
         ZStack(alignment: .topLeading) {
-            ReceiptShape(seed: seed, tooth: 3).fill(Color(hex: 0xFCF9F1))
-            GrainOverlay(strength: 0.35).clipShape(ReceiptShape(seed: seed, tooth: 3))
+            // The same thermal paper as the tickets and receipts.
+            ReceiptShape(seed: seed, tooth: 3)
+                .fill(LinearGradient(colors: [Color(hex: tone.top), Color(hex: tone.bottom)], startPoint: .top, endPoint: .bottom))
+            GrainOverlay(strength: 0.33).clipShape(ReceiptShape(seed: seed, tooth: 3))
+            ReceiptShape(seed: seed, tooth: 3)
+                .fill(LinearGradient(colors: [Color.black.opacity(0.05), .clear, .clear, Color.black.opacity(0.035)],
+                                     startPoint: .leading, endPoint: .trailing))
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
                     Text((slip.course ?? slip.kind).uppercased())
@@ -333,25 +340,16 @@ struct SpikeTip: Shape {
 /// A plain disposable lighter with a little flame.
 struct LighterShape: View {
     let lit: Bool
-    @State private var flicker = false
-
-    var flameX: CGFloat { flicker ? 0.9 : 1.06 }
-    var flameY: CGFloat { flicker ? 1.1 : 0.92 }
 
     var body: some View {
         VStack(spacing: 0) {
             ZStack(alignment: .bottom) {
                 if lit {
-                    Flame()
-                        .fill(RadialGradient(colors: [Color(hex: 0xFFF4C2), Color(hex: 0xFFB13B), Color(hex: 0xFF5E1A).opacity(0.85)],
-                                             center: UnitPoint(x: 0.5, y: 0.78), startRadius: 1, endRadius: 22))
-                        .frame(width: 18, height: 34)
-                        .scaleEffect(x: flameX, y: flameY, anchor: .bottom)
-                        .shadow(color: Color(hex: 0xFF8A2A).opacity(0.7), radius: 8)
+                    LighterFlame()
                         .transition(.scale(scale: 0.2, anchor: .bottom).combined(with: .opacity))
-                        .onAppear {
-                            withAnimation(.easeInOut(duration: 0.13).repeatForever(autoreverses: true)) { flicker = true }
-                        }
+                    // Sparks off the flint wheel as it catches.
+                    IgnitionSparks()
+                        .offset(x: 3, y: 4)
                 }
             }
             .frame(width: 26, height: 36)
@@ -392,59 +390,6 @@ struct Flame: Shape {
                    control2: CGPoint(x: r.minX - r.width * 0.15, y: r.minY + r.height * 0.55))
         p.closeSubpath()
         return p
-    }
-}
-
-/// Sparks drifting up while the tickets burn.
-struct Embers: View {
-    let active: Bool
-    @State private var rise = false
-
-    struct Seed {
-        let x: CGFloat
-        let drift: CGFloat
-        let delay: Double
-        let size: CGFloat
-        let color: UInt32
-    }
-
-    static let seeds: [Seed] = makeSeeds()
-
-    static func makeSeeds() -> [Seed] {
-        var out: [Seed] = []
-        for i in 0..<14 {
-            let x = CGFloat((i * 37) % 80)
-            let drift = CGFloat((i % 5) - 2) * 6
-            let delay = Double(i % 7) * 0.12
-            let size = CGFloat(2 + i % 3)
-            let color: UInt32 = i % 2 == 0 ? 0xFFB347 : 0xFF6A2B
-            out.append(Seed(x: x, drift: drift, delay: delay, size: size, color: color))
-        }
-        return out
-    }
-
-    var body: some View {
-        ZStack(alignment: .bottomLeading) {
-            ForEach(0..<Self.seeds.count, id: \.self) { i in
-                ember(Self.seeds[i])
-            }
-        }
-        .frame(width: 80, height: 140, alignment: .bottomLeading)
-        .onAppear { rise = true }
-        .allowsHitTesting(false)
-    }
-
-    func ember(_ s: Seed) -> some View {
-        let dx: CGFloat = rise ? s.drift : 0
-        let dy: CGFloat = rise ? -130 : 0
-        let shown: Double = rise ? 0 : (active ? 0.95 : 0)
-        let motion: Animation = .easeOut(duration: 1.1).repeatForever(autoreverses: false).delay(s.delay)
-        return Circle()
-            .fill(Color(hex: s.color))
-            .frame(width: s.size, height: s.size)
-            .offset(x: s.x + dx, y: dy)
-            .opacity(shown)
-            .animation(motion, value: rise)
     }
 }
 

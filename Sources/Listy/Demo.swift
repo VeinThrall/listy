@@ -76,6 +76,10 @@ enum Demo {
                 try? await Task.sleep(nanoseconds: 1_800_000_000)
                 PrinterWindows.shared?.demoSpike()
             }
+            if CommandLine.arguments.contains("--demo-burn-receipt") {
+                try? await Task.sleep(nanoseconds: 1_800_000_000)
+                PrinterWindows.shared?.demoBurn()
+            }
             if argument("--demo-settings") != nil, let appMenu = NSApp.mainMenu?.items.first?.submenu,
                let i = appMenu.items.firstIndex(where: { $0.title.hasPrefix("Settings") || $0.title.hasPrefix("Preferences") }) {
                 appMenu.performActionForItem(at: i)

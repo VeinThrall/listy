@@ -371,6 +371,13 @@ final class ReceiptStore: ObservableObject {
         save()
     }
 
+    /// Burnt: gone for good (it was only paper).
+    func burn(_ id: String) {
+        guard book.takeLoose(id) != nil else { return }
+        save()
+        if demo { Demo.log("receipt burned") }
+    }
+
     /// Demo screenshots: a few things done today, like the receipt in the video.
     func demoFill(now: Date = ReceiptStore.now()) {
         let lines = [

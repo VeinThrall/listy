@@ -243,22 +243,31 @@ struct ReceiptShape: Shape {
     }
 }
 
-/// Thermal ticket paper: warm white, faint grain, hanging a few millimetres off the wall.
+/// Thermal ticket paper, the same as the receipt printer's: warm white, faint grain, the slight curl it keeps from
+/// the roll, hanging a few millimetres off the wall.
 struct ReceiptPaper: View {
     var seed: Int = 0
     @Environment(\.colorScheme) private var scheme
 
+    /// The paper's warm white, top and bottom (a touch dimmer in Dark Mode).
+    static func tones(dark: Bool) -> (top: UInt32, bottom: UInt32) {
+        dark ? (0xEFEBE2, 0xE3DED2) : (0xFFFDF6, 0xF4F0E4)
+    }
+
     var body: some View {
-        let base: UInt32 = scheme == .dark ? 0xECE8DE : 0xFFFEF8
+        let tone = Self.tones(dark: scheme == .dark)
+        let shape = ReceiptShape(seed: seed)
         ZStack {
-            ReceiptShape(seed: seed)
-                .fill(LinearGradient(colors: [Color(hex: base), Color(hex: PaperTone.darker(base, 0.035))], startPoint: .top, endPoint: .bottom))
-            GrainOverlay(strength: 0.34)
-                .clipShape(ReceiptShape(seed: seed))
+            shape.fill(LinearGradient(colors: [Color(hex: tone.top), Color(hex: tone.bottom)], startPoint: .top, endPoint: .bottom))
+            GrainOverlay(strength: 0.32)
+                .clipShape(shape)
+            // The roll's curl: a little shade at both edges.
+            shape.fill(LinearGradient(colors: [Color.black.opacity(0.05), .clear, .clear, Color.black.opacity(0.035)],
+                                      startPoint: .leading, endPoint: .trailing))
         }
         .compositingGroup()
-        .shadow(color: Color.black.opacity(0.12), radius: 0.6, y: 0.6)
-        .shadow(color: Color.black.opacity(0.11), radius: 11, x: 2, y: 7)
+        .shadow(color: Color.black.opacity(0.13), radius: 0.6, y: 0.6)
+        .shadow(color: Color.black.opacity(0.13), radius: 9, x: 2, y: 6)
         .accessibilityHidden(true)
     }
 }
@@ -407,5 +416,63 @@ struct RailBall: View {
             .frame(width: 12, height: 12)
             .shadow(color: Color.black.opacity(0.32), radius: 1, y: 1)
             .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Paper coming out of a printer
+
+/// A window onto a view that opens across (as a print head lays down a line) or down (as paper feeds out).
+/// Fully open, it covers well past the view's edges, so shadows aren't cut.
+struct RevealShape: Shape {
+    var progress: CGFloat
+    var across: Bool = true
+
+    func path(in r: CGRect) -> Path {
+        let out: CGFloat = 80
+        if progress >= 1 { return Path(r.insetBy(dx: -out, dy: -out)) }
+        let p = max(0, progress)
+        if across {
+            return Path(CGRect(x: r.minX - out, y: r.minY - out, width: out + r.width * p, height: r.height + out * 2))
+        }
+        return Path(CGRect(x: r.minX - out, y: r.minY - out, width: r.width + out * 2, height: out + r.height * p))
+    }
+}
+
+/// A line printing: the ink goes down left to right and darkens as the thermal paper develops.
+struct PrintReveal: ViewModifier, Animatable {
+    var progress: CGFloat
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(0.45 + 0.55 * Double(max(0, min(1, progress))))
+            .mask(RevealShape(progress: progress, across: true))
+    }
+}
+
+/// A ticket feeding out of the printer: it slides down from the top as it's revealed.
+struct FeedIn: ViewModifier, Animatable {
+    var progress: CGFloat
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .mask(RevealShape(progress: progress, across: false))
+            .offset(y: (min(1, progress) - 1) * 14)
+    }
+}
+
+extension AnyTransition {
+    /// A new ticket prints onto the rail; one that leaves fades.
+    static var feedIn: AnyTransition {
+        .asymmetric(insertion: .modifier(active: FeedIn(progress: 0), identity: FeedIn(progress: 1)), removal: .opacity)
     }
 }

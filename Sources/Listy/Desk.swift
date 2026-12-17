@@ -638,6 +638,9 @@ struct DeskRailView: View {
     @State private var dragStart: (mouse: NSPoint, origin: NSPoint)?
     /// The ticket the knobs last slid to.
     @State private var target: String?
+    /// How far the hanging tickets swing (degrees) as the rail is moved, like paper on a moving line.
+    @State private var sway: Double = 0
+    @State private var lastMouseX: CGFloat?
 
     var body: some View {
         let tickets = DeskWindows.railGroups(kitchen: kitchen, config: store.config)
@@ -655,11 +658,17 @@ struct DeskRailView: View {
                     .contentShape(Rectangle())
                     .gesture(
                         DragGesture(minimumDistance: 2, coordinateSpace: .global)
-                            .onChanged { _ in WindowDrag(window: window, place: "rail").changed(&dragStart) }
+                            .onChanged { _ in
+                                WindowDrag(window: window, place: "rail").changed(&dragStart)
+                                swing()
+                            }
                             .onEnded { _ in
                                 dragStart = nil
+                                lastMouseX = nil
                                 WindowDrag(window: window, place: "rail").ended()
                                 Sounds.play(.stick)
+                                // Let go: the tickets swing back and settle.
+                                withAnimation(.interpolatingSpring(stiffness: 60, damping: 3.6)) { sway = 0 }
                             }
                     )
                     .help("Drag the rail to move it")
@@ -699,9 +708,13 @@ struct DeskRailView: View {
                     ScrollView(.horizontal) {
                         LazyHStack(alignment: .top, spacing: 16) {
                             ForEach(tickets) { g in
+                                let seed = PaperTone.seed(g.taskKey)
                                 ticket(g, list: list, now: now, cal: cal, fmt: fmt)
-                                    .modifier(BurnAway(progress: burning[g.taskKey] ?? 0, embers: true))
-                                    .transition(.opacity)
+                                    .modifier(BurnAway(progress: burning[g.taskKey] ?? 0, embers: true, seed: seed))
+                                    // Each ticket hangs from its clip and swings a little differently.
+                                    .rotationEffect(.degrees(sway * (0.75 + Double(seed % 50) / 100)), anchor: .top)
+                                    // A new ticket prints onto the rail.
+                                    .transition(.feedIn)
                                     .id(g.id)
                             }
                         }
@@ -723,10 +736,23 @@ struct DeskRailView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .animation(.easeInOut(duration: 0.3), value: tickets.map(\.id))
+        // A ticket that arrives (or comes back with Undo) prints, with the printer's sound.
+        .onChange(of: tickets.map(\.id)) { old, new in
+            if !Set(new).subtracting(old).isEmpty { Sounds.play(.printLine) }
+        }
         // Click anywhere else and what you wrote on a ticket is kept.
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification, object: window.window)) { _ in
             NotificationCenter.default.post(name: .listyStopWriting, object: nil)
         }
+    }
+
+    /// While the rail is carried, the tickets swing the other way from the movement, like paper on a moving line.
+    func swing() {
+        let x = NSEvent.mouseLocation.x
+        defer { lastMouseX = x }
+        guard let last = lastMouseX else { return }
+        let angle = max(-12, min(12, -Double(x - last) * 0.9))
+        withAnimation(.interpolatingSpring(stiffness: 90, damping: 7)) { sway = angle }
     }
 
     /// Moves the rail three tickets along.

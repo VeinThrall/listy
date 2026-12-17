@@ -64,8 +64,9 @@ struct ThermalPaper: View {
         let shadow: Double = lifted ? 0.28 : 0.16
         let blur: CGFloat = lifted ? 16 : 7
         let drop: CGFloat = lifted ? 14 : 5
+        let tone = ReceiptPaper.tones(dark: false)
         ZStack {
-            shape.fill(LinearGradient(colors: [Color(hex: 0xFFFDF6), Color(hex: 0xF4F0E4)], startPoint: .top, endPoint: .bottom))
+            shape.fill(LinearGradient(colors: [Color(hex: tone.top), Color(hex: tone.bottom)], startPoint: .top, endPoint: .bottom))
             GrainOverlay(strength: 0.3).clipShape(shape)
             // The faint curl thermal paper keeps from the roll.
             shape.fill(LinearGradient(colors: [Color.black.opacity(0.05), .clear, .clear, Color.black.opacity(0.035)],
@@ -427,6 +428,9 @@ struct DeskPrinterView: View {
     @State private var torn: (id: String, start: NSPoint, origin: NSPoint)?
     @State private var footerRows = 0
     @State private var printing = false
+    /// The line that's printing right now, and how far along it is.
+    @State private var revealID: String?
+    @State private var reveal: CGFloat = 1
 
     var body: some View {
         let book = receipts.book
@@ -477,6 +481,7 @@ struct DeskPrinterView: View {
             }
             ForEach(book.current.reversed()) { line in
                 ReceiptLineRow(line: line)
+                    .modifier(PrintReveal(progress: line.id == revealID ? reveal : 1))
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
             DashedRule()
@@ -496,10 +501,13 @@ struct DeskPrinterView: View {
 
     // MARK: Printing
 
-    /// A new line: the printer chatters and the paper feeds out.
+    /// A new line: the printer chatters, the paper feeds out and the line prints across, left to right.
     func feed() {
         Sounds.play(.printLine)
         printing = true
+        revealID = receipts.book.current.last?.id
+        reveal = 0
+        runAfter(0.02) { withAnimation(.easeOut(duration: 0.42)) { reveal = 1 } }
         runAfter(0.55) { printing = false }
     }
 
@@ -591,6 +599,8 @@ struct LooseReceiptView: View {
     @State private var sway: Double = 0
     @State private var lifted = false
     @State private var skewering = false
+    /// 0 whole, 1 burnt away.
+    @State private var burn: CGFloat = 0
 
     var receipt: TornReceipt? { receipts.book.loose.first { $0.id == id } }
 
@@ -598,16 +608,20 @@ struct LooseReceiptView: View {
         if let r = receipt {
             // Paper sways as it's carried, then settles; going onto the spike, it tips flat and shrinks away.
             let tilt: Double = Double((r.number * 37) % 9) - 4
-            let yaw: Double = skewering ? 74 : sway * 1.4
+            let yaw: Double = skewering ? 74 : sway * 0.8
             let axis: (x: CGFloat, y: CGFloat, z: CGFloat) = skewering ? (x: 1, y: 0, z: 0) : (x: 0, y: 1, z: 0)
             let pivot: UnitPoint = skewering ? .top : .center
             let lean: Double = lifted ? 0.4 : 1
-            let turn: Double = skewering ? 0 : tilt * lean + sway
+            // It swings from where it's held (the top), and lies a little crooked when put down.
+            let hang: Double = skewering ? 0 : sway
+            let crooked: Double = skewering ? 0 : tilt * lean
             let size: CGFloat = skewering ? 0.62 : (lifted ? 1.03 : 1)
             let shown: Double = skewering ? 0 : 1
             TornReceiptView(receipt: r, lifted: lifted)
+                .modifier(BurnAway(progress: burn, embers: true, seed: r.number &* 7919 &+ 13, slant: -0.3))
                 .rotation3DEffect(.degrees(yaw), axis: axis, anchor: pivot, perspective: 0.55)
-                .rotationEffect(.degrees(turn))
+                .rotationEffect(.degrees(hang), anchor: .top)
+                .rotationEffect(.degrees(crooked))
                 .scaleEffect(size)
                 .opacity(shown)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -617,12 +631,16 @@ struct LooseReceiptView: View {
                 .gesture(carry)
                 .contextMenu {
                     Button("Spike it") { PrinterWindows.shared?.spikeLoose(id) }
+                    Button("Burn it") { startBurn() }
                     Button("Copy as text") { copy(r) }
                     Divider()
                     Button("Throw away", role: .destructive) {
                         Sounds.play(.crumple)
                         receipts.throwAway(id)
                     }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .listyBurnReceipt)) { note in
+                    if note.userInfo?["id"] as? String == id { startBurn() }
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .listySkewerReceipt)) { note in
                     guard note.userInfo?["id"] as? String == id else { return }
@@ -635,15 +653,32 @@ struct LooseReceiptView: View {
                     if note.userInfo?["done"] as? Bool == true { settle() }
                 }
                 .onAppear {
-                    if startLifted { lifted = true }
+                    guard startLifted else { return }
+                    // Just ripped off: it jerks and swings from your hand, then settles into the swing.
+                    lifted = true
+                    sway = r.number % 2 == 0 ? 9 : -9
+                    runAfter(0.02) { withAnimation(.interpolatingSpring(stiffness: 60, damping: 4)) { sway = 0 } }
                 }
         }
+    }
+
+    /// Burn it: the lighter catches and it burns away from the bottom, then it's gone.
+    func startBurn() {
+        guard burn == 0, !skewering else { return }
+        Sounds.play(.lighter)
+        withAnimation(.easeOut(duration: 0.2)) { burn = 0.001 }
+        runAfter(0.3) {
+            Sounds.play(.burn)
+            withAnimation(.easeIn(duration: 2.2)) { burn = 1 }
+        }
+        runAfter(2.75) { receipts.burn(id) }
     }
 
     /// Drag it anywhere; let go over the spike to spike it.
     var carry: some Gesture {
         DragGesture(minimumDistance: 2, coordinateSpace: .global)
             .onChanged { _ in
+                guard burn == 0 else { return }
                 let mouse = NSEvent.mouseLocation
                 if dragStart == nil {
                     Sounds.play(.peel)
@@ -660,12 +695,14 @@ struct LooseReceiptView: View {
             }
     }
 
+    /// Carried, it swings the other way from the movement, like paper held at the top.
     func swing(_ dx: Double) {
-        withAnimation(.interpolatingSpring(stiffness: 140, damping: 11)) { sway = max(-12, min(12, -dx * 0.9)) }
+        withAnimation(.interpolatingSpring(stiffness: 70, damping: 5)) { sway = max(-14, min(14, -dx * 0.9)) }
     }
 
+    /// Put down: it swings back and forth a little and comes to rest.
     func settle() {
-        withAnimation(.spring(response: 0.45, dampingFraction: 0.5)) {
+        withAnimation(.interpolatingSpring(stiffness: 60, damping: 3.6)) {
             sway = 0
             lifted = false
         }
@@ -695,6 +732,8 @@ extension Notification.Name {
     static let listySkewerReceipt = Notification.Name("listySkewerReceipt")
     /// A torn receipt is being carried from the printer (userInfo: id, dx, done).
     static let listyCarryReceipt = Notification.Name("listyCarryReceipt")
+    /// Burn a torn receipt (userInfo: id).
+    static let listyBurnReceipt = Notification.Name("listyBurnReceipt")
 }
 
 // MARK: - The windows
@@ -900,6 +939,13 @@ final class PrinterWindows {
     /// Spikes the first receipt on the desktop (demo checks).
     func demoSpike() {
         if let r = receipts.book.loose.first { spikeLoose(r.id) }
+    }
+
+    /// Burns the first receipt on the desktop (demo checks).
+    func demoBurn() {
+        if let r = receipts.book.loose.first {
+            NotificationCenter.default.post(name: .listyBurnReceipt, object: nil, userInfo: ["id": r.id])
+        }
     }
 
     var printerCount: Int { printer == nil ? 0 : 1 }

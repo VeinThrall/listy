@@ -375,7 +375,7 @@ struct BoardNoteView: View {
             onSave: onSave, onEdit: onEdit, onDone: onDone
         )
         .frame(width: BoardLayout.note.width, height: BoardLayout.note.height)
-        .modifier(BurnAway(progress: burn))
+        .modifier(BurnAway(progress: burn, seed: PaperTone.seed(task.id)))
         .shadow(color: Color.black.opacity(shade), radius: blurRadius, x: lift.width, y: lift.height)
         .scaleEffect(scale)
         .rotationEffect(.degrees(angle))

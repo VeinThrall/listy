@@ -81,6 +81,7 @@ enum SelfTest {
         looks()
         kitchenBoard()
         receiptPrinter()
+        burning()
         movingFromAnimoDeadlines()
         testerCodes()
         bundle()
@@ -630,6 +631,46 @@ enum SelfTest {
               smallHeight > 150 && smallHeight + PrinterWindows.looseMargin * 2 <= PrinterWindows.looseSize(for: 1).height)
         check("A full receipt hangs below the printer without being cut off",
               bigHeight - 2 <= PrinterLayout.window.height - PrinterLayout.slot.y - 12)
+    }
+
+    /// Burning paper (tickets, spike slips, receipts) and paper printing.
+    private static func burning() {
+        let ticket = CGRect(x: 0, y: 0, width: 220, height: 228)
+        let slip = CGRect(x: 0, y: 0, width: 122, height: 66)
+        func edge(_ p: CGFloat, _ seed: Int, _ slant: CGFloat, _ r: CGRect) -> [CGFloat] {
+            let g = BurnGeometry(progress: p, seed: seed, slant: slant, rect: r)
+            return (0...40).map { g.y(CGFloat($0) / 40) }
+        }
+        var whole = true, gone = true
+        for r in [ticket, slip] {
+            for slant in [-1, 0, 0.55, 1] as [CGFloat] {
+                for seed in [0, 7, 12_345] {
+                    whole = whole && edge(0, seed, slant, r).allSatisfy { $0 >= r.maxY - 0.001 }
+                    gone = gone && edge(1, seed, slant, r).allSatisfy { $0 <= r.minY + 0.001 }
+                }
+            }
+        }
+        check("Burning: nothing is burnt when it starts", whole)
+        check("Burning: all of it is gone at the end", gone)
+        let means: [CGFloat] = (0...10).map { step in
+            let ys = edge(CGFloat(step) / 10, 42, 0, ticket)
+            return ys.reduce(0, +) / CGFloat(ys.count)
+        }
+        check("Burning: the fire climbs from the bottom", zip(means, means.dropFirst()).allSatisfy { $0 > $1 })
+        let a = edge(0.5, 1, 0, ticket), b = edge(0.5, 2, 0, ticket)
+        check("Burning: each ticket burns along its own ragged edge", a != b && (a.max() ?? 0) - (a.min() ?? 0) > 6)
+        let late = BurnFront(progress: 0.85, seed: 5).path(in: ticket)
+        check("Burning: what's left shrinks from the bottom", BurnFront(progress: 0.1, seed: 5).path(in: ticket).contains(CGPoint(x: 110, y: 5))
+              && !late.contains(CGPoint(x: 110, y: 223)) && BurnFront(progress: 1, seed: 5).path(in: ticket).isEmpty)
+        check("Burning: a glowing rim and char along the edge", !BurnBand(progress: 0.5, seed: 9, to: 8).path(in: ticket).isEmpty
+              && !BurnEdge(progress: 0.5, seed: 9).path(in: ticket).isEmpty)
+        let line = CGRect(x: 0, y: 0, width: 100, height: 20)
+        check("Printing: a line prints across and a ticket feeds down",
+              abs(RevealShape(progress: 0.5, across: true).path(in: line).boundingRect.maxX - 50) < 0.01
+              && abs(RevealShape(progress: 0.25, across: false).path(in: line).boundingRect.maxY - 5) < 0.01
+              && RevealShape(progress: 1).path(in: line).boundingRect.contains(line.insetBy(dx: -40, dy: -40)))
+        let flame = FlameSprite(width: 10, height: 20)
+        check("Burning: the flames draw", flame.width == 10 && !Flame().path(in: CGRect(x: 0, y: 0, width: 10, height: 20)).isEmpty)
     }
 
     private static func looks() {
