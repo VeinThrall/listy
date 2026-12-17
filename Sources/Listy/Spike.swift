@@ -86,6 +86,7 @@ struct SpikeView: View {
                 // With the spike on the Tasks page and on the desktop, each slip clicks on once.
                 let now = Date()
                 if let t = SpikeView.dropSounds[id], now.timeIntervalSince(t) < 3 { return }
+                SpikeView.dropSounds = SpikeView.dropSounds.filter { now.timeIntervalSince($0.value) < 30 }
                 SpikeView.dropSounds[id] = now
                 Sounds.play(.spike, force: false)
             }

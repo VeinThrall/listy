@@ -90,10 +90,14 @@ struct StickyFace: View {
                     .padding(.top, 1)
             }
             Spacer(minLength: 0)
-            // A real Done button on every note; on a very narrow note it's just the box to tick.
+            // A real Done button on every note. When the due time and "Done" don't fit side by side,
+            // the due time goes on its own line above.
             ViewThatFits(in: .horizontal) {
                 bottomRow(labelled: true)
-                bottomRow(labelled: false)
+                VStack(alignment: .leading, spacing: 0) {
+                    dueLine
+                    bottomRow(labelled: true, showDue: false)
+                }
             }
         }
         .padding(EdgeInsets(top: 13, leading: 13, bottom: 7, trailing: 7))
@@ -102,21 +106,26 @@ struct StickyFace: View {
 }
 
 extension StickyFace {
-    func bottomRow(labelled: Bool) -> some View {
-        HStack(alignment: .bottom, spacing: 6) {
-            if let due {
-                VStack(alignment: .leading, spacing: -2) {
-                    Text(due)
-                        .font(.hand(compact ? 12.5 : 14, bold: dueUrgent))
-                        .foregroundStyle(dueUrgent ? Ink.red : Ink.pen.opacity(0.72))
-                        .lineLimit(1)
-                    if dueUrgent {
-                        Squiggle()
-                            .stroke(Ink.red.opacity(0.8), style: StrokeStyle(lineWidth: 1.3, lineCap: .round))
-                            .frame(width: 54, height: 5)
-                    }
+    /// When it's due, underlined in red when it's soon.
+    @ViewBuilder var dueLine: some View {
+        if let due {
+            VStack(alignment: .leading, spacing: -2) {
+                Text(due)
+                    .font(.hand(compact ? 12.5 : 14, bold: dueUrgent))
+                    .foregroundStyle(dueUrgent ? Ink.red : Ink.pen.opacity(0.72))
+                    .lineLimit(1)
+                if dueUrgent {
+                    Squiggle()
+                        .stroke(Ink.red.opacity(0.8), style: StrokeStyle(lineWidth: 1.3, lineCap: .round))
+                        .frame(width: 54, height: 5)
                 }
             }
+        }
+    }
+
+    func bottomRow(labelled: Bool, showDue: Bool = true) -> some View {
+        HStack(alignment: .bottom, spacing: 6) {
+            if showDue { dueLine }
             if cooking {
                 Image(systemName: "flame.fill")
                     .font(.system(size: 11))

@@ -25,9 +25,14 @@ final class AppModel {
         NSApp.activate()
     }
 
+    /// A task whose details should open once the main window is up (it may still be opening).
+    var pendingTask: String?
+
     /// Opens a task's details (from a note or ticket on the desktop).
     func showTask(_ key: String) {
+        pendingTask = key
         show(.orders)
+        // A window that was already open hears this; one that's just opening picks the task up when it appears.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
             NotificationCenter.default.post(name: .listyOpenTask, object: nil, userInfo: ["key": key])
         }
