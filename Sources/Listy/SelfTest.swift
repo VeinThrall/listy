@@ -80,6 +80,7 @@ enum SelfTest {
         storage()
         looks()
         kitchenBoard()
+        receiptPrinter()
         movingFromAnimoDeadlines()
         testerCodes()
         bundle()
@@ -557,6 +558,71 @@ enum SelfTest {
         check("Desktop settings from before this update load", oldConfig?.deskView == .notes && oldConfig?.deskAsked == false && oldConfig?.deskNoteCount == 8)
         let flame = Flame().path(in: CGRect(x: 0, y: 0, width: 18, height: 34))
         check("The lighter's flame draws", !flame.isEmpty && flame.boundingRect.height > 30)
+    }
+
+    /// The receipt printer on the desktop: lines, PRINT, tearing off, and how it all fits on the screen.
+    /// (Only works on receipts in memory: nothing is saved.)
+    private static func receiptPrinter() {
+        let evening = Date(timeIntervalSince1970: 1_796_847_300)   // Wed 09 Dec 2026, 8:15 PM UTC
+        let utc = TimeZone(identifier: "UTC")!
+        func line(_ t: String, _ m: Int? = nil, _ c: Int? = nil, key: String? = nil) -> ReceiptLine {
+            ReceiptLine(id: t, at: evening, text: t, minutes: m, cents: c, taskKey: key)
+        }
+        var b = ReceiptBook()
+        b.add(line("workout", 60))
+        b.add(line("coffee", nil, 14_500))
+        b.add(line("lab report", 90, key: "lab"))
+        same("Receipt: lines print oldest first", b.current.map(\.text), ["workout", "coffee", "lab report"])
+        let t = ReceiptTotals(b.current)
+        check("Receipt: totals add up (3 items, 2H 30M, 145.00)", t.items == 3 && t.minutes == 150 && t.cents == 14_500)
+        same("Receipt: focus time prints like 2H 30M", ReceiptFormat.duration(t.minutes), "2H 30M")
+        b.finish(at: evening)
+        b.add(line("late", key: "late"))
+        check("Receipt: after PRINT, new lines wait for the next receipt", b.finished && b.current.count == 3 && b.waiting.count == 1 && !b.canLog)
+        let torn = b.tear(at: evening, x: 1, y: 2)
+        check("Receipt: tearing it off numbers it No. 000001", torn?.number == 1 && ReceiptFormat.number(torn?.number ?? 0) == "No. 000001")
+        check("Receipt: the next one starts with what was waiting", b.nextNumber == 2 && b.current.map(\.text) == ["late"] && !b.finished && b.loose.count == 1)
+        var full = ReceiptBook()
+        for i in 0..<ReceiptBook.maxLines { full.add(line("thing \(i)", 15)) }
+        full.add(line("one more", key: "k"))
+        check("Receipt: a full paper waits for PRINT (\(ReceiptBook.maxLines) lines)", full.isFull && full.current.count == ReceiptBook.maxLines && full.waiting.count == 1)
+        check("Receipt: an undone task comes off the paper", { var x = ReceiptBook(); x.add(line("essay", key: "e")); return x.remove(taskKey: "e") && x.current.isEmpty }())
+        same("Receipt: the time prints like 8:15PM", ReceiptFormat.time(evening, tz: utc), "8:15PM")
+        same("Receipt: the date prints like WED 09 DEC 2026", ReceiptFormat.date(evening, tz: utc), "WED 09 DEC 2026")
+        check("Receipt: typed times are read (45, 1h, 1h 30m, 1:30)", ReceiptFormat.minutes(from: "45") == 45 && ReceiptFormat.minutes(from: "1h") == 60
+              && ReceiptFormat.minutes(from: "1h 30m") == 90 && ReceiptFormat.minutes(from: "1:30") == 90 && ReceiptFormat.minutes(from: "nope") == nil)
+        check("Receipt: typed amounts are read ($8, 8.50, ₱1,200)", ReceiptFormat.cents(from: "$8") == 800 && ReceiptFormat.cents(from: "8.50") == 850
+              && ReceiptFormat.cents(from: "₱1,200") == 120_000 && ReceiptFormat.cents(from: "free") == nil)
+        same("Receipt: money prints with your currency sign", ReceiptFormat.money(14_500, symbol: "₱"), "₱145.00")
+        check("Receipt: each receipt has its own barcode", ReceiptFormat.bars(1) == ReceiptFormat.bars(1) && ReceiptFormat.bars(1) != ReceiptFormat.bars(2))
+        let empty = try? JSONDecoder().decode(ReceiptBook.self, from: Data("{\"nextNumber\":-3,\"current\":\"x\"}".utf8))
+        check("Receipt: an old or damaged receipt file still loads", empty?.nextNumber == 1 && empty?.current.isEmpty == true)
+        check("Receipt: kept with your data (this Mac or your iCloud), never anywhere else", Storage.dataFiles.contains("receipt.json"))
+        check("The receipt printer starts on, and settings from before it keep it on",
+              Config().deskPrinter && (try? JSONDecoder().decode(Config.self, from: Data("{}".utf8)))?.deskPrinter == true)
+        let edge = TornPaperShape(seed: 3).path(in: CGRect(x: 0, y: 0, width: 186, height: 300))
+        check("Receipt: the torn edges draw", !edge.isEmpty && edge.boundingRect.width > 185 && edge.boundingRect.height > 295)
+        // How it fits on the screen.
+        if let screenFrame = (NSScreen.screens.first ?? NSScreen.main)?.visibleFrame {
+            let o = PrinterWindows.printerOrigin()
+            let printer = NSRect(origin: o, size: PrinterLayout.window)
+            check("The receipt printer starts on the screen", screenFrame.insetBy(dx: -1, dy: -1).contains(printer) || screenFrame.height < printer.height)
+            let top = NSRect(x: printer.minX, y: printer.maxY - 230, width: printer.width, height: 230)
+            check("The printer and its pad start clear of the rail and the spike", !top.intersects(DeskWindows.railFrame())
+                  && !top.intersects(NSRect(origin: DeskWindows.spikeOrigin(), size: SpikeView.size)))
+        }
+        // A receipt's window holds the whole receipt, and a full receipt hangs below the printer without being cut off.
+        let lines = (0..<ReceiptBook.maxLines).map { i in line("a long line of work \(i)", 45, 250) }
+        let big = TornReceipt(id: "self-test", number: 999_999, started: evening, printed: evening, lines: lines)
+        let small = TornReceipt(id: "self-test-1", number: 1, started: evening, printed: evening, lines: Array(lines.prefix(1)))
+        let bigHeight = NSHostingView(rootView: TornReceiptView(receipt: big)).fittingSize.height
+        let smallHeight = NSHostingView(rootView: TornReceiptView(receipt: small)).fittingSize.height
+        check("A torn receipt's window holds all of it (\(Int(bigHeight)) pt for \(ReceiptBook.maxLines) lines)",
+              bigHeight > 200 && bigHeight + PrinterWindows.looseMargin * 2 <= PrinterWindows.looseSize(for: ReceiptBook.maxLines).height)
+        check("A one-line receipt's window holds all of it (\(Int(smallHeight)) pt)",
+              smallHeight > 150 && smallHeight + PrinterWindows.looseMargin * 2 <= PrinterWindows.looseSize(for: 1).height)
+        check("A full receipt hangs below the printer without being cut off",
+              bigHeight - 2 <= PrinterLayout.window.height - PrinterLayout.slot.y - 12)
     }
 
     private static func looks() {

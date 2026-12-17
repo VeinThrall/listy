@@ -291,8 +291,12 @@ struct SpikeSlipFace: View {
                     .frame(height: 1)
                 Text(slip.title)
                     .font(.receipt(9, weight: .semibold))
-                    .lineLimit(2)
+                    .lineLimit(slip.kind == "Receipt" ? 1 : 2)
                     .fixedSize(horizontal: false, vertical: true)
+                if slip.kind == "Receipt" {
+                    ReceiptBarcode(seed: seed, height: 8, scale: 0.7)
+                        .padding(.top, 1)
+                }
             }
             .foregroundStyle(Ink.print)
             .padding(.horizontal, 8)
