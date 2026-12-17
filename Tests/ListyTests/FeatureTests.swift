@@ -246,9 +246,10 @@ final class FeatureTests: XCTestCase {
     }
 
     func testSoundSet() {
-        XCTAssertEqual(SoundEffect.allCases.count, 20)
-        XCTAssertEqual(Set(SoundEffect.allCases.map(\.rawValue)).count, 20)
-        XCTAssertEqual(Set(SoundEffect.allCases.map(\.label)).count, 20)
+        // 20, plus the receipt printer's line, totals and tear.
+        XCTAssertEqual(SoundEffect.allCases.count, 23)
+        XCTAssertEqual(Set(SoundEffect.allCases.map(\.rawValue)).count, 23)
+        XCTAssertEqual(Set(SoundEffect.allCases.map(\.label)).count, 23)
     }
 
     func testSoundFilesExistInTheProject() {

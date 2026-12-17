@@ -23,6 +23,8 @@ jobs:
           set +e
           swift test > tests.log 2>&1
           code=$?
+          # Every failed check with its file and line first (the end of the log alone can cut them off).
+          grep -E "error: |' failed \(" tests.log | head -60
           tail -80 tests.log
           if [ $code -ne 0 ]; then ./scripts/test-backtrace.sh; fi
           exit $code
