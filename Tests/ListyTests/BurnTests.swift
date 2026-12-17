@@ -1,111 +1,115 @@
-import XCTest
+import Foundation
+import Testing
 import SwiftUI
 @testable import Listy
 
-/// Burning paper: the edge climbs from the bottom, ragged and different for every ticket, and leaves nothing behind.
-final class BurnTests: XCTestCase {
-    let ticket = CGRect(x: 0, y: 0, width: 220, height: 228)
-    let slip = CGRect(x: 0, y: 0, width: 122, height: 66)
+extension ListyUnitTests {
+    /// Burning paper: the edge climbs from the bottom, ragged and different for every ticket, and leaves nothing behind.
+    @MainActor
+    struct BurnTests {
+        let ticket = CGRect(x: 0, y: 0, width: 220, height: 228)
+        let slip = CGRect(x: 0, y: 0, width: 122, height: 66)
 
-    func edge(_ p: CGFloat, seed: Int = 42, slant: CGFloat = 0, in r: CGRect) -> [CGFloat] {
-        let g = BurnGeometry(progress: p, seed: seed, slant: slant, rect: r)
-        return (0...40).map { g.y(CGFloat($0) / 40) }
-    }
+        func edge(_ p: CGFloat, seed: Int = 42, slant: CGFloat = 0, in r: CGRect) -> [CGFloat] {
+            let g = BurnGeometry(progress: p, seed: seed, slant: slant, rect: r)
+            return (0...40).map { g.y(CGFloat($0) / 40) }
+        }
 
-    func testNothingIsBurntAtTheStartAndEverythingAtTheEnd() {
-        for r in [ticket, slip] {
-            for slant in [-1, 0, 0.55, 1] as [CGFloat] {
-                for seed in [0, 7, 12_345, 999_999] {
-                    XCTAssertTrue(edge(0, seed: seed, slant: slant, in: r).allSatisfy { $0 >= r.maxY - 0.001 }, "start \(r.size) \(slant) \(seed)")
-                    XCTAssertTrue(edge(1, seed: seed, slant: slant, in: r).allSatisfy { $0 <= r.minY + 0.001 }, "end \(r.size) \(slant) \(seed)")
+        @Test func testNothingIsBurntAtTheStartAndEverythingAtTheEnd() {
+            for r in [ticket, slip] {
+                for slant in [-1, 0, 0.55, 1] as [CGFloat] {
+                    for seed in [0, 7, 12_345, 999_999] {
+                        #expect(edge(0, seed: seed, slant: slant, in: r).allSatisfy { $0 >= r.maxY - 0.001 }, "start \(r.size) \(slant) \(seed)")
+                        #expect(edge(1, seed: seed, slant: slant, in: r).allSatisfy { $0 <= r.minY + 0.001 }, "end \(r.size) \(slant) \(seed)")
+                    }
                 }
             }
         }
-    }
 
-    func testTheFireClimbs() {
-        for r in [ticket, slip] {
-            var last = CGFloat.infinity
-            for step in 0...10 {
-                let ys = edge(CGFloat(step) / 10, in: r)
-                let mean = ys.reduce(0, +) / CGFloat(ys.count)
-                XCTAssertLessThan(mean, last, "at \(step)")
-                last = mean
+        @Test func testTheFireClimbs() {
+            for r in [ticket, slip] {
+                var last = CGFloat.infinity
+                for step in 0...10 {
+                    let ys = edge(CGFloat(step) / 10, in: r)
+                    let mean = ys.reduce(0, +) / CGFloat(ys.count)
+                    #expect(mean < last, "at \(step)")
+                    last = mean
+                }
             }
         }
-    }
 
-    func testTheEdgeIsRaggedAndDifferentForEachPaper() {
-        let a = edge(0.5, seed: 1, in: ticket)
-        let b = edge(0.5, seed: 2, in: ticket)
-        XCTAssertEqual(a, edge(0.5, seed: 1, in: ticket), "the same paper burns the same way")
-        XCTAssertNotEqual(a, b)
-        let spread = (a.max() ?? 0) - (a.min() ?? 0)
-        XCTAssertGreaterThan(spread, 6, "not a straight line")
-        XCTAssertLessThan(spread, 80)
-    }
-
-    func testTheNoiseStaysInRange() {
-        for i in 0..<400 {
-            let t = CGFloat(i) / 400
-            let e = BurnNoise.edge(t, CGFloat(i % 7) * 0.4, seed: i)
-            XCTAssertTrue((-1...1).contains(e))
-            let k = BurnNoise.thickness(t, seed: i)
-            XCTAssertTrue((0.55...1.45).contains(k))
-            XCTAssertTrue((0...1).contains(BurnNoise.unit(i, 3)))
+        @Test func testTheEdgeIsRaggedAndDifferentForEachPaper() {
+            let a = edge(0.5, seed: 1, in: ticket)
+            let b = edge(0.5, seed: 2, in: ticket)
+            #expect(a == edge(0.5, seed: 1, in: ticket), "the same paper burns the same way")
+            #expect(a != b)
+            let spread = (a.max() ?? 0) - (a.min() ?? 0)
+            #expect(spread > 6, "not a straight line")
+            #expect(spread < 80)
         }
-    }
 
-    func testWhatIsLeftShrinksFromTheBottom() {
-        let mid = CGPoint(x: ticket.midX, y: ticket.minY + 5)
-        let bottom = CGPoint(x: ticket.midX, y: ticket.maxY - 5)
-        let early = BurnFront(progress: 0.1, seed: 5).path(in: ticket)
-        XCTAssertTrue(early.contains(mid))
-        let late = BurnFront(progress: 0.85, seed: 5).path(in: ticket)
-        XCTAssertTrue(late.contains(CGPoint(x: ticket.midX, y: ticket.minY - 20)), "above the paper stays (its clip and shadow)")
-        XCTAssertFalse(late.contains(bottom), "the bottom has burnt away")
-        XCTAssertTrue(BurnFront(progress: 1, seed: 5).path(in: ticket).isEmpty)
-    }
-
-    func testTheCharAndRimSitOnTheEdge() {
-        let band = BurnBand(progress: 0.5, seed: 9, from: 0, to: 8).path(in: ticket)
-        XCTAssertFalse(band.isEmpty)
-        let box = band.boundingRect
-        XCTAssertGreaterThan(box.width, ticket.width)
-        XCTAssertGreaterThan(box.height, 4)
-        XCTAssertTrue(BurnBand(progress: 0.5, seed: 9, from: 5, to: 5).path(in: ticket).isEmpty)
-        XCTAssertFalse(BurnEdge(progress: 0.5, seed: 9).path(in: ticket).isEmpty)
-        XCTAssertTrue(BurnEdge(progress: 1, seed: 9).path(in: ticket).isEmpty)
-    }
-
-    func testPrintingOpensAcrossAndFeedingOpensDown() {
-        let r = CGRect(x: 0, y: 0, width: 100, height: 20)
-        let half = RevealShape(progress: 0.5, across: true).path(in: r).boundingRect
-        XCTAssertEqual(half.maxX, 50, accuracy: 0.01, "half the line has printed")
-        let down = RevealShape(progress: 0.25, across: false).path(in: r).boundingRect
-        XCTAssertEqual(down.maxY, 5, accuracy: 0.01, "a quarter has fed out")
-        let open = RevealShape(progress: 1).path(in: r).boundingRect
-        XCTAssertTrue(open.contains(r.insetBy(dx: -40, dy: -40)), "fully open, shadows aren't cut")
-    }
-
-    @MainActor
-    func testABurntReceiptIsGone() throws {
-        let fm = FileManager.default
-        let dir = fm.temporaryDirectory.appendingPathComponent("listy-burn-receipt-\(UUID().uuidString)")
-        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        let before = Storage.demoFolder
-        Storage.demoFolder = dir
-        defer {
-            Storage.demoFolder = before
-            try? fm.removeItem(at: dir)
+        @Test func testTheNoiseStaysInRange() {
+            for i in 0..<400 {
+                let t = CGFloat(i) / 400
+                let e = BurnNoise.edge(t, CGFloat(i % 7) * 0.4, seed: i)
+                #expect((-1...1).contains(e))
+                let k = BurnNoise.thickness(t, seed: i)
+                #expect((0.55...1.45).contains(k))
+                #expect((0...1).contains(BurnNoise.unit(i, 3)))
+            }
         }
-        let store = ReceiptStore()
-        store.log("workout", minutes: 60)
-        let r = try XCTUnwrap(store.tear(x: 10, y: 10))
-        store.burn(r.id)
-        XCTAssertTrue(store.book.loose.isEmpty)
-        XCTAssertTrue(ReceiptStore().book.loose.isEmpty, "gone from the saved file too")
-        store.burn(r.id)
-        XCTAssertTrue(store.book.loose.isEmpty, "burning twice is harmless")
+
+        @Test func testWhatIsLeftShrinksFromTheBottom() {
+            let mid = CGPoint(x: ticket.midX, y: ticket.minY + 5)
+            let bottom = CGPoint(x: ticket.midX, y: ticket.maxY - 5)
+            let early = BurnFront(progress: 0.1, seed: 5).path(in: ticket)
+            #expect(early.contains(mid))
+            let late = BurnFront(progress: 0.85, seed: 5).path(in: ticket)
+            #expect(late.contains(CGPoint(x: ticket.midX, y: ticket.minY - 20)), "above the paper stays (its clip and shadow)")
+            #expect(!late.contains(bottom), "the bottom has burnt away")
+            #expect(BurnFront(progress: 1, seed: 5).path(in: ticket).isEmpty)
+        }
+
+        @Test func testTheCharAndRimSitOnTheEdge() {
+            let band = BurnBand(progress: 0.5, seed: 9, from: 0, to: 8).path(in: ticket)
+            #expect(!band.isEmpty)
+            let box = band.boundingRect
+            #expect(box.width > ticket.width)
+            #expect(box.height > 4)
+            #expect(BurnBand(progress: 0.5, seed: 9, from: 5, to: 5).path(in: ticket).isEmpty)
+            #expect(!BurnEdge(progress: 0.5, seed: 9).path(in: ticket).isEmpty)
+            #expect(BurnEdge(progress: 1, seed: 9).path(in: ticket).isEmpty)
+        }
+
+        @Test func testPrintingOpensAcrossAndFeedingOpensDown() {
+            let r = CGRect(x: 0, y: 0, width: 100, height: 20)
+            let half = RevealShape(progress: 0.5, across: true).path(in: r).boundingRect
+            #expect(abs((half.maxX) - (50)) <= 0.01, "half the line has printed")
+            let down = RevealShape(progress: 0.25, across: false).path(in: r).boundingRect
+            #expect(abs((down.maxY) - (5)) <= 0.01, "a quarter has fed out")
+            let open = RevealShape(progress: 1).path(in: r).boundingRect
+            #expect(open.contains(r.insetBy(dx: -40, dy: -40)), "fully open, shadows aren't cut")
+        }
+
+        @MainActor
+        @Test func testABurntReceiptIsGone() throws {
+            let fm = FileManager.default
+            let dir = fm.temporaryDirectory.appendingPathComponent("listy-burn-receipt-\(UUID().uuidString)")
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            let before = Storage.demoFolder
+            Storage.demoFolder = dir
+            defer {
+                Storage.demoFolder = before
+                try? fm.removeItem(at: dir)
+            }
+            let store = ReceiptStore()
+            store.log("workout", minutes: 60)
+            let r = try #require(store.tear(x: 10, y: 10))
+            store.burn(r.id)
+            #expect(store.book.loose.isEmpty)
+            #expect(ReceiptStore().book.loose.isEmpty, "gone from the saved file too")
+            store.burn(r.id)
+            #expect(store.book.loose.isEmpty, "burning twice is harmless")
+        }
     }
 }
