@@ -1,27 +1,38 @@
 import SwiftUI
 import AppKit
 
-/// For the release checks only: `Listy --burn-frames <folder>` draws a ticket, a spike slip and a receipt burning at
-/// fixed moments and saves them as pictures, then quits. Screenshots of a running burn depend on timing; these don't.
-/// It reads no accounts and writes only into the folder it's given.
+/// For the release checks only: `--demo --demo-burn-sheet` shows a ticket, a spike slip and a receipt burning, each held
+/// at four moments, in one window on the desktop, so a screenshot shows every stage of the fire (a live burn is over
+/// in two seconds and screenshots of it depend on timing). Sample paper only.
 @MainActor
 enum BurnFrames {
     static let moments: [CGFloat] = [0.12, 0.35, 0.6, 0.85]
+    private static var panel: NotePanel?
 
-    static func run(folder: String) -> Int32 {
-        let dir = URL(fileURLWithPath: folder, isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        var written = 0
-        for (name, sheet) in sheets() {
-            let renderer = ImageRenderer(content: sheet)
-            renderer.scale = 2
-            guard let image = renderer.cgImage else { continue }
-            let rep = NSBitmapImageRep(cgImage: image)
-            guard let png = rep.representation(using: .png, properties: [:]) else { continue }
-            if (try? png.write(to: dir.appendingPathComponent("\(name).png"))) != nil { written += 1 }
+    /// Opens the sheet in the middle of the main screen, scaled to fit.
+    static func show() {
+        let sheet = VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(sheets().enumerated()), id: \.offset) { _, entry in entry.1 }
         }
-        print("burn frames: \(written) pictures in \(dir.path)")
-        return written == 3 ? 0 : 1
+        .background(Color(hex: 0x23262B))
+        let host = NSHostingView(rootView: AnyView(sheet))
+        let natural = host.fittingSize
+        let screen = DeskWindows.screen
+        let scale = min(1, (screen.width * 0.94) / max(1, natural.width), (screen.height * 0.94) / max(1, natural.height))
+        let size = NSSize(width: natural.width * scale, height: natural.height * scale)
+        let scaled = NSHostingView(rootView: AnyView(sheet.scaleEffect(scale, anchor: .topLeading)
+            .frame(width: size.width, height: size.height, alignment: .topLeading)))
+        let origin = NSPoint(x: screen.midX - size.width / 2, y: screen.midY - size.height / 2)
+        let p = NotePanel(contentRect: NSRect(origin: origin, size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        p.isOpaque = false
+        p.backgroundColor = .clear
+        p.hasShadow = false
+        p.level = NoteWindows.desktopLevel
+        p.title = "Listy burn sheet"
+        p.contentView = scaled
+        p.orderFrontRegardless()
+        panel = p
+        Demo.log("burn sheet shown")
     }
 
     static func sheets() -> [(String, AnyView)] {

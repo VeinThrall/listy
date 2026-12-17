@@ -263,7 +263,7 @@ struct BurnFire: View {
         let g = BurnGeometry(progress: progress, seed: seed, slant: slant, rect: CGRect(origin: .zero, size: size))
         // Flames grow as it catches and die down at the end.
         let strength: CGFloat = min(1, progress * 9) * min(1, (1 - progress) * 7)
-        let count: Int = max(3, Int(size.width / 20))
+        let count: Int = max(3, Int(size.width / 24))
         let tall: CGFloat = min(36, max(12, size.width * 0.13))
         let middle: CGFloat = g.y(0.5)
         return ZStack(alignment: .topLeading) {
@@ -313,14 +313,14 @@ struct BurnFire: View {
         let u: CGFloat = 0.15 + BurnNoise.unit(k, seed &+ 3) * 0.7
         let start: CGFloat = g.y(u) - 8
         let rise: CGFloat = phase * (size.height * 0.45 + 70)
-        let drift: CGFloat = phase * 16 * (BurnNoise.unit(k, seed &+ 9) - 0.5) * 2
+        let drift: CGFloat = phase * 30 * (BurnNoise.unit(k, seed &+ 9) - 0.5) * 2
         let x: CGFloat = u * size.width + CGFloat(sin(t * 0.8 + Double(k) * 1.3)) * 8 + drift
-        let d: CGFloat = 10 + phase * 34
-        let shown: CGFloat = 0.28 * sin(CGFloat.pi * phase) * strength
+        let d: CGFloat = 14 + phase * 40
+        let shown: CGFloat = 0.18 * sin(CGFloat.pi * phase) * strength
         return Circle()
             .fill(Color(hex: 0x4A4541))
             .frame(width: d, height: d)
-            .blur(radius: 4 + phase * 6)
+            .blur(radius: 7 + phase * 9)
             .opacity(Double(shown))
             .position(x: x, y: start - rise)
     }

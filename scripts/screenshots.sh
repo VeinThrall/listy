@@ -139,10 +139,8 @@ shot "printer-with-notes" screen $P --demo-desk --demo-desk-view both
 CROP="0 0 760 800" SHOT_WAIT=5 shot "printer-task" screen --demo-page today --demo-printer --demo-desk --demo-desk-only --demo-desk-count 2 --demo-finish
 # Burning, drawn by the app itself at fixed moments (a ticket, a spike slip, a receipt), then caught live on the
 # desktop: a receipt, a ticket on the rail and the stack on the spike (times counted from launch).
-"$EXE" --burn-frames "$OUT/burn" && for f in "$OUT"/burn/*.png; do
-    cp "$f" "$OUT/frames-$(basename "$f")"; emit "frames-$(basename "$f" .png)" 1400
-done
-for w in 8.0 8.7 9.4 10.1; do
+shot "burn-sheet" screen --demo-page today --demo-desk-only --demo-burn-sheet
+for w in 10.2 10.8 11.4 12.0; do
     NOWAIT=1 CROP="220 60 640 760" SHOT_WAIT=$w shot "burn-receipt-$w" screen $P --demo-print --demo-tear --demo-burn-receipt
 done
 for w in 3.6 4.2 4.8 5.4; do

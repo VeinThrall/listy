@@ -76,6 +76,8 @@ enum Demo {
                 try? await Task.sleep(nanoseconds: 1_800_000_000)
                 PrinterWindows.shared?.demoSpike()
             }
+            // Release checks: every stage of a burn at once, for one screenshot.
+            if CommandLine.arguments.contains("--demo-burn-sheet") { BurnFrames.show() }
             if CommandLine.arguments.contains("--demo-burn-receipt") {
                 try? await Task.sleep(nanoseconds: 1_800_000_000)
                 PrinterWindows.shared?.demoBurn()
