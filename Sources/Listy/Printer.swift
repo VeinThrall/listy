@@ -61,6 +61,9 @@ struct ThermalPaper: View {
 
     var body: some View {
         let shape = TornPaperShape(seed: seed, top: top, bottom: bottom)
+        let shadow: Double = lifted ? 0.28 : 0.16
+        let blur: CGFloat = lifted ? 16 : 7
+        let drop: CGFloat = lifted ? 14 : 5
         ZStack {
             shape.fill(LinearGradient(colors: [Color(hex: 0xFFFDF6), Color(hex: 0xF4F0E4)], startPoint: .top, endPoint: .bottom))
             GrainOverlay(strength: 0.3).clipShape(shape)
@@ -70,7 +73,7 @@ struct ThermalPaper: View {
         }
         .compositingGroup()
         .shadow(color: Color.black.opacity(0.14), radius: 0.6, y: 0.5)
-        .shadow(color: Color.black.opacity(lifted ? 0.28 : 0.16), radius: lifted ? 16 : 7, x: 2, y: lifted ? 14 : 5)
+        .shadow(color: Color.black.opacity(shadow), radius: blur, x: 2, y: drop)
         .accessibilityHidden(true)
     }
 }
@@ -593,14 +596,20 @@ struct LooseReceiptView: View {
 
     var body: some View {
         if let r = receipt {
-            let tilt = Double((r.number * 37) % 9) - 4
+            // Paper sways as it's carried, then settles; going onto the spike, it tips flat and shrinks away.
+            let tilt: Double = Double((r.number * 37) % 9) - 4
+            let swing: Double = skewering ? 74 : sway * 1.4
+            let axis: (x: CGFloat, y: CGFloat, z: CGFloat) = skewering ? (x: 1, y: 0, z: 0) : (x: 0, y: 1, z: 0)
+            let pivot: UnitPoint = skewering ? .top : .center
+            let lean: Double = lifted ? 0.4 : 1
+            let turn: Double = skewering ? 0 : tilt * lean + sway
+            let size: CGFloat = skewering ? 0.62 : (lifted ? 1.03 : 1)
+            let shown: Double = skewering ? 0 : 1
             TornReceiptView(receipt: r, lifted: lifted)
-                // Paper sways as it's carried, then settles.
-                .rotation3DEffect(.degrees(skewering ? 74 : sway * 1.4), axis: skewering ? (x: 1, y: 0, z: 0) : (x: 0, y: 1, z: 0),
-                                  anchor: skewering ? .top : .center, perspective: 0.55)
-                .rotationEffect(.degrees(skewering ? 0 : tilt * (lifted ? 0.4 : 1) + sway))
-                .scaleEffect(skewering ? 0.62 : (lifted ? 1.03 : 1))
-                .opacity(skewering ? 0 : 1)
+                .rotation3DEffect(.degrees(swing), axis: axis, anchor: pivot, perspective: 0.55)
+                .rotationEffect(.degrees(turn))
+                .scaleEffect(size)
+                .opacity(shown)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .padding(.top, PrinterWindows.looseMargin)
                 .contentShape(Rectangle())
