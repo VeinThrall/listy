@@ -534,6 +534,11 @@ enum SelfTest {
             let infoNotes = (0..<10).map { NoteWindows.defaultRect(index: $0) }
             check("Sticky Notes on the desktop all start on the screen", infoNotes.allSatisfy { NoteWindows.visible($0) && $0.minY >= screen.minY - 1 })
             check("Sticky Notes on the desktop don't start on top of each other", Set(infoNotes.map { "\($0.minX),\($0.minY)" }).count == 10)
+            for small in [NSRect(x: 0, y: 0, width: 1024, height: 743), NSRect(x: 0, y: 0, width: 1280, height: 775)] {
+                let r = (0..<12).map { NoteWindows.defaultRect(index: $0, screen: small) }
+                check("Sticky Notes on a \(Int(small.width))-wide screen start on it and apart",
+                      Set(r.map { "\($0.minX),\($0.minY)" }).count == 12 && r.allSatisfy { small.insetBy(dx: -1, dy: -1).contains($0) })
+            }
             check("A place on a screen that isn't there any more doesn't count as visible", !NoteWindows.visible(NSRect(x: screen.maxX + 5000, y: 0, width: 260, height: 230)))
             check("The rail and the spike start on the screen", screen.intersects(DeskWindows.railFrame()) && screen.contains(DeskWindows.spikeOrigin()))
         }
