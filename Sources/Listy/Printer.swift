@@ -598,7 +598,7 @@ struct LooseReceiptView: View {
         if let r = receipt {
             // Paper sways as it's carried, then settles; going onto the spike, it tips flat and shrinks away.
             let tilt: Double = Double((r.number * 37) % 9) - 4
-            let swing: Double = skewering ? 74 : sway * 1.4
+            let yaw: Double = skewering ? 74 : sway * 1.4
             let axis: (x: CGFloat, y: CGFloat, z: CGFloat) = skewering ? (x: 1, y: 0, z: 0) : (x: 0, y: 1, z: 0)
             let pivot: UnitPoint = skewering ? .top : .center
             let lean: Double = lifted ? 0.4 : 1
@@ -606,7 +606,7 @@ struct LooseReceiptView: View {
             let size: CGFloat = skewering ? 0.62 : (lifted ? 1.03 : 1)
             let shown: Double = skewering ? 0 : 1
             TornReceiptView(receipt: r, lifted: lifted)
-                .rotation3DEffect(.degrees(swing), axis: axis, anchor: pivot, perspective: 0.55)
+                .rotation3DEffect(.degrees(yaw), axis: axis, anchor: pivot, perspective: 0.55)
                 .rotationEffect(.degrees(turn))
                 .scaleEffect(size)
                 .opacity(shown)
