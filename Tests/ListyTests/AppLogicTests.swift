@@ -253,7 +253,8 @@ extension ListyUnitTests {
                 let back = StationColor.fromHSL(v.h, v.s, v.l)
                 let (r1, g1, b1) = StationColor.rgb(hex)
                 let (r2, g2, b2) = StationColor.rgb(back)
-                #expect(abs(r1 - r2) + abs(g1 - g2) + abs(b1 - b2) < 0.03, Comment(rawValue: String(format: "%06X", hex)))
+                let drift = abs(r1 - r2) + abs(g1 - g2) + abs(b1 - b2)
+                #expect(drift < 0.03, Comment(rawValue: String(format: "%06X", hex)))
             }
             #expect(StationColor.ink(0xFBFAF5) != 0xFBFAF5, "light paper gets a deeper ink")
         }
