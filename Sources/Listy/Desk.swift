@@ -1083,10 +1083,7 @@ struct DeskRailView: View {
             headsUpDays: Stations.isExam(g, in: list) ? store.config.examHeadsUpDays : 0,
             now: now, cal: cal, fmt: fmt,
             onFire: { completions.toggleFire(g) },
-            onCook: {
-                AppModel.shared.cook?.open(for: g)
-                AppModel.shared.show(.orders)
-            },
+            onCook: { AppModel.shared.focus(on: g) },
             onServe: { serve(g, cal: cal) },
             onOpen: { AppModel.shared.showTask(g.taskKey) },
             onToggleStep: { completions.toggleStep(g, $0) },

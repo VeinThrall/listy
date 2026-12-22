@@ -20,13 +20,25 @@ final class AppModel {
     /// Keeps Exam Prep's automatic downloads listening for new AnimoSpace reads.
     var autoPrepWatch: AnyCancellable?
 
-    /// Shows a page in the main window, opening the window if it was closed.
-    func show(_ page: Page) {
-        // (The focus timer gives way. It keeps running.)
-        cook?.showing = false
-        (Demo.isOn ? Demo.defaults : UserDefaults.standard).set(page.rawValue, forKey: "page")
+    /// Opens the main window, or brings it back, as it was.
+    func open() {
         openMain?()
         NSApp.activate()
+    }
+
+    /// Shows a page in the main window, opening the window if it was closed. The timer's page gives way to it (the timer
+    /// itself keeps running).
+    func show(_ page: Page) {
+        cook?.showing = false
+        (Demo.isOn ? Demo.defaults : UserDefaults.standard).set(page.rawValue, forKey: "page")
+        open()
+    }
+
+    /// Opens the timer on a ticket: the pan, on the desktop's rail.
+    func focus(on g: DeadlineGroup) {
+        // (The page first, because the timer gives way to it.)
+        show(.orders)
+        cook?.open(for: g)
     }
 
     /// A task whose details should open once the main window is up (it may still be opening).
@@ -49,8 +61,7 @@ final class AppModel {
 
     func newTask() {
         wantsNewTask = true
-        openMain?()
-        NSApp.activate()
+        open()
         // A window that was already open hears this.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { NotificationCenter.default.post(name: .animoNewTask, object: nil) }
     }
@@ -63,8 +74,7 @@ final class AppModel {
     /// The focus timer, on the task that's cooking.
     func openTimer() {
         guard let cook, let engine, let completions else { return }
-        openMain?()
-        NSApp.activate()
+        open()
         cook.open(for: engine.groups.first { completions.isFired($0) && !completions.isDone($0) })
     }
 

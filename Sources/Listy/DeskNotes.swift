@@ -163,6 +163,8 @@ struct NoteTextEditor: View {
                 .font(font)
                 .foregroundStyle(ink)
                 .scrollContentBackground(.hidden)
+                // (With a mouse plugged in, macOS would keep a scroll bar on a white strip here.)
+                .scrollIndicators(.never)
                 .focused($focused)
                 .padding(EdgeInsets(top: 12, leading: 7, bottom: 0, trailing: 7))
             HStack {

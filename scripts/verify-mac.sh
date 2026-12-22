@@ -191,8 +191,9 @@ import CoreGraphics
 import Foundation
 // Desktop notes, the desktop rail and the desktop spike are borderless windows above the desktop picture: count the
 // app's windows that aren't on the normal window layer and are at least note-sized (the menu bar icon is much shorter).
-// With an argument, counts one kind, told apart by size: "notes" (about 280 wide), "rails" (wider than 600),
-// "spikes" (about 200 wide), "printers" (the receipt printer, 520 wide) and "receipts" (torn-off receipts, 314 wide).
+// With an argument, counts one kind, told apart by size: "notes" (tasks on the desktop, 404 x 412 with the room they
+// swing in), "printers" (the receipt printer, 520 x 690), "rails" (wider than 600), "spikes" (about 200 wide) and
+// "receipts" (torn-off receipts, and Sticky Notes: anything in between). DeskTests keeps the exact sizes honest.
 let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
 var notes = 0, rails = 0, spikes = 0, slips = 0, printers = 0, receipts = 0
 for w in list {
@@ -204,10 +205,10 @@ for w in list {
     // The Undo slip after Done: about 236 x 70.
     if height >= 50, height < 110, width >= 200, width <= 300 { slips += 1; continue }
     guard width >= 150, height >= 120 else { continue }
-    if width > 600 { rails += 1 }
-    else if width >= 480 { printers += 1 }
-    else if width >= 300 { receipts += 1 }
-    else if width > 240 { notes += 1 }
+    if abs(width - 404) < 1, abs(height - 412) < 1 { notes += 1 }
+    else if abs(width - 520) < 1, abs(height - 690) < 1 { printers += 1 }
+    else if width > 600 { rails += 1 }
+    else if width > 240 { receipts += 1 }
     else { spikes += 1 }
 }
 switch CommandLine.arguments.dropFirst().first ?? "all" {
@@ -236,7 +237,7 @@ printer_is() {
 printer_now() { echo "$("$NOTECOUNT" printers) printer, $("$NOTECOUNT" receipts) receipts, $("$NOTECOUNT" spikes) spike"; }
 events_have() { grep -q "$1" "$EVENTS" 2>/dev/null; }
 events_count() { local n; n="$(grep -c "$1" "$EVENTS" 2>/dev/null)"; echo "${n:-0}"; }
-notes_shown() { [ "$("$NOTECOUNT" 2>/dev/null || echo 0)" -ge 2 ]; }
+stickies_are() { [ "$("$NOTECOUNT" receipts 2>/dev/null || echo x)" = "$1" ]; }
 data_before="$(ls -A "$HOME/Library/Application Support/Listy" 2>/dev/null | sort | tr '\n' ' ')"
 before_crashes="$(crash_reports)"
 for page in today orders calendar prep notes report connections; do
@@ -249,7 +250,7 @@ for page in today orders calendar prep notes report connections; do
 done
 open -n "$DEST" --args --demo --demo-page notes --demo-notes
 t "Sticky notes: app starts" wait_for 30 app_running
-t "Sticky notes: two notes appear on the desktop" wait_for 30 notes_shown
+t "Sticky notes: two notes appear on the desktop" wait_for 30 stickies_are 2
 sleep 3
 snap "sticky-notes"
 t "Sticky notes: quits cleanly" stop_app
@@ -387,7 +388,8 @@ t "Desktop spike burn: still running after the fire" app_running
 t "Desktop spike burn: quits cleanly" stop_app
 rm -f "$EVENTS"
 open -n "$DEST" --args --demo --demo-page today --demo-printer --demo-desk --demo-desk-only --demo-desk-count 2 --demo-finish
-t "Receipt printer + notes: the printer, 6 notes and the spike" wait_for 30 printer_is 1 0 1
+t "Receipt printer + notes: the printer and the spike" wait_for 30 printer_is 1 0 1
+t "Receipt printer + notes: 6 notes" wait_for 10 desk_is 6 0 1
 t "Receipt printer + notes: Done on a note marks the task done" wait_for 20 events_have "desk note done"
 t "Receipt printer + notes: the task you finished prints on the receipt by itself" wait_for 10 events_have "receipt task printed"
 eq "Receipt printer + notes: it prints once" "$(events_count "receipt task printed")" "1"

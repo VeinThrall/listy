@@ -216,7 +216,7 @@ jobs:
             build/Listy.dmg
             ${{ inputs.draft == true && 'build/Listy-Admin.zip' || '' }}
           body: |
-            **Listy ${{ inputs.draft == true && 'beta (private draft)' || 'beta' }}, for invited testers only.** You need the invite that comes with this version; invites from earlier versions don't work.
+            **Listy ${{ inputs.draft == true && 'beta (private draft)' || 'beta' }}, for invited testers only.** You need the invite you were sent.
             Download **Listy.dmg**, open it, and drag Listy onto Applications.
             Needs macOS 14 Sonoma or later. Installed, opened and checked before publishing on GitHub's Macs: ${{ join(fromJSON(inputs.macs || '["macos-15", "macos-15-intel", "macos-26"]'), ', ') }}.
 

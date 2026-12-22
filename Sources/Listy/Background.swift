@@ -28,10 +28,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 800_000_000)
             let shown = NSApp.windows.contains { $0.isVisible && $0.styleMask.contains(.titled) && !($0 is NSPanel) }
-            if !shown {
-                let saved = (Demo.isOn ? Demo.defaults : UserDefaults.standard).string(forKey: "page") ?? ""
-                AppModel.shared.show(Page(rawValue: saved) ?? .today)
-            }
+            // (As it was: Siri may just have opened the timer.)
+            if !shown { AppModel.shared.open() }
         }
     }
 

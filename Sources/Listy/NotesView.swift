@@ -127,6 +127,7 @@ struct NoteInspector: View {
                             .font(.callout)
                             .frame(height: 90)
                             .scrollContentBackground(.hidden)
+                            .scrollIndicators(.never)
                             .padding(Space.xs)
                             .background(Theme.fill, in: RoundedRectangle(cornerRadius: Radius.s))
                     }

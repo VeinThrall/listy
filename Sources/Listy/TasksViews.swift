@@ -134,7 +134,9 @@ struct StickyWall: View {
         if horizontal {
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: Space.l) { cards }
-                .padding(.horizontal, Space.page)
+                .padding(.leading, Space.page)
+                // (So the last one can be scrolled clear of the spike.)
+                .padding(.trailing, Space.page + RailRows.spike)
                 .padding(.vertical, Space.m)
             }
         } else {
