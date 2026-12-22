@@ -22,6 +22,8 @@ final class AppModel {
 
     /// Shows a page in the main window, opening the window if it was closed.
     func show(_ page: Page) {
+        // (The focus timer gives way. It keeps running.)
+        cook?.showing = false
         (Demo.isOn ? Demo.defaults : UserDefaults.standard).set(page.rawValue, forKey: "page")
         openMain?()
         NSApp.activate()

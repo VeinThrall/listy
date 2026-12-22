@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 /// The pages in the sidebar.
 enum Page: String, CaseIterable, Identifiable {
@@ -124,6 +125,8 @@ struct RootView: View {
         }
         // Your school's colors: redraw the window's content when they change (open sheets stay as they are).
         .id(store.config.school)
+        // (What's under the timer isn't there for VoiceOver either.)
+        .accessibilityHidden(cook.showing)
         .overlay {
             if cook.showing {
                 CookView().transition(.opacity)
@@ -131,11 +134,12 @@ struct RootView: View {
         }
         .animation(.easeInOut(duration: 0.2), value: cook.showing)
         .frame(minWidth: 1040, minHeight: 680)
-        .navigationTitle(page.title)
-        .navigationSubtitle(underTitle)
+        .navigationTitle(cook.showing ? "" : page.title)
+        .navigationSubtitle(cook.showing ? "" : underTitle)
         .preferredColorScheme(store.config.appearance.scheme)
         .toolbar { toolbar }
         .toolbar(cook.showing ? .hidden : .visible, for: .windowToolbar)
+        .background(BareTitleBar(on: cook.showing))
         .sheet(item: $taskList) { k in
             TaskListSheet(kind: k)
                 .environmentObject(engine)
@@ -287,6 +291,38 @@ extension Notification.Name {
     static let animoNewTask = Notification.Name("animoNewTask")
 }
 
+/// While the focus timer fills the window, the title bar above it is clear and has no name. (Without its toolbar it
+/// would come back as a pale strip across the dark.) Afterwards it's put back the way it was.
+struct BareTitleBar: NSViewRepresentable {
+    let on: Bool
+
+    final class Coordinator {
+        var before: (clear: Bool, title: NSWindow.TitleVisibility, line: NSTitlebarSeparatorStyle)?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeNSView(context: Context) -> NSView { NSView() }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        let on = on, keeper = context.coordinator
+        // (Once SwiftUI has put the toolbar away, or back.)
+        DispatchQueue.main.async { [weak view] in
+            guard let w = view?.window else { return }
+            if on {
+                if keeper.before == nil { keeper.before = (w.titlebarAppearsTransparent, w.titleVisibility, w.titlebarSeparatorStyle) }
+                w.titlebarAppearsTransparent = true
+                w.titleVisibility = .hidden
+                w.titlebarSeparatorStyle = .none
+            } else if let b = keeper.before {
+                keeper.before = nil
+                w.titlebarAppearsTransparent = b.clear
+                w.titleVisibility = b.title
+                w.titlebarSeparatorStyle = b.line
+            }
+        }
+    }
+}
+
 // MARK: - Sidebar
 
 struct Sidebar: View {
@@ -297,7 +333,8 @@ struct Sidebar: View {
     var body: some View {
         List {
             row(.today, badge: kitchen.today.count)
-            row(.orders, badge: kitchen.open.count)
+            // (The same number as on the page.)
+            row(.orders, badge: kitchen.open.count + kitchen.anytime.count)
             row(.calendar)
             row(.prep, badge: kitchen.exams.count)
             row(.notes)

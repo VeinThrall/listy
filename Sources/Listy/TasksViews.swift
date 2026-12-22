@@ -113,7 +113,7 @@ struct ChooserSketch: View {
 
 // MARK: - Tasks as sticky notes
 
-/// A wall of sticky notes: one per task, soonest first. Done scrunches a note up, and its slip goes on the spike.
+/// A wall of sticky notes: one per task, soonest first. Done takes a note's tape off, and it flies to the spike.
 struct StickyWall: View {
     let groups: [DeadlineGroup]
     let stations: [StationDef]
@@ -125,24 +125,22 @@ struct StickyWall: View {
     let onHold: (DeadlineGroup) -> Void
     let onVoid: (DeadlineGroup) -> Void
     var horizontal = false
+    let moves: RailMoves
     @EnvironmentObject var completions: CompletionStore
     @EnvironmentObject var engine: SyncEngine
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         if horizontal {
             ScrollView(.horizontal) {
-                LazyHStack(alignment: .top, spacing: Space.l) {
-                    ForEach(groups) { g in card(g) }
-                }
+                LazyHStack(alignment: .top, spacing: Space.l) { cards }
                 .padding(.horizontal, Space.page)
                 .padding(.vertical, Space.m)
             }
         } else {
             GeometryReader { geo in
                 ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: Self.column, maximum: 210), spacing: Space.l)], alignment: .leading, spacing: Space.l) {
-                        ForEach(groups) { g in card(g) }
-                    }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: Self.column, maximum: 210), spacing: Space.l)], alignment: .leading, spacing: Space.l) { cards }
                     .padding(.horizontal, Space.page)
                     // Clear of the spike, unless that would cost a whole column of notes.
                     .padding(.trailing, Self.columns(geo.size.width - RailRows.spike) == Self.columns(geo.size.width) ? RailRows.spike : 0)
@@ -150,6 +148,13 @@ struct StickyWall: View {
                     .padding(.bottom, SpikeView.size.height + Space.l)
                 }
             }
+        }
+    }
+
+    /// (On its way to the spike, a note passes in front of the ones after it.)
+    var cards: some View {
+        ForEach(Array(groups.enumerated()), id: \.element.id) { i, g in
+            card(g).zIndex(Double(groups.count - i))
         }
     }
 
@@ -170,7 +175,8 @@ struct StickyWall: View {
                               startText: mine.map { BoardText.join(title: $0.title, note: $0.note) } ?? (completions.note(g) ?? ""),
                               writeHint: mine != nil ? "First line is the title" : "Your note on this task",
                               onWrite: { text in write(text, on: g) })
-            .transition(.scale(scale: 0.2, anchor: .bottomTrailing).combined(with: .opacity))
+            // (In the strip under the rail there's little room to swing up.)
+            .transition(PaperMove(key: g.taskKey, moves: moves, completions: completions, hop: horizontal ? 8 : 54, calm: reduceMotion))
     }
 
     /// What you wrote on a note: your own task's title and note, or your note on a task from school.
@@ -209,7 +215,8 @@ struct StickyTaskCard: View {
     var onWrite: (String) -> Void = { _ in }
 
     @State private var hovering = false
-    @State private var crumple = false
+    /// Done: its tape is coming off, and it's about to fly to the spike.
+    @State private var leaving = false
     /// How far its tape is peeled (all the way when it's done).
     @State private var peel: CGFloat = 0
     @State private var editing = false
@@ -235,7 +242,6 @@ struct StickyTaskCard: View {
                 // The tape's end lifts a little under your pointer, and comes off when it's done.
                 NoteTape(seed: seed, amount: max(peel, hovering && !editing ? 0.17 : 0), scale: 0.88)
             }
-            .modifier(Crumpled(progress: crumple ? 1 : 0, paper: Color(hex: paper), seed: seed))
             .scaleEffect(editing ? 1 : scale)
             .rotationEffect(.degrees(editing ? tilt * 0.3 : angle))
             .contentShape(Rectangle())
@@ -257,7 +263,7 @@ struct StickyTaskCard: View {
     }
 
     func begin() {
-        guard !editing, !crumple else { return }
+        guard !editing, !leaving else { return }
         text = startText
         withAnimation(.easeOut(duration: 0.15)) { editing = true }
     }
@@ -269,15 +275,12 @@ struct StickyTaskCard: View {
     }
 
     func finish() {
-        guard !crumple else { return }
+        guard !leaving else { return }
         if editing { save() }
+        leaving = true
         Sounds.play(.peel)
-        withAnimation(.easeIn(duration: 0.16)) { peel = 1 }
-        runAfter(0.1) {
-            Sounds.play(.crumple)
-            withAnimation(.easeIn(duration: Crumpled.seconds)) { crumple = true }
-        }
-        runAfter(0.12 + Crumpled.seconds) { onDone() }
+        withAnimation(.easeIn(duration: 0.18)) { peel = 1 }
+        runAfter(0.16) { onDone() }
     }
 }
 

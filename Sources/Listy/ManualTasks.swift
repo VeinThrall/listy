@@ -196,7 +196,8 @@ struct NewTaskSheet: View {
             .font(.callout)
         }
         .padding(24)
-        .frame(width: 460)
+        // Wide enough for the six stations on one line.
+        .frame(width: 488)
         .onAppear {
             if isNew { quickFocused = true } else { titleFocused = true }
             // Editing something that already uses them: they're open.

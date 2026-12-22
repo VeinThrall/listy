@@ -159,6 +159,8 @@ struct RailView: View {
     let onCook: (DeadlineGroup) -> Void
     @State private var station = "All"
     @State private var toast: RailToast?
+    @State private var moves = RailMoves()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let cal = store.calendar
@@ -168,6 +170,7 @@ struct RailView: View {
         let current = list.first { $0.id == station }
         let shown = filtered(kitchen.open, current, list)
         let anytime = filtered(kitchen.anytime, current, list)
+        let _ = moves.look(at: (shown + anytime).map(\.id), station: station)
 
         let view = store.config.tasksView
         VStack(alignment: .leading, spacing: 0) {
@@ -177,7 +180,7 @@ struct RailView: View {
             switch view {
             case .rail:
                 // (Room at the bottom to scroll the last rail clear of the spike.)
-                railArea(shown, anytime, current: current, list: list, now: now, cal: cal, fmt: fmt, bottom: SpikeView.size.height + Space.l)
+                railArea(shown, anytime, current: current, list: list, now: now, cal: cal, fmt: fmt, bottom: SpikeView.size.height + Space.xl)
             case .notes:
                 notesArea(shown + anytime, list: list, now: now, cal: cal, horizontal: false)
                     .frame(maxHeight: .infinity, alignment: .top)
@@ -197,6 +200,8 @@ struct RailView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        // (Done tickets find the spike by it.)
+        .coordinateSpace(.named(SpikeFlight.page))
         .overlay(alignment: .bottomLeading) {
             VStack(alignment: .leading, spacing: Space.s) {
                 if let t = toast {
@@ -226,12 +231,13 @@ struct RailView: View {
         }
         .overlay(alignment: .bottomTrailing) {
             // The order spike on the counter: done tickets go here, and at seven the lighter burns them.
-            SpikeView(slips: completions.spike, stripe: { slipColors($0, list).ink }, onBurned: { completions.burnSpike() })
-                .padding(.trailing, 30)
-                .padding(.bottom, Space.xs)
+            SpikeView(slips: completions.spike, stripe: { slipColors($0, list).ink }, onBurned: { completions.burnSpike() },
+                      wait: reduceMotion ? 0 : SpikeFlight.lands)
+                .padding(.trailing, SpikeFlight.corner.width)
+                .padding(.bottom, SpikeFlight.corner.height)
         }
         .animation(.easeOut(duration: 0.2), value: toast)
-        .animation(.easeInOut(duration: 0.42), value: shown.map(\.id))
+        .animation(.easeInOut(duration: SpikeFlight.seconds), value: (shown + anytime).map(\.id))
         .animation(.easeInOut(duration: 0.25), value: view)
         .onReceive(NotificationCenter.default.publisher(for: .animoTaskAdded)) { note in
             if let title = note.userInfo?["title"] as? String, let key = note.userInfo?["id"] as? String {
@@ -277,9 +283,12 @@ struct RailView: View {
                                             if let label = row.label { RailPlate(text: label).padding(.leading, 52).offset(y: -7) }
                                         }
                                     HStack(alignment: .top, spacing: fit.gap) {
-                                        ForEach(row.tickets) { g in
+                                        ForEach(Array(row.tickets.enumerated()), id: \.element.id) { i, g in
                                             ticket(g, list: list, now: now, cal: cal, fmt: fmt)
-                                                .transition(completions.isDone(g) ? Self.toSpike : .opacity)
+                                                .transition(PaperMove(key: g.taskKey, moves: moves, completions: completions,
+                                                                      step: TicketView.width + fit.gap, calm: reduceMotion))
+                                                // (On its way to the spike it passes in front of the ones after it.)
+                                                .zIndex(Double(row.tickets.count - i))
                                         }
                                     }
                                     .padding(.horizontal, Space.page)
@@ -320,7 +329,8 @@ struct RailView: View {
                     completions.void(g)
                     show(RailToast(kind: .voided, key: g.taskKey, text: g.title))
                 },
-                horizontal: horizontal
+                horizontal: horizontal,
+                moves: moves
             )
         }
     }
@@ -328,14 +338,6 @@ struct RailView: View {
     /// Asked once, the first time you open Tasks (not in screenshots of sample data unless asked for).
     var askHowItLooks: Bool {
         !store.config.tasksViewAsked && (!engine.demo || CommandLine.arguments.contains("--demo-ask-view"))
-    }
-
-    /// A done ticket flies down toward the spike at the bottom right (held and voided ones just fade).
-    static var toSpike: AnyTransition {
-        .asymmetric(
-            insertion: .opacity.combined(with: .move(edge: .top)),
-            removal: .offset(x: 180, y: 320).combined(with: .scale(scale: 0.3, anchor: .bottomTrailing)).combined(with: .opacity)
-        )
     }
 
     func slipColors(_ slip: SpikeSlip, _ list: [StationDef]) -> (paper: Color, ink: Color, text: Color) {
@@ -391,6 +393,7 @@ struct RailView: View {
 
     func serve(_ g: DeadlineGroup, cal: Calendar) {
         guard !completions.isDone(g) else { return }
+        moves.back = nil
         completions.toggle(g, cal: cal)
         show(RailToast(kind: .served, key: g.taskKey, text: g.title))
     }
@@ -405,7 +408,9 @@ struct RailView: View {
 
     func undo(_ t: RailToast) {
         switch t.kind {
-        case .served: completions.undo(t.key)
+        case .served:
+            moves.back = t.key
+            completions.undo(t.key)
         case .held, .voided: completions.release(t.key)
         case .added: engine.deleteManual(id: ManualTask.seriesID(of: t.key))
         }
