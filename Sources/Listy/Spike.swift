@@ -18,6 +18,8 @@ struct SpikeView: View {
     @State private var lighterIn = false
     @State private var lit = false
     @State private var burn: CGFloat = 0
+    /// The rod shivers when a slip is pushed down onto it, in degrees.
+    @State private var shiver: Double = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let size = CGSize(width: 176, height: 258)
@@ -28,20 +30,28 @@ struct SpikeView: View {
     static let slip = CGSize(width: 122, height: 66)
     /// Where the spike pierces each slip, from its top edge.
     static let holeY: CGFloat = 15
-    private let rodX: CGFloat = 88
-    private let baseY: CGFloat = 238
-    private let tipY: CGFloat = 12
+    /// Where the rod stands, where it meets the base, and how high its point is.
+    static let rodX: CGFloat = 88
+    static let baseY: CGFloat = 238
+    static let tipY: CGFloat = 12
+    private var rodX: CGFloat { Self.rodX }
+    private var baseY: CGFloat { Self.baseY }
+    private var tipY: CGFloat { Self.tipY }
 
     var body: some View {
         let shown: [SpikeSlip] = Array(slips.suffix(CompletionStore.spikeHolds))
         let full: Bool = slips.count >= CompletionStore.spikeHolds
         ZStack(alignment: .topLeading) {
             ZStack(alignment: .topLeading) {
-                rod
-                ForEach(Array(shown.enumerated()), id: \.element.id) { i, slip in
-                    slipView(slip, index: i, depth: shown.count - 1 - i)
+                ZStack(alignment: .topLeading) {
+                    rod
+                    ForEach(Array(shown.enumerated()), id: \.element.id) { i, slip in
+                        slipView(slip, index: i, depth: shown.count - 1 - i)
+                    }
+                    rodThrough(top: shown.last.map { landed.contains($0.id) } ?? false, count: shown.count)
                 }
-                rodThrough(top: shown.last.map { landed.contains($0.id) } ?? false, count: shown.count)
+                .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
+                .rotationEffect(.degrees(shiver), anchor: UnitPoint(x: rodX / Self.size.width, y: baseY / Self.size.height))
                 base
                 countTag
                 lighter
@@ -83,33 +93,33 @@ struct SpikeView: View {
                 withAnimation(drop) { _ = landed.insert(id) }
             }
             runAfter(delay + 0.2) {
+                shake()
                 // With the spike on the Tasks page and on the desktop, each slip clicks on once.
                 let now = Date()
                 if let t = SpikeView.dropSounds[id], now.timeIntervalSince(t) < 3 { return }
                 SpikeView.dropSounds = SpikeView.dropSounds.filter { now.timeIntervalSince($0.value) < 30 }
                 SpikeView.dropSounds[id] = now
-                Sounds.play(.spike, force: false)
+                Sounds.play(.spike)
             }
         }
     }
 
+    /// A quick shiver that dies away, like any thin steel rod that's been knocked.
+    func shake() {
+        guard !reduceMotion else { return }
+        shiver = 1.5
+        withAnimation(.interpolatingSpring(stiffness: 900, damping: 9)) { shiver = 0 }
+    }
+
     // MARK: The spike
 
+    /// The steel rod, down to the nut that holds it.
     var rod: some View {
-        ZStack(alignment: .top) {
-            // The steel rod, lit from the left.
-            Rectangle()
-                .fill(LinearGradient(colors: [Color(hex: 0x9AA2AA), Color(hex: 0xF2F4F6), Color(hex: 0x7C848C)],
-                                     startPoint: .leading, endPoint: .trailing))
-                .frame(width: 3.4, height: baseY - tipY - 8)
-                .offset(y: 8)
-            SpikeTip()
-                .fill(LinearGradient(colors: [Color(hex: 0xB8BEC4), Color(hex: 0xF5F6F8), Color(hex: 0x8A9198)],
-                                     startPoint: .leading, endPoint: .trailing))
-                .frame(width: 3.4, height: 10)
-        }
-        .shadow(color: Color.black.opacity(0.18), radius: 0.8, x: 1, y: 0)
-        .position(x: rodX, y: (baseY + tipY) / 2)
+        let length: CGFloat = baseY - 9 - tipY
+        return SteelRod()
+            .frame(height: length)
+            .shadow(color: Color.black.opacity(0.22), radius: 0.8, x: 1, y: 0)
+            .position(x: rodX, y: tipY + length / 2)
     }
 
     /// The part of the rod above the top slip, drawn in front of it, so the slips look pierced.
@@ -117,44 +127,32 @@ struct SpikeView: View {
         if count > 0 && landedTop && !burning {
             let holeY: CGFloat = restY(count - 1)
             let length: CGFloat = max(0, holeY - tipY)
-            ZStack(alignment: .top) {
-                Rectangle()
-                    .fill(LinearGradient(colors: [Color(hex: 0x9AA2AA), Color(hex: 0xF2F4F6), Color(hex: 0x7C848C)],
-                                         startPoint: .leading, endPoint: .trailing))
-                    .frame(width: 3.4, height: max(0, length - 8))
-                    .offset(y: 8)
-                SpikeTip()
-                    .fill(LinearGradient(colors: [Color(hex: 0xB8BEC4), Color(hex: 0xF5F6F8), Color(hex: 0x8A9198)],
-                                         startPoint: .leading, endPoint: .trailing))
-                    .frame(width: 3.4, height: 10)
-            }
-            .frame(height: length, alignment: .top)
-            .shadow(color: Color.black.opacity(0.25), radius: 1, x: 1, y: 0)
-            .position(x: rodX, y: tipY + length / 2)
+            // Its shadow lies across the slip, down and to the right.
+            Capsule()
+                .fill(Color.black.opacity(0.2))
+                .frame(width: 26, height: 3.4)
+                .blur(radius: 1.4)
+                .rotationEffect(.degrees(24), anchor: .leading)
+                .position(x: rodX + 13, y: holeY + 1)
+            SteelRod()
+                .frame(height: length)
+                .shadow(color: Color.black.opacity(0.28), radius: 1, x: 1, y: 0)
+                .position(x: rodX, y: tipY + length / 2)
             // The torn rim of the hole around the rod.
             Ellipse()
-                .stroke(Color.black.opacity(0.28), lineWidth: 1)
-                .frame(width: 7, height: 3.5)
+                .stroke(Color.black.opacity(0.3), lineWidth: 0.9)
+                .frame(width: 7.4, height: 3.6)
                 .position(x: rodX, y: holeY)
+            Ellipse()
+                .trim(from: 0, to: 0.5)
+                .stroke(Color.white.opacity(0.7), lineWidth: 0.7)
+                .frame(width: 8.6, height: 4.6)
+                .position(x: rodX, y: holeY + 0.4)
         }
     }
 
     var base: some View {
-        ZStack {
-            Ellipse()
-                .fill(Color.black.opacity(0.2))
-                .frame(width: 96, height: 16)
-                .blur(radius: 3)
-                .offset(y: 6)
-            Ellipse()
-                .fill(LinearGradient(colors: [Color(hex: 0x5B636B), Color(hex: 0x2C3237)], startPoint: .top, endPoint: .bottom))
-                .frame(width: 82, height: 20)
-            Ellipse()
-                .fill(LinearGradient(colors: [Color(hex: 0xE9ECEF), Color(hex: 0x9CA4AC)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                .frame(width: 80, height: 14)
-                .offset(y: -3)
-        }
-        .position(x: rodX, y: baseY)
+        SpikeBase().position(x: rodX, y: baseY - 1)
     }
 
     /// "4/7": how close the stack is to burning.
@@ -166,7 +164,8 @@ struct SpikeView: View {
                 .foregroundStyle(Color.white)
                 .padding(.horizontal, 6)
                 .frame(height: 15)
-                .background(Color(hex: 0x2C3237), in: Capsule())
+                .background(Color(hex: 0x23282D), in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.6))
                 .position(x: rodX, y: baseY + 12)
                 .accessibilityHidden(true)
         }
@@ -220,7 +219,7 @@ struct SpikeView: View {
     var lighter: some View {
         LighterShape(lit: lit)
             .rotationEffect(.degrees(-32), anchor: .bottom)
-            .position(x: rodX + 58, y: baseY - 72)
+            .position(x: rodX + 65, y: baseY - 68)
             .offset(x: lighterIn ? 0 : 560)
             .opacity(lighterIn ? 1 : 0)
             .allowsHitTesting(false)
@@ -237,11 +236,11 @@ struct SpikeView: View {
         let slide: Animation = reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.6, dampingFraction: 0.82)
         withAnimation(slide) { lighterIn = true }
         runAfter(0.55) {
-            if loud { Sounds.play(.lighter, force: false) }
+            if loud { Sounds.play(.lighter) }
             withAnimation(.easeOut(duration: 0.18)) { lit = true }
         }
         runAfter(0.85) {
-            if loud { Sounds.play(.burn, force: false) }
+            if loud { Sounds.play(.burn) }
             withAnimation(.easeIn(duration: 2.4)) { burn = 1 }
         }
         runAfter(3.4) {
@@ -263,11 +262,7 @@ struct SpikeSlipFace: View {
     let stripe: Color
     let stamped: Bool
 
-    var doneAt: String {
-        let f = DateFormatter()
-        f.dateFormat = "h:mm a"
-        return f.string(from: slip.at)
-    }
+    var doneAt: String { Fmt(tz: .current).time(slip.at) }
 
     var body: some View {
         let seed = PaperTone.seed(slip.id)
@@ -276,10 +271,10 @@ struct SpikeSlipFace: View {
             // The same thermal paper as the tickets and receipts.
             ReceiptShape(seed: seed, tooth: 3)
                 .fill(LinearGradient(colors: [Color(hex: tone.top), Color(hex: tone.bottom)], startPoint: .top, endPoint: .bottom))
-            GrainOverlay(strength: 0.33).clipShape(ReceiptShape(seed: seed, tooth: 3))
-            ReceiptShape(seed: seed, tooth: 3)
-                .fill(LinearGradient(colors: [Color.black.opacity(0.05), .clear, .clear, Color.black.opacity(0.035)],
-                                     startPoint: .leading, endPoint: .trailing))
+            GrainOverlay(strength: 0.5).clipShape(ReceiptShape(seed: seed, tooth: 3))
+            ReceiptShape(seed: seed, tooth: 3).fill(RollCurl.shade)
+            TornFibres(shape: ReceiptShape(seed: seed, tooth: 3))
+            CutEdge(shape: ReceiptShape(seed: seed, tooth: 3), strength: 0.8)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
                     Text((slip.course ?? slip.kind).uppercased())
@@ -322,58 +317,6 @@ struct SpikeSlipFace: View {
         }
         .clipShape(ReceiptShape(seed: seed, tooth: 3))
         .accessibilityHidden(true)
-    }
-}
-
-/// The point of the spike.
-struct SpikeTip: Shape {
-    func path(in r: CGRect) -> Path {
-        var p = Path()
-        p.move(to: CGPoint(x: r.midX, y: r.minY))
-        p.addLine(to: CGPoint(x: r.maxX, y: r.maxY))
-        p.addLine(to: CGPoint(x: r.minX, y: r.maxY))
-        p.closeSubpath()
-        return p
-    }
-}
-
-/// A plain disposable lighter with a little flame.
-struct LighterShape: View {
-    let lit: Bool
-
-    var body: some View {
-        VStack(spacing: 0) {
-            ZStack(alignment: .bottom) {
-                if lit {
-                    LighterFlame()
-                        .transition(.scale(scale: 0.2, anchor: .bottom).combined(with: .opacity))
-                    // Sparks off the flint wheel as it catches.
-                    IgnitionSparks()
-                        .offset(x: 3, y: 4)
-                }
-            }
-            .frame(width: 26, height: 36)
-            // Steel hood with its wheel.
-            ZStack {
-                RoundedRectangle(cornerRadius: 3, style: .continuous)
-                    .fill(LinearGradient(colors: [Color(hex: 0xE8EBEE), Color(hex: 0x9097A0)], startPoint: .leading, endPoint: .trailing))
-                    .frame(width: 22, height: 14)
-                Capsule()
-                    .fill(Color(hex: 0x50575E))
-                    .frame(width: 12, height: 6)
-                    .offset(x: 3, y: -2)
-            }
-            // The body, in your school color.
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(LinearGradient(colors: [Theme.accent.opacity(0.85), Theme.accent, Theme.ink], startPoint: .leading, endPoint: .trailing))
-                .frame(width: 26, height: 66)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(LinearGradient(colors: [Color.white.opacity(0.35), .clear], startPoint: .leading, endPoint: .center))
-                        .frame(width: 26, height: 66)
-                )
-                .shadow(color: .black.opacity(0.25), radius: 4, y: 3)
-        }
     }
 }
 

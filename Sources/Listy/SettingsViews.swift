@@ -123,7 +123,7 @@ struct DesktopSettings: View {
         let on = store.config.deskChoice == c
         return Button {
             store.config.deskChoice = c
-            Sounds.play(.tap)
+            Sounds.play(.toggleOn)
         } label: {
             VStack(spacing: Space.s) {
                 Image(systemName: c.symbol)
@@ -538,7 +538,7 @@ struct SchoolPicker: View {
                 let on = store.config.school == t
                 Button {
                     store.config.school = t
-                    Sounds.play(.tap)
+                    Sounds.play(.toggleOn)
                 } label: {
                     HStack(spacing: Space.m) {
                         HStack(spacing: -7) {

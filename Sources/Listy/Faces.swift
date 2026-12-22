@@ -59,6 +59,7 @@ struct StickyFace: View {
                     .font(.hand(compact ? 11.5 : 12.5))
                     .foregroundStyle(Ink.pen.opacity(0.55))
                     .lineLimit(1)
+                    .ridesOnSheet()
             }
             Text(title.isEmpty ? "New note" : title)
                 .font(.hand(titleSize, bold: true))
@@ -66,15 +67,17 @@ struct StickyFace: View {
                 .lineLimit(4)
                 .minimumScaleFactor(0.75)
                 .fixedSize(horizontal: false, vertical: true)
+                .ridesOnSheet()
             if let note, !note.isEmpty {
                 Text(note)
                     .font(.hand(compact ? 13 : 14))
                     .foregroundStyle(Ink.pen.opacity(0.82))
                     .lineLimit(4)
                     .padding(.top, 1)
+                    .ridesOnSheet()
             }
             Spacer(minLength: 0)
-            bottomRow
+            bottomRow.ridesOnSheet()
         }
         // (The writing starts just below the tape.)
         .padding(EdgeInsets(top: compact ? 14 : 17, leading: 13, bottom: 5, trailing: 5))
@@ -142,7 +145,7 @@ struct ReceiptNoteFace: View {
             }
         }
         .background(ReceiptPaper(seed: seed))
-        .overlay(alignment: .top) { RailBall().offset(y: -5) }
+        .overlay(alignment: .top) { RailBall().ridesOnSheet().offset(y: -5) }
     }
 
     var printed: some View {
@@ -165,18 +168,21 @@ struct ReceiptNoteFace: View {
                         .lineLimit(1)
                 }
             }
-            DashedRule()
+            .ridesOnSheet()
+            DashedRule().ridesOnSheet()
             Text(title.isEmpty ? "New note" : title)
                 .font(.receipt(13, weight: .semibold))
                 .foregroundStyle(Ink.print)
                 .lineLimit(3)
                 .fixedSize(horizontal: false, vertical: true)
+                .ridesOnSheet()
             if let note, !note.isEmpty {
                 Text(note)
                     .font(.hand(13))
                     .foregroundStyle(Ink.blue)
                     .lineLimit(3)
                     .rotationEffect(.degrees(-1.2), anchor: .leading)
+                    .ridesOnSheet()
             }
             Spacer(minLength: 0)
             if let stamp {
@@ -186,10 +192,12 @@ struct ReceiptNoteFace: View {
                         .padding(.trailing, 6)
                 }
                 .padding(.vertical, -2)
+                .ridesOnSheet()
             }
-            DashedRule()
+            DashedRule().ridesOnSheet()
             HandCheckButton(ink: Ink.print, tickInk: Ink.red, size: 19, help: "Done", action: onDone)
                 .padding(EdgeInsets(top: -4, leading: -6, bottom: -6, trailing: 0))
+                .ridesOnSheet()
         }
         .padding(EdgeInsets(top: 13, leading: 12, bottom: 12, trailing: 12))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

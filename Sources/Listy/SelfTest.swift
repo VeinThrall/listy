@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import AppKit
+import AVFoundation
 import CryptoKit
 import ListyAccess
 
@@ -649,7 +650,7 @@ enum SelfTest {
         // Sticky notes swing too, inside their own windows.
         let note = PaperBend(size: DeskWindows.notePaper, grip: CGPoint(x: 4, y: 4), lean: 5)
         check("A sticky note's window has room for its tape and its swing", note.fits(room: DeskWindows.noteRoom, tilt: 3.4, keep: 10)
-              && DeskWindows.noteWindow.width == DeskWindows.notePaper.width + DeskWindows.noteRoom.width * 2)
+              && DeskWindows.noteWindow.width + DeskWindows.swingRoom * 2 == DeskWindows.notePaper.width + DeskWindows.noteRoom.width * 2)
         check("Tape draws stuck, peeling and off", !TapeFlat(amount: 0).path(in: CGRect(x: 0, y: 0, width: 78, height: 24)).isEmpty
               && !TapeFlap(amount: 0.5).path(in: CGRect(x: 0, y: 0, width: 78, height: 24)).isEmpty
               && TapeFlat(amount: 1).path(in: CGRect(x: 0, y: 0, width: 78, height: 24)).isEmpty)
@@ -825,6 +826,22 @@ enum SelfTest {
         same("App name", b.object(forInfoDictionaryKey: "CFBundleName") as? String, "Listy")
         let missing = SoundEffect.allCases.filter { Sounds.url($0) == nil }.map(\.rawValue)
         check("Every interface sound is in the app (\(SoundEffect.allCases.count))", missing.isEmpty, "missing: \(missing)")
+        // Opened the way the app opens them, but not played.
+        let takes = SoundEffect.allCases.flatMap(Sounds.takes)
+        let broken = takes.filter { u in
+            guard let p = try? AVAudioPlayer(contentsOf: u) else { return true }
+            return p.duration < 0.04 || p.duration > 3.5
+        }.map(\.lastPathComponent)
+        check("Every recording opens (\(takes.count))", broken.isEmpty && takes.count > SoundEffect.allCases.count, "broken: \(broken)")
+        // Four recordings ask to be credited, with a link to the license and a note that they were changed.
+        let thanks = About.credits.string
+        var links: Set<String> = []
+        About.credits.enumerateAttribute(.link, in: NSRange(location: 0, length: About.credits.length)) { v, _, _ in
+            if let u = v as? URL { links.insert(u.absoluteString) }
+        }
+        check("The people who recorded the sounds are credited in the app",
+              ["Oculus VR, LLC", "Benboncan", "Dynamicell", "UncleSigmund", "CC BY 4.0", "CC BY 3.0", "edited"].allSatisfy { thanks.contains($0) }
+              && links.contains("https://creativecommons.org/licenses/by/4.0/") && links.contains("https://creativecommons.org/licenses/by/3.0/"))
         same("App name shown in Finder and the Dock", b.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String, "Listy")
         check("Listy keeps its data in its own folder", Storage.applicationSupport.lastPathComponent == "Listy")
         check("Calendar permission text present", (b.object(forInfoDictionaryKey: "NSCalendarsFullAccessUsageDescription") as? String)?.isEmpty == false)
@@ -832,6 +849,5 @@ enum SelfTest {
         check("Privacy manifest present", b.url(forResource: "PrivacyInfo", withExtension: "xcprivacy") != nil)
         same("Minimum macOS", b.object(forInfoDictionaryKey: "LSMinimumSystemVersion") as? String, "14.0")
         check("Data folder is in Application Support", Storage.applicationSupport.path.contains("/Library/Application Support/Listy"))
-        check("Sound effects exist on this Mac", ["Glass", "Tink", "Pop", "Hero"].allSatisfy { FileManager.default.fileExists(atPath: "/System/Library/Sounds/\($0).aiff") })
     }
 }

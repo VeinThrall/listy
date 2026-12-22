@@ -283,7 +283,8 @@ struct RailView: View {
                                         }
                                     }
                                     .padding(.horizontal, Space.page)
-                                    .padding(.top, -10)
+                                    // (Their balls sit in the rail's groove.)
+                                    .padding(.top, -14)
                                 }
                                 // A done ticket flies to the spike in front of the rails below it.
                                 .zIndex(Double(rows.count - row.order))
@@ -461,53 +462,6 @@ struct StationBar: View {
     }
 }
 
-/// The steel bar the tickets hang from.
-/// The ticket rail: a stainless bar with a groove the tickets hang from, bolted at both ends.
-struct SteelRail: View {
-    var inset: CGFloat = Space.l
-    /// The bolted brackets at its ends. (The desktop rail has end caps you can pull instead.)
-    var brackets = true
-
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 3, style: .continuous)
-                .fill(LinearGradient(colors: [Color(hex: 0xF8F9FA), Color(hex: 0xD5D9DD), Color(hex: 0xAFB5BB), Color(hex: 0xC7CCD1)],
-                                     startPoint: .top, endPoint: .bottom))
-                .overlay(alignment: .top) {
-                    Rectangle().fill(Color.white.opacity(0.85)).frame(height: 1).padding(.horizontal, 3)
-                }
-                .overlay(alignment: .bottom) {
-                    // The groove the steel balls run in.
-                    Capsule().fill(Color.black.opacity(0.3)).frame(height: 2).padding(.horizontal, 10).offset(y: -3)
-                }
-                .overlay(GrainOverlay(strength: 0.25).clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous)))
-                .frame(height: 14)
-            if brackets {
-                HStack {
-                    bracket
-                    Spacer()
-                    bracket
-                }
-            }
-        }
-        .shadow(color: Color.black.opacity(0.18), radius: 2, y: 2)
-        .padding(.horizontal, inset)
-        .accessibilityHidden(true)
-    }
-
-    var bracket: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-                .fill(LinearGradient(colors: [Color(hex: 0xC9CED3), Color(hex: 0x8C939A)], startPoint: .top, endPoint: .bottom))
-                .frame(width: 18, height: 24)
-            Circle()
-                .fill(RadialGradient(colors: [Color(hex: 0xE6E9EC), Color(hex: 0x5C636A)], center: UnitPoint(x: 0.4, y: 0.35), startRadius: 0, endRadius: 3))
-                .frame(width: 5, height: 5)
-        }
-        .shadow(color: Color.black.opacity(0.2), radius: 1, y: 1)
-    }
-}
-
 /// A small button printed on the ticket (FIRE, TIMER).
 struct PrintedButtonStyle: ButtonStyle {
     var tint: Color = Ink.print
@@ -536,28 +490,6 @@ struct PrintedIconStyle: ButtonStyle {
             .frame(width: 28, height: 26)
             .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(tint.opacity(configuration.isPressed ? 0.16 : 0.055)))
             .contentShape(Rectangle())
-    }
-}
-
-/// A small steel plate on a rail, stamped with what hangs there.
-struct RailPlate: View {
-    let text: String
-
-    var body: some View {
-        Text(text.uppercased())
-            .font(.system(size: 9, weight: .heavy))
-            .tracking(1)
-            .foregroundStyle(Color(hex: 0x3A4047))
-            .shadow(color: Color.white.opacity(0.7), radius: 0, y: 0.7)
-            .padding(.horizontal, 9)
-            .frame(height: 20)
-            .background(
-                RoundedRectangle(cornerRadius: 3, style: .continuous)
-                    .fill(LinearGradient(colors: [Color(hex: 0xEDF0F2), Color(hex: 0xB4BBC1)], startPoint: .top, endPoint: .bottom))
-            )
-            .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).stroke(Color.black.opacity(0.22), lineWidth: 0.6))
-            .shadow(color: Color.black.opacity(0.22), radius: 1, y: 1)
-            .accessibilityAddTraits(.isHeader)
     }
 }
 

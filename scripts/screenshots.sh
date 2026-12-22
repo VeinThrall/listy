@@ -103,9 +103,6 @@ for page in today orders calendar prep notes report connections; do
     shot "$page" window --demo-page "$page"
 done
 shot "today-dark" window --demo-page today --demo-appearance dark
-# The spike filled up: the lighter slides in and burns the done tickets (two moments of it).
-SHOT_WAIT=1.6 shot "tasks-burn-1" window --demo-page orders --demo-spike 6
-SHOT_WAIT=2.8 shot "tasks-burn-2" window --demo-page orders --demo-spike 6
 shot "tasks-spike-dark" window --demo-page orders --demo-spike 5 --demo-appearance dark
 # The Tasks page three ways, the first-visit question, and the course picker.
 shot "tasks-notes" window --demo-page orders --demo-tasks-view notes
@@ -132,10 +129,10 @@ SHOT_WAIT=5 shot "desk-ask" window --demo-page today --demo-ask-desk
 # The receipt printer: today's receipt, PRINT, torn off, onto the spike; a task you finish printing by itself.
 P="--demo-page today --demo-printer --demo-receipt --demo-desk-only"
 CROP="0 0 760 800" shot "printer" screen $P
-CROP="0 0 760 800" SHOT_WAIT=4.6 shot "printer-printed" screen $P --demo-print
-CROP="0 0 760 800" SHOT_WAIT=6.8 shot "printer-torn" screen $P --demo-print --demo-tear
-SHOT_WAIT=7.0 shot "printer-spiking" screen $P --demo-print --demo-tear --demo-spike-receipt
-SHOT_WAIT=9.5 shot "printer-spiked" screen $P --demo-print --demo-tear --demo-spike-receipt
+CROP="0 0 760 800" SHOT_WAIT=5.2 shot "printer-printed" screen $P --demo-print
+CROP="0 0 760 800" SHOT_WAIT=7.4 shot "printer-torn" screen $P --demo-print --demo-tear
+NOWAIT=1 SHOT_WAIT=10.4 shot "printer-spiking" screen $P --demo-print --demo-tear --demo-spike-receipt
+SHOT_WAIT=10 shot "printer-spiked" screen $P --demo-print --demo-tear --demo-spike-receipt
 CROP="0 0 760 800" shot "printer-dark" screen $P --demo-appearance dark
 shot "printer-with-notes" screen $P --demo-desk --demo-desk-view both
 CROP="0 0 760 800" SHOT_WAIT=5 shot "printer-task" screen --demo-page today --demo-printer --demo-desk --demo-desk-only --demo-desk-count 2 --demo-finish
@@ -144,13 +141,23 @@ CROP="0 0 760 800" SHOT_WAIT=5 shot "printer-task" screen --demo-page today --de
 shot "burn-sheet" screen --demo-page today --demo-desk-only --demo-burn-sheet
 # Paper being carried: every pose inside its window's outline and the tape at each stage of its peel, then live.
 shot "paper-sheet" screen --demo-page today --demo-desk-only --demo-paper-sheet
+# Paper being scrunched up, stage by stage; and the menu bar's icon and panel, in Light and Dark Mode.
+shot "crumple-sheet" screen --demo-page today --demo-desk-only --demo-crumple-sheet
+SHOT_WAIT=5 shot "menu-bar" screen --demo-page today --demo-desk-only --demo-panel-sheet
 for w in 3.4 3.7 4.0 4.9 5.8; do
     NOWAIT=1 SHOT_WAIT=$w shot "carry-receipt-$w" screen $P --demo-carry-receipt
 done
 for w in 2.6 2.9 3.2 4.2 5.0; do
     NOWAIT=1 SHOT_WAIT=$w shot "carry-note-$w" screen --demo-page today --demo-desk --demo-desk-only --demo-desk-count 2 --demo-carry-note
 done
-for w in 10.2 10.8 11.4 12.0; do
+# A note carried to the spike and let go, and one burned from its right-click menu.
+for w in 5.8 6.4 7.0 7.3 7.6; do
+    NOWAIT=1 SHOT_WAIT=$w shot "spike-note-$w" screen --demo-page today --demo-desk --demo-desk-only --demo-desk-count 2 --demo-spike-note
+done
+for w in 6.2 7.0 7.8; do
+    NOWAIT=1 SHOT_WAIT=$w shot "burn-note-$w" screen --demo-page today --demo-desk --demo-desk-only --demo-desk-count 2 --demo-finish --demo-burn-note
+done
+for w in 10.7 11.3 11.9 12.5; do
     NOWAIT=1 CROP="220 60 640 760" SHOT_WAIT=$w shot "burn-receipt-$w" screen $P --demo-print --demo-tear --demo-burn-receipt
 done
 for w in 3.6 4.2 4.8 5.4; do
@@ -164,8 +171,6 @@ SHOT_WAIT=2.2 shot "today-ticket-burning" window --demo-page today --demo-look t
 SHOT_WAIT=3.0 shot "today-ticket-burning-2" window --demo-page today --demo-look ticket --demo-finish
 SHOT_WAIT=2.0 shot "today-sticky-crumple" window --demo-page today --demo-finish
 shot "today-up" window --demo-page today --demo-school up
-shot "orders-up" window --demo-page orders --demo-school up
-shot "today-up-dark" window --demo-page today --demo-school up --demo-appearance dark
 shot "desktop-notes" screen --demo-page notes --demo-notes
 # The first run: signing in (a tester's invite, the admin's Touch ID), then the two setup screens.
 shot "sign-in" window --demo-page today --demo-sign-in tester

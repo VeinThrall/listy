@@ -35,6 +35,8 @@ final class Kitchen: ObservableObject {
         clock = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.recompute() }
         }
+        // (A few seconds either way let macOS do this together with other small jobs, which saves battery.)
+        clock?.tolerance = 8
     }
 
     func recompute() {

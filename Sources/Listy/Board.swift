@@ -243,8 +243,8 @@ struct TodayBoard: View {
         let wait: Double
         if how == .sticky {
             Sounds.play(.crumple)
-            withAnimation(.easeIn(duration: 0.38)) { _ = crumpling.insert(t.id) }
-            wait = 0.42
+            withAnimation(.easeIn(duration: Crumpled.seconds)) { _ = crumpling.insert(t.id) }
+            wait = Crumpled.seconds + 0.04
         } else {
             Sounds.play(.lighter)
             burning[t.id] = 0.001
@@ -273,8 +273,8 @@ struct TodayBoard: View {
     func delete(_ t: ManualTask) {
         if editing == t.id { editing = nil }
         Sounds.play(.crumple)
-        withAnimation(.easeIn(duration: 0.3)) { _ = crumpling.insert(t.id) }
-        runAfter(0.32) {
+        withAnimation(.easeIn(duration: Crumpled.seconds)) { _ = crumpling.insert(t.id) }
+        runAfter(Crumpled.seconds + 0.02) {
             crumpling.remove(t.id)
             engine.deleteManual(id: t.id)
         }
@@ -326,9 +326,11 @@ struct BoardNoteView: View {
     @State private var hovering = false
     @State private var pickingDue = false
     @State private var dueDraft = Date()
-    /// Swings the note while it's carried, and how far its tape is peeled.
-    @State private var carrier = PaperCarrier(paper: BoardLayout.note, room: CGSize(width: 90, height: 90), lean: 10, curl: 0)
+    /// Bends and swings the note while it's carried, and how far its tape is peeled.
+    @State private var carrier = PaperCarrier(paper: BoardLayout.note, room: CGSize(width: 110, height: 110), lean: PaperSwing.noteLean, curl: PaperSwing.noteCurl)
     @State private var peel: CGFloat = 0
+    /// Whether the mouse is down on it. (It goes back to false even if the drag is cut short.)
+    @GestureState private var dragging = false
 
     var spot: BoardSpot { task.board ?? BoardSpot(x: 0.5, y: 0.5, paper: BoardLayout.papers[0], tilt: 0) }
 
@@ -336,10 +338,9 @@ struct BoardNoteView: View {
         let center = BoardLayout.center(spot, in: board)
         let tilt: Double = look == .sticky ? spot.tilt : spot.tilt * 0.4
         let scale: CGFloat = lifted ? 1.06 : (pressed ? 0.975 : 1)
-        let angle: Double = crumpling ? tilt + 70 : (lifted ? tilt * 0.3 : tilt)
-        let shade: Double = lifted ? 0.26 : 0.13
-        let blurRadius: CGFloat = lifted ? 18 : 3
-        let lift: CGSize = lifted ? CGSize(width: 4, height: 16) : CGSize(width: 0, height: 2)
+        let angle: Double = lifted ? tilt * 0.3 : tilt
+        let paper: Color = look == .sticky ? Color(hex: spot.paper) : Color(hex: ReceiptPaper.tones(dark: false).top)
+        let seed: Int = PaperTone.seed(task.id)
         let layer: Double = lifted ? 30 : (editing ? 20 : 0)
         let mask: GestureMask = editing ? .subviews : .all
         let countdown: String = task.isUndated ? "Anytime" : Countdown.text(to: task.due)
@@ -349,23 +350,21 @@ struct BoardNoteView: View {
             onSave: onSave, onDone: onDone
         )
         .frame(width: BoardLayout.note.width, height: BoardLayout.note.height)
-        .modifier(BurnAway(progress: burn, seed: PaperTone.seed(task.id)))
-        .shadow(color: Color.black.opacity(shade), radius: blurRadius, x: lift.width, y: lift.height)
         .overlay(alignment: .top) {
             // Sticky notes are taped up. (Order tickets hang from a rail ball instead.)
             if look == .sticky {
                 // (Its end lifts a little under your pointer.)
-                FlutteringTape(carrier: carrier, seed: PaperTone.seed(task.id), amount: hovering && !editing ? max(peel, 0.17) : peel, scale: 0.78)
+                FlutteringTape(carrier: carrier, seed: seed, amount: hovering && !editing ? max(peel, 0.17) : peel, scale: 0.78)
             }
         }
-        .modifier(HeldTurn(carrier: carrier, scale: scale))
-        .scaleEffect(crumpling ? 0.1 : 1)
+        .modifier(HeldSheet(carrier: carrier, scale: scale))
+        .modifier(BurnAway(progress: burn, seed: seed))
+        .modifier(Crumpled(progress: crumpling ? 1 : 0, paper: paper, seed: seed))
         .rotationEffect(.degrees(angle))
-        .blur(radius: crumpling ? 2 : 0)
-        .opacity(crumpling ? 0 : 1)
         .contentShape(Rectangle())
         // One click to write on it; press and drag to move it.
         .gesture(moveGesture(center: center).exclusively(before: TapGesture().onEnded { if !editing { onEdit() } }), including: mask)
+        .onChange(of: dragging) { _, down in if !down { putDown() } }
         .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
         .contextMenu { menu }
         .popover(isPresented: $pickingDue, arrowEdge: .bottom) { duePicker }
@@ -424,12 +423,14 @@ struct BoardNoteView: View {
     /// where it is.
     func moveGesture(center: CGPoint) -> some Gesture {
         DragGesture(minimumDistance: 3, coordinateSpace: .named(Self.space))
+            .updating($dragging) { _, down, _ in down = true }
             .onChanged { v in
                 if !lifted {
                     Sounds.play(.peel)
                     let size = BoardLayout.note
                     carrier.grab(grip: CGPoint(x: min(max(v.startLocation.x - center.x + size.width / 2, 0), size.width),
-                                               y: min(max(v.startLocation.y - center.y + size.height / 2, 0), size.height)))
+                                               y: min(max(v.startLocation.y - center.y + size.height / 2, 0), size.height)),
+                                 jolt: PaperCarrier.glue)
                     withAnimation(.spring(response: 0.24, dampingFraction: 0.72)) { lifted = true }
                     withAnimation(.easeOut(duration: 0.24)) { peel = TapeSpot.held }
                 }
@@ -439,16 +440,22 @@ struct BoardNoteView: View {
             .onEnded { v in
                 let dropped = CGPoint(x: center.x + v.translation.width, y: center.y + v.translation.height)
                 onMove(BoardLayout.spot(spot, droppedAt: dropped, in: board))
-                drag = .zero
-                carrier.letGo()
-                withAnimation(.spring(response: 0.26, dampingFraction: 0.7)) { lifted = false }
-                withAnimation(.easeInOut(duration: 0.2)) { peel = 0 }
-                runAfter(0.15) {
-                    guard !lifted else { return }
-                    Sounds.play(.stick)
-                    withAnimation(.easeOut(duration: 0.08)) { pressed = true }
-                    runAfter(0.09) { withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { pressed = false } }
-                }
+                putDown()
             }
+    }
+
+    /// Stuck up again by its tape; the rest of it flaps until it's still.
+    func putDown() {
+        guard lifted else { return }
+        drag = .zero
+        carrier.letGo(hang: CGPoint(x: BoardLayout.note.width / 2, y: 2))
+        withAnimation(.spring(response: 0.26, dampingFraction: 0.7)) { lifted = false }
+        withAnimation(.easeInOut(duration: 0.2)) { peel = 0 }
+        runAfter(0.15) {
+            guard !lifted else { return }
+            Sounds.play(.stick)
+            withAnimation(.easeOut(duration: 0.08)) { pressed = true }
+            runAfter(0.09) { withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { pressed = false } }
+        }
     }
 }

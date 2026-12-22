@@ -14,6 +14,7 @@ final class AppModel {
     weak var cook: CookTimer?
     weak var notes: NotesStore?
     weak var receipts: ReceiptStore?
+    weak var gate: AccessGate?
     /// Opens (or brings back) the main window. Set by a view that can open windows.
     var openMain: (() -> Void)?
     /// Keeps Exam Prep's automatic downloads listening for new AnimoSpace reads.
@@ -37,6 +38,44 @@ final class AppModel {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
             NotificationCenter.default.post(name: .listyOpenTask, object: nil, userInfo: ["key": key])
         }
+    }
+
+    // MARK: From the menus and the Dock
+
+    /// Asked for a new task while the main window was still opening: it opens the form once it's up.
+    var wantsNewTask = false
+
+    func newTask() {
+        wantsNewTask = true
+        openMain?()
+        NSApp.activate()
+        // A window that was already open hears this.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { NotificationCenter.default.post(name: .animoNewTask, object: nil) }
+    }
+
+    func newNote() {
+        guard let engine, let store else { return }
+        DeskActions.newNote(engine: engine, store: store, near: nil)
+    }
+
+    /// The focus timer, on the task that's cooking.
+    func openTimer() {
+        guard let cook, let engine, let completions else { return }
+        openMain?()
+        NSApp.activate()
+        cook.open(for: engine.groups.first { completions.isFired($0) && !completions.isDone($0) })
+    }
+
+    func refresh() {
+        guard let engine else { return }
+        Task { await engine.refresh() }
+    }
+
+    /// Burns what's on the spike. (The lighter needs a spike to come to: the one on the desktop, or the Tasks page's.)
+    func burnSpike() {
+        let here = DeskWindows.spikeWindow?.isVisible == true
+        if !here { show(.orders) }
+        runAfter(here ? 0 : 0.7) { NotificationCenter.default.post(name: .listyBurnSpike, object: nil) }
     }
 
     /// Opens Sticky Notes with one note picked, ready to customize.

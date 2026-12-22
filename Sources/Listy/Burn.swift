@@ -382,27 +382,6 @@ struct FlameSprite: View {
     }
 }
 
-/// The lighter's flame: never quite still, with a glow around it.
-struct LighterFlame: View {
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
-            let t: Double = timeline.date.timeIntervalSinceReferenceDate
-            let tall: Double = 0.92 + 0.1 * sin(t * 9.5 + 1) + 0.05 * sin(t * 21)
-            let wide: Double = 0.94 + 0.07 * sin(t * 13) + 0.04 * sin(t * 29)
-            ZStack(alignment: .bottom) {
-                Circle()
-                    .fill(Color(hex: 0xFF9A3C).opacity(0.35))
-                    .frame(width: 34, height: 34)
-                    .blur(radius: 9)
-                    .offset(y: 8)
-                FlameSprite(width: 18, height: 34 * CGFloat(tall), lean: CGFloat(sin(t * 6)) * 0.07)
-                    .scaleEffect(x: CGFloat(wide), y: 1, anchor: .bottom)
-            }
-            .frame(width: 26, height: 36, alignment: .bottom)
-        }
-    }
-}
-
 /// A burst of sparks from the flint wheel as the lighter catches.
 struct IgnitionSparks: View {
     @State private var fly = false

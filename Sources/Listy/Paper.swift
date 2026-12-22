@@ -45,6 +45,15 @@ enum PaperTone {
         return (blend(16) << 16) | (blend(8) << 8) | blend(0)
     }
 
+    /// The same color, richer: the shade a paper's own color falls into, never grey.
+    static func deeper(_ c: UInt32, _ f: Double) -> UInt32 {
+        func own(_ shift: UInt32) -> UInt32 {
+            let v = Double((c >> shift) & 0xFF)
+            return UInt32((v * v / 255 * 0.94).rounded())
+        }
+        return mix(c, toward: (own(16) << 16) | (own(8) << 8) | own(0), f)
+    }
+
     static func lighter(_ c: UInt32, _ f: Double) -> UInt32 { mix(c, toward: 0xFFFFFF, f) }
     static func darker(_ c: UInt32, _ f: Double) -> UInt32 { mix(c, toward: 0x000000, f) }
 
@@ -59,50 +68,163 @@ enum PaperTone {
     }
 }
 
-// MARK: - Paper grain
+// MARK: - Textures
 
+/// Small pictures of real surfaces, worked out once when Listy opens: paper with its fibres, brushed steel, and the
+/// fine grain of molded plastic. The same numbers every time, so nothing ever flickers or changes.
 enum Grain {
-    /// A small tile of paper fibres, made once.
-    static let tile: CGImage? = make(size: 192, seed: 0x5EED_1234)
+    /// Paper: a little cloudy, with fine fibres lying every way. For multiplying over a paper color.
+    static let tile: CGImage? = paper(size: 384, seed: 0x5EED_1234)
+    /// Steel brushed from left to right. For overlaying on a grey (middle grey changes nothing).
+    static let steel: CGImage? = brushed(width: 512, height: 64, seed: 0x0005_7EE1)
+    /// The leathery grain of a plastic case, lit from the top left. For a soft light over its color.
+    static let plastic: CGImage? = molded(size: 128, seed: 0x0009_1A57)
 
-    static func make(size: Int, seed: UInt32) -> CGImage? {
-        var bytes = [UInt8](repeating: 255, count: size * size)
-        var s = seed
-        func next() -> UInt32 {
-            s = s &* 1_664_525 &+ 1_013_904_223
-            return s
+    /// Makes them ahead of time, away from the main thread, so the first note never waits for its paper.
+    static func warmUp() {
+        Task.detached(priority: .userInitiated) { _ = (tile, steel, plastic) }
+    }
+
+    /// Repeatable random numbers.
+    struct Dice {
+        var state: UInt32
+        mutating func next() -> UInt32 {
+            state = state &* 1_664_525 &+ 1_013_904_223
+            return state
         }
-        for i in bytes.indices {
-            bytes[i] = UInt8(216 + Int(next() >> 24) % 40)
+        /// 0 up to 1.
+        mutating func unit() -> Float { Float(next() >> 8) / 16_777_216 }
+    }
+
+    /// Soft noise that repeats at the edges: random numbers on a grid `cell` pixels apart, blended into each other.
+    /// Adds `amount` of it (half up, half down) to `out`.
+    static func addClouds(_ out: inout [Float], width: Int, height: Int, cell: Int, amount: Float, dice: inout Dice) {
+        let gx = width / cell, gy = height / cell
+        var grid = [Float](repeating: 0, count: gx * gy)
+        for i in grid.indices { grid[i] = dice.unit() }
+        // How far each column is between two grid points, eased.
+        var part = [Float](repeating: 0, count: width)
+        for x in 0..<width {
+            let t = Float(x % cell) / Float(cell)
+            part[x] = t * t * (3 - 2 * t)
         }
-        // A few longer fibres.
-        for _ in 0..<90 {
-            let x0 = Int(next() >> 16) % size
-            let y0 = Int(next() >> 16) % size
-            let length = 5 + Int(next() >> 27)
-            let slope = Int(next() >> 30)
-            for k in 0..<length {
-                let x = (x0 + k) % size
-                let y = (y0 + (slope == 0 ? 0 : k / (slope + 2))) % size
-                bytes[y * size + x] = 204
+        for y in 0..<height {
+            let ty0 = Float(y % cell) / Float(cell)
+            let ty = ty0 * ty0 * (3 - 2 * ty0)
+            let top = (y / cell) % gy * gx, bottom = (y / cell + 1) % gy * gx
+            for x in 0..<width {
+                let a = (x / cell) % gx, b = (x / cell + 1) % gx
+                let tx = part[x]
+                let up = grid[top + a] + (grid[top + b] - grid[top + a]) * tx
+                let down = grid[bottom + a] + (grid[bottom + b] - grid[bottom + a]) * tx
+                out[y * width + x] += amount * (up + (down - up) * ty - 0.5)
             }
         }
+    }
+
+    static func paper(size n: Int, seed: UInt32) -> CGImage? {
+        var dice = Dice(state: seed)
+        var v = [Float](repeating: 0.935, count: n * n)
+        addClouds(&v, width: n, height: n, cell: 64, amount: 0.030, dice: &dice)
+        addClouds(&v, width: n, height: n, cell: 16, amount: 0.030, dice: &dice)
+        addClouds(&v, width: n, height: n, cell: 4, amount: 0.045, dice: &dice)
+        for i in v.indices { v[i] += 0.05 * (dice.unit() - 0.5) }
+        // The fibres: short curved hairs, some darker than the paper and some lighter.
+        for _ in 0..<520 {
+            var x = dice.unit() * Float(n), y = dice.unit() * Float(n)
+            var angle = dice.unit() * 2 * .pi
+            let length = Int(8 + 26 * dice.unit())
+            let bend = (dice.unit() - 0.5) * 0.16
+            let dark = dice.unit() < 0.62
+            let ink = (dark ? -1 : 1) * (0.03 + 0.05 * dice.unit())
+            for k in 0..<length {
+                let w = ink * sin(.pi * max(0.04, Float(k) / Float(length)))
+                let fx = x - x.rounded(.down), fy = y - y.rounded(.down)
+                let ix = Int(x.rounded(.down)), iy = Int(y.rounded(.down))
+                func dab(_ dx: Int, _ dy: Int, _ q: Float) {
+                    let px = ((ix + dx) % n + n) % n, py = ((iy + dy) % n + n) % n
+                    v[py * n + px] += w * q
+                }
+                dab(0, 0, (1 - fx) * (1 - fy))
+                dab(1, 0, fx * (1 - fy))
+                dab(0, 1, (1 - fx) * fy)
+                dab(1, 1, fx * fy)
+                x += cos(angle)
+                y += sin(angle)
+                angle += bend
+            }
+        }
+        return picture(v, width: n, height: n)
+    }
+
+    static func brushed(width: Int, height: Int, seed: UInt32) -> CGImage? {
+        var dice = Dice(state: seed)
+        var lines = [Float](repeating: 0, count: width * height)
+        for y in 0..<height {
+            let base = (dice.unit() - 0.5) * 0.5
+            for x in 0..<width { lines[y * width + x] = base }
+            // Each scratch gets lighter and darker along its length.
+            for (cell, amount) in [(128, Float(0.5)), (32, Float(0.3))] {
+                let count = width / cell
+                var grid = [Float](repeating: 0, count: count)
+                for i in 0..<count { grid[i] = dice.unit() - 0.5 }
+                for x in 0..<width {
+                    let t0 = Float(x % cell) / Float(cell)
+                    let t = t0 * t0 * (3 - 2 * t0)
+                    let a = grid[(x / cell) % count], b = grid[(x / cell + 1) % count]
+                    lines[y * width + x] += amount * (a + (b - a) * t)
+                }
+            }
+        }
+        // Neighbouring scratches run into each other a little.
+        var v = [Float](repeating: 0.5, count: width * height)
+        for y in 0..<height {
+            let up = (y + height - 1) % height, down = (y + 1) % height
+            for x in 0..<width {
+                let mixed = (lines[up * width + x] + 2 * lines[y * width + x] + lines[down * width + x]) / 4
+                v[y * width + x] += mixed * 0.62
+            }
+        }
+        return picture(v, width: width, height: height)
+    }
+
+    static func molded(size n: Int, seed: UInt32) -> CGImage? {
+        var dice = Dice(state: seed)
+        var f = [Float](repeating: 0, count: n * n)
+        addClouds(&f, width: n, height: n, cell: 4, amount: 0.6, dice: &dice)
+        addClouds(&f, width: n, height: n, cell: 2, amount: 0.4, dice: &dice)
+        // Lit from the top left: a bump is light on that side and dark on the other.
+        var v = [Float](repeating: 0.5, count: n * n)
+        for y in 0..<n {
+            for x in 0..<n {
+                let behind = f[((y + n - 1) % n) * n + (x + n - 1) % n]
+                v[y * n + x] += (f[y * n + x] - behind) * 0.55
+            }
+        }
+        return picture(v, width: n, height: n)
+    }
+
+    /// A grey picture from numbers between 0 (black) and 1 (white).
+    static func picture(_ v: [Float], width: Int, height: Int) -> CGImage? {
+        let bytes = v.map { UInt8(max(0, min(255, $0 * 255))) }
         guard let provider = CGDataProvider(data: Data(bytes) as CFData) else { return nil }
-        return CGImage(width: size, height: size, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: size,
+        return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: width,
                        space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
                        provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
 }
 
-/// Paper fibres over a surface.
-struct GrainOverlay: View {
-    var strength: Double = 0.45
+/// One of the textures, laid over whatever is under it.
+struct TextureOverlay: View {
+    let tile: CGImage?
+    let blend: BlendMode
+    let strength: Double
 
     var body: some View {
-        if let tile = Grain.tile {
+        if let tile {
             Image(decorative: tile, scale: 2)
                 .resizable(resizingMode: .tile)
-                .blendMode(.multiply)
+                .blendMode(blend)
                 .opacity(strength)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -110,63 +232,237 @@ struct GrainOverlay: View {
     }
 }
 
+/// Paper fibres over a surface.
+struct GrainOverlay: View {
+    var strength: Double = 0.45
+
+    var body: some View { TextureOverlay(tile: Grain.tile, blend: .multiply, strength: strength) }
+}
+
+/// The fine lines of brushed steel.
+struct BrushedOverlay: View {
+    var strength: Double = 0.7
+
+    var body: some View { TextureOverlay(tile: Grain.steel, blend: .overlay, strength: strength) }
+}
+
+/// The grain of a molded plastic case.
+struct MoldedOverlay: View {
+    var strength: Double = 0.3
+
+    var body: some View { TextureOverlay(tile: Grain.plastic, blend: .softLight, strength: strength) }
+}
+
 // MARK: - Sticky note paper
 
-/// A sticky note's outline: square, with the bottom edge lifted a hair where the paper curls.
+/// A sticky note's outline: square, its sides drawing in a hair towards the bottom, where the paper curls up and its
+/// two corners lift. In your hand it bends (Carry.swift).
 struct PostItShape: Shape {
+    var bend: PaperBend? = nil
+    /// How far the paper's edge is inside the rectangle it's drawn in (a bent sheet reaches past its own edges).
+    var inset: CGFloat = 0
+
+    /// Points around a flat note of this size, from the top-left corner, clockwise.
+    static func outline(_ w: CGFloat, _ h: CGFloat) -> [CGPoint] {
+        func curve(_ a: CGPoint, _ c1: CGPoint, _ c2: CGPoint, _ b: CGPoint, _ n: Int) -> [CGPoint] {
+            (1...n).map { i in
+                let t = CGFloat(i) / CGFloat(n), u = 1 - t
+                let ka = u * u * u, k1 = 3 * u * u * t, k2 = 3 * u * t * t, kb = t * t * t
+                return CGPoint(x: ka * a.x + k1 * c1.x + k2 * c2.x + kb * b.x, y: ka * a.y + k1 * c1.y + k2 * c2.y + kb * b.y)
+            }
+        }
+        func soft(_ a: CGPoint, _ c: CGPoint, _ b: CGPoint, _ n: Int) -> [CGPoint] {
+            curve(a, CGPoint(x: a.x + (c.x - a.x) * 2 / 3, y: a.y + (c.y - a.y) * 2 / 3),
+                  CGPoint(x: b.x + (c.x - b.x) * 2 / 3, y: b.y + (c.y - b.y) * 2 / 3), b, n)
+        }
+        let topLeft = CGPoint(x: 0, y: 0), topRight = CGPoint(x: w, y: 0)
+        let right = CGPoint(x: w - 2.6, y: h - 3.2), middle = CGPoint(x: w * 0.5, y: h + 0.4), left = CGPoint(x: 2.2, y: h - 2.2)
+        var p: [CGPoint] = [topLeft, topRight]
+        p += curve(topRight, CGPoint(x: w, y: h * 0.55), CGPoint(x: w - 0.4, y: h * 0.8), right, 12)
+        p += soft(right, CGPoint(x: w * 0.62, y: h + 2.2), middle, 8)
+        p += soft(middle, CGPoint(x: w * 0.3, y: h - 1.6), left, 8)
+        p += curve(left, CGPoint(x: 0.4, y: h * 0.8), CGPoint(x: 0, y: h * 0.55), topLeft, 12)
+        return p
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let r = rect.insetBy(dx: inset, dy: inset)
+        var path = Path()
+        guard r.width > 1, r.height > 1 else { return path }
+        var points = Self.outline(r.width, r.height)
+        if let bend, !bend.isFlat {
+            // The top edge bends too, so it needs points of its own.
+            points.insert(contentsOf: (1..<6).map { CGPoint(x: r.width * CGFloat($0) / 6, y: 0) }, at: 1)
+            points = points.map { bend.point(x: $0.x, y: $0.y) }
+        }
+        path.addLines(points.map { CGPoint(x: r.minX + $0.x, y: r.minY + $0.y) })
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// The edge of a sheet of paper: light where it faces the lamp, dark where it doesn't.
+struct CutEdge<S: Shape>: View {
+    let shape: S
+    var strength: Double = 1
+
+    var body: some View {
+        shape.stroke(LinearGradient(stops: [
+            .init(color: Color.white.opacity(0.75 * strength), location: 0),
+            .init(color: Color.white.opacity(0.15 * strength), location: 0.5),
+            .init(color: Color.black.opacity(0.10 * strength), location: 0.75),
+            .init(color: Color.black.opacity(0.22 * strength), location: 1)
+        ], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.7)
+    }
+}
+
+/// The shadow under a note's two lifted corners: wide at the corners, thin in the middle.
+struct LiftedCorners: Shape {
+    var drop: CGFloat
+
     func path(in r: CGRect) -> Path {
         var p = Path()
-        p.move(to: CGPoint(x: r.minX, y: r.minY))
-        p.addLine(to: CGPoint(x: r.maxX, y: r.minY))
-        p.addLine(to: CGPoint(x: r.maxX - 0.6, y: r.maxY - 2))
-        p.addQuadCurve(to: CGPoint(x: r.minX + 0.6, y: r.maxY - 1.2), control: CGPoint(x: r.midX, y: r.maxY + 1.4))
+        p.move(to: CGPoint(x: r.minX + 10, y: r.minY))
+        p.addLine(to: CGPoint(x: r.maxX - 10, y: r.minY))
+        p.addLine(to: CGPoint(x: r.maxX - 3, y: r.maxY))
+        p.addQuadCurve(to: CGPoint(x: r.minX + 3, y: r.maxY), control: CGPoint(x: r.midX, y: r.maxY - drop))
         p.closeSubpath()
         return p
     }
 }
 
-/// Sticky note paper: flat where the glue holds it, curling a little at the bottom, with a shadow that's
-/// deepest under the two lifted corners.
+/// Sticky note paper: flat where the glue holds it, a soft crease where the paper leaves the wall, and a curl along
+/// the bottom that catches the light, with a shadow that's deepest under the two lifted corners. In your hand it
+/// bends, and everything on it bends with it.
 struct PostItPaper: View {
     let color: UInt32
     var lifted: Bool = false
+    @Environment(\.sheetBend) private var bend
+
+    /// How far past its own edges the paper's surface is drawn while it's bent: exactly one of the fibres' tiles, so
+    /// they never shift when a swing starts or ends.
+    private static let reach: CGFloat = 192
 
     var body: some View {
         GeometryReader { geo in
             let w: CGFloat = geo.size.width
             let h: CGFloat = geo.size.height
-            let cornerShade: Double = lifted ? 0.3 : 0.2
-            let cornerHeight: CGFloat = lifted ? 24 : 12
-            ZStack {
-                HStack(spacing: 0) {
-                    Ellipse().fill(Color.black.opacity(cornerShade))
-                        .frame(width: w * 0.46, height: cornerHeight)
-                        .rotationEffect(.degrees(-6))
-                    Spacer(minLength: 0)
-                    Ellipse().fill(Color.black.opacity(cornerShade))
-                        .frame(width: w * 0.46, height: cornerHeight)
-                        .rotationEffect(.degrees(6))
+            let shape = PostItShape(bend: bend)
+            ZStack(alignment: .topLeading) {
+                shadows(shape, w: w, h: h)
+                ZStack(alignment: .topLeading) {
+                    surface(w: w, h: h)
+                    crease(w: w, h: h)
+                    curl(w: w, h: h)
+                    corners(w: w, h: h)
                 }
-                .frame(width: w - 8)
-                .blur(radius: lifted ? 10 : 4.5)
-                .offset(y: h / 2 - (lifted ? -4 : 6))
-                PostItShape()
-                    .fill(LinearGradient(colors: [Color(hex: PaperTone.lighter(color, 0.22)), Color(hex: color), Color(hex: PaperTone.darker(color, 0.05))],
-                                         startPoint: .top, endPoint: .bottom))
-                GrainOverlay(strength: 0.5)
-                    .clipShape(PostItShape())
-                // Where the glue strip ends and the paper starts to lift.
-                Rectangle()
-                    .fill(Color.black.opacity(0.04))
-                    .frame(width: w, height: 1)
-                    .offset(y: -h / 2 + h * 0.19)
-                // Light catching the curl along the bottom.
-                PostItShape()
-                    .fill(LinearGradient(colors: [Color.clear, Color.white.opacity(0.2)], startPoint: UnitPoint(x: 0.5, y: 0.8), endPoint: .bottom))
+                .frame(width: w, height: h, alignment: .topLeading)
+                .clipShape(shape)
+                .compositingGroup()
+                CutEdge(shape: shape)
             }
             .frame(width: w, height: h)
         }
         .accessibilityHidden(true)
+    }
+
+    // MARK: Its parts
+
+    @ViewBuilder private func shadows(_ shape: PostItShape, w: CGFloat, h: CGFloat) -> some View {
+        if lifted {
+            shape.fill(Color.black.opacity(0.24)).blur(radius: 13).offset(x: 4, y: 20)
+            LiftedCorners(drop: 14).fill(Color.black.opacity(0.18))
+                .blur(radius: 8)
+                .onSheet(x: 0, y: h - 26, width: w, height: 42)
+        } else {
+            shape.fill(Color.black.opacity(0.2)).blur(radius: 2.5).offset(y: 1.5)
+            LiftedCorners(drop: 11).fill(Color.black.opacity(0.4))
+                .blur(radius: 4.5)
+                .onSheet(x: 0, y: h - 26, width: w, height: 34)
+        }
+    }
+
+    /// The paper itself: its color, a little deeper towards the bottom, and its fibres.
+    private func surface(w: CGFloat, h: CGFloat) -> some View {
+        let m: CGFloat = (bend?.isFlat ?? true) ? 0 : Self.reach
+        let top = UnitPoint(x: 0.5, y: m / (h + m * 2)), bottom = UnitPoint(x: 0.5, y: 1 - m / (h + m * 2))
+        let base: [Gradient.Stop] = [
+            .init(color: Color(hex: PaperTone.lighter(color, 0.12)), location: 0),
+            .init(color: Color(hex: color), location: 0.18),
+            .init(color: Color(hex: PaperTone.lighter(color, 0.12)), location: 0.21),
+            .init(color: Color(hex: color), location: 0.5),
+            .init(color: Color(hex: PaperTone.deeper(color, 0.45)), location: 0.84),
+            .init(color: Color(hex: PaperTone.deeper(color, 0.2)), location: 0.93),
+            .init(color: Color(hex: PaperTone.lighter(color, 0.2)), location: 1)
+        ]
+        let light: [Gradient.Stop] = [
+            .init(color: Color.white.opacity(0.2), location: 0),
+            .init(color: Color.white.opacity(0), location: 0.42),
+            .init(color: Color.black.opacity(0), location: 0.7),
+            .init(color: Color.black.opacity(0.035), location: 1)
+        ]
+        return ZStack {
+            Rectangle().fill(LinearGradient(stops: base, startPoint: top, endPoint: bottom))
+            GrainOverlay(strength: 0.8)
+            Rectangle().fill(LinearGradient(stops: light, startPoint: UnitPoint(x: m / (w + m * 2), y: top.y), endPoint: UnitPoint(x: 1 - m / (w + m * 2), y: bottom.y)))
+        }
+        .onSheet(x: -m, y: -m, width: w + m * 2, height: h + m * 2)
+    }
+
+    /// Where the glue strip ends and the paper starts to lift.
+    private func crease(w: CGFloat, h: CGFloat) -> some View {
+        Rectangle()
+            .fill(LinearGradient(stops: [
+                .init(color: Color.black.opacity(0), location: 0),
+                .init(color: Color.black.opacity(0.022), location: 0.38),
+                .init(color: Color.white.opacity(0.10), location: 0.46),
+                .init(color: Color.white.opacity(0.05), location: 0.7),
+                .init(color: Color.white.opacity(0), location: 1)
+            ], startPoint: .top, endPoint: .bottom))
+            .onSheet(x: -20, y: h * 0.185 - 5, width: w + 40, height: 14)
+    }
+
+    /// The bottom edge, turned up into the light.
+    private func curl(w: CGFloat, h: CGFloat) -> some View {
+        Rectangle()
+            .fill(LinearGradient(stops: [
+                .init(color: Color.black.opacity(0), location: 0),
+                .init(color: Color.black.opacity(0.02), location: 0.6),
+                .init(color: Color.white.opacity(0.05), location: 0.86),
+                .init(color: Color.white.opacity(0.24), location: 1)
+            ], startPoint: .top, endPoint: .bottom))
+            .onSheet(x: -20, y: h * 0.72, width: w + 40, height: h * 0.28 + 4)
+    }
+
+    /// The two bottom corners, the right one lifted the most.
+    @ViewBuilder private func corners(w: CGFloat, h: CGFloat) -> some View {
+        let right: CGFloat = min(62, w * 0.36), left: CGFloat = min(44, w * 0.26)
+        Rectangle()
+            .fill(RadialGradient(stops: [
+                .init(color: Color.white.opacity(0.42), location: 0),
+                .init(color: Color.white.opacity(0.13), location: 0.32),
+                .init(color: Color.black.opacity(0.03), location: 0.62),
+                .init(color: Color.black.opacity(0), location: 1)
+            ], center: UnitPoint(x: 0.97, y: 0.97), startRadius: 0, endRadius: right))
+            .onSheet(x: w - right, y: h - right, width: right + 4, height: right + 4)
+        Rectangle()
+            .fill(RadialGradient(stops: [
+                .init(color: Color.white.opacity(0.28), location: 0),
+                .init(color: Color.white.opacity(0.07), location: 0.4),
+                .init(color: Color.black.opacity(0.025), location: 0.7),
+                .init(color: Color.black.opacity(0), location: 1)
+            ], center: UnitPoint(x: 0.04, y: 0.96), startRadius: 0, endRadius: left))
+            .onSheet(x: -4, y: h - left, width: left + 4, height: left + 4)
+    }
+}
+
+extension View {
+    /// Part of a sheet of paper, at its place on it (measured from the sheet's top-left corner). It rides along when
+    /// the sheet bends.
+    func onSheet(x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat) -> some View {
+        frame(width: width, height: height)
+            .ridesOnSheet()
+            .position(x: x + width / 2, y: y + height / 2)
     }
 }
 
@@ -214,17 +510,33 @@ enum PostIt {
 
 // MARK: - Ticket paper
 
-/// A kitchen ticket: cut straight at the top, torn unevenly at the bottom.
+/// A kitchen ticket: cut straight at the top, torn unevenly at the bottom. It can be bent.
 struct ReceiptShape: Shape {
     var seed: Int = 0
     var tooth: CGFloat = 4
+    var bend: PaperBend? = nil
+    /// How far the paper's edge is inside the rectangle it's drawn in (a bent sheet reaches past its own edges).
+    var inset: CGFloat = 0
 
-    func path(in r: CGRect) -> Path {
+    func path(in rect: CGRect) -> Path {
+        let r = rect.insetBy(dx: inset, dy: inset)
         var p = Path()
-        p.move(to: CGPoint(x: r.minX, y: r.minY))
-        p.addLine(to: CGPoint(x: r.maxX, y: r.minY))
+        guard r.width > 1, r.height > 1 else { return p }
+        let bent: PaperBend? = (bend?.isFlat ?? true) ? nil : bend
+        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            guard let bent else { return CGPoint(x: x, y: y) }
+            let q = bent.point(x: x - r.minX, y: y - r.minY)
+            return CGPoint(x: r.minX + q.x, y: r.minY + q.y)
+        }
+        /// A long side: straight when it's flat, and in short pieces when it's bent.
+        func side(_ x: CGFloat, from a: CGFloat, to b: CGFloat) {
+            let pieces = bent == nil ? 1 : 12
+            for i in 1...pieces { p.addLine(to: at(x, a + (b - a) * CGFloat(i) / CGFloat(pieces))) }
+        }
         let bottom = r.maxY - tooth * 1.4
-        p.addLine(to: CGPoint(x: r.maxX, y: bottom))
+        p.move(to: at(r.minX, r.minY))
+        p.addLine(to: at(r.maxX, r.minY))
+        side(r.maxX, from: r.minY, to: bottom)
         let n = max(3, Int(r.width / 7))
         let step = r.width / CGFloat(n)
         var s = UInt32(truncatingIfNeeded: seed) &* 2_654_435_761
@@ -233,13 +545,43 @@ struct ReceiptShape: Shape {
             s = s &* 1_664_525 &+ 1_013_904_223
             let depth: CGFloat = tooth * (0.5 + CGFloat(s >> 24) / 255 * 0.9)
             let lean: CGFloat = 0.3 + CGFloat((s >> 16) & 0xFF) / 255 * 0.4
-            p.addLine(to: CGPoint(x: x - step * lean, y: min(r.maxY, bottom + depth)))
+            p.addLine(to: at(x - step * lean, min(r.maxY, bottom + depth)))
             x -= step
-            p.addLine(to: CGPoint(x: max(r.minX, x), y: bottom + (i % 3 == 0 ? 0.8 : 0)))
+            p.addLine(to: at(max(r.minX, x), bottom + (i % 3 == 0 ? 0.8 : 0)))
         }
-        p.addLine(to: CGPoint(x: r.minX, y: r.minY))
+        side(r.minX, from: bottom, to: r.minY)
         p.closeSubpath()
         return p
+    }
+}
+
+/// The curl thermal paper keeps from its roll: rounded towards you, so light runs down the middle and both edges turn
+/// away into shade.
+enum RollCurl {
+    static let shade = LinearGradient(stops: [
+        .init(color: Color.black.opacity(0.085), location: 0),
+        .init(color: Color.black.opacity(0.03), location: 0.07),
+        .init(color: Color.white.opacity(0.22), location: 0.3),
+        .init(color: Color.white.opacity(0), location: 0.62),
+        .init(color: Color.black.opacity(0.02), location: 0.9),
+        .init(color: Color.black.opacity(0.065), location: 1)
+    ], startPoint: .leading, endPoint: .trailing)
+}
+
+/// Torn paper shows its white fibres along the tear.
+struct TornFibres<S: Shape>: View {
+    let shape: S
+    /// The top edge is torn too (a receipt ripped off the printer).
+    var top = false
+
+    var body: some View {
+        shape.stroke(LinearGradient(stops: [
+            .init(color: Color.white.opacity(top ? 0.9 : 0), location: 0),
+            .init(color: Color.white.opacity(0), location: 0.03),
+            .init(color: Color.white.opacity(0), location: 0.955),
+            .init(color: Color.white.opacity(0.9), location: 0.985)
+        ], startPoint: .top, endPoint: .bottom), lineWidth: 1.5)
+        .clipShape(shape)
     }
 }
 
@@ -248,6 +590,7 @@ struct ReceiptShape: Shape {
 struct ReceiptPaper: View {
     var seed: Int = 0
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.sheetBend) private var bend
 
     /// The paper's warm white, top and bottom (a touch dimmer in Dark Mode).
     static func tones(dark: Bool) -> (top: UInt32, bottom: UInt32) {
@@ -256,14 +599,23 @@ struct ReceiptPaper: View {
 
     var body: some View {
         let tone = Self.tones(dark: scheme == .dark)
-        let shape = ReceiptShape(seed: seed)
+        let shape = ReceiptShape(seed: seed, bend: bend)
+        // (While it's bent, the fibres reach one whole tile past its edges, so they never shift.)
+        let reach: CGFloat = (bend?.isFlat ?? true) ? 0 : 192
         ZStack {
             shape.fill(LinearGradient(colors: [Color(hex: tone.top), Color(hex: tone.bottom)], startPoint: .top, endPoint: .bottom))
-            GrainOverlay(strength: 0.32)
-                .clipShape(shape)
-            // The roll's curl: a little shade at both edges.
-            shape.fill(LinearGradient(colors: [Color.black.opacity(0.05), .clear, .clear, Color.black.opacity(0.035)],
-                                      startPoint: .leading, endPoint: .trailing))
+            GrainOverlay(strength: 0.5)
+                .padding(-reach)
+                .clipShape(ReceiptShape(seed: seed, bend: bend, inset: reach))
+            shape.fill(RollCurl.shade)
+            // Where it tucks under the rail, or came off the roll.
+            shape.fill(LinearGradient(stops: [
+                .init(color: Color.black.opacity(0.07), location: 0),
+                .init(color: Color.white.opacity(0.35), location: 0.05),
+                .init(color: Color.white.opacity(0), location: 0.2)
+            ], startPoint: .top, endPoint: .bottom))
+            TornFibres(shape: shape)
+            CutEdge(shape: shape, strength: 0.7)
         }
         .compositingGroup()
         .shadow(color: Color.black.opacity(0.13), radius: 0.6, y: 0.6)
@@ -395,18 +747,6 @@ struct HandCheckButton: View {
         .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
         .help(help)
         .accessibilityLabel(help)
-    }
-}
-
-/// The steel ball that holds a ticket in the rail's groove.
-struct RailBall: View {
-    var body: some View {
-        Circle()
-            .fill(RadialGradient(colors: [Color(hex: 0xFBFCFD), Color(hex: 0xA9B0B7), Color(hex: 0x5B6269)],
-                                 center: UnitPoint(x: 0.35, y: 0.3), startRadius: 0.5, endRadius: 8))
-            .frame(width: 12, height: 12)
-            .shadow(color: Color.black.opacity(0.32), radius: 1, y: 1)
-            .accessibilityHidden(true)
     }
 }
 

@@ -11,8 +11,8 @@ struct TapePeel: Equatable {
     static let size = CGSize(width: 78, height: 24)
     /// The fold doesn't run quite straight across: tape comes away at a slight angle.
     static let slant: CGFloat = 3.2
-    static let teeth = 6
-    static let tooth: CGFloat = 2.4
+    static let teeth = 9
+    static let tooth: CGFloat = 1.9
 
     var amount: CGFloat
 
@@ -119,6 +119,39 @@ struct TapeStreaks: Shape {
     }
 }
 
+/// The slanted light on the tape: from `a` to `b` along its top edge, a little further left at the bottom.
+struct TapeGleam: Shape {
+    let a: CGFloat
+    let b: CGFloat
+
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX + r.width * a, y: r.minY))
+        p.addLine(to: CGPoint(x: r.minX + r.width * b, y: r.minY))
+        p.addLine(to: CGPoint(x: r.minX + r.width * (b - 0.16), y: r.maxY))
+        p.addLine(to: CGPoint(x: r.minX + r.width * (a - 0.16), y: r.maxY))
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// Tiny air bubbles where it isn't quite pressed down, different on each strip.
+struct TapeBubbles: Shape {
+    let seed: Int
+
+    func path(in r: CGRect) -> Path {
+        var path = Path()
+        var dice = Grain.Dice(state: UInt32(truncatingIfNeeded: seed) &* 2_654_435_761 &+ 97)
+        for _ in 0..<6 {
+            let x = r.minX + 5 + (r.width - 12) * CGFloat(dice.unit())
+            let y = r.minY + 3 + (r.height - 6) * CGFloat(dice.unit())
+            let q = 0.6 + 1.0 * CGFloat(dice.unit())
+            path.addEllipse(in: CGRect(x: x - q * 1.5, y: y - q, width: q * 3, height: q * 2))
+        }
+        return path
+    }
+}
+
 // MARK: - The strip
 
 /// Clear tape: what's behind it shows through. `amount` can be animated from 0 (stuck) to 1 (off, and it flutters away).
@@ -127,6 +160,10 @@ struct TapeStrip: View, Animatable {
     /// The loose end lifting and falling as the note swings. (Not part of the animation, so it never interrupts it.)
     var flutter: CGFloat = 0
     var seed: Int = 0
+    /// Where the edge of the paper under it runs, from the tape's top (nil: nothing under it), and how much that edge
+    /// leans against the tape.
+    var over: CGFloat? = nil
+    var overTurn: Double = 0
 
     var animatableData: CGFloat {
         get { amount }
@@ -157,25 +194,44 @@ struct TapeStrip: View, Animatable {
             // Where it presses on the paper. (Two soft edges instead of a blur: a page can have dozens of these.)
             shape.fill(Color.black.opacity(0.07)).offset(x: 0.3, y: 0.9)
             shape.fill(Color.black.opacity(0.05)).offset(x: 0.5, y: 1.9)
-            shape.fill(Color(hex: 0xFFFBED).opacity(0.52))
-            // Light along its top edge, and a gleam across it.
-            shape.fill(LinearGradient(stops: [
-                .init(color: Color.white.opacity(0.42), location: 0),
-                .init(color: Color.white.opacity(0.06), location: 0.32),
-                .init(color: Color.clear, location: 0.7),
-                .init(color: Color.black.opacity(0.05), location: 1)
-            ], startPoint: .top, endPoint: .bottom))
-            shape.fill(LinearGradient(stops: [
-                .init(color: Color.clear, location: 0),
-                .init(color: Color.white.opacity(0.28), location: 0.5),
-                .init(color: Color.clear, location: 0.62)
-            ], startPoint: UnitPoint(x: 0.15, y: 0), endPoint: UnitPoint(x: 0.6, y: 1)))
-            TapeStreaks(seed: seed)
-                .stroke(Color.white.opacity(0.2), lineWidth: 0.5)
-                .clipShape(shape)
-            shape.stroke(LinearGradient(colors: [Color.white.opacity(0.5), Color.black.opacity(0.1)],
-                                        startPoint: .top, endPoint: .bottom), lineWidth: 0.6)
+            shape.fill(Color(hex: 0xFFF9E6).opacity(0.45))
+            ZStack {
+                // Light along its top edge, a broad soft gleam across it and a thin hard one.
+                Rectangle().fill(LinearGradient(stops: [
+                    .init(color: Color.white.opacity(0.55), location: 0),
+                    .init(color: Color.white.opacity(0.12), location: 0.10),
+                    .init(color: Color.white.opacity(0.02), location: 0.45),
+                    .init(color: Color.black.opacity(0.03), location: 0.9),
+                    .init(color: Color.black.opacity(0.12), location: 1)
+                ], startPoint: .top, endPoint: .bottom))
+                TapeGleam(a: 0.18, b: 0.40).fill(LinearGradient(stops: [
+                    .init(color: Color.white.opacity(0), location: 0),
+                    .init(color: Color.white.opacity(0.34), location: 0.5),
+                    .init(color: Color.white.opacity(0), location: 1)
+                ], startPoint: UnitPoint(x: 0.08, y: 0), endPoint: UnitPoint(x: 0.34, y: 0.25)))
+                TapeGleam(a: 0.66, b: 0.70).fill(Color.white.opacity(0.22))
+                TapeStreaks(seed: seed).stroke(Color.white.opacity(0.22), lineWidth: 0.45)
+                TapeBubbles(seed: seed).stroke(Color.black.opacity(0.13), lineWidth: 0.4).offset(y: 0.35)
+                TapeBubbles(seed: seed).fill(Color.white.opacity(0.17))
+                if let over { step(at: over) }
+            }
+            .clipShape(shape)
+            shape.stroke(LinearGradient(colors: [Color.white.opacity(0.7), Color.white.opacity(0.15), Color.black.opacity(0.16)],
+                                        startPoint: .top, endPoint: .bottom), lineWidth: 0.55)
         }
+    }
+
+    /// Where the tape goes over the paper's edge: a thin shadow in the gap, and light on the step.
+    private func step(at y: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            Rectangle().fill(LinearGradient(colors: [Color.black.opacity(0), Color.black.opacity(0.17)], startPoint: .top, endPoint: .bottom))
+                .frame(height: 1.7)
+            Rectangle().fill(LinearGradient(colors: [Color.white.opacity(0.5), Color.white.opacity(0)], startPoint: .top, endPoint: .bottom))
+                .frame(height: 1.8)
+        }
+        .frame(width: TapePeel.size.width + 12)
+        .rotationEffect(.degrees(seed % 2 == 0 ? overTurn : -overTurn))
+        .offset(y: y - TapePeel.size.height / 2)
     }
 
     private func loose(_ peel: TapePeel) -> some View {
@@ -223,9 +279,12 @@ struct NoteTape: View {
     var drop: CGFloat = 1
 
     var body: some View {
-        TapeStrip(amount: amount, flutter: flutter, seed: seed)
+        TapeStrip(amount: amount, flutter: flutter, seed: seed,
+                  over: TapePeel.size.height / 2 - drop / max(scale, 0.1), overTurn: -TapeSpot.turn(seed))
             .scaleEffect(scale)
             .rotationEffect(.degrees(TapeSpot.turn(seed)))
+            // (It rides on the note when the note bends.)
+            .ridesOnSheet()
             .offset(x: TapeSpot.shift(seed) * scale, y: -TapePeel.size.height / 2 + drop)
     }
 }

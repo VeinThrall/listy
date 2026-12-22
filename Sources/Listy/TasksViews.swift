@@ -113,7 +113,7 @@ struct ChooserSketch: View {
 
 // MARK: - Tasks as sticky notes
 
-/// A wall of sticky notes: one per task, soonest first. Done crumples a note onto the spike.
+/// A wall of sticky notes: one per task, soonest first. Done scrunches a note up, and its slip goes on the spike.
 struct StickyWall: View {
     let groups: [DeadlineGroup]
     let stations: [StationDef]
@@ -210,6 +210,8 @@ struct StickyTaskCard: View {
 
     @State private var hovering = false
     @State private var crumple = false
+    /// How far its tape is peeled (all the way when it's done).
+    @State private var peel: CGFloat = 0
     @State private var editing = false
     @State private var text = ""
 
@@ -219,21 +221,23 @@ struct StickyTaskCard: View {
     var ink: Color { StationColor.isDark(station.color) ? Color.white : Color(hex: 0x2A2722) }
 
     var body: some View {
-        let scale: CGFloat = crumple ? 0.1 : (hovering ? 1.03 : 1)
-        let angle: Double = crumple ? tilt + 70 : (hovering ? tilt * 0.4 : tilt)
+        let scale: CGFloat = hovering ? 1.03 : 1
+        let angle: Double = hovering ? tilt * 0.4 : tilt
         let urgent: Bool = !undated && due.timeIntervalSince(now) < 86_400
-        StickyFace(paper: PostIt.paper(for: station.color), header: group.course ?? (DeskPick.isMine(group) ? nil : station.name), title: group.title, note: note,
+        let paper: UInt32 = PostIt.paper(for: station.color)
+        let seed: Int = PaperTone.seed(group.taskKey)
+        StickyFace(paper: paper, header: group.course ?? (DeskPick.isMine(group) ? nil : station.name), title: group.title, note: note,
                    due: undated ? "Anytime" : Countdown.text(to: due, now: now), dueUrgent: urgent, cooking: fired,
                    lifted: hovering && !editing, editing: editing, text: $text, editHint: writeHint,
                    onSave: save, titleWhileWriting: !DeskPick.isMine(group), onDone: finish)
             .frame(width: 184, height: 176)
             .overlay(alignment: .top) {
                 // The tape's end lifts a little under your pointer, and comes off when it's done.
-                NoteTape(seed: PaperTone.seed(group.taskKey), amount: crumple ? 1 : (hovering && !editing ? 0.17 : 0), scale: 0.88)
+                NoteTape(seed: seed, amount: max(peel, hovering && !editing ? 0.17 : 0), scale: 0.88)
             }
+            .modifier(Crumpled(progress: crumple ? 1 : 0, paper: Color(hex: paper), seed: seed))
             .scaleEffect(editing ? 1 : scale)
             .rotationEffect(.degrees(editing ? tilt * 0.3 : angle))
-            .opacity(crumple ? 0 : 1)
             .contentShape(Rectangle())
             // One click to write on it.
             .gesture(TapGesture().onEnded { begin() }, including: editing ? .subviews : .all)
@@ -241,7 +245,7 @@ struct StickyTaskCard: View {
             .contextMenu {
                 Button { finish() } label: { Label("Done", systemImage: "checkmark") }
                 Button { begin() } label: { Label("Edit", systemImage: "pencil") }
-                Button { onFire() } label: { Label(fired ? "Stop cooking" : "Start cooking", systemImage: "flame") }
+                Button { onFire() } label: { Label(fired ? "Stop cooking" : "Start cooking", systemImage: "frying.pan") }
                 Button { onHold() } label: { Label("Hold until tomorrow", systemImage: "pause") }
                 Button { onOpen() } label: { Label("Details", systemImage: "info.circle") }
                 Divider()
@@ -267,9 +271,13 @@ struct StickyTaskCard: View {
     func finish() {
         guard !crumple else { return }
         if editing { save() }
-        Sounds.play(.crumple)
-        withAnimation(.easeIn(duration: 0.36)) { crumple = true }
-        runAfter(0.38) { onDone() }
+        Sounds.play(.peel)
+        withAnimation(.easeIn(duration: 0.16)) { peel = 1 }
+        runAfter(0.1) {
+            Sounds.play(.crumple)
+            withAnimation(.easeIn(duration: Crumpled.seconds)) { crumple = true }
+        }
+        runAfter(0.12 + Crumpled.seconds) { onDone() }
     }
 }
 

@@ -356,8 +356,9 @@ final class NotePanel: NSPanel {
 /// (or above them, if you choose). Positions are remembered.
 @MainActor
 final class NoteWindows {
-    /// Extra room around a note's saved frame, for its tape and its swing. The saved frames stay as they were.
-    static let room: CGFloat = 26
+    /// Extra room around a note's saved frame, for its tape and for it to bend and swing in. The saved frames stay as
+    /// they were.
+    static let room: CGFloat = 84
 
     static func windowFrame(for note: NSRect) -> NSRect { note.insetBy(dx: -room, dy: -room) }
     static func noteFrame(for window: NSRect) -> NSRect { window.insetBy(dx: room, dy: room) }
@@ -509,40 +510,108 @@ final class NoteWindows {
 
 // MARK: - Drawing a note
 
-/// The paper: its color, a pattern, and an optional strip of tape.
+/// The outline of a designed note: a square with rounded corners that can bend. `origin` is where its top-left corner is
+/// on the sheet that bends (there's room around it for its shadow).
+struct NoteOutline: Shape {
+    let corner: CGFloat
+    var bend: PaperBend? = nil
+    var origin: CGPoint = .zero
+
+    func path(in r: CGRect) -> Path {
+        guard let bend, !bend.isFlat else { return RoundedRectangle(cornerRadius: corner, style: .continuous).path(in: r) }
+        let q = min(corner, min(r.width, r.height) / 2)
+        // Around the note from the top left, with points close enough together to curve.
+        var points: [CGPoint] = []
+        func side(_ a: CGPoint, _ b: CGPoint) {
+            for i in 0...8 { points.append(CGPoint(x: a.x + (b.x - a.x) * CGFloat(i) / 8, y: a.y + (b.y - a.y) * CGFloat(i) / 8)) }
+        }
+        func round(_ x: CGFloat, _ y: CGFloat, from start: Double) {
+            guard q > 0.5 else { return }
+            for i in 1..<6 {
+                let t = (start + 90 * Double(i) / 6) * .pi / 180
+                points.append(CGPoint(x: x + q * CGFloat(cos(t)), y: y + q * CGFloat(sin(t))))
+            }
+        }
+        let w = r.width, h = r.height
+        side(CGPoint(x: q, y: 0), CGPoint(x: w - q, y: 0))
+        round(w - q, q, from: -90)
+        side(CGPoint(x: w, y: q), CGPoint(x: w, y: h - q))
+        round(w - q, h - q, from: 0)
+        side(CGPoint(x: w - q, y: h), CGPoint(x: q, y: h))
+        round(q, h - q, from: 90)
+        side(CGPoint(x: 0, y: h - q), CGPoint(x: 0, y: q))
+        round(q, q, from: 180)
+        var path = Path()
+        path.addLines(points.map { p in
+            let to = bend.point(x: p.x + origin.x, y: p.y + origin.y)
+            return CGPoint(x: r.minX + to.x - origin.x, y: r.minY + to.y - origin.y)
+        })
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// The paper of a designed note: its color, its fibres, a pattern, and a cut edge. It bends in your hand; frosted glass
+/// doesn't.
 struct NotePaper: View {
     let style: NoteStyle
     /// On the desktop, frosted glass blurs the desktop behind the note.
     var live = false
+    /// Where the paper's corner is on the sheet that bends.
+    var origin: CGPoint = .zero
+    @Environment(\.sheetBend) private var bend
 
     var body: some View {
+        let shape = NoteOutline(corner: style.corner, bend: bend, origin: origin)
+        let solid: Double = 1 - style.seeThrough * 0.85
+        // (While it's bent, the fibres reach one whole tile past its edges, so they never shift.)
+        let reach: CGFloat = (bend?.isFlat ?? true) ? 0 : 192
         ZStack(alignment: .top) {
             switch style.finish {
             case .paper:
-                Color(hex: style.paper).opacity(1 - style.seeThrough * 0.85)
+                shape.fill(Color(hex: style.paper).opacity(solid))
             case .gradient:
-                LinearGradient(colors: [Color(hex: style.paper), Color(hex: style.gradientEnd)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
-                    .opacity(1 - style.seeThrough * 0.85)
+                shape.fill(LinearGradient(colors: [Color(hex: style.paper), Color(hex: style.gradientEnd)],
+                                          startPoint: .topLeading, endPoint: .bottomTrailing).opacity(solid))
             case .glass:
-                if live {
-                    BehindWindowBlur()
-                } else {
-                    Rectangle().fill(.regularMaterial)
+                Group {
+                    if live {
+                        BehindWindowBlur()
+                    } else {
+                        Rectangle().fill(.regularMaterial)
+                    }
                 }
-                Color(hex: style.paper).opacity(0.42 * (1 - style.seeThrough * 0.8))
+                .clipShape(shape)
+                shape.fill(Color(hex: style.paper).opacity(0.42 * (1 - style.seeThrough * 0.8)))
+            }
+            if style.finish != .glass {
+                GrainOverlay(strength: 0.7 * solid)
+                    .padding(-reach)
+                    .mask { shape }
+                // Light from the top left.
+                shape.fill(LinearGradient(stops: [
+                    .init(color: Color.white.opacity(0.18 * solid), location: 0),
+                    .init(color: Color.white.opacity(0), location: 0.45),
+                    .init(color: Color.black.opacity(0.035 * solid), location: 1)
+                ], startPoint: .topLeading, endPoint: .bottomTrailing))
             }
             switch style.pattern {
             case .plain:
                 EmptyView()
             case .lines:
-                PaperPattern(pattern: .lines).stroke(style.ink.opacity(0.14), lineWidth: 1)
+                PaperPattern(pattern: .lines, bend: bend, origin: origin).stroke(style.ink.opacity(0.14), lineWidth: 1).mask { shape }
             case .grid:
-                PaperPattern(pattern: .grid).stroke(style.ink.opacity(0.09), lineWidth: 1)
+                PaperPattern(pattern: .grid, bend: bend, origin: origin).stroke(style.ink.opacity(0.09), lineWidth: 1).mask { shape }
             case .dots:
-                PaperPattern(pattern: .dots).fill(style.ink.opacity(0.18))
+                PaperPattern(pattern: .dots, bend: bend, origin: origin).fill(style.ink.opacity(0.18)).mask { shape }
+            }
+            if style.border {
+                shape.stroke(style.ink.opacity(0.18), lineWidth: 1)
+            } else {
+                CutEdge(shape: shape, strength: style.finish == .glass ? 0.9 : 0.8 * solid)
             }
         }
+        .compositingGroup()
     }
 }
 
@@ -563,8 +632,42 @@ struct BehindWindowBlur: NSViewRepresentable {
 /// including Intel Macs and virtual machines without full graphics support.
 struct PaperPattern: Shape {
     let pattern: NotePattern
+    /// How the paper it's printed on is bent, and where that paper's corner is on the sheet.
+    var bend: PaperBend? = nil
+    var origin: CGPoint = .zero
 
     func path(in r: CGRect) -> Path {
+        let flat = printed(in: r)
+        guard let bend, !bend.isFlat else { return flat }
+        func moved(_ p: CGPoint) -> CGPoint {
+            let to = bend.point(x: p.x + origin.x, y: p.y + origin.y)
+            return CGPoint(x: to.x - origin.x, y: to.y - origin.y)
+        }
+        var out = Path()
+        var last = CGPoint.zero
+        flat.forEach { piece in
+            switch piece {
+            case .move(let to):
+                out.move(to: moved(to))
+                last = to
+            case .line(let to):
+                // A long line needs points along it, or it couldn't curve.
+                for i in 1...8 { out.addLine(to: moved(CGPoint(x: last.x + (to.x - last.x) * CGFloat(i) / 8, y: last.y + (to.y - last.y) * CGFloat(i) / 8))) }
+                last = to
+            case .quadCurve(let to, let c):
+                out.addQuadCurve(to: moved(to), control: moved(c))
+                last = to
+            case .curve(let to, let a, let b):
+                out.addCurve(to: moved(to), control1: moved(a), control2: moved(b))
+                last = to
+            case .closeSubpath:
+                out.closeSubpath()
+            }
+        }
+        return out
+    }
+
+    private func printed(in r: CGRect) -> Path {
         var p = Path()
         let step: CGFloat = 22
         // A note is never this big; the cap keeps a bad size from drawing forever.
@@ -605,8 +708,11 @@ struct DesktopNote: View {
     @State private var hovering = false
     /// How far its tape is peeled.
     @State private var peel: CGFloat = 0
-    /// Carries the note, and swings it.
-    @State private var carrier = PaperCarrier(paper: CGSize(width: 260, height: 230), room: CGSize(width: 30, height: 30), lean: 6, curl: 0)
+    /// Carries the note: it bends and swings from where you hold it.
+    @State private var carrier = PaperCarrier(paper: CGSize(width: 260, height: 230), room: CGSize(width: NoteWindows.room, height: NoteWindows.room),
+                                              lean: PaperSwing.noteLean - 2, curl: PaperSwing.noteCurl - 2)
+    /// Whether the mouse is down on it. (It goes back to false even if the drag is cut short.)
+    @GestureState private var dragging = false
     /// Dragging the corner to resize it.
     @State private var resizeStart: (mouse: NSPoint, frame: NSRect)?
 
@@ -618,6 +724,7 @@ struct DesktopNote: View {
                         // Done with a note of your own: it crumples off the desktop (it stays in Listy's Sticky Notes).
                         HandCheckButton(ink: note.style.ink, tickInk: Ink.red, size: 19,
                                         help: "Done with this note (it stays in Listy's Sticky Notes)", action: { finishText() })
+                            .ridesOnSheet()
                             .padding(.trailing, 30)
                             .padding(.bottom, 16)
                     }
@@ -625,10 +732,9 @@ struct DesktopNote: View {
                 .overlay(alignment: .bottomTrailing) { resizeCorner(note) }
                 // Lifted off the desktop while you hold it: a little bigger, a deeper shadow, and it swings.
                 .shadow(color: .black.opacity(lifted ? 0.3 : 0), radius: lifted ? 10 : 0, x: 2, y: lifted ? 8 : 0)
-                .modifier(HeldTurn(carrier: carrier, scale: lifted ? 1.03 : 1))
-                .scaleEffect(crumple ? 0.1 : 1)
-                .rotationEffect(.degrees(crumple ? 64 : 0))
-                .opacity(crumple ? 0 : 1)
+                .modifier(HeldNote(carrier: carrier, scale: lifted ? 1.03 : 1, bends: note.style.finish != .glass))
+                .rotationEffect(.degrees(note.style.tilt))
+                .modifier(Crumpled(progress: crumple ? 1 : 0, paper: Color(hex: note.style.paper), seed: PaperTone.seed(note.id)))
                 .contentShape(Rectangle())
                 .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hovering = h } }
                 // Press and drag anywhere on the note to move it. A click opens it in Listy to change it
@@ -636,6 +742,7 @@ struct DesktopNote: View {
                 .gesture(move.exclusively(before: TapGesture().onEnded {
                     if note.content != .text { AppModel.shared.showNote(id) }
                 }))
+                .onChange(of: dragging) { _, down in if !down { putDown() } }
                 .contextMenu {
                     Button { AppModel.shared.showNote(id) } label: { Label("Change its look", systemImage: "paintpalette") }
                     Toggle("Keep on top of windows", isOn: Binding(
@@ -654,6 +761,7 @@ struct DesktopNote: View {
     /// taped up again where you let go.
     var move: some Gesture {
         DragGesture(minimumDistance: 2, coordinateSpace: .global)
+            .updating($dragging) { _, down, _ in down = true }
             .onChanged { _ in
                 if !carrier.held { pickUp() }
                 carrier.follow()
@@ -667,17 +775,17 @@ struct DesktopNote: View {
         Sounds.play(.peel)
         w.orderFrontRegardless()
         carrier.fit(paper: NoteWindows.noteFrame(for: w.frame).size, room: CGSize(width: NoteWindows.room, height: NoteWindows.room))
-        // (The paper is 14 points inside that frame, which leaves 8 for its shadow.)
-        carrier.keep = -6
-        carrier.willLie = notes.notes.first { $0.id == id }?.style.tilt ?? 0
-        carrier.grab(window: w)
+        // (The paper is 14 points inside that frame, which leaves the rest for its shadow.)
+        carrier.keep = 6
+        carrier.tilt = notes.notes.first { $0.id == id }?.style.tilt ?? 0
+        carrier.grab(window: w, jolt: PaperCarrier.glue)
         withAnimation(.spring(response: 0.24, dampingFraction: 0.72)) { lifted = true }
         withAnimation(.easeOut(duration: 0.24)) { peel = TapeSpot.held }
     }
 
     func putDown() {
         guard carrier.held else { return }
-        carrier.letGo()
+        carrier.letGo(hang: CGPoint(x: carrier.paper.width / 2, y: 16))
         Demo.log("dropped sticky note")
         if let w = window?.window { notes.setFrame(id, NoteWindows.noteFrame(for: w.frame)) }
         withAnimation(.spring(response: 0.26, dampingFraction: 0.7)) { lifted = false }
@@ -691,6 +799,7 @@ struct DesktopNote: View {
             .stroke(note.style.ink.opacity(0.45), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
             .frame(width: 9, height: 9)
             .frame(width: 24, height: 24)
+            .ridesOnSheet()
             .contentShape(Rectangle())
             .padding(14)
             .opacity(lifted ? 0 : (hovering ? 1 : 0.35))
@@ -725,11 +834,28 @@ struct DesktopNote: View {
         guard !crumple else { return }
         Sounds.play(.peel)
         withAnimation(.easeIn(duration: 0.16)) { peel = 1 }
-        Sounds.play(.crumple)
-        withAnimation(.easeIn(duration: 0.36).delay(0.1)) { crumple = true }
-        runAfter(0.5) {
+        runAfter(0.12) {
+            Sounds.play(.crumple)
+            withAnimation(.easeIn(duration: Crumpled.seconds)) { crumple = true }
+        }
+        runAfter(0.16 + Crumpled.seconds) {
             notes.update(id) { $0.onDesktop = false }
             DeskUndo.shared.offer("Off the desktop", symbol: "eye.slash", label: "Hidden") { [notes, id] in notes.update(id) { $0.onDesktop = true } }
+        }
+    }
+}
+
+/// A designed note in your hand. Paper bends; frosted glass is stiff, so it only turns.
+struct HeldNote: ViewModifier {
+    let carrier: PaperCarrier
+    let scale: CGFloat
+    let bends: Bool
+
+    func body(content: Content) -> some View {
+        if bends {
+            content.modifier(HeldSheet(carrier: carrier, scale: scale))
+        } else {
+            content.modifier(HeldTurn(carrier: carrier, scale: scale))
         }
     }
 }
@@ -751,9 +877,12 @@ struct NoteCard: View {
     let note: StickyNote
     /// On the desktop (true) or a preview in the gallery (false).
     var live = false
-    /// How far its tape is peeled, and what's carrying it (on the desktop).
+    /// How far its tape is peeled, and what's carrying it (on the desktop, where it's tilted together with what's
+    /// carrying it).
     var peel: CGFloat = 0
     var carrier: PaperCarrier? = nil
+    /// Room around the paper for its shadow.
+    static let edge: CGFloat = 14
     @EnvironmentObject var kitchen: Kitchen
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var notes: NotesStore
@@ -778,27 +907,23 @@ struct NoteCard: View {
                     if !s.sticker.isEmpty { Text(s.sticker).font(.system(size: size * 1.1)) }
                 }
                 .opacity(0.62)
+                .ridesOnSheet()
             }
             content
                 .multilineTextAlignment(s.align == .center ? .center : .leading)
                 .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: frameAlign)
                 .clipped()
+                .ridesOnSheet()
         }
         .foregroundStyle(s.ink)
         .padding(.horizontal, size)
         .padding(.top, s.tape ? size * 1.4 : size)
         .padding(.bottom, size)
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
-        .background(NotePaper(style: s, live: live))
-        .clipShape(RoundedRectangle(cornerRadius: s.corner, style: .continuous))
-        .overlay {
-            if s.border {
-                RoundedRectangle(cornerRadius: s.corner, style: .continuous).strokeBorder(s.ink.opacity(0.16), lineWidth: 1)
-            }
-        }
+        .background(NotePaper(style: s, live: live, origin: CGPoint(x: Self.edge, y: Self.edge)))
         .overlay(alignment: .topTrailing) {
             if !s.header && !s.sticker.isEmpty {
-                Text(s.sticker).font(.system(size: size * 1.6)).padding(size * 0.5)
+                Text(s.sticker).font(.system(size: size * 1.6)).ridesOnSheet().padding(size * 0.5)
             }
         }
         .overlay(alignment: .top) {
@@ -811,10 +936,10 @@ struct NoteCard: View {
                 }
             }
         }
-        .rotationEffect(.degrees(s.tilt))
-        .shadow(color: .black.opacity(s.shadow ? 0.10 : 0), radius: 2, x: 0, y: 1)
-        .shadow(color: .black.opacity(s.shadow ? 0.16 : 0), radius: 12, x: 0, y: 7)
-        .padding(14)
+        .rotationEffect(.degrees(carrier == nil ? s.tilt : 0))
+        .shadow(color: .black.opacity(s.shadow ? 0.16 : 0), radius: 1.6, x: 0, y: 1)
+        .shadow(color: .black.opacity(s.shadow ? 0.18 : 0), radius: 11, x: 0, y: 7)
+        .padding(Self.edge)
     }
 
     private var cal: Calendar { store.calendar }

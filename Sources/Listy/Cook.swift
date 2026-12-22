@@ -112,11 +112,21 @@ final class CookTimer: ObservableObject {
         left = total
     }
 
+    /// Once a second, just as the clock changes.
     private func startTicking() {
         stopTicking()
-        ticker = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+        let left = endAt?.timeIntervalSinceNow ?? 0
+        let t = Timer(fire: Date().addingTimeInterval(Self.untilNextSecond(left)), interval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
+        t.tolerance = 0.03
+        RunLoop.main.add(t, forMode: .common)
+        ticker = t
+    }
+
+    /// How long until the clock shows one second less, with this much time left (a hair more, so it has changed).
+    nonisolated static func untilNextSecond(_ left: TimeInterval) -> TimeInterval {
+        max(0, left - (left.rounded(.up) - 1)) + 0.02
     }
 
     private func stopTicking() {

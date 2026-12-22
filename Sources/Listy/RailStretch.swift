@@ -110,11 +110,11 @@ final class RailPuller: ObservableObject {
         let to = RailStretch.pulled(s.frame, end: end, by: mouse.x - s.mouse.x, screen: Self.screen(of: w))
         if to != w.frame { w.setFrame(to, display: true) }
         if end == .left { carrier?.follow() }
-        // A soft click each time one more ticket fits, or one fewer.
+        // The rail catches each time one more ticket fits, or one fewer.
         let n = RailStretch.fits(to.width)
         if n != fitted {
             fitted = n
-            Sounds.play(.tap)
+            Sounds.play(.notch)
         }
     }
 
@@ -206,7 +206,7 @@ struct RailCap: View {
     @State private var hovering = false
 
     var body: some View {
-        cap(hot: hovering || puller.held == end)
+        SteelCap(hot: hovering || puller.held == end)
             // Easy to catch: the cap is small, the area around it isn't.
             .frame(width: 34, height: 36)
             .background(Color.black.opacity(0.01))
@@ -228,25 +228,6 @@ struct RailCap: View {
             .accessibilityAdjustableAction { way in
                 if let w = window.window { puller.nudge(end, by: way == .increment ? 1 : -1, window: w) }
             }
-    }
-
-    /// The cap: brushed steel with two arrows punched in it, so you can see it moves.
-    private func cap(hot: Bool) -> some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 4, style: .continuous)
-                .fill(LinearGradient(colors: [Color(hex: 0xE4E8EB), Color(hex: 0xA2AAB1), Color(hex: 0x7F878E)], startPoint: .top, endPoint: .bottom))
-            RoundedRectangle(cornerRadius: 4, style: .continuous)
-                .strokeBorder(LinearGradient(colors: [Color.white.opacity(0.85), Color.black.opacity(0.3)], startPoint: .top, endPoint: .bottom), lineWidth: 0.8)
-            Image(systemName: "arrow.left.and.right")
-                .font(.system(size: 9, weight: .black))
-                .foregroundStyle(Color(hex: hot ? 0x23282D : 0x4B535A))
-                // A light lower edge makes them look pressed into the steel.
-                .shadow(color: Color.white.opacity(0.7), radius: 0, y: 0.7)
-        }
-        .frame(width: 20, height: 30)
-        .brightness(hot ? 0.06 : 0)
-        .scaleEffect(hot ? 1.08 : 1)
-        .shadow(color: Color.black.opacity(hot ? 0.35 : 0.25), radius: hot ? 2.5 : 1.5, y: 1)
     }
 }
 

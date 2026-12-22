@@ -103,11 +103,18 @@ extension ListyUnitTests {
             for g in grips {
                 for tilt in [-3.2, 3.4] {
                     for kind in 0..<4 {
-                        var s = PaperSwing(size: DeskWindows.notePaper, grip: grip(g, on: DeskWindows.notePaper), maxLean: 9, maxCurl: 0)
+                        var s = PaperSwing(size: DeskWindows.notePaper, grip: grip(g, on: DeskWindows.notePaper),
+                                           maxLean: PaperSwing.noteLean, maxCurl: PaperSwing.noteCurl)
                         s.limit(room: DeskWindows.noteRoom, tilt: tilt, keep: 20)
-                        #expect(s.maxLean > 3, "it still swings enough to see")
-                        for frame in 0..<120 {
-                            s.step(1.0 / 60, hand: hand(Double(frame) / 60, kind), held: true)
+                        #expect(s.maxLean == PaperSwing.noteLean && s.maxCurl == PaperSwing.noteCurl, "its window lets it swing all the way")
+                        // The glue gives as it's picked up, and it's let go after a second and a half.
+                        s.jolt(lean: -140 * PaperCarrier.glue, curl: 170 * PaperCarrier.glue)
+                        for frame in 0..<180 {
+                            if frame == 90 {
+                                s.regrip(CGPoint(x: DeskWindows.notePaper.width / 2, y: 2))
+                                s.limit(room: DeskWindows.noteRoom, tilt: tilt, keep: 20)
+                            }
+                            s.step(1.0 / 60, hand: hand(Double(frame) / 60, kind), held: frame < 90)
                             if !s.bend.fits(room: DeskWindows.noteRoom, tilt: tilt, keep: 15) { cut.append("\(g) \(tilt) \(kind)") }
                         }
                     }
@@ -223,6 +230,13 @@ extension ListyUnitTests {
         @Test func testANotesSavedFrameIsWithoutTheRoomAroundIt() {
             let r = NSRect(x: 40, y: 50, width: 260, height: 230)
             #expect(NoteWindows.noteFrame(for: NoteWindows.windowFrame(for: r)) == r)
+            // A task's note: its window grew too, and its saved place didn't change.
+            let saved = NSRect(origin: NSPoint(x: 84, y: 184), size: DeskWindows.noteWindow)
+            let window = DeskWindows.noteWindowFrame(saved)
+            #expect(DeskWindows.savedNoteFrame(window) == saved)
+            #expect(DeskWindows.spot(ofNoteWindow: window) == DeskSpot(x: 84, y: 184))
+            #expect(window.width == DeskWindows.notePaper.width + DeskWindows.noteRoom.width * 2)
+            #expect(window.height == DeskWindows.notePaper.height + DeskWindows.noteRoom.height * 2)
         }
 
         @Test func testThePrinterStartsBesideYourWidgets() {

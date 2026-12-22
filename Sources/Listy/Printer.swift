@@ -78,7 +78,8 @@ struct ThermalPaper: View {
     var lifted = false
     @Environment(\.sheetBend) private var bend
 
-    /// How far a bent sheet can reach past its own edges: two of the grain's tiles, so the grain never shifts.
+    /// How far a bent sheet can reach past its own edges: exactly one of the fibres' tiles, so they never shift when a
+    /// swing starts or ends.
     private static let reach: CGFloat = 192
 
     var body: some View {
@@ -87,16 +88,16 @@ struct ThermalPaper: View {
         let blur: CGFloat = lifted ? 16 : 7
         let drop: CGFloat = lifted ? 14 : 5
         let tone = ReceiptPaper.tones(dark: false)
-        let reach: CGFloat = bend == nil ? 0 : Self.reach
+        let reach: CGFloat = (bend?.isFlat ?? true) ? 0 : Self.reach
         ZStack {
             shape.fill(LinearGradient(colors: [Color(hex: tone.top), Color(hex: tone.bottom)], startPoint: .top, endPoint: .bottom))
-            GrainOverlay(strength: 0.3)
+            GrainOverlay(strength: 0.5)
                 .padding(-reach)
                 .clipShape(TornPaperShape(seed: seed, top: top, bottom: bottom, bend: bend, inset: reach))
-            // The faint curl thermal paper keeps from the roll.
-            shape.fill(LinearGradient(colors: [Color.black.opacity(0.05), .clear, .clear, Color.black.opacity(0.035)],
-                                      startPoint: .leading, endPoint: .trailing))
+            shape.fill(RollCurl.shade)
             shape.fill(light)
+            if bottom { TornFibres(shape: shape, top: top) }
+            CutEdge(shape: shape, strength: 0.7)
         }
         .compositingGroup()
         .shadow(color: Color.black.opacity(0.14), radius: 0.6, y: 0.5)
@@ -322,59 +323,254 @@ struct FinishingReceipt: View, Animatable {
 
 // MARK: - The printer
 
-/// A small cream thermal printer: rounded body, a paper slot with a dark lip, and a button with a light.
+/// A small cream ticket printer: a molded case with a lid, air vents, a lit button, and a dark mouth with a steel bar
+/// to tear against.
 struct PrinterBody: View {
     var printing = false
+    /// The round button on the lid prints the totals.
+    var onButton: (() -> Void)? = nil
+
+    private static let width: CGFloat = PrinterLayout.body.width
+    private static let height: CGFloat = PrinterLayout.body.height
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            // Body.
-            RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .fill(LinearGradient(colors: [Color(hex: 0xF3EDE0), Color(hex: 0xE3D9C5), Color(hex: 0xD2C6AE)],
-                                     startPoint: .top, endPoint: .bottom))
-            // The top face catches the light.
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(LinearGradient(colors: [Color.white.opacity(0.55), Color.white.opacity(0)], startPoint: .top, endPoint: .center))
-                .padding(3)
-                .frame(height: 64)
-            GrainOverlay(strength: 0.4)
-                .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-            // A seam between lid and base.
-            Capsule()
-                .fill(Color.black.opacity(0.08))
-                .frame(height: 1.2)
-                .padding(.horizontal, 18)
-                .offset(y: 40)
-            // The paper slot, with its dark lip.
-            ZStack {
-                Capsule().fill(LinearGradient(colors: [Color(hex: 0x2B2722), Color(hex: 0x4A4339)], startPoint: .top, endPoint: .bottom))
-                Capsule().stroke(Color.black.opacity(0.35), lineWidth: 0.8)
-            }
-            .frame(width: 196, height: 9)
-            .offset(x: 7, y: 76)
-            // Little feed button with its light.
-            ZStack {
-                Circle().fill(LinearGradient(colors: [Color(hex: 0xEDE6D8), Color(hex: 0xC9BEA8)], startPoint: .top, endPoint: .bottom))
-                Circle().stroke(Color.black.opacity(0.14), lineWidth: 0.8)
-                Circle()
-                    .fill(printing ? Color(hex: 0x3BD16F) : Color(hex: 0x8FB89A))
-                    .frame(width: 5, height: 5)
-                    .shadow(color: printing ? Color(hex: 0x3BD16F) : .clear, radius: 3)
-            }
-            .frame(width: 20, height: 20)
-            .offset(x: 176, y: 14)
-            // Pressed into the plastic.
-            Text("LISTY")
-                .font(.system(size: 8.5, weight: .heavy, design: .rounded))
-                .tracking(2.2)
-                .foregroundStyle(Color.black.opacity(0.16))
-                .shadow(color: Color.white.opacity(0.6), radius: 0, y: 0.8)
-                .offset(x: 22, y: 18)
+            feet
+            shell
+            name
+            vents.offset(x: 92, y: 15)
+            light.offset(x: 164 - 8, y: 24 - 8)
+            button.offset(x: 186 - 12, y: 24 - 12)
+            mouth
         }
-        .frame(width: PrinterLayout.body.width, height: PrinterLayout.body.height)
-        .shadow(color: Color.black.opacity(0.18), radius: 1, y: 1)
-        .shadow(color: Color.black.opacity(0.22), radius: 14, x: 0, y: 10)
+        .frame(width: Self.width, height: Self.height, alignment: .topLeading)
+        .accessibilityElement(children: .contain)
         .accessibilityLabel("Receipt printer")
+    }
+
+    // MARK: The case
+
+    private var feet: some View {
+        ForEach(0..<2, id: \.self) { i in
+            RoundedRectangle(cornerRadius: 2.4, style: .continuous)
+                .fill(Color(hex: 0x1D1A17))
+                .frame(width: 24, height: 6)
+                .offset(x: i == 0 ? 20 : Self.width - 44, y: Self.height - 3)
+        }
+    }
+
+    private var shell: some View {
+        let shape = PrinterCase()
+        return ZStack(alignment: .topLeading) {
+            shape.fill(SteelTone.down([
+                .init(color: Color(hex: 0xFAF5EA), location: 0),
+                .init(color: Color(hex: 0xF1EADB), location: 0.10),
+                .init(color: Color(hex: 0xE9E0CD), location: 0.36),
+                .init(color: Color(hex: 0xD9CFB9), location: 0.38),
+                .init(color: Color(hex: 0xE2D8C3), location: 0.62),
+                .init(color: Color(hex: 0xBFB298), location: 1)
+            ]))
+            MoldedOverlay(strength: 0.3)
+            // It's rounded: the sides turn away from the light.
+            Rectangle().fill(SteelTone.across([
+                .init(color: Color.black.opacity(0.2), location: 0),
+                .init(color: Color.white.opacity(0.10), location: 0.05),
+                .init(color: Color.white.opacity(0.28), location: 0.12),
+                .init(color: Color.white.opacity(0), location: 0.24),
+                .init(color: Color.white.opacity(0), location: 0.78),
+                .init(color: Color.black.opacity(0.03), location: 0.93),
+                .init(color: Color.black.opacity(0.22), location: 1)
+            ]))
+            Rectangle()
+                .fill(LinearGradient(stops: [
+                    .init(color: Color.white.opacity(0.85), location: 0),
+                    .init(color: Color.white.opacity(0.3), location: 0.25),
+                    .init(color: Color.white.opacity(0), location: 1)
+                ], startPoint: .top, endPoint: .bottom))
+                .frame(height: 16)
+            seam
+        }
+        .frame(width: Self.width, height: Self.height, alignment: .topLeading)
+        .clipShape(shape)
+        .compositingGroup()
+        .overlay(shape.stroke(LinearGradient(colors: [Color.white.opacity(0.95), Color.white.opacity(0.2), Color(hex: 0x4A4130).opacity(0.55)],
+                                             startPoint: .top, endPoint: .bottom), lineWidth: 0.9))
+        .shadow(color: Color.black.opacity(0.26), radius: 2, y: 2)
+        .shadow(color: Color.black.opacity(0.27), radius: 11, y: 11)
+    }
+
+    /// Where the lid opens, with a notch for a fingertip.
+    private var seam: some View {
+        ZStack(alignment: .topLeading) {
+            Rectangle().fill(Color(hex: 0x5A4F3C).opacity(0.55)).frame(height: 1.1).offset(y: 39.5)
+            Rectangle().fill(Color.white.opacity(0.75)).frame(height: 0.9).offset(y: 40.7)
+            FingerNotch()
+                .fill(LinearGradient(colors: [Color(hex: 0x8F8468), Color(hex: 0xD9CFB9)], startPoint: .top, endPoint: .bottom))
+                .frame(width: 34, height: 6)
+                .offset(x: Self.width / 2 - 17, y: 40.5)
+        }
+    }
+
+    /// Pressed into the plastic.
+    private var name: some View {
+        Text("LISTY")
+            .font(.system(size: 9, weight: .black, design: .rounded))
+            .tracking(2.4)
+            .foregroundStyle(Color(hex: 0x8F8468))
+            .shadow(color: Color.white.opacity(0.85), radius: 0, y: 0.8)
+            .offset(x: 22, y: 18)
+            .accessibilityHidden(true)
+    }
+
+    private var vents: some View {
+        HStack(spacing: 3.8) {
+            ForEach(0..<5, id: \.self) { _ in
+                Capsule()
+                    .fill(LinearGradient(colors: [Color(hex: 0x5D533F), Color(hex: 0xA99D84)], startPoint: .top, endPoint: .bottom))
+                    .overlay(Capsule().stroke(Color.white.opacity(0.7), lineWidth: 0.4).offset(x: 0.4, y: 0.5))
+                    .frame(width: 2.6, height: 14)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    // MARK: Its light and button
+
+    private var light: some View {
+        ZStack {
+            Circle().fill(Color(hex: 0x3BD16F).opacity(0.55)).frame(width: 16, height: 16).blur(radius: 3.5).opacity(printing ? 1 : 0)
+            Circle().fill(Color(hex: 0x6D6249)).frame(width: 6.2, height: 6.2)
+            Circle()
+                .fill(RadialGradient(colors: printing ? [Color(hex: 0xD6FFE4), Color(hex: 0x3BD16F), Color(hex: 0x13823D)]
+                                                      : [Color(hex: 0xC9D8CC), Color(hex: 0x87A591), Color(hex: 0x5F7A68)],
+                                     center: UnitPoint(x: 0.37, y: 0.35), startRadius: 0, endRadius: 2.8))
+                .frame(width: 4.6, height: 4.6)
+        }
+        .frame(width: 16, height: 16)
+        .animation(.easeOut(duration: 0.15), value: printing)
+        .accessibilityHidden(true)
+    }
+
+    private var button: some View {
+        Button { onButton?() } label: {
+            Image(systemName: "chevron.up")
+                .font(.system(size: 8, weight: .black))
+                .foregroundStyle(Color(hex: 0x6D6249))
+                .frame(width: 24, height: 24)
+        }
+        .buttonStyle(MoldedButtonStyle())
+        .disabled(onButton == nil)
+        .help("Print the totals")
+        .accessibilityLabel("Print the totals")
+    }
+
+    // MARK: The mouth
+
+    /// Where the paper comes out. (The steel bar you tear against is drawn over the paper: `TearBar`.)
+    private var mouth: some View {
+        RoundedRectangle(cornerRadius: 5, style: .continuous)
+            .fill(LinearGradient(colors: [Color(hex: 0x0F0D0B), Color(hex: 0x231F1A), Color(hex: 0x4A4337)], startPoint: .top, endPoint: .bottom))
+            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .stroke(LinearGradient(colors: [Color.black.opacity(0.55), Color.white.opacity(0.8)], startPoint: .top, endPoint: .bottom), lineWidth: 0.9))
+            .frame(width: Self.width - 12, height: 15)
+            .offset(x: 6, y: 69)
+            .accessibilityHidden(true)
+    }
+}
+
+/// The printer's outline: a little wider at the bottom, with soft shoulders.
+struct PrinterCase: Shape {
+    func path(in r: CGRect) -> Path {
+        let w = r.width, h = r.height
+        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: r.minX + x, y: r.minY + y) }
+        var p = Path()
+        p.move(to: at(22, 0))
+        p.addLine(to: at(w - 22, 0))
+        p.addQuadCurve(to: at(w - 1.6, 18), control: at(w - 3, 0))
+        p.addLine(to: at(w, h - 22))
+        p.addQuadCurve(to: at(w - 22, h), control: at(w, h))
+        p.addLine(to: at(22, h))
+        p.addQuadCurve(to: at(0, h - 22), control: at(0, h))
+        p.addLine(to: at(1.6, 18))
+        p.addQuadCurve(to: at(22, 0), control: at(3, 0))
+        p.closeSubpath()
+        return p
+    }
+}
+
+private struct FingerNotch: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX, y: r.minY))
+        p.addQuadCurve(to: CGPoint(x: r.minX + 9, y: r.maxY), control: CGPoint(x: r.minX + 3, y: r.maxY))
+        p.addLine(to: CGPoint(x: r.maxX - 9, y: r.maxY))
+        p.addQuadCurve(to: CGPoint(x: r.maxX, y: r.minY), control: CGPoint(x: r.maxX - 3, y: r.maxY))
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// A round button molded into the case: it sits in a ring and goes down when you press it.
+private struct MoldedButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        let down = configuration.isPressed
+        ZStack {
+            Circle().fill(Color.white.opacity(0.7)).frame(width: 22.4, height: 22.4).offset(y: 0.8)
+            Circle()
+                .fill(LinearGradient(colors: [Color(hex: 0xA2967B), Color(hex: 0xEFE7D6)], startPoint: .top, endPoint: .bottom))
+                .frame(width: 22.4, height: 22.4)
+            Circle()
+                .fill(LinearGradient(colors: down ? [Color(hex: 0xD8CDB6), Color(hex: 0xE9E0CD)] : [Color(hex: 0xFDFAF2), Color(hex: 0xE6DCC8), Color(hex: 0xC6BAA1)],
+                                     startPoint: .top, endPoint: .bottom))
+                .overlay(Circle().stroke(Color(hex: 0x5A4F3C).opacity(0.35), lineWidth: 0.5))
+                .frame(width: 18.4, height: 18.4)
+                .shadow(color: Color.black.opacity(down ? 0.1 : 0.35), radius: down ? 0.4 : 1.1, y: down ? 0.3 : 1.2)
+            configuration.label.offset(y: down ? 0.6 : 0)
+        }
+        .frame(width: 24, height: 24)
+        .contentShape(Circle())
+        .animation(.easeOut(duration: 0.08), value: down)
+    }
+}
+
+/// The steel bar across the printer's mouth. The paper comes out from under its teeth, and tears against them.
+struct TearBar: View {
+    static let size = CGSize(width: PrinterLayout.body.width - 22, height: 7)
+
+    var body: some View {
+        let shape = TearTeeth()
+        ZStack {
+            shape.fill(SteelTone.down([
+                .init(color: Color(hex: 0xFBFCFD), location: 0),
+                .init(color: Color(hex: 0xC4CBD1), location: 0.35),
+                .init(color: Color(hex: 0xEEF1F3), location: 0.6),
+                .init(color: Color(hex: 0x8E979F), location: 1)
+            ]))
+            BrushedOverlay(strength: 0.6)
+        }
+        .frame(width: Self.size.width, height: Self.size.height)
+        .clipShape(shape)
+        .compositingGroup()
+        .shadow(color: Color.black.opacity(0.55), radius: 0.8, y: 1.2)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct TearTeeth: Shape {
+    func path(in r: CGRect) -> Path {
+        let teeth = 48, step = r.width / CGFloat(teeth), gum = r.minY + r.height * 0.66
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX, y: r.minY))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.minY))
+        p.addLine(to: CGPoint(x: r.maxX, y: gum))
+        for i in 0..<teeth {
+            let x = r.maxX - CGFloat(i) * step
+            p.addLine(to: CGPoint(x: x - step / 2, y: r.maxY))
+            p.addLine(to: CGPoint(x: x - step, y: gum))
+        }
+        p.closeSubpath()
+        return p
     }
 }
 
@@ -393,6 +589,16 @@ enum PrinterLayout {
     static let seen = CGRect(x: 12, y: window.height - 290, width: 496, height: 280)
     /// How far you pull before it rips.
     static let tearPull: CGFloat = 34
+    /// When each line of the totals is printed, from the start of its sound (the same recording: scripts/make-sounds.py,
+    /// `printTotals`), and the last long feed.
+    static let beats: [Double] = [0.09, 0.32, 0.52, 0.71, 0.90, 1.11, 1.21, 1.33]
+    static let lastFeed: Double = 1.51
+    static let lastFeedTime: Double = 0.38
+
+    /// How much of the receipt is out after so many lines (the long feed brings out the rest).
+    static func fed(after lines: Int) -> CGFloat {
+        0.72 * CGFloat(min(max(lines, 0), beats.count)) / CGFloat(beats.count)
+    }
 }
 
 // MARK: - The log panel, like a little order pad
@@ -558,8 +764,8 @@ struct DeskPrinterView: View {
     var body: some View {
         let book = receipts.book
         ZStack(alignment: .topLeading) {
-            PrinterBody(printing: printing)
-                .offset(x: PrinterLayout.bodyOrigin.x, y: PrinterLayout.bodyOrigin.y)
+            PrinterBody(printing: printing, onButton: book.current.isEmpty || book.finished ? nil : { receipts.printReceipt() })
+                .contentShape(Rectangle())
                 .gesture(move)
                 .help("Drag to move the printer")
                 .contextMenu {
@@ -567,6 +773,7 @@ struct DeskPrinterView: View {
                     Divider()
                     DeskSettingsMenu()
                 }
+                .offset(x: PrinterLayout.bodyOrigin.x, y: PrinterLayout.bodyOrigin.y)
             // The paper hangs out of the slot, in front of the printer's face. (It stays in place, invisible,
             // while a ripped-off receipt is carried, so the pull that ripped it keeps going.)
             if book.hasPaper || torn != nil {
@@ -574,12 +781,17 @@ struct DeskPrinterView: View {
                     .opacity(torn == nil ? 1 : 0)
                     .offset(x: PrinterLayout.slot.x - PrinterLayout.paperWidth / 2, y: PrinterLayout.slot.y - 2)
             }
-            // The slot's lip, over the paper's edge, so it looks like it's coming out of the printer.
-            Capsule()
-                .fill(LinearGradient(colors: [Color(hex: 0x2B2722), Color(hex: 0x3C362E)], startPoint: .top, endPoint: .bottom))
-                .frame(width: 196, height: 5)
-                .offset(x: PrinterLayout.bodyOrigin.x + 7, y: PrinterLayout.slot.y - 6)
-                .allowsHitTesting(false)
+            // It's still in the shade of the mouth where it comes out.
+            if book.hasPaper && torn == nil {
+                Rectangle()
+                    .fill(LinearGradient(colors: [Color.black.opacity(0.3), Color.black.opacity(0)], startPoint: .top, endPoint: .bottom))
+                    .frame(width: PrinterLayout.paperWidth, height: 9)
+                    .offset(x: PrinterLayout.slot.x - PrinterLayout.paperWidth / 2, y: PrinterLayout.slot.y - 2)
+                    .allowsHitTesting(false)
+            }
+            // The bar you tear against, over the paper's edge.
+            TearBar()
+                .offset(x: PrinterLayout.bodyOrigin.x + 11, y: PrinterLayout.slot.y - 9.4)
             PrinterPanel(window: window)
                 .offset(x: PrinterLayout.panelOrigin.x, y: PrinterLayout.panelOrigin.y)
         }
@@ -634,23 +846,33 @@ struct DeskPrinterView: View {
         runAfter(0.55) { printing = false }
     }
 
-    /// PRINT: the tape runs back in, and the finished receipt feeds out a line at a time: the very sheet you rip off.
+    /// PRINT: the tape runs back in, and the finished receipt feeds out a line at a time, in time with the printer's
+    /// sound: the very sheet you rip off.
     func printReceipt() {
         printing = true
-        Sounds.play(.printTotals)
-        withAnimation(.easeIn(duration: 0.22)) { out = 0 }
-        runAfter(0.25) {
-            guard receipts.book.finished else { return }
+        withAnimation(.easeIn(duration: 0.2)) { out = 0 }
+        runAfter(0.22) {
+            guard receipts.book.finished else {
+                printing = false
+                return
+            }
             finished = true
-            let steps = 15
-            for i in 1...steps {
-                runAfter(Double(i) * 0.082) {
+            Sounds.play(.printTotals)
+            for (i, at) in PrinterLayout.beats.enumerated() {
+                runAfter(at) {
                     guard receipts.book.finished else { return }
-                    withAnimation(.easeOut(duration: 0.07)) { out = CGFloat(i) / CGFloat(steps) }
+                    withAnimation(.easeOut(duration: 0.09)) { out = PrinterLayout.fed(after: i + 1) }
                 }
             }
+            runAfter(PrinterLayout.lastFeed) {
+                guard receipts.book.finished else {
+                    printing = false
+                    return
+                }
+                withAnimation(.linear(duration: PrinterLayout.lastFeedTime)) { out = 1 }
+                runAfter(PrinterLayout.lastFeedTime) { printing = false }
+            }
         }
-        runAfter(1.6) { printing = false }
     }
 
     // MARK: Moving the printer
@@ -728,35 +950,36 @@ struct LooseReceiptView: View {
     @State private var skewering = false
     /// 0 whole, 1 burnt away.
     @State private var burn: CGFloat = 0
+    /// Thrown away: scrunched into a ball.
+    @State private var crumple = false
     /// How far a receipt ripped off early has finished itself.
     @State private var finishing: CGFloat = 0
     @State private var lifted = false
     /// How crooked it lies.
     @State private var tilt: Double = 0
+    /// Whether the mouse is down on it. (It goes back to false even if the drag is cut short.)
+    @GestureState private var dragging = false
 
     var id: String { receipt.id }
 
     var body: some View {
-        // Going onto the spike, it tips flat and shrinks away.
-        let size: CGFloat = skewering ? 0.62 : (lifted ? 1.03 : 1)
+        let seed: Int = receipt.number &* 7919 &+ 13
         sheet
             .environment(\.sheetBend, carrier.bend)
-            .modifier(BurnAway(progress: burn, embers: true, seed: receipt.number &* 7919 &+ 13, slant: -0.3))
-            .rotation3DEffect(.degrees(skewering ? 74 : 0), axis: (x: 1, y: 0, z: 0), anchor: .top, perspective: 0.55)
-            .scaleEffect(size, anchor: skewering ? .top : carrier.bend.gripUnit)
+            .modifier(BurnAway(progress: burn, embers: true, seed: seed, slant: -0.3))
+            .modifier(Crumpled(progress: crumple ? 1 : 0, paper: Color(hex: ReceiptPaper.tones(dark: false).top), seed: seed))
+            .scaleEffect(lifted ? 1.03 : 1, anchor: carrier.bend.gripUnit)
+            .modifier(Skewered(on: skewering))
             .rotationEffect(.degrees(skewering ? 0 : tilt))
-            .opacity(skewering ? 0 : 1)
             .contentShape(Rectangle())
             .gesture(carry)
+            .onChange(of: dragging) { _, down in if !down { PrinterWindows.shared?.putDown(id) } }
             .contextMenu {
                 Button { PrinterWindows.shared?.spikeLoose(id) } label: { Label("Spike it", systemImage: "arrow.down.to.line") }
-                Button { startBurn() } label: { Label("Burn it", systemImage: "flame") }
+                Button { startBurn() } label: { Label("Burn it", systemImage: "flame.fill") }
                 Button { copy(receipt) } label: { Label("Copy as text", systemImage: "doc.on.doc") }
                 Divider()
-                Button(role: .destructive) {
-                    Sounds.play(.crumple)
-                    receipts.throwAway(id)
-                } label: { Label("Throw away", systemImage: "trash") }
+                Button(role: .destructive) { throwAway() } label: { Label("Throw away", systemImage: "trash") }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .environment(\.colorScheme, .light)
@@ -765,7 +988,7 @@ struct LooseReceiptView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: .listySkewerReceipt)) { note in
                 guard note.userInfo?["id"] as? String == id else { return }
-                withAnimation(.easeIn(duration: 0.34)) { skewering = true }
+                withAnimation(.easeIn(duration: Skewered.seconds)) { skewering = true }
             }
             .onChange(of: carrier.held) { _, held in
                 withAnimation(.spring(response: 0.26, dampingFraction: 0.72)) { lifted = held }
@@ -792,7 +1015,7 @@ struct LooseReceiptView: View {
 
     /// Burn it: the lighter catches and it burns away from the bottom, then it's gone.
     func startBurn() {
-        guard burn == 0, !skewering else { return }
+        guard burn == 0, !skewering, !crumple else { return }
         carrier.stop()
         Sounds.play(.lighter)
         withAnimation(.easeOut(duration: 0.2)) { burn = 0.001 }
@@ -803,11 +1026,21 @@ struct LooseReceiptView: View {
         runAfter(2.75) { receipts.burn(id) }
     }
 
+    /// Scrunched into a ball, and gone.
+    func throwAway() {
+        guard burn == 0, !skewering, !crumple else { return }
+        carrier.stop()
+        Sounds.play(.crumple)
+        withAnimation(.easeIn(duration: Crumpled.seconds)) { crumple = true }
+        runAfter(Crumpled.seconds + 0.02) { receipts.throwAway(id) }
+    }
+
     /// Drag it anywhere; let go over the spike to spike it.
     var carry: some Gesture {
         DragGesture(minimumDistance: 2, coordinateSpace: .global)
+            .updating($dragging) { _, down, _ in down = true }
             .onChanged { _ in
-                guard burn == 0, !skewering else { return }
+                guard burn == 0, !skewering, !crumple else { return }
                 PrinterWindows.shared?.carrying(id)
             }
             .onEnded { _ in PrinterWindows.shared?.putDown(id) }
@@ -1065,7 +1298,7 @@ final class PrinterWindows {
         l.panel.alphaValue = 1
         l.panel.orderFrontRegardless()
         loose[r.id] = l
-        l.carrier.grab(window: l.panel, jolt: true)
+        l.carrier.grab(window: l.panel, jolt: 1)
         Demo.log("ripped receipt")
         return r.id
     }
@@ -1082,15 +1315,17 @@ final class PrinterWindows {
             Demo.log("drag receipt")
         }
         l.carrier.follow()
+        SpikeAim.shared.look(at: l.carrier.pointer())
     }
 
     /// Let go: over the spike it goes on the spike; anywhere else it stays where it fell.
     func putDown(_ id: String) {
-        guard let l = loose[id], l.carrier.held else { return }
+        guard let l = loose[id], l.carrier.held, !leaving.contains(id) else { return }
         let mouse = l.carrier.pointer()
         l.carrier.letGo()
+        SpikeAim.shared.clear()
         if Demo.isOn { Demo.log(l.carrier.everCut ? "receipt cut off while carried" : "receipt carried whole") }
-        if let spike = DeskWindows.spikeWindow, spike.isVisible, spike.frame.insetBy(dx: -36, dy: -24).contains(mouse) {
+        if SpikeTrip.catches(mouse) {
             spikeLoose(id)
             return
         }
@@ -1105,7 +1340,7 @@ final class PrinterWindows {
         guard let l = loose[id], !leaving.contains(id) else { return }
         l.carrier.letGo()
         let p = l.panel
-        guard let spike = DeskWindows.spikeWindow, spike.isVisible else {
+        guard let to = SpikeTrip.landing(for: p.frame.size, room: l.carrier.room) else {
             // No spike on the desktop to watch it land on: the click plays here (and only once).
             l.carrier.stop()
             p.orderOut(nil)
@@ -1116,26 +1351,19 @@ final class PrinterWindows {
             return
         }
         leaving.insert(id)
-        let tip = NSPoint(x: spike.frame.minX + DeskWindows.spikeMargin + 88, y: spike.frame.maxY - DeskWindows.spikeMargin - 40)
-        let size = p.frame.size
-        let target = NSPoint(x: tip.x - size.width / 2, y: tip.y - size.height + l.carrier.room.height + 10)
-        NotificationCenter.default.post(name: .listySkewerReceipt, object: nil, userInfo: ["id": id])
-        // It slides to the spike's point, speeding up as it goes (60 steps a second, for 0.3 seconds).
-        let start = p.frame.origin
-        let steps = 18
-        for i in 1...steps {
-            let t = Double(i) / Double(steps)
-            let e = CGFloat(t * t)
-            runAfter(0.3 * t) {
-                p.setFrameOrigin(NSPoint(x: start.x + (target.x - start.x) * e, y: start.y + (target.y - start.y) * e))
-            }
+        let trip = SpikeTrip.flight(hypot(to.x - p.frame.minX, to.y - p.frame.minY))
+        // It tips flat as it arrives.
+        runAfter(max(0, trip.seconds - Skewered.seconds + 0.04)) {
+            NotificationCenter.default.post(name: .listySkewerReceipt, object: nil, userInfo: ["id": id])
         }
-        runAfter(0.4) { [weak self] in
-            l.carrier.stop()
-            p.orderOut(nil)
-            self?.loose[id] = nil
-            self?.leaving.remove(id)
-            self?.receipts.spike(id)
+        l.carrier.fly(window: p, to: to, seconds: trip.seconds, arc: trip.arc) {
+            runAfter(0.08) { [weak self] in
+                l.carrier.stop()
+                p.orderOut(nil)
+                self?.loose[id] = nil
+                self?.leaving.remove(id)
+                self?.receipts.spike(id)
+            }
         }
     }
 

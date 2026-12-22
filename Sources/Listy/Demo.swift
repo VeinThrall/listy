@@ -52,10 +52,11 @@ enum Demo {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 NotificationCenter.default.post(name: .listyDemoWrite, object: nil)
             }
-            // Screenshots of Done: the first task note crumples or burns.
+            // Screenshots of Done: the first task note goes onto the spike (or burns, with --demo-burn-note).
             if CommandLine.arguments.contains("--demo-finish") {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
-                NotificationCenter.default.post(name: .listyDemoFinish, object: nil)
+                NotificationCenter.default.post(name: .listyDemoFinish, object: nil,
+                                                userInfo: ["burn": CommandLine.arguments.contains("--demo-burn-note")])
                 // Checks of Undo: press Undo on the slip that comes up after Done, like a person would.
                 if CommandLine.arguments.contains("--demo-undo") {
                     try? await Task.sleep(nanoseconds: 3_000_000_000)
@@ -69,7 +70,8 @@ enum Demo {
                 AppModel.shared.receipts?.printReceipt()
             }
             if CommandLine.arguments.contains("--demo-tear") {
-                try? await Task.sleep(nanoseconds: 2_200_000_000)
+                // (Printing takes about two seconds.)
+                try? await Task.sleep(nanoseconds: 2_700_000_000)
                 PrinterWindows.shared?.demoTear()
             }
             if CommandLine.arguments.contains("--demo-spike-receipt") {
@@ -79,6 +81,7 @@ enum Demo {
             // Release checks: every stage of a burn (or of paper being carried) at once, for one screenshot.
             if CommandLine.arguments.contains("--demo-burn-sheet") { BurnFrames.show() }
             if CommandLine.arguments.contains("--demo-paper-sheet") { PaperFrames.show() }
+            if CommandLine.arguments.contains("--demo-crumple-sheet") { PaperFrames.showCrumpling() }
             // Rip the receipt off and carry it around, or carry the first sticky note, with a pretend hand.
             if CommandLine.arguments.contains("--demo-carry-receipt") {
                 try? await Task.sleep(nanoseconds: 1_800_000_000)
@@ -87,6 +90,11 @@ enum Demo {
             if CommandLine.arguments.contains("--demo-carry-note") {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 NotificationCenter.default.post(name: .listyDemoCarry, object: nil)
+            }
+            // Pick the first sticky note up, carry it to the spike and let go.
+            if CommandLine.arguments.contains("--demo-spike-note") {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                NotificationCenter.default.post(name: .listyDemoCarry, object: nil, userInfo: ["spike": true])
             }
             if CommandLine.arguments.contains("--demo-stretch-rail") {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)

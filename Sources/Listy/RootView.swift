@@ -198,8 +198,11 @@ struct RootView: View {
             // Asked once each: how the desktop should look, then which courses to show.
             checkDesk()
             checkNewCourses()
-            // Opened to show a task's details (Details on a desktop note): show them.
-            runAfter(0.3) { openPendingTask() }
+            // Opened to show a task's details (Details on a desktop note), or for a new task: here it is.
+            runAfter(0.3) {
+                openPendingTask()
+                if AppModel.shared.wantsNewTask { newTask() }
+            }
         }
         .onChange(of: store.config.onboardingDone) { _, done in
             // Right after setting up, once the setup sheet has gone.
@@ -253,7 +256,7 @@ struct RootView: View {
                 }
             }
             Button(action: newTask) { Label("New task", systemImage: "plus") }
-                .help("New task (⌘T)")
+                .help("New task (⌘N)")
             Button {
                 let g = engine.groups.first { completions.isFired($0) && !completions.isDone($0) }
                 cook.open(for: g)
@@ -268,12 +271,13 @@ struct RootView: View {
                 }
             }
             .help("Focus timer (⌘K)")
-            .keyboardShortcut("k", modifiers: [.command])
             SyncStatusButton()
         }
     }
 
     func newTask() {
+        AppModel.shared.wantsNewTask = false
+        guard taskEdit == nil else { return }
         taskEdit = TaskEdit(task: ManualTask.blank(cal: store.calendar), isNew: true)
     }
 }
