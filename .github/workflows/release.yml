@@ -23,10 +23,10 @@ on:
     inputs:
       build_mac:
         description: "Mac to build on (if GitHub has none of the usual kind free)"
-        default: macos-15-intel
+        default: macos-26-intel
       macs:
         description: "Macs to install and check the app on, as a JSON list"
-        default: '["macos-15", "macos-15-intel", "macos-26"]'
+        default: '["macos-26-intel"]'
       draft:
         description: "Make a private draft (only you can see it until you publish it)"
         type: boolean
@@ -44,7 +44,7 @@ permissions:
 jobs:
   build:
     # Built on Intel: GitHub's Apple-silicon Macs are often full. The app is still universal (Apple silicon + Intel).
-    runs-on: ${{ inputs.build_mac || 'macos-15-intel' }}
+    runs-on: ${{ inputs.build_mac || 'macos-26-intel' }}
     env:
       HAS_SIGNING: ${{ secrets.MAC_CERT_P12 != '' }}
     steps:
@@ -128,7 +128,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mac: ${{ fromJSON(inputs.macs || '["macos-15", "macos-15-intel", "macos-26"]') }}
+        mac: ${{ fromJSON(inputs.macs || '["macos-26-intel"]') }}
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 40
     steps:
