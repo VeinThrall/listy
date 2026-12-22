@@ -24,6 +24,7 @@ struct Parts {
     /// Gives a window all of them.
     func reach<V: View>(_ view: V) -> some View {
         view
+            .modifier(RailLookHere())
             .environmentObject(store)
             .environmentObject(google)
             .environmentObject(apple)
@@ -214,6 +215,13 @@ private struct SchoolColors: ViewModifier {
             .tint(Theme.accent)
             .id(redraw ? store.config.school : nil)
     }
+}
+
+/// The rail's look you picked, for every rail in this window.
+private struct RailLookHere: ViewModifier {
+    @EnvironmentObject var store: ConfigStore
+
+    func body(content: Content) -> some View { content.environment(\.railLook, store.config.railLook) }
 }
 
 /// Does something once Listy is open to you: straight away, or after you've signed in.
