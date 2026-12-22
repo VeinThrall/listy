@@ -28,7 +28,7 @@ on:
         description: "Macs to install and check the app on, as a JSON list"
         default: '["macos-15", "macos-15-intel", "macos-26"]'
       draft:
-        description: "Publish as a private draft pre-release (only you can see it until it's published)"
+        description: "Make a private draft (only you can see it until you publish it)"
         type: boolean
         default: false
       attempt:
@@ -90,7 +90,7 @@ jobs:
           SIGN_IDENTITY: ${{ env.HAS_SIGNING == 'true' && secrets.MAC_SIGN_IDENTITY || '' }}
         run: ./scripts/build-app.sh
 
-      - name: Build Listy Admin (the admin's own app; only attached to private drafts)
+      - name: Build Listy Admin (the admin's own app; never published)
         env:
           UNIVERSAL: "1"
         run: ./scripts/build-admin.sh
@@ -197,26 +197,23 @@ jobs:
     needs: verify
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: Listy
           path: build
-      - name: Publish a release with the download
+      - name: Name it after the version in the app, like "Listy 1.2.0 beta 1"
+        id: version
+        run: python3 -c "import plistlib; r = plistlib.load(open('Support/Info.plist', 'rb'))['ListyRelease']; print('name=Listy ' + r.replace('-alpha.', ' alpha ').replace('-beta.', ' beta '))" >> "$GITHUB_OUTPUT"
+      - name: Make the release (with draft on, only you can see it until you publish it)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('build-{0}', github.run_number) }}
-          name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('Listy (build {0})', github.run_number) }}
+          name: ${{ steps.version.outputs.name }}
           target_commitish: ${{ github.sha }}
           make_latest: ${{ inputs.draft != true }}
           draft: ${{ inputs.draft == true }}
-          prerelease: ${{ inputs.draft == true }}
-          # Only the app goes out. The one-file installer carries the whole source code, so it is built and
-          # checked but never published. Listy Admin (the admin's own app) goes only on private drafts.
-          files: |
-            build/Listy.dmg
-            ${{ inputs.draft == true && 'build/Listy-Admin.zip' || '' }}
-          body: |
-            **Listy ${{ inputs.draft == true && 'beta (private draft)' || 'beta' }}, for invited testers only.** You need the invite you were sent.
-            Download **Listy.dmg**, open it, and drag Listy onto Applications.
-            Needs macOS 14 Sonoma or later. Installed, opened and checked before publishing on GitHub's Macs: ${{ join(fromJSON(inputs.macs || '["macos-15", "macos-15-intel", "macos-26"]'), ', ') }}.
-
+          # Only the app goes out. The one-file installer carries the whole source code and Listy Admin is for the
+          # admin only, so both stay in this run's "Listy" artifact.
+          files: build/Listy.dmg
+          body_path: docs/WHATS-NEW.md
