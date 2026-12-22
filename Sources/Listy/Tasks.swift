@@ -468,14 +468,27 @@ struct TaskListSheet: View {
             .frame(maxHeight: .infinity)
         }
         .padding(Space.xl)
-        .frame(width: 540, height: 540)
+        // As tall as what's in it, up to a point (then it scrolls).
+        .frame(width: 540, height: min(600, 118 + CGFloat(max(3, count(o, cal))) * 62))
+    }
+
+    /// The done tasks a source reported by itself.
+    var auto: [DeadlineGroup] { engine.groups.filter { $0.isTask && completions.isAutoDone($0) } }
+    var parked: [DeadlineGroup] { engine.groups.filter { $0.isTask && !completions.isDone($0) && completions.isParked($0) } }
+
+    func count(_ o: OverviewResult, _ cal: Calendar) -> Int {
+        switch kind {
+        case .completed: return completions.history.count + auto.count
+        case .held: return parked.count
+        case .pending: return o.pending.count
+        case .missing: return Rail.missed(groups: engine.groups, completions: completions, cal: cal).count
+        }
     }
 
     @ViewBuilder
     func rows(o: OverviewResult, cal: Calendar, fmt: Fmt) -> some View {
         switch kind {
         case .completed:
-            let auto = engine.groups.filter { $0.isTask && completions.isAutoDone($0) }
             if completions.history.isEmpty && auto.isEmpty {
                 EmptyState(symbol: "checkmark.circle", title: "Nothing done yet", message: "Tick a ticket when you finish it.")
             }
@@ -492,7 +505,7 @@ struct TaskListSheet: View {
                 }
             }
         case .held:
-            let items = engine.groups.filter { $0.isTask && !completions.isDone($0) && completions.isParked($0) }
+            let items = parked
             if items.isEmpty {
                 EmptyState(symbol: "pause.circle", title: "Nothing on hold", message: "Tickets you hold or take off the rail wait here.")
             }

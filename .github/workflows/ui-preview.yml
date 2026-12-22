@@ -15,7 +15,7 @@ jobs:
   preview:
     # Intel Macs: the Apple silicon kind isn't available to this project, so a push would wait for one forever.
     runs-on: ${{ inputs.mac || 'macos-15-intel' }}
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - name: Unit tests

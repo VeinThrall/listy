@@ -69,6 +69,128 @@ enum RailStretch {
     }
 }
 
+// MARK: - Pulling it
+
+/// Your hand on an end of the desktop rail: its window follows, a soft click counts the tickets, and it settles on whole
+/// ones when you let go.
+@MainActor
+final class RailPuller: ObservableObject {
+    /// The end in your hand, if there is one.
+    @Published private(set) var held: RailEnd?
+    /// Where the pointer is. (The demo's checks and the tests move a pretend one.)
+    var pointer: @MainActor () -> NSPoint = { NSEvent.mouseLocation }
+    /// Remembers where the rail is and how long. (The tests only look.)
+    var remember: @MainActor (NSRect) -> Void = { DeskPlaces.shared.setRail($0) }
+    /// Slides the last bit into place. Off with Reduce Motion, and in the tests.
+    var slides = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+
+    private var start: (mouse: NSPoint, frame: NSRect)?
+    private var fitted = 0
+
+    /// Picks up an end, or moves it along. The tickets hang from the left end, so pulling that one swings them.
+    func pull(_ end: RailEnd, window w: NSWindow, carrier: PaperCarrier? = nil) {
+        let mouse = pointer()
+        if held != end || start == nil {
+            // Caught again while it was still sliding into place: it stops where it is.
+            if slides {
+                NSAnimationContext.runAnimationGroup { c in
+                    c.duration = 0
+                    w.animator().setFrame(w.frame, display: true)
+                }
+            }
+            held = end
+            start = (mouse, w.frame)
+            fitted = RailStretch.fits(w.frame.width)
+            if end == .left { carrier?.grab(grip: CGPoint(x: TicketView.width / 2, y: 0)) }
+            Demo.log("stretch rail")
+        }
+        guard let s = start else { return }
+        let to = RailStretch.pulled(s.frame, end: end, by: mouse.x - s.mouse.x, screen: Self.screen(of: w))
+        if to != w.frame { w.setFrame(to, display: true) }
+        if end == .left { carrier?.follow() }
+        // A soft click each time one more ticket fits, or one fewer.
+        let n = RailStretch.fits(to.width)
+        if n != fitted {
+            fitted = n
+            Sounds.play(.tap)
+        }
+    }
+
+    func letGo(window w: NSWindow, carrier: PaperCarrier? = nil) {
+        guard let end = held else { return }
+        held = nil
+        start = nil
+        if end == .left { carrier?.letGo() }
+        settle(RailStretch.settled(w.frame, end: end, screen: Self.screen(of: w)), window: w)
+    }
+
+    /// Double-click an end: the whole screen, or back to its usual length.
+    func toggle(window w: NSWindow) {
+        settle(RailStretch.toggled(w.frame, usual: DeskWindows.railFrame(), screen: Self.screen(of: w)), window: w)
+    }
+
+    /// VoiceOver and the keyboard: some tickets longer, or shorter.
+    func nudge(_ end: RailEnd, by tickets: Int, window w: NSWindow) {
+        let change = RailStretch.length(tickets: RailStretch.fits(w.frame.width) + tickets) - w.frame.width
+        settle(RailStretch.pulled(w.frame, end: end, by: end == .right ? change : -change, screen: Self.screen(of: w)), window: w)
+    }
+
+    private func settle(_ to: NSRect, window w: NSWindow) {
+        if to != w.frame {
+            if slides {
+                NSAnimationContext.runAnimationGroup { c in
+                    c.duration = abs(to.width - w.frame.width) > 80 ? 0.28 : 0.14
+                    c.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                    w.animator().setFrame(to, display: true)
+                }
+            } else {
+                w.setFrame(to, display: true)
+            }
+        }
+        remember(to)
+        Sounds.play(.stick)
+        Demo.log("rail shows \(RailStretch.fits(to.width)) tickets")
+    }
+
+    private static func screen(of w: NSWindow) -> NSRect { w.screen?.visibleFrame ?? DeskWindows.screen }
+
+    /// Demo screenshots and checks: a pretend hand pulls the right end out to the edge of the screen, then the left.
+    func demo(window w: NSWindow, carrier: PaperCarrier) {
+        let before = RailStretch.fits(w.frame.width)
+        let began = CACurrentMediaTime()
+        let each = 0.9
+        let far = Self.screen(of: w)
+        let right = far.maxX - w.frame.maxX, left = far.minX - w.frame.minX
+        func ease(_ t: Double) -> CGFloat {
+            let u = max(0, min(1, t))
+            return CGFloat(u * u * (3 - 2 * u))
+        }
+        pointer = {
+            let t = (CACurrentMediaTime() - began) / each
+            return NSPoint(x: t < 1 ? right * ease(t) : left * ease(t - 1), y: 0)
+        }
+        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self else { return timer.invalidate() }
+                let t = (CACurrentMediaTime() - began) / each
+                if t < 1 {
+                    self.pull(.right, window: w, carrier: carrier)
+                } else {
+                    if self.held == .right { self.letGo(window: w, carrier: carrier) }
+                    self.pull(.left, window: w, carrier: carrier)
+                }
+                if t >= 2 {
+                    timer.invalidate()
+                    self.letGo(window: w, carrier: carrier)
+                    self.pointer = { NSEvent.mouseLocation }
+                    Demo.log("rail stretched from \(before) to \(RailStretch.fits(w.frame.width)) tickets")
+                }
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+    }
+}
+
 // MARK: - The end caps
 
 /// A steel end cap of the desktop rail. Pull it and the rail gets longer or shorter; double-click it for the whole
@@ -76,25 +198,23 @@ enum RailStretch {
 struct RailCap: View {
     let end: RailEnd
     let window: WindowRef
-    /// Swings the tickets while they move (they hang from the left end, so only that one moves them).
-    var carrier: PaperCarrier?
-    @State private var start: (mouse: NSPoint, frame: NSRect)?
+    @ObservedObject var puller: RailPuller
+    /// Swings the tickets while they move.
+    let carrier: PaperCarrier
     @State private var hovering = false
-    @State private var fitted = 0
 
     var body: some View {
-        let hot = hovering || start != nil
-        return cap(hot: hot)
+        cap(hot: hovering || puller.held == end)
             // Easy to catch: the cap is small, the area around it isn't.
             .frame(width: 34, height: 36)
             .background(Color.black.opacity(0.01))
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                    .onChanged { _ in pull() }
-                    .onEnded { _ in letGo() }
+                    .onChanged { _ in if let w = window.window { puller.pull(end, window: w, carrier: carrier) } }
+                    .onEnded { _ in if let w = window.window { puller.letGo(window: w, carrier: carrier) } }
             )
-            .simultaneousGesture(TapGesture(count: 2).onEnded { toggle() })
+            .simultaneousGesture(TapGesture(count: 2).onEnded { if let w = window.window { puller.toggle(window: w) } })
             .onHover { h in
                 withAnimation(.easeOut(duration: 0.12)) { hovering = h }
                 let cursor: NSCursor = h ? .resizeLeftRight : .arrow
@@ -103,8 +223,9 @@ struct RailCap: View {
             .help("Pull to make the rail longer or shorter. Double-click for the whole screen.")
             .accessibilityElement()
             .accessibilityLabel(end == .left ? "Left end of the rail" : "Right end of the rail")
-            .accessibilityValue(fitted > 0 ? "\(fitted) tickets" : "")
-            .accessibilityAdjustableAction { way in nudge(way == .increment ? 1 : -1) }
+            .accessibilityAdjustableAction { way in
+                if let w = window.window { puller.nudge(end, by: way == .increment ? 1 : -1, window: w) }
+            }
     }
 
     /// The cap: brushed steel with two arrows punched in it, so you can see it moves.
@@ -125,65 +246,23 @@ struct RailCap: View {
         .scaleEffect(hot ? 1.08 : 1)
         .shadow(color: Color.black.opacity(hot ? 0.35 : 0.25), radius: hot ? 2.5 : 1.5, y: 1)
     }
+}
 
-    private var screen: NSRect { window.window?.screen?.visibleFrame ?? DeskWindows.screen }
+// MARK: - Tickets at the end of the line
 
-    private func pull() {
-        guard let w = window.window else { return }
-        let mouse = NSEvent.mouseLocation
-        if start == nil {
-            start = (mouse, w.frame)
-            fitted = RailStretch.fits(w.frame.width)
-            carrier?.grab(grip: CGPoint(x: TicketView.width / 2, y: 0))
-            Demo.log("stretch rail")
-        }
-        guard let s = start else { return }
-        let to = RailStretch.pulled(s.frame, end: end, by: mouse.x - s.mouse.x, screen: screen)
-        if to != w.frame { w.setFrame(to, display: true) }
-        carrier?.follow()
-        // A soft click each time one more ticket fits, or one fewer.
-        let n = RailStretch.fits(to.width)
-        if n != fitted {
-            fitted = n
-            Sounds.play(.tap)
+/// A ticket fades as it goes past the rail's end, so none is ever cut in half there. Pull the rail longer and the next
+/// one comes in.
+private struct FadesAtTheEnd: ViewModifier {
+    func body(content: Content) -> some View {
+        content.visualEffect { ticket, geo in
+            let f = geo.frame(in: .scrollView(axis: .horizontal))
+            let room = geo.bounds(of: .scrollView(axis: .horizontal))?.width ?? .greatestFiniteMagnitude
+            let out = max(0, max(-f.minX, f.maxX - room)) / max(f.width, 1)
+            return ticket.opacity(Double(1 - min(1, out * 1.5)))
         }
     }
+}
 
-    private func letGo() {
-        guard let w = window.window, start != nil else { return }
-        start = nil
-        carrier?.letGo()
-        settle(RailStretch.settled(w.frame, end: end, screen: screen))
-    }
-
-    private func toggle() {
-        guard let w = window.window else { return }
-        settle(RailStretch.toggled(w.frame, usual: DeskWindows.railFrame(), screen: screen))
-    }
-
-    /// VoiceOver and the keyboard: one ticket longer or shorter.
-    private func nudge(_ by: Int) {
-        guard let w = window.window else { return }
-        let change = RailStretch.length(tickets: RailStretch.fits(w.frame.width) + by) - w.frame.width
-        settle(RailStretch.pulled(w.frame, end: end, by: end == .right ? change : -change, screen: screen))
-    }
-
-    private func settle(_ to: NSRect) {
-        guard let w = window.window else { return }
-        fitted = RailStretch.fits(to.width)
-        if to != w.frame {
-            if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-                w.setFrame(to, display: true)
-            } else {
-                NSAnimationContext.runAnimationGroup { c in
-                    c.duration = abs(to.width - w.frame.width) > 80 ? 0.28 : 0.14
-                    c.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                    w.animator().setFrame(to, display: true)
-                }
-            }
-        }
-        DeskPlaces.shared.setRail(to)
-        Sounds.play(.stick)
-        Demo.log("rail shows \(fitted) tickets")
-    }
+extension View {
+    func fadesAtTheEnd() -> some View { modifier(FadesAtTheEnd()) }
 }

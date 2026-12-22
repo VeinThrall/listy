@@ -821,6 +821,8 @@ struct DeskRailView: View {
     /// Moves the rail and swings the hanging tickets, like paper on a moving line. (Only the swing redraws while
     /// you move it; the tickets themselves don't.)
     @State private var carrier = PaperCarrier(paper: CGSize(width: TicketView.width, height: 300), room: CGSize(width: 200, height: 200), lean: 4.6, curl: 0)
+    /// Pulls its ends.
+    @StateObject private var puller = RailPuller()
     /// How many whole tickets show at the length you've pulled it to.
     @State private var fits = 4
 
@@ -835,7 +837,9 @@ struct DeskRailView: View {
         .overlay(alignment: .top) { railEnds(tickets) }
         // (A whole number, so pulling the rail only redraws it when one more ticket fits.)
         .onGeometryChange(for: Int.self) { proxy in RailStretch.fits(proxy.size.width) } action: { n in fits = n }
-        .onReceive(NotificationCenter.default.publisher(for: .listyDemoStretch)) { _ in if engine.demo { demoStretch() } }
+        .onReceive(NotificationCenter.default.publisher(for: .listyDemoStretch)) { _ in
+            if engine.demo, let w = window.window { puller.demo(window: w, carrier: carrier) }
+        }
         .animation(.easeInOut(duration: 0.3), value: tickets.map(\.id))
         // A ticket that arrives (or comes back with Undo) prints, with the printer's sound.
         .onChange(of: tickets.map(\.id)) { old, new in
@@ -913,6 +917,7 @@ struct DeskRailView: View {
                             .modifier(BurnAway(progress: burning[g.taskKey] ?? 0, embers: true, seed: seed))
                             // Each ticket hangs from its clip and swings a little differently.
                             .modifier(HeldTurn(carrier: carrier, share: 0.75 + Double(seed % 50) / 100, anchor: .top))
+                            .fadesAtTheEnd()
                             // A new ticket prints onto the rail.
                             .transition(.feedIn)
                             .id(g.id)
@@ -940,23 +945,13 @@ struct DeskRailView: View {
     func railEnds(_ tickets: [DeadlineGroup]) -> some View {
         let more = tickets.count > fits
         return HStack(spacing: 4) {
-            RailCap(end: .left, window: window, carrier: carrier)
+            RailCap(end: .left, window: window, puller: puller, carrier: carrier)
             if more { RailKnob(symbol: "chevron.left", help: "Slide the tickets right") { slide(-1, tickets) } }
             Spacer(minLength: 0)
             if more { RailKnob(symbol: "chevron.right", help: "Slide the tickets left") { slide(1, tickets) } }
-            RailCap(end: .right, window: window)
+            RailCap(end: .right, window: window, puller: puller, carrier: carrier)
         }
         .frame(height: 36)
-    }
-
-    /// Demo screenshots and checks: both ends pulled right out to the edges of the screen.
-    func demoStretch() {
-        guard let w = window.window else { return }
-        let screen = w.screen?.visibleFrame ?? DeskWindows.screen
-        let before = RailStretch.fits(w.frame.width)
-        let right = RailStretch.pulled(w.frame, end: .right, by: 4000, screen: screen)
-        w.setFrame(RailStretch.pulled(right, end: .left, by: -4000, screen: screen), display: true)
-        Demo.log("rail stretched from \(before) to \(RailStretch.fits(w.frame.width)) tickets")
     }
 
     /// Slides on by as many tickets as show, so you see the next ones.

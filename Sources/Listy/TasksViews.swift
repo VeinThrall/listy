@@ -132,7 +132,7 @@ struct StickyWall: View {
         if horizontal {
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: Space.l) {
-                    ForEach(Array(groups.enumerated()), id: \.element.id) { i, g in card(g, index: i) }
+                    ForEach(groups) { g in card(g) }
                 }
                 .padding(.horizontal, Space.page)
                 .padding(.vertical, Space.m)
@@ -140,7 +140,7 @@ struct StickyWall: View {
         } else {
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 176, maximum: 210), spacing: Space.l)], alignment: .leading, spacing: Space.l) {
-                    ForEach(Array(groups.enumerated()), id: \.element.id) { i, g in card(g, index: i) }
+                    ForEach(groups) { g in card(g) }
                 }
                 .padding(.horizontal, Space.page)
                 .padding(.top, Space.m)
@@ -149,9 +149,9 @@ struct StickyWall: View {
         }
     }
 
-    func card(_ g: DeadlineGroup, index i: Int) -> some View {
+    func card(_ g: DeadlineGroup) -> some View {
         let mine = engine.manualTask(for: g)
-        return StickyTaskCard(group: g, station: Rail.station(g, stations), tilt: BoardLayout.tilts[i % BoardLayout.tilts.count],
+        return StickyTaskCard(group: g, station: Rail.station(g, stations), tilt: BoardLayout.tilts[PaperTone.seed(g.taskKey) % BoardLayout.tilts.count],
                               fired: completions.fired[g.taskKey] != nil, note: mine != nil ? mine?.note : completions.note(g),
                               now: now, cal: cal,
                               onDone: { onDone(g) }, onOpen: { onOpen(g) }, onFire: { onFire(g) },

@@ -10,7 +10,7 @@ enum SourceKind: String, CaseIterable, Codable, Identifiable, Hashable {
 
     var label: String {
         switch self {
-        case .canvas: return "AnimoSpace Canvas"
+        case .canvas: return "AnimoSpace"
         case .classroom: return "Google Classroom"
         case .google: return "Google Calendar"
         case .apple: return "Apple Calendar"
@@ -21,7 +21,7 @@ enum SourceKind: String, CaseIterable, Codable, Identifiable, Hashable {
 
     var shortLabel: String {
         switch self {
-        case .canvas: return "Canvas"
+        case .canvas: return "AnimoSpace"
         case .classroom: return "Classroom"
         case .google: return "Google"
         case .apple: return "Apple"

@@ -101,11 +101,103 @@ extension ListyUnitTests {
             #expect(RailStretch.within(rail, screen: screen) == rail)
         }
 
+        @Test func testYourHandPullsTheWindowAndItRemembers() {
+            _ = NSApplication.shared
+            let s = DeskWindows.screen
+            let from = NSRect(x: s.minX + 20, y: s.minY + 20, width: RailStretch.length(tickets: 1), height: 410)
+            let w = NSWindow(contentRect: from, styleMask: [.borderless], backing: .buffered, defer: true)
+            w.isReleasedWhenClosed = false
+            let puller = RailPuller()
+            puller.slides = false
+            var kept: [NSRect] = []
+            puller.remember = { kept.append($0) }
+            var hand = NSPoint(x: 400, y: 10)
+            puller.pointer = { hand }
+
+            puller.pull(.right, window: w)
+            #expect(puller.held == .right)
+            #expect(w.frame == from, "picking it up moves nothing")
+            hand.x += 130
+            puller.pull(.right, window: w)
+            #expect(w.frame.width == from.width + 130)
+            #expect(w.frame.minX == from.minX)
+            hand.x += 110
+            puller.pull(.right, window: w)
+            puller.letGo(window: w)
+            // 240 is within reach of a whole second ticket (252 more), so it settles there.
+            #expect(w.frame.width == RailStretch.length(tickets: 2))
+            #expect(puller.held == nil)
+            #expect(kept == [w.frame])
+
+            // The left end, back to one ticket: the right end stays put.
+            let right = w.frame.maxX
+            puller.pull(.left, window: w)
+            hand.x += 900
+            puller.pull(.left, window: w)
+            puller.letGo(window: w)
+            #expect(w.frame.width == RailStretch.least)
+            #expect(w.frame.maxX == right)
+            #expect(kept.count == 2)
+
+            puller.toggle(window: w)
+            #expect(w.frame.width == s.width)
+            #expect(w.frame.minX == s.minX)
+            puller.nudge(.right, by: -1, window: w)
+            #expect(RailStretch.fits(w.frame.width) == max(1, RailStretch.fits(s.width) - 1))
+        }
+
         @Test func testTheUsualRailShowsWholeTickets() {
             let usual = DeskWindows.railFrame()
             let n = RailStretch.fits(usual.width)
             #expect(n >= 1 && n <= 5)
             #expect(DeskWindows.screen.width < RailStretch.length(tickets: 3) || usual.width == RailStretch.length(tickets: n))
+        }
+    }
+
+    /// The Tasks page's rails: how many tickets on each, and what hangs where.
+    @MainActor
+    struct RailRowsTests {
+        func ticket(_ n: Int) -> DeadlineGroup {
+            var t = ManualTask(due: Date(timeIntervalSince1970: 1_800_000_000 + Double(n) * 3600))
+            t.title = "Task \(n)"
+            return DeadlineGroup(entries: [t.entry(stations: StationDef.defaults, at: t.due, id: t.id)])
+        }
+
+        @Test func testAWiderWindowFitsMoreOnEachRail() {
+            let one = Space.page * 2 + TicketView.width
+            #expect(RailRows.perRail(width: one) == 1)
+            #expect(RailRows.perRail(width: 100) == 1, "always at least one")
+            #expect(RailRows.perRail(width: one + RailRows.gap + TicketView.width) == 2)
+            var last = 0
+            for w in stride(from: 400, through: 3000, by: 50) {
+                let n = RailRows.perRail(width: CGFloat(w))
+                #expect(n >= last)
+                last = n
+                // Whatever the width, they fit with their gaps.
+                let gap = RailRows.gap(width: CGFloat(w), per: n)
+                #expect(gap >= RailRows.gap)
+                if n > 1 {
+                    let used = CGFloat(n) * TicketView.width + CGFloat(n - 1) * gap
+                    #expect(used <= CGFloat(w) - Space.page * 2 + 0.01)
+                }
+            }
+        }
+
+        @Test func testEveryTicketHangsOnceInOrder() {
+            let due = (0..<11).map { ticket($0) }
+            let anytime = (20..<23).map { ticket($0) }
+            for per in 1...6 {
+                let rows = RailRows.hung(due: due, anytime: anytime, per: per)
+                #expect(rows.flatMap(\.tickets).map(\.id) == (due + anytime).map(\.id))
+                #expect(rows.allSatisfy { $0.tickets.count <= per && !$0.tickets.isEmpty })
+                #expect(rows.map(\.order) == Array(rows.indices))
+                #expect(Set(rows.map(\.id)).count == rows.count)
+                // Tasks with no date start a rail of their own, and only that one has a plate.
+                let plates = rows.filter { $0.label != nil }
+                #expect(plates.count == 1)
+                #expect(plates.first?.tickets.first?.id == anytime.first?.id)
+            }
+            #expect(RailRows.hung(due: [], anytime: [], per: 3).isEmpty)
         }
     }
 }
