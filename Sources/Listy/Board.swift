@@ -345,8 +345,8 @@ struct BoardNoteView: View {
         let countdown: String = task.isUndated ? "Anytime" : Countdown.text(to: task.due)
         TaskNoteFace(
             task: task, look: look, station: station, dueText: dueText, countdown: countdown,
-            editing: editing, text: $text, hovering: hovering, lifted: lifted,
-            onSave: onSave, onEdit: onEdit, onDone: onDone
+            editing: editing, text: $text, lifted: lifted,
+            onSave: onSave, onDone: onDone
         )
         .frame(width: BoardLayout.note.width, height: BoardLayout.note.height)
         .modifier(BurnAway(progress: burn, seed: PaperTone.seed(task.id)))
@@ -354,7 +354,8 @@ struct BoardNoteView: View {
         .overlay(alignment: .top) {
             // Sticky notes are taped up. (Order tickets hang from a rail ball instead.)
             if look == .sticky {
-                FlutteringTape(carrier: carrier, seed: PaperTone.seed(task.id), amount: peel, scale: 0.78)
+                // (Its end lifts a little under your pointer.)
+                FlutteringTape(carrier: carrier, seed: PaperTone.seed(task.id), amount: hovering && !editing ? max(peel, 0.17) : peel, scale: 0.78)
             }
         }
         .modifier(HeldTurn(carrier: carrier, scale: scale))

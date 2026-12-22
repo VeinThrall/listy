@@ -581,7 +581,8 @@ struct DeskNoteView: View {
         return face(g)
             .frame(width: DeskWindows.notePaper.width, height: DeskWindows.notePaper.height)
             .overlay(alignment: .top) {
-                FlutteringTape(carrier: carrier, seed: PaperTone.seed(key), amount: peel)
+                // (Its end lifts a little under your pointer.)
+                FlutteringTape(carrier: carrier, seed: PaperTone.seed(key), amount: hovering && !editing ? max(peel, 0.17) : peel)
             }
             .modifier(HeldTurn(carrier: carrier, scale: scale))
             .scaleEffect(crumple ? 0.1 : 1)
@@ -628,9 +629,9 @@ struct DeskNoteView: View {
         let hint: String = mine != nil ? "First line is the title" : "Your note on this task"
         return StickyFace(paper: mine?.board?.paper ?? PostIt.paper(for: station.color), header: g.course ?? (mine == nil ? station.name : nil),
                           title: g.title, note: note, due: countdown, dueUrgent: !undated && due.timeIntervalSince(now) < 86_400,
-                          cooking: completions.fired[g.taskKey] != nil, lifted: lifted, hovering: hovering,
+                          cooking: completions.fired[g.taskKey] != nil, lifted: lifted,
                           editing: editing, text: $text, editHint: hint,
-                          onSave: { save(g) }, onEdit: { begin(g) }, titleWhileWriting: mine == nil, onDone: { finish(g) })
+                          onSave: { save(g) }, titleWhileWriting: mine == nil, onDone: { finish(g) })
     }
 
     // MARK: Moving
@@ -737,7 +738,7 @@ struct DeskNoteView: View {
         runAfter(0.55) {
             if !completions.isDone(g) { completions.toggle(g, cal: cal, spike: true) }
             if engine.demo { Demo.log("desk note done") }
-            DeskUndo.shared.offer("Done: \(g.title)") { [completions] in completions.undo(g.taskKey) }
+            DeskUndo.shared.offer(g.title) { [completions] in completions.undo(g.taskKey) }
         }
     }
 
@@ -1004,7 +1005,7 @@ struct DeskRailView: View {
         guard burning[key] == nil, !completions.isDone(g) else { return }
         if store.config.deskDoneSpike {
             completions.toggle(g, cal: cal, spike: true)
-            DeskUndo.shared.offer("Done: \(g.title)") { [completions] in completions.undo(key) }
+            DeskUndo.shared.offer(g.title) { [completions] in completions.undo(key) }
             return
         }
         Sounds.play(.lighter)
@@ -1017,7 +1018,7 @@ struct DeskRailView: View {
             if !completions.isDone(g) { completions.toggle(g, cal: cal, spike: false) }
             burning[key] = nil
             if engine.demo { Demo.log("desk ticket burned") }
-            DeskUndo.shared.offer("Done: \(g.title)") { [completions] in completions.undo(key) }
+            DeskUndo.shared.offer(g.title) { [completions] in completions.undo(key) }
         }
     }
 }
@@ -1123,7 +1124,7 @@ final class DeskUndo {
     private var shown = UUID()
     private var action: (@MainActor () -> Void)?
 
-    func offer(_ text: String, undo: @escaping @MainActor () -> Void) {
+    func offer(_ text: String, symbol: String = "checkmark", label: String = "Done", undo: @escaping @MainActor () -> Void) {
         close()
         action = undo
         let size = NSSize(width: 236, height: 70)
@@ -1142,7 +1143,7 @@ final class DeskUndo {
         p.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
         p.level = NoteWindows.desktopLevel
         p.title = "Listy: Undo"
-        p.contentView = DeskHosting(rootView: UndoSlip(text: text, undo: { [weak self] in
+        p.contentView = DeskHosting(rootView: UndoSlip(text: text, symbol: symbol, label: label, undo: { [weak self] in
             undo()
             self?.close()
         }))
@@ -1170,21 +1171,28 @@ final class DeskUndo {
     }
 }
 
-/// "Done: <task> ↩", torn off a receipt roll.
+/// What just happened to a task, torn off a receipt roll, with an arrow to take it back.
 struct UndoSlip: View {
     let text: String
+    var symbol = "checkmark"
+    /// What the symbol means, for VoiceOver.
+    var label = "Done"
     let undo: @MainActor () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 9) {
+            Image(systemName: symbol)
+                .font(.system(size: 11, weight: .heavy))
+                .foregroundStyle(Ink.red)
+                .accessibilityLabel(label)
             Text(text)
                 .font(.receipt(11, weight: .semibold))
                 .foregroundStyle(Ink.print)
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button(action: undo) { Image(systemName: "arrow.uturn.backward").font(.system(size: 12, weight: .bold)) }
-                .buttonStyle(PrintedButtonStyle(tint: Ink.red))
-                .help("Undo: bring it back")
+                .buttonStyle(PrintedButtonStyle(tint: Ink.print))
+                .help("Undo")
                 .accessibilityLabel("Undo")
         }
         .padding(.horizontal, 12)

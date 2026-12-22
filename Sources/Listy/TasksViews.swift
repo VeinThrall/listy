@@ -138,15 +138,26 @@ struct StickyWall: View {
                 .padding(.vertical, Space.m)
             }
         } else {
-            ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 176, maximum: 210), spacing: Space.l)], alignment: .leading, spacing: Space.l) {
-                    ForEach(groups) { g in card(g) }
+            GeometryReader { geo in
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: Self.column, maximum: 210), spacing: Space.l)], alignment: .leading, spacing: Space.l) {
+                        ForEach(groups) { g in card(g) }
+                    }
+                    .padding(.horizontal, Space.page)
+                    // Clear of the spike, unless that would cost a whole column of notes.
+                    .padding(.trailing, Self.columns(geo.size.width - RailRows.spike) == Self.columns(geo.size.width) ? RailRows.spike : 0)
+                    .padding(.top, Space.m)
+                    .padding(.bottom, SpikeView.size.height + Space.l)
                 }
-                .padding(.horizontal, Space.page)
-                .padding(.top, Space.m)
-                .padding(.bottom, SpikeView.size.height + Space.l)
             }
         }
+    }
+
+    static let column: CGFloat = 176
+
+    /// How many notes fit side by side.
+    static func columns(_ width: CGFloat) -> Int {
+        Int(((width - Space.page * 2 + Space.l) / (column + Space.l)).rounded(.down))
     }
 
     func card(_ g: DeadlineGroup) -> some View {
@@ -213,8 +224,8 @@ struct StickyTaskCard: View {
         let urgent: Bool = !undated && due.timeIntervalSince(now) < 86_400
         StickyFace(paper: PostIt.paper(for: station.color), header: group.course ?? (DeskPick.isMine(group) ? nil : station.name), title: group.title, note: note,
                    due: undated ? "Anytime" : Countdown.text(to: due, now: now), dueUrgent: urgent, cooking: fired,
-                   lifted: hovering && !editing, hovering: hovering, editing: editing, text: $text, editHint: writeHint,
-                   onSave: save, onEdit: begin, titleWhileWriting: !DeskPick.isMine(group), onDone: finish)
+                   lifted: hovering && !editing, editing: editing, text: $text, editHint: writeHint,
+                   onSave: save, titleWhileWriting: !DeskPick.isMine(group), onDone: finish)
             .frame(width: 184, height: 176)
             .overlay(alignment: .top) {
                 // The tape's end lifts a little under your pointer, and comes off when it's done.
