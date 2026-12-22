@@ -17,10 +17,10 @@ An invite opens one version of Listy. The switch beside a name turns it off; sav
 
 ## Shipping an update
 
-1. Raise `ListyRelease` in `Support/Info.plist`, for example to `1.2.0-beta.2`, and empty `ListyAlsoOpensWith`.
+1. Raise `ListyRelease` in `Support/Info.plist`, for example to `1.2.0-beta.2`, empty `ListyAlsoOpensWith`, and write what's new in [WHATS-NEW.md](WHATS-NEW.md).
 2. Run the **Build Mac app** workflow on GitHub with **draft** on. It builds the .dmg, then installs, opens, tests, updates and removes it on real Macs. Nothing is published unless everything passes.
-3. Publish the draft from **Releases**.
-4. In Listy Admin, make new invites and press **Save update notice** with the newest version and the oldest one that may still open. Put the file in `access/status.json` and run **Publish access notice**.
+3. On **Releases**, press the pencil on the new draft, then **Publish release**. The bin beside an older one removes it.
+4. Get the new Listy Admin from the run's page: it's in the **Listy** artifact. In it, make new invites and press **Save update notice** with the newest version and the oldest one that may still open. Put the file in `access/status.json` and run **Publish access notice**.
 
 Older versions then show **There's a new Listy** with a download button.
 
