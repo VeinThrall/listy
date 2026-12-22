@@ -166,6 +166,13 @@ extension ListyUnitTests {
             #expect(!NotePanel.covers(up, []))
         }
 
+        /// scripts/verify-mac.sh counts what's on the desktop, and tells the windows apart by these sizes.
+        @Test func testTheMacChecksKnowTheseWindows() {
+            let note = DeskWindows.noteWindowFrame(NSRect(origin: .zero, size: DeskWindows.noteWindow)).size
+            #expect(note == NSSize(width: 404, height: 412))
+            #expect(PrinterLayout.window == NSSize(width: 520, height: 690))
+        }
+
         @Test func testAPanelKnowsWhereItsPaperIs() {
             let p = NotePanel(contentRect: NSRect(x: 100, y: 200, width: 400, height: 300), styleMask: [.borderless], backing: .buffered, defer: true)
             p.isReleasedWhenClosed = false

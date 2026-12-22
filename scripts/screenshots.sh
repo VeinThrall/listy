@@ -7,6 +7,8 @@ APP="${1:?app}"
 OUT="${2:-build/screens}"
 mkdir -p "$OUT"
 EXE="$APP/Contents/MacOS/Listy"
+# (With Reduce Motion on, paper fades instead of flying or scrunching up, so the pictures show that.)
+echo "Reduce Motion on this Mac: $(defaults read com.apple.universalaccess reduceMotion 2>/dev/null || echo "not set")"
 
 cat > "$OUT/winid.swift" <<'SWIFT'
 import CoreGraphics

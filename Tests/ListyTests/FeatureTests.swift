@@ -373,6 +373,25 @@ extension ListyUnitTests {
             }
         }
 
+        /// The pan on a desktop ticket opens the timer, and the timer's page gives way to any page you open after it.
+        @Test func testTheTimersPageGivesWayToTheNextPage() {
+            _ = NSApplication.shared
+            let timer = CookTimer()
+            let before = AppModel.shared.cook
+            AppModel.shared.cook = timer
+            defer {
+                AppModel.shared.cook = before
+                UserDefaults.standard.removeObject(forKey: "page")
+            }
+            AppModel.shared.focus(on: DeadlineGroup(entries: [SourceEntry(id: "pan", source: .manual, title: "Case study", start: Date())]))
+            #expect(timer.showing, "the pan opens the timer")
+            #expect(timer.ticketTitle == "Case study")
+            AppModel.shared.open()
+            #expect(timer.showing, "bringing the window back leaves it as it was")
+            AppModel.shared.show(.calendar)
+            #expect(!timer.showing, "another page")
+        }
+
         @Test func testTheMenuBarIconIsATemplateWithATick() {
             #expect(MenuBarIcon.image.isTemplate)
             #expect(MenuBarIcon.image.size == NSSize(width: 18, height: 18))

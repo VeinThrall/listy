@@ -1190,6 +1190,7 @@ struct NoteCard: View {
             TextEditor(text: b.text)
                 .font(s.font.font(size))
                 .scrollContentBackground(.hidden)
+                .scrollIndicators(.never)
                 .background(Color.clear)
                 .foregroundStyle(s.ink)
         } else {
