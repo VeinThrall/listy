@@ -587,7 +587,7 @@ enum SelfTest {
         b.finish(at: evening)
         b.add(line("late", key: "late"))
         check("Receipt: after PRINT, new lines wait for the next receipt", b.finished && b.current.count == 3 && b.waiting.count == 1 && !b.canLog)
-        let torn = b.tear(at: evening, x: 1, y: 2)
+        let torn = b.tear(at: evening, left: 1, top: 2)
         check("Receipt: tearing it off numbers it No. 000001", torn?.number == 1 && ReceiptFormat.number(torn?.number ?? 0) == "No. 000001")
         check("Receipt: the next one starts with what was waiting", b.nextNumber == 2 && b.current.map(\.text) == ["late"] && !b.finished && b.loose.count == 1)
         var full = ReceiptBook()
