@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 import CryptoKit
-import ListyAccess
+@testable import ListyAccess
 @testable import Listy
 
 extension ListyUnitTests {
