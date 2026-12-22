@@ -239,6 +239,31 @@ struct GrainOverlay: View {
     var body: some View { TextureOverlay(tile: Grain.tile, blend: .multiply, strength: strength) }
 }
 
+/// Paper fibres inside a sheet's outline. A bent sheet reaches past its own edges, so there the fibres are drawn exactly
+/// one tile further out: they never shift when a swing starts or ends. (Cut to shape first and then blended, so they
+/// darken the paper's own color instead of greying it.)
+struct Fibres<S: Shape>: View {
+    let shape: S
+    var strength: Double = 0.5
+    @Environment(\.sheetBend) private var bend
+
+    /// The size of one tile, in points.
+    static var tile: CGFloat { 192 }
+
+    var body: some View {
+        if let picture = Grain.tile {
+            Image(decorative: picture, scale: 2)
+                .resizable(resizingMode: .tile)
+                .padding((bend?.isFlat ?? true) ? 0 : -Self.tile)
+                .clipShape(shape)
+                .blendMode(.multiply)
+                .opacity(strength)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
 /// The fine lines of brushed steel.
 struct BrushedOverlay: View {
     var strength: Double = 0.7
@@ -259,8 +284,6 @@ struct MoldedOverlay: View {
 /// two corners lift. In your hand it bends (Carry.swift).
 struct PostItShape: Shape {
     var bend: PaperBend? = nil
-    /// How far the paper's edge is inside the rectangle it's drawn in (a bent sheet reaches past its own edges).
-    var inset: CGFloat = 0
 
     /// Points around a flat note of this size, from the top-left corner, clockwise.
     static func outline(_ w: CGFloat, _ h: CGFloat) -> [CGPoint] {
@@ -285,8 +308,7 @@ struct PostItShape: Shape {
         return p
     }
 
-    func path(in rect: CGRect) -> Path {
-        let r = rect.insetBy(dx: inset, dy: inset)
+    func path(in r: CGRect) -> Path {
         var path = Path()
         guard r.width > 1, r.height > 1 else { return path }
         var points = Self.outline(r.width, r.height)
@@ -338,10 +360,11 @@ struct PostItPaper: View {
     let color: UInt32
     var lifted: Bool = false
     @Environment(\.sheetBend) private var bend
+    @Environment(\.sheetScrunched) private var scrunched
 
     /// How far past its own edges the paper's surface is drawn while it's bent: exactly one of the fibres' tiles, so
     /// they never shift when a swing starts or ends.
-    private static let reach: CGFloat = 192
+    private static let reach: CGFloat = Fibres<PostItShape>.tile
 
     var body: some View {
         GeometryReader { geo in
@@ -363,6 +386,7 @@ struct PostItPaper: View {
             }
             .frame(width: w, height: h)
         }
+        .opacity(scrunched ? 0 : 1)
         .accessibilityHidden(true)
     }
 
@@ -515,11 +539,8 @@ struct ReceiptShape: Shape {
     var seed: Int = 0
     var tooth: CGFloat = 4
     var bend: PaperBend? = nil
-    /// How far the paper's edge is inside the rectangle it's drawn in (a bent sheet reaches past its own edges).
-    var inset: CGFloat = 0
 
-    func path(in rect: CGRect) -> Path {
-        let r = rect.insetBy(dx: inset, dy: inset)
+    func path(in r: CGRect) -> Path {
         var p = Path()
         guard r.width > 1, r.height > 1 else { return p }
         let bent: PaperBend? = (bend?.isFlat ?? true) ? nil : bend
@@ -591,6 +612,7 @@ struct ReceiptPaper: View {
     var seed: Int = 0
     @Environment(\.colorScheme) private var scheme
     @Environment(\.sheetBend) private var bend
+    @Environment(\.sheetScrunched) private var scrunched
 
     /// The paper's warm white, top and bottom (a touch dimmer in Dark Mode).
     static func tones(dark: Bool) -> (top: UInt32, bottom: UInt32) {
@@ -600,13 +622,9 @@ struct ReceiptPaper: View {
     var body: some View {
         let tone = Self.tones(dark: scheme == .dark)
         let shape = ReceiptShape(seed: seed, bend: bend)
-        // (While it's bent, the fibres reach one whole tile past its edges, so they never shift.)
-        let reach: CGFloat = (bend?.isFlat ?? true) ? 0 : 192
         ZStack {
             shape.fill(LinearGradient(colors: [Color(hex: tone.top), Color(hex: tone.bottom)], startPoint: .top, endPoint: .bottom))
-            GrainOverlay(strength: 0.5)
-                .padding(-reach)
-                .clipShape(ReceiptShape(seed: seed, bend: bend, inset: reach))
+            Fibres(shape: shape)
             shape.fill(RollCurl.shade)
             // Where it tucks under the rail, or came off the roll.
             shape.fill(LinearGradient(stops: [
@@ -620,6 +638,7 @@ struct ReceiptPaper: View {
         .compositingGroup()
         .shadow(color: Color.black.opacity(0.13), radius: 0.6, y: 0.6)
         .shadow(color: Color.black.opacity(0.13), radius: 9, x: 2, y: 6)
+        .opacity(scrunched ? 0 : 1)
         .accessibilityHidden(true)
     }
 }

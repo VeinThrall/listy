@@ -560,12 +560,11 @@ struct NotePaper: View {
     /// Where the paper's corner is on the sheet that bends.
     var origin: CGPoint = .zero
     @Environment(\.sheetBend) private var bend
+    @Environment(\.sheetScrunched) private var scrunched
 
     var body: some View {
         let shape = NoteOutline(corner: style.corner, bend: bend, origin: origin)
         let solid: Double = 1 - style.seeThrough * 0.85
-        // (While it's bent, the fibres reach one whole tile past its edges, so they never shift.)
-        let reach: CGFloat = (bend?.isFlat ?? true) ? 0 : 192
         ZStack(alignment: .top) {
             switch style.finish {
             case .paper:
@@ -585,9 +584,7 @@ struct NotePaper: View {
                 shape.fill(Color(hex: style.paper).opacity(0.42 * (1 - style.seeThrough * 0.8)))
             }
             if style.finish != .glass {
-                GrainOverlay(strength: 0.7 * solid)
-                    .padding(-reach)
-                    .mask { shape }
+                Fibres(shape: shape, strength: 0.7 * solid)
                 // Light from the top left.
                 shape.fill(LinearGradient(stops: [
                     .init(color: Color.white.opacity(0.18 * solid), location: 0),
@@ -612,6 +609,7 @@ struct NotePaper: View {
             }
         }
         .compositingGroup()
+        .opacity(scrunched ? 0 : 1)
     }
 }
 

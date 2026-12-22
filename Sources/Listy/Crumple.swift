@@ -7,87 +7,133 @@ import AppKit
 
 // MARK: - Scrunched up
 
-/// A sheet of paper being scrunched into a ball: a net of points that start on the flat sheet and end on the ball,
-/// each in its own time. 0 is flat and 1 is the ball. No views in it, so it can be tested.
+/// A sheet of paper being scrunched into a ball: rings of folds that start on the flat sheet and end on the ball, each
+/// in its own time, some rising towards you and some sinking away. 0 is flat and 1 is the ball. No views in it, so it
+/// can be tested.
 struct CrumpleMesh {
-    static let around = 20
-    /// Around the edge, clockwise from the top-left corner.
-    private(set) var outer: [CGPoint] = []
-    /// A ring halfway in.
-    private(set) var inner: [CGPoint] = []
-    private(set) var middle: CGPoint
+    /// How many folds there are around the sheet's edge, around a ring inside it, and around a smaller one.
+    static let rings = [28, 14, 7]
+
+    /// A point on the paper, with its height off the desk.
+    struct Fold: Equatable {
+        var x: CGFloat
+        var y: CGFloat
+        var z: CGFloat
+        var point: CGPoint { CGPoint(x: x, y: y) }
+    }
+
+    private(set) var rings: [[Fold]] = []
+    private(set) var middle: Fold
 
     init(size: CGSize, progress: CGFloat, seed: Int) {
         let p = min(1, max(0, progress))
         let w = size.width, h = size.height
-        let center = CGPoint(x: w / 2, y: h / 2)
-        let ball = min(w, h) * 0.13
+        let cx = w / 2, cy = h / 2
+        let small = min(w, h), ball = small * 0.135
         var dice = Grain.Dice(state: UInt32(truncatingIfNeeded: seed) &* 2_654_435_761 &+ 1_009)
-
         func eased(late: CGFloat) -> CGFloat {
-            let t = min(1, max(0, (p - 0.08 - 0.14 * late) / 0.72))
+            let t = min(1, max(0, (p - 0.04 - 0.16 * late) / 0.74))
             return t * t * (3 - 2 * t)
         }
-        func between(_ a: CGPoint, _ b: CGPoint, _ t: CGFloat) -> CGPoint {
-            CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
-        }
+        func between(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat { a + (b - a) * t }
+        let rise0 = min(1, p / 0.3), rise = rise0 * rise0 * (3 - 2 * rise0)
+        let tugging = sin(.pi * min(1, p / 0.62))
 
-        for i in 0..<Self.around {
-            let u = CGFloat(i) / CGFloat(Self.around) * 4
-            let f = u - u.rounded(.down)
-            let flat: CGPoint
-            switch Int(u) {
-            case 0: flat = CGPoint(x: w * f, y: 0)
-            case 1: flat = CGPoint(x: w, y: h * f)
-            case 2: flat = CGPoint(x: w * (1 - f), y: h)
-            default: flat = CGPoint(x: 0, y: h * (1 - f))
+        // Where each point is on the flat sheet; the rings inside follow every other point of the one around them.
+        var flat = Self.edge(w, h)
+        for (k, count) in Self.rings.enumerated() {
+            if k > 0 {
+                let f: CGFloat = k == 1 ? 0.64 : 0.52
+                let around = flat
+                flat = (0..<count).map { CGPoint(x: cx + (around[2 * $0].x - cx) * f, y: cy + (around[2 * $0].y - cy) * f) }
             }
-            let a = CGFloat(dice.unit()), b = CGFloat(dice.unit())
-            let angle = atan2(flat.y - center.y, flat.x - center.x)
-            let reach = ball * (0.84 + 0.34 * a)
-            let end = CGPoint(x: center.x + cos(angle) * reach, y: center.y + sin(angle) * reach)
-            let t = eased(late: b)
-            // The first creases tug the edge in here and there before it goes.
-            let tug = sin(.pi * min(1, p / 0.6)) * 0.07 * a * (1 - t)
-            outer.append(between(between(flat, end, t), center, tug))
+            let share: CGFloat = [1, 0.66, 0.34][k]
+            let height: CGFloat = [0, 0.55, 0.9][k]
+            var ring: [Fold] = []
+            for q in flat {
+                let a = CGFloat(dice.unit()), b = CGFloat(dice.unit()), c = CGFloat(dice.unit()), d = CGFloat(dice.unit())
+                let from = k == 0 ? q : CGPoint(x: q.x + (a - 0.5) * w * 0.13, y: q.y + (b - 0.5) * h * 0.13)
+                let angle = atan2(q.y - cy, q.x - cx)
+                let reach = ball * share * (0.82 + 0.4 * a)
+                let t = eased(late: d)
+                // The first creases tug the sheet in here and there before it goes.
+                let tug = tugging * (k == 0 ? 0.09 : 0.05) * b * (1 - t)
+                let x = between(from.x, cx + cos(angle) * reach, t), y = between(from.y, cy + sin(angle) * reach, t)
+                let z = (c - 0.5) * 2 * between(small * 0.115, ball * 0.62, t) * rise + t * ball * height
+                ring.append(Fold(x: between(x, cx, tug), y: between(y, cy, tug), z: z))
+            }
+            rings.append(ring)
         }
-        for j in 0..<(Self.around / 2) {
-            let a = CGFloat(dice.unit()), b = CGFloat(dice.unit())
-            let angle = -CGFloat.pi * 0.75 + CGFloat(j) / CGFloat(Self.around / 2) * 2 * .pi
-            let wide = 0.27 * (0.8 + 0.4 * a)
-            let flat = CGPoint(x: center.x + cos(angle) * w * wide, y: center.y + sin(angle) * h * wide)
-            let end = CGPoint(x: center.x + cos(angle) * ball * (0.36 + 0.24 * b), y: center.y + sin(angle) * ball * (0.36 + 0.24 * b))
-            inner.append(between(flat, end, eased(late: b)))
-        }
-        let a = CGFloat(dice.unit()) - 0.5, b = CGFloat(dice.unit()) - 0.5
-        middle = CGPoint(x: center.x + a * w * 0.14 * (1 - p), y: center.y + b * h * 0.14 * (1 - p))
+        let a = CGFloat(dice.unit()), b = CGFloat(dice.unit()), c = CGFloat(dice.unit())
+        let t = eased(late: b)
+        middle = Fold(x: cx + (a - 0.5) * w * 0.1 * (1 - p), y: cy + (c - 0.5) * h * 0.1 * (1 - p),
+                      z: (c - 0.5) * 2 * between(small * 0.115, ball * 0.62, t) * rise + t * ball)
     }
 
-    /// The flat faces between the creases, three points each.
-    var faces: [[CGPoint]] {
-        var out: [[CGPoint]] = []
-        let n = inner.count
-        for j in 0..<n {
-            let next = (j + 1) % n
-            out.append([outer[2 * j], outer[2 * j + 1], inner[j]])
-            out.append([outer[2 * j + 1], outer[(2 * j + 2) % outer.count], inner[next]])
-            out.append([outer[2 * j + 1], inner[next], inner[j]])
-            out.append([inner[j], inner[next], middle])
+    /// Points evenly around a flat sheet, clockwise from the top left, with one on each corner.
+    static func edge(_ w: CGFloat, _ h: CGFloat) -> [CGPoint] {
+        let n = rings[0]
+        var out: [CGPoint] = (0..<n).map { i in
+            let s = 2 * (w + h) * CGFloat(i) / CGFloat(n)
+            if s < w { return CGPoint(x: s, y: 0) }
+            if s < w + h { return CGPoint(x: w, y: s - w) }
+            if s < 2 * w + h { return CGPoint(x: w - (s - w - h), y: h) }
+            return CGPoint(x: 0, y: h - (s - 2 * w - h))
+        }
+        for corner in [CGPoint(x: 0, y: 0), CGPoint(x: w, y: 0), CGPoint(x: w, y: h), CGPoint(x: 0, y: h)] {
+            if let near = out.indices.min(by: { hypot(out[$0].x - corner.x, out[$0].y - corner.y) < hypot(out[$1].x - corner.x, out[$1].y - corner.y) }) {
+                out[near] = corner
+            }
         }
         return out
     }
 
-    /// Which way each face is turned: 0 bright, 1 light, 2 shaded, 3 dark, and nil when it faces you.
-    static func shade(face: Int, seed: Int) -> Int? {
-        let v = PaperTone.seed("\(seed)/\(face)") % 100
-        if v < 16 { return 0 }
-        if v < 42 { return 1 }
-        if v < 68 { return 2 }
-        return v < 86 ? 3 : nil
+    /// The paper's outline now.
+    var outline: [CGPoint] { rings[0].map(\.point) }
+
+    /// The flat faces between the folds, three points each.
+    var faces: [[Fold]] {
+        var out: [[Fold]] = []
+        for k in 0..<(rings.count - 1) {
+            let o = rings[k], i = rings[k + 1]
+            for j in i.indices {
+                let next = (j + 1) % i.count
+                out.append([o[2 * j], o[2 * j + 1], i[j]])
+                out.append([o[2 * j + 1], o[(2 * j + 2) % o.count], i[next]])
+                out.append([o[2 * j + 1], i[next], i[j]])
+            }
+        }
+        if let last = rings.last {
+            for j in last.indices { out.append([last[j], last[(j + 1) % last.count], middle]) }
+        }
+        return out
+    }
+
+    /// How much light a face catches from the lamp at the top left: 0 is flat paper, more is brighter, less is darker.
+    static func light(on f: [Fold]) -> CGFloat {
+        let ux = f[1].x - f[0].x, uy = f[1].y - f[0].y, uz = f[1].z - f[0].z
+        let vx = f[2].x - f[0].x, vy = f[2].y - f[0].y, vz = f[2].z - f[0].z
+        var nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx
+        let length = sqrt(nx * nx + ny * ny + nz * nz)
+        guard length > 0.0001 else { return 0 }
+        if nz < 0 { nx = -nx; ny = -ny; nz = -nz }
+        return (nx * lamp.x + ny * lamp.y + nz * lamp.z) / length - lamp.z
+    }
+
+    private static let lamp: (x: CGFloat, y: CGFloat, z: CGFloat) = (-0.4192, -0.5650, 0.7108)
+
+    /// The shades faces are drawn in, from the darkest to the brightest. Flat paper (0) isn't drawn.
+    static let shades: [Int] = [-7, -6, -5, -4, -3, -2, -1, 1, 2, 3]
+    static func shade(_ face: [Fold]) -> Int { max(-7, min(3, Int((light(on: face) / 0.09).rounded()))) }
+
+    static func ink(_ shade: Int) -> Color {
+        let v = Double(shade) * 0.09
+        return shade > 0 ? Color.white.opacity(min(0.8, v * 1.6)) : Color(hex: 0x1A1206).opacity(min(0.44, -v * 0.64))
     }
 }
 
-struct CrumpleOutline: Shape {
+/// The whole sheet as it's scrunched. (Its faces are in it too: now and then a fold sticks out past the edge.)
+struct CrumpleSheet: Shape {
     var progress: CGFloat
     let seed: Int
 
@@ -97,18 +143,19 @@ struct CrumpleOutline: Shape {
     }
 
     func path(in r: CGRect) -> Path {
+        let mesh = CrumpleMesh(size: r.size, progress: progress, seed: seed)
         var p = Path()
-        p.addLines(CrumpleMesh(size: r.size, progress: progress, seed: seed).outer.map { CGPoint(x: r.minX + $0.x, y: r.minY + $0.y) })
-        p.closeSubpath()
+        p.addPolygon(mesh.outline, in: r)
+        for f in mesh.faces { p.addPolygon(f.map(\.point), in: r) }
         return p
     }
 }
 
-/// All the faces turned one way.
+/// The faces in one shade, or (nil) every face, for the creases between them.
 struct CrumpleFaces: Shape {
     var progress: CGFloat
     let seed: Int
-    let shade: Int
+    var shade: Int?
 
     var animatableData: CGFloat {
         get { progress }
@@ -117,12 +164,36 @@ struct CrumpleFaces: Shape {
 
     func path(in r: CGRect) -> Path {
         var p = Path()
-        for (i, face) in CrumpleMesh(size: r.size, progress: progress, seed: seed).faces.enumerated()
-        where CrumpleMesh.shade(face: i, seed: seed) == shade {
-            p.addLines(face.map { CGPoint(x: r.minX + $0.x, y: r.minY + $0.y) })
-            p.closeSubpath()
+        for f in CrumpleMesh(size: r.size, progress: progress, seed: seed).faces where shade == nil || CrumpleMesh.shade(f) == shade {
+            p.addPolygon(f.map(\.point), in: r)
         }
         return p
+    }
+}
+
+private extension Path {
+    /// Closed, and always the same way round, so shapes that overlap never cut holes in each other.
+    mutating func addPolygon(_ points: [CGPoint], in r: CGRect) {
+        guard points.count > 2 else { return }
+        var turn: CGFloat = 0
+        for i in points.indices {
+            let a = points[i], b = points[(i + 1) % points.count]
+            turn += a.x * b.y - b.x * a.y
+        }
+        addLines((turn < 0 ? points.reversed() : points).map { CGPoint(x: r.minX + $0.x, y: r.minY + $0.y) })
+        closeSubpath()
+    }
+}
+
+private struct ScrunchedKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// The sheet these words are on is being scrunched up, so its flat paper isn't drawn any more.
+    var sheetScrunched: Bool {
+        get { self[ScrunchedKey.self] }
+        set { self[ScrunchedKey.self] = newValue }
     }
 }
 
@@ -146,30 +217,41 @@ struct Crumpled: ViewModifier, Animatable {
         let fall: CGFloat = reduceMotion ? 0 : max(0, (progress - 0.76) / 0.24)
         let gone: Double = reduceMotion ? Double(progress) : Double(fall * fall)
         let small: CGFloat = squeeze * squeeze * (3 - 2 * squeeze)
+        let scrunched: Bool = squeeze > 0.001
         return content
+            // What's written on it shrinks with the sheet and is lost in the folds.
+            .environment(\.sheetScrunched, scrunched)
             .scaleEffect(1 - 0.7 * small)
-            .opacity(Double(max(0, 1 - squeeze * 2.6)))
-            .overlay { if squeeze > 0.001 { ball(squeeze) } }
+            .opacity(Double(max(0, 1 - squeeze * 2.4)))
+            .background { if scrunched { sheet(squeeze).transition(.identity) } }
+            .overlay { if scrunched { folds(squeeze).transition(.identity) } }
             .rotationEffect(.degrees(Double(small) * 18 + Double(fall) * 46))
             .offset(y: fall * fall * 54)
             .scaleEffect(1 - 0.2 * fall)
             .opacity(1 - gone)
     }
 
-    private func ball(_ p: CGFloat) -> some View {
-        let creased: Double = Double(min(1, p * 3))
+    private func sheet(_ p: CGFloat) -> some View {
+        let shape = CrumpleSheet(progress: p, seed: seed)
         return ZStack {
-            CrumpleOutline(progress: p, seed: seed).fill(paper)
-            CrumpleFaces(progress: p, seed: seed, shade: 0).fill(Color.white.opacity(0.42 * creased))
-            CrumpleFaces(progress: p, seed: seed, shade: 1).fill(Color.white.opacity(0.18 * creased))
-            CrumpleFaces(progress: p, seed: seed, shade: 2).fill(Color.black.opacity(0.09 * creased))
-            CrumpleFaces(progress: p, seed: seed, shade: 3).fill(Color.black.opacity(0.2 * creased))
-            CrumpleOutline(progress: p, seed: seed).stroke(Color.black.opacity(0.2 * creased), lineWidth: 0.6)
+            shape.fill(paper)
+            Fibres(shape: shape, strength: 0.8)
         }
         .compositingGroup()
-        .shadow(color: Color.black.opacity(0.26), radius: 4, x: 1, y: 3)
-        .opacity(Double(min(1, p * 5)))
+        .shadow(color: Color.black.opacity(0.28), radius: 4, x: 1, y: 3)
         .allowsHitTesting(false)
+    }
+
+    private func folds(_ p: CGFloat) -> some View {
+        let creased: Double = Double(min(1, p * 4))
+        return ZStack {
+            ForEach(CrumpleMesh.shades, id: \.self) { s in
+                CrumpleFaces(progress: p, seed: seed, shade: s).fill(CrumpleMesh.ink(s))
+            }
+            CrumpleFaces(progress: p, seed: seed).stroke(Color.white.opacity(0.2 * creased), lineWidth: 0.55)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

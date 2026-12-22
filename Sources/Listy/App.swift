@@ -150,8 +150,8 @@ struct ListyApp: App {
             .dropFirst()
             .compactMap { $0 }
             .debounce(for: .seconds(2), scheduler: RunLoop.main)
-            .sink { _ in
-                Task { @MainActor [weak k, weak e] in
+            .sink { [weak k, weak e] _ in
+                Task { @MainActor in
                     guard let k, let e else { return }
                     let mail = e.groups.flatMap { $0.entries }.filter { $0.source == .gmail }
                     await AutoPrep.run(exams: k.exams, library: lib, session: cs, downloader: dl, store: s, mail: mail)
