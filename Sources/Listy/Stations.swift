@@ -255,21 +255,31 @@ struct StationRow: View {
             .multilineTextAlignment(.leading)
 
             if !station.catchAll {
-                HStack(spacing: 2) {
-                    Button { move(-1) } label: { Image(systemName: "chevron.up") }
+                HStack(spacing: 0) {
+                    Button { move(-1) } label: { tool("chevron.up") }
                         .disabled(isFirst)
                         .help("Move up")
-                    Button { move(1) } label: { Image(systemName: "chevron.down") }
+                        .accessibilityLabel("Move \(station.name) up")
+                    Button { move(1) } label: { tool("chevron.down") }
                         .disabled(isLastMovable)
                         .help("Move down")
-                    Button(role: .destructive, action: delete) { Image(systemName: "trash") }
+                        .accessibilityLabel("Move \(station.name) down")
+                    Button(role: .destructive, action: delete) { tool("trash") }
                         .help("Delete station")
+                        .accessibilityLabel("Delete \(station.name)")
                 }
                 .buttonStyle(.borderless)
-                .padding(.top, 4)
+                .padding(.top, 6)
             }
         }
         .padding(.vertical, 4)
+    }
+
+    /// A small symbol with room around it to click.
+    func tool(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .frame(width: 28, height: 28)
+            .contentShape(Rectangle())
     }
 }
 

@@ -146,6 +146,48 @@ extension ListyUnitTests {
             #expect(PrinterLayout.lastFeed + PrinterLayout.lastFeedTime < 2.2)
         }
 
+        // MARK: On the Tasks page
+
+        @Test func testADoneTicketFliesToThePoint() {
+            // A ticket near the top left of an 800 by 600 page, seen from the ticket.
+            let size = CGSize(width: 236, height: 150)
+            let page = CGRect(x: -40, y: -60, width: 800, height: 600)
+            let point = CGSize(width: 118, height: 262)
+            func pose(_ t: CGFloat) -> SpikeFlight.Pose { SpikeFlight.pose(t, size: size, page: page, point: point, hop: 54) }
+            #expect(pose(0) == SpikeFlight.Pose(), "still on the rail")
+            let end = pose(1)
+            #expect(end.fade < 0.001)
+            #expect(abs(size.width / 2 + end.move.width - (page.maxX - point.width)) < 0.5, "over the rod")
+            #expect(end.move.height > page.maxY - point.height, "and a little way down it")
+            var last = pose(0)
+            for i in 1...100 {
+                let p = pose(CGFloat(i) / 100)
+                #expect(hypot(p.move.width - last.move.width, p.move.height - last.move.height) < 16, "it never jumps")
+                #expect(p.scale <= last.scale)
+                if p.fade < 1 { #expect(p.move.width > end.move.width * 0.94, "it's there before it goes") }
+                last = p
+            }
+            #expect(SpikeFlight.lands < SpikeFlight.seconds)
+        }
+
+        @Test func testTicketsCloseUpAndMakeRoom() {
+            let moves = RailMoves()
+            let all = ["a", "b", "c", "d", "e", "f", "g"]
+            let less = all.filter { $0 != "c" }
+            moves.look(at: all, station: "All")
+            #expect(moves.way == 0, "nothing has moved yet")
+            moves.look(at: less, station: "All")
+            #expect(moves.way == 1)
+            moves.look(at: less, station: "All")
+            #expect(moves.way == 1, "drawn again while they're moving")
+            moves.look(at: all, station: "All")
+            #expect(moves.way == -1, "one came back")
+            moves.look(at: ["a", "b"], station: "Quiz")
+            #expect(moves.way == 0, "another station isn't tickets moving up")
+            moves.look(at: ["a"], station: "Quiz")
+            #expect(moves.way == 1)
+        }
+
         // MARK: Textures
 
         @Test func testEveryTextureIsMadeAndRepeats() {

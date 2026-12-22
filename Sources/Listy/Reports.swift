@@ -209,7 +209,7 @@ enum Report {
                 Tile(label: "Due this week", value: "\(due.count)", color: blue),
                 Tile(label: "Exams", value: "\(exams.count)", color: red),
                 Tile(label: "Busiest day", value: busiestDay, color: gold),
-                Tile(label: "On the fire", value: "\(firedCount)", color: orange)
+                Tile(label: "Cooking", value: "\(firedCount)", color: orange)
             ]
             return Weekly(
                 mode: mode, start: w.start, end: w.end,
@@ -241,7 +241,7 @@ enum Report {
         }
         if !missed.isEmpty {
             let word: String = missed.count == 1 ? "ticket" : "tickets"
-            let tip: String = "\(missed.count) \(word) slipped. Try firing tickets two days before they're due so they don't sneak up."
+            let tip: String = "\(missed.count) \(word) slipped. Start cooking two days before they're due so they don't sneak up."
             notes.append(Note(label: "Tip", text: tip, color: gold))
         }
         let cooked: Int = completions.cookedMinutes(from: w.start, to: w.end)
@@ -266,7 +266,7 @@ enum Report {
             caption: caption,
             tiles: tiles,
             barsTitle: "Done by station", bars: bars(served),
-            listTitle: missed.isEmpty ? "Carried into next week" : "Missed — worth a follow-up",
+            listTitle: missed.isEmpty ? "Still due this week" : "Missed — worth a follow-up",
             list: Array(leftover.prefix(6)), listIsBad: !missed.isEmpty,
             notes: notes)
     }

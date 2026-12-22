@@ -246,9 +246,21 @@ struct StickyNote: Codable, Identifiable, Hashable {
         [
             StickyNote(content: .upNext, style: NoteStyle(paper: 0xFFF1B8, font: .handwritten, tilt: -1.5, pattern: .lines)),
             StickyNote(content: .exams, style: NoteStyle(paper: 0xF9DCE1, font: .rounded, tilt: 1.2, pattern: .plain), onDesktop: false),
-            StickyNote(content: .text, style: NoteStyle(paper: 0xDCE8F7, font: .marker, tilt: -0.8, pattern: .grid, tape: false),
+            StickyNote(content: .text, style: NoteStyle(paper: 0xDCE8F7, font: .marker, tilt: -0.8, pattern: .grid),
                        onDesktop: false, text: "Drink water ☺︎\nOne ticket at a time.")
         ]
+    }
+
+    /// The third of those used to come without tape, which looked like a mistake. One that still looks the way it came
+    /// gets its tape; a note you've restyled is left alone.
+    static func taped(_ notes: [StickyNote]) -> [StickyNote] {
+        let old = NoteStyle(paper: 0xDCE8F7, font: .marker, tilt: -0.8, pattern: .grid, tape: false)
+        return notes.map { note in
+            guard note.content == .text, note.style == old else { return note }
+            var note = note
+            note.style.tape = true
+            return note
+        }
     }
 }
 
@@ -263,8 +275,20 @@ final class NotesStore: ObservableObject {
     private var saveTask: Task<Void, Never>?
 
     init() {
-        notes = Storage.load([StickyNote].self, from: "notes.json") ?? StickyNote.starters
+        let saved = Storage.load([StickyNote].self, from: "notes.json")
+        notes = saved ?? StickyNote.starters
         selected = notes.first?.id
+        // Once, so tape you take off afterwards stays off.
+        let once = "starterNoteTaped"
+        guard !UserDefaults.standard.bool(forKey: once) else { return }
+        UserDefaults.standard.set(true, forKey: once)
+        if let saved {
+            let taped = StickyNote.taped(saved)
+            if taped != saved {
+                notes = taped
+                Storage.save(taped, to: "notes.json")
+            }
+        }
     }
 
     func reload() {

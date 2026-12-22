@@ -171,11 +171,14 @@ struct MonthGrid: View {
 }
 
 struct EventChip: View {
+    @EnvironmentObject var completions: CompletionStore
     let group: DeadlineGroup
     let fmt: Fmt
     var wrap = false
 
     var body: some View {
+        // Turned in at school, or done in Listy: crossed out either way.
+        let done = completions.isDone(group)
         HStack(alignment: .top, spacing: Space.xs + 1) {
             RoundedRectangle(cornerRadius: 1.5)
                 .fill(group.chipColor)
@@ -188,7 +191,7 @@ struct EventChip: View {
                     Text(titleLine)
                         .font(.rounded(11.5, .semibold))
                         .lineLimit(3)
-                        .strikethrough(group.done)
+                        .strikethrough(done)
                     if let c = group.course {
                         Text(c).font(.rounded(10, .medium)).foregroundStyle(group.chipColor).liftInDark(0.25).lineLimit(1)
                     }
@@ -198,7 +201,7 @@ struct EventChip: View {
                 Text(label)
                     .font(.caption)
                     .lineLimit(1)
-                    .strikethrough(group.done)
+                    .strikethrough(done)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
@@ -207,8 +210,10 @@ struct EventChip: View {
         .padding(.horizontal, Space.xs + 1)
         .background(group.chipColor.opacity(0.12))
         .clipShape(RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
+        .opacity(done ? 0.55 : 1)
         .contentShape(Rectangle())
         .help(helpText)
+        .accessibilityValue(done ? "Done" : "")
     }
 
     var helpText: String {

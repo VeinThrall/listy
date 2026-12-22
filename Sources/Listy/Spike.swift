@@ -11,6 +11,8 @@ struct SpikeView: View {
     let stripe: (SpikeSlip) -> Color
     /// Called once the flames are out, so the store can clear the spike.
     let onBurned: () -> Void
+    /// How long a done ticket takes to get here: its slip comes down the rod then.
+    var wait: Double = 0
 
     @State private var landed: Set<String> = []
     @State private var ready = false
@@ -88,7 +90,7 @@ struct SpikeView: View {
         landed.formIntersection(ids)
         let drop: Animation = reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.42, dampingFraction: 0.62)
         for (n, id) in fresh.enumerated() {
-            let delay = 0.08 + Double(n) * 0.16
+            let delay = wait + 0.08 + Double(n) * 0.16
             runAfter(delay) {
                 withAnimation(drop) { _ = landed.insert(id) }
             }

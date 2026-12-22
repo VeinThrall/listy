@@ -178,9 +178,26 @@ extension ListyUnitTests {
 
         @Test func testNotesRoundTrip() throws {
             let start = StickyNote.starters
+            let taped = start.filter { $0.style.tape }.count
+            #expect(taped == start.count, "every note you start with is taped up")
             let back = try JSONDecoder().decode([StickyNote].self, from: JSONEncoder().encode(start))
             #expect(back == start)
             #expect(start.filter(\.onDesktop).count == 1, "one note on the desktop to start with")
+        }
+
+        @Test func testTheStarterWithoutTapeGetsIt() {
+            var saved = StickyNote.starters
+            saved[2].style.tape = false
+            let fixed = StickyNote.taped(saved)
+            let styles = fixed.map { $0.style }, wanted = StickyNote.starters.map { $0.style }
+            #expect(styles == wanted)
+            let ids = fixed.map { $0.id }, before = saved.map { $0.id }
+            #expect(ids == before)
+            // One you've restyled, or taken the tape off yourself, stays the way you made it.
+            saved[2].style.paper = 0xFFFFFF
+            saved[0].style.tape = false
+            let kept = StickyNote.taped(saved)
+            #expect(kept == saved)
         }
 
         // MARK: Updating from Animo Deadlines
