@@ -2,7 +2,7 @@ import Foundation
 import AppKit
 import SwiftUI
 import ServiceManagement
-import UserNotifications
+@preconcurrency import UserNotifications
 import WidgetKit
 
 // MARK: - Keep running, open at login, Dock icon
@@ -85,10 +85,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         return menu
     }
 
-    @objc func dockNewTask() { AppModel.shared.newTask() }
-    @objc func dockNewNote() { AppModel.shared.newNote() }
-    @objc func dockTimer() { AppModel.shared.openTimer() }
-    @objc func dockRefresh() { AppModel.shared.refresh() }
+    @MainActor @objc func dockNewTask() { AppModel.shared.newTask() }
+    @MainActor @objc func dockNewNote() { AppModel.shared.newNote() }
+    @MainActor @objc func dockTimer() { AppModel.shared.openTimer() }
+    @MainActor @objc func dockRefresh() { AppModel.shared.refresh() }
 }
 
 enum BackgroundMode {

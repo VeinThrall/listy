@@ -271,7 +271,7 @@ struct SpikeSlipFace: View {
             // The same thermal paper as the tickets and receipts.
             ReceiptShape(seed: seed, tooth: 3)
                 .fill(LinearGradient(colors: [Color(hex: tone.top), Color(hex: tone.bottom)], startPoint: .top, endPoint: .bottom))
-            GrainOverlay(strength: 0.5).clipShape(ReceiptShape(seed: seed, tooth: 3))
+            Fibres(shape: ReceiptShape(seed: seed, tooth: 3))
             ReceiptShape(seed: seed, tooth: 3).fill(RollCurl.shade)
             TornFibres(shape: ReceiptShape(seed: seed, tooth: 3))
             CutEdge(shape: ReceiptShape(seed: seed, tooth: 3), strength: 0.8)

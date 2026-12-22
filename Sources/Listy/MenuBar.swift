@@ -99,10 +99,20 @@ struct MenuBarPanel: View {
         VStack(spacing: Space.l) {
             VStack(spacing: 0) {
                 SteelRail(inset: 0, brackets: false)
+                    // The balls that hold the ticket, in the rail's groove.
+                    .overlay(alignment: .bottom) {
+                        HStack {
+                            RailBall()
+                            Spacer()
+                            RailBall()
+                        }
+                        .padding(.horizontal, 58)
+                        .offset(y: 4)
+                    }
+                    .zIndex(1)
                 ticket(Array(coming.prefix(Self.shown)), more: coming.count - Self.shown, cal: cal, now: now)
-                    .padding(.horizontal, 10)
-                    // (Its balls sit in the rail's groove.)
-                    .padding(.top, -14)
+                    .padding(.horizontal, 12)
+                    .padding(.top, -4)
             }
             buttons
         }
@@ -136,18 +146,9 @@ struct MenuBarPanel: View {
             }
         }
         .foregroundStyle(Ink.print)
-        .padding(EdgeInsets(top: 22, leading: 14, bottom: 18, trailing: 14))
+        .padding(EdgeInsets(top: 16, leading: 14, bottom: 18, trailing: 14))
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .background(ReceiptPaper(seed: 11))
-        .overlay(alignment: .top) {
-            HStack {
-                RailBall()
-                Spacer()
-                RailBall()
-            }
-            .padding(.horizontal, 46)
-            .offset(y: 1)
-        }
         .animation(.easeInOut(duration: 0.22), value: next.map(\.id))
         // Printed paper is light in Dark Mode too, and so are its buttons.
         .environment(\.colorScheme, .light)
@@ -196,21 +197,21 @@ struct MenuBarPanel: View {
                 .disabled(g.done)
                 .padding(EdgeInsets(top: -5, leading: -6, bottom: -6, trailing: 0))
             Button { AppModel.shared.showTask(g.taskKey) } label: {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(g.title)
                             .font(.receipt(12, weight: .semibold))
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
-                        Text(metaLine(g.course, when)).font(.receipt(9.5)).opacity(0.6).lineLimit(1)
+                        Spacer(minLength: 0)
+                        Text(Countdown.text(to: due, now: now).uppercased())
+                            .font(.receipt(9.5, weight: .bold))
+                            .foregroundStyle(PaperDue.ink(due: due, undated: g.undated, now: now))
+                            .lineLimit(1)
+                            .fixedSize()
                     }
-                    Spacer(minLength: 0)
-                    Text(Countdown.text(to: due, now: now).uppercased())
-                        .font(.receipt(9.5, weight: .bold))
-                        .foregroundStyle(PaperDue.ink(due: due, undated: g.undated, now: now))
-                        .lineLimit(1)
-                        .fixedSize()
+                    Text(metaLine(g.course, when)).font(.receipt(9.5)).opacity(0.6).lineLimit(1)
                 }
                 .contentShape(Rectangle())
             }

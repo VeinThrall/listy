@@ -23,9 +23,10 @@ extension ListyUnitTests {
 
         @Test func testItStartsAsTheWholeSheet() {
             let mesh = CrumpleMesh(size: note, progress: 0, seed: 41)
-            #expect(mesh.outer.count == CrumpleMesh.around)
-            #expect(abs(area(mesh.outer) - 206 * 206) < 1)
-            #expect(mesh.outer.contains(CGPoint(x: 0, y: 0)) && mesh.outer.contains(CGPoint(x: 206, y: 206)))
+            #expect(mesh.outline.count == CrumpleMesh.rings[0])
+            #expect(abs(area(mesh.outline) - 206 * 206) < 1)
+            #expect(mesh.outline.contains(CGPoint(x: 0, y: 0)) && mesh.outline.contains(CGPoint(x: 206, y: 206)))
+            #expect(mesh.faces.allSatisfy { CrumpleMesh.shade($0) == 0 }, "flat paper has no folds to shade")
         }
 
         @Test func testItGetsSmallerAllTheWayToABall() {
@@ -33,28 +34,37 @@ extension ListyUnitTests {
                 for seed in [3, 977, 120_345] {
                     var last = Double.infinity
                     for step in 0...20 {
-                        let now = area(CrumpleMesh(size: size, progress: CGFloat(step) / 20, seed: seed).outer)
+                        let now = area(CrumpleMesh(size: size, progress: CGFloat(step) / 20, seed: seed).outline)
                         #expect(now <= last + 0.5, "never bigger again (step \(step))")
                         last = now
                     }
                     let ball = CrumpleMesh(size: size, progress: 1, seed: seed)
-                    let reach = min(size.width, size.height) * 0.13 * 1.2
+                    let reach = min(size.width, size.height) * 0.17
                     let middle = CGPoint(x: size.width / 2, y: size.height / 2)
-                    #expect(ball.outer.allSatisfy { hypot($0.x - middle.x, $0.y - middle.y) <= reach })
-                    #expect(ball.inner.allSatisfy { hypot($0.x - middle.x, $0.y - middle.y) <= reach })
+                    #expect(ball.outline.allSatisfy { hypot($0.x - middle.x, $0.y - middle.y) <= reach })
                 }
             }
         }
 
-        @Test func testTheSamePaperCreasesTheSameWay() {
+        @Test func testTheSamePaperFoldsTheSameWay() {
             let a = CrumpleMesh(size: note, progress: 0.4, seed: 12), b = CrumpleMesh(size: note, progress: 0.4, seed: 12)
             let c = CrumpleMesh(size: note, progress: 0.4, seed: 13)
-            #expect(a.outer == b.outer && a.inner == b.inner)
-            #expect(a.outer != c.outer)
-            #expect(a.faces.count == CrumpleMesh.around * 2)
-            // The faces are turned every which way: some catch the light, some don't.
-            let shades = Set((0..<a.faces.count).compactMap { CrumpleMesh.shade(face: $0, seed: 12) })
-            #expect(shades == [0, 1, 2, 3])
+            #expect(a.rings == b.rings && a.middle == b.middle)
+            #expect(a.rings != c.rings)
+            #expect(a.faces.count == 70)
+        }
+
+        /// Light comes from the top left: a fold that faces it is bright, and one that faces away is dark.
+        @Test func testFoldsCatchTheLight() {
+            func face(_ tilt: CGFloat) -> [CrumpleMesh.Fold] {
+                [.init(x: 0, y: 0, z: 0), .init(x: 10, y: 0, z: tilt), .init(x: 0, y: 10, z: tilt)]
+            }
+            #expect(CrumpleMesh.shade(face(0)) == 0)
+            #expect(CrumpleMesh.shade(face(4)) > 0, "it rises to the bottom right, so it faces the lamp")
+            #expect(CrumpleMesh.shade(face(-4)) < 0)
+            let shades = Set(CrumpleMesh(size: note, progress: 0.4, seed: 12).faces.map(CrumpleMesh.shade))
+            #expect(shades.count > 4, "some of each")
+            #expect(shades.isSubset(of: Set(CrumpleMesh.shades + [0])))
         }
 
         // MARK: Onto the spike

@@ -17,11 +17,8 @@ struct TornPaperShape: Shape {
     var tooth: CGFloat = 3.2
     /// How the sheet is bent (nil: it lies flat).
     var bend: PaperBend? = nil
-    /// How far the paper's edge is inside the rectangle it's drawn in (a bent sheet reaches past its own edges).
-    var inset: CGFloat = 0
 
-    func path(in rect: CGRect) -> Path {
-        let r = rect.insetBy(dx: inset, dy: inset)
+    func path(in r: CGRect) -> Path {
         var p = Path()
         guard r.width > 1, r.height > 1 else { return p }
         let bent: PaperBend? = (bend?.isFlat ?? true) ? nil : bend
@@ -77,10 +74,7 @@ struct ThermalPaper: View {
     var bottom = true
     var lifted = false
     @Environment(\.sheetBend) private var bend
-
-    /// How far a bent sheet can reach past its own edges: exactly one of the fibres' tiles, so they never shift when a
-    /// swing starts or ends.
-    private static let reach: CGFloat = 192
+    @Environment(\.sheetScrunched) private var scrunched
 
     var body: some View {
         let shape = TornPaperShape(seed: seed, top: top, bottom: bottom, bend: bend)
@@ -88,12 +82,9 @@ struct ThermalPaper: View {
         let blur: CGFloat = lifted ? 16 : 7
         let drop: CGFloat = lifted ? 14 : 5
         let tone = ReceiptPaper.tones(dark: false)
-        let reach: CGFloat = (bend?.isFlat ?? true) ? 0 : Self.reach
         ZStack {
             shape.fill(LinearGradient(colors: [Color(hex: tone.top), Color(hex: tone.bottom)], startPoint: .top, endPoint: .bottom))
-            GrainOverlay(strength: 0.5)
-                .padding(-reach)
-                .clipShape(TornPaperShape(seed: seed, top: top, bottom: bottom, bend: bend, inset: reach))
+            Fibres(shape: shape)
             shape.fill(RollCurl.shade)
             shape.fill(light)
             if bottom { TornFibres(shape: shape, top: top) }
@@ -102,6 +93,7 @@ struct ThermalPaper: View {
         .compositingGroup()
         .shadow(color: Color.black.opacity(0.14), radius: 0.6, y: 0.5)
         .shadow(color: Color.black.opacity(shadow), radius: blur, x: 2, y: drop)
+        .opacity(scrunched ? 0 : 1)
         .accessibilityHidden(true)
     }
 
@@ -1356,8 +1348,8 @@ final class PrinterWindows {
         runAfter(max(0, trip.seconds - Skewered.seconds + 0.04)) {
             NotificationCenter.default.post(name: .listySkewerReceipt, object: nil, userInfo: ["id": id])
         }
-        l.carrier.fly(window: p, to: to, seconds: trip.seconds, arc: trip.arc) {
-            runAfter(0.08) { [weak self] in
+        l.carrier.fly(window: p, to: to, seconds: trip.seconds, arc: trip.arc) { [weak self] in
+            runAfter(0.08) {
                 l.carrier.stop()
                 p.orderOut(nil)
                 self?.loose[id] = nil
