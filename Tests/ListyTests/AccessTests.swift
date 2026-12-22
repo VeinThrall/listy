@@ -5,7 +5,7 @@ import ListyAccess
 @testable import Listy
 
 extension ListyUnitTests {
-    /// Tester codes and the update notice: made with a throwaway key here, never the real one.
+    /// Invites, the admin's pass and the update notice: made with a throwaway key here, never the real one.
     @MainActor
     struct AccessTests {
         static let testKey = Curve25519.Signing.PrivateKey()
@@ -130,10 +130,190 @@ extension ListyUnitTests {
             #expect(ids.allSatisfy { $0.count == 6 })
         }
 
-        @Test func testAlphaBadge() {
+        @Test func testReleaseBadge() {
             #expect(AccessCodes.badge(for: "1.2.0-alpha.1") == "ALPHA 1")
             #expect(AccessCodes.badge(for: "1.3.0-beta.2") == "BETA 2")
             #expect(AccessCodes.badge(for: "1.2.0") == nil)
+        }
+
+        // MARK: Pasting an invite
+
+        @Test func testTheWholeMessageCanBePasted() throws {
+            let (c, text) = try code()
+            let message = AccessCodes.invite(name: "Juan Dela Cruz", code: text, release: thisRelease, download: "https://example.com/listy")
+            #expect(message.hasPrefix("Hi Juan!"))
+            #expect(message.contains("https://example.com/listy"))
+            #expect(message.contains(thisRelease))
+            for around in [message, message + "\n\nSee you! - Ana", "> " + message.replacingOccurrences(of: "\n", with: "\n> "), "Fwd:\r\n" + message, text + "."] {
+                #expect(AccessCodes.find(in: around) == text)
+            }
+            let back = try AccessCodes.read(message, publicKey: key.publicKey)
+            #expect(back.id == c.id)
+        }
+
+        @Test func testTheNewestInviteInAForwardedMessageCounts() throws {
+            let (_, old) = try code("1.1.0")
+            let (_, new) = try code()
+            #expect(AccessCodes.find(in: "Old: \(old)\nNew: \(new)\nCodes start with LISTY1-.") == new)
+        }
+
+        @Test func testHalfAnInviteIsNotAnInvite() throws {
+            let (_, text) = try code()
+            #expect(AccessCodes.find(in: String(text.dropLast(3))) == nil)
+            #expect(AccessCodes.find(in: "LISTY1-") == nil)
+            #expect(AccessCodes.find(in: "") == nil)
+            #expect(AccessCodes.find(in: String(repeating: "LISTY1-", count: 2000)) == nil, "nonsense is turned away quickly")
+        }
+
+        // MARK: The admin
+
+        @Test func testAdminPassRoundTrip() throws {
+            let pass = AccessCodes.AdminPass(name: "Ana", mac: "mac-1")
+            let text = try AccessCodes.make(pass, key: key)
+            #expect(text.hasPrefix("LISTYADMIN1-"))
+            #expect(try AccessCodes.readAdmin(text, publicKey: key.publicKey) == pass)
+            #expect(AccessCodes.problem(with: pass, mac: "mac-1", status: nil) == nil)
+        }
+
+        @Test func testAnAdminPassWorksOnItsOwnMacOnly() {
+            let pass = AccessCodes.AdminPass(name: "Ana", mac: "mac-1")
+            #expect(AccessCodes.problem(with: pass, mac: "mac-2", status: nil) == .wrongMac)
+            #expect(AccessCodes.problem(with: pass, mac: nil, status: nil) == .wrongMac, "a Mac that won't say which it is")
+            #expect(AccessCodes.problem(with: AccessCodes.AdminPass(name: "Ana", mac: ""), mac: "", status: nil) == .wrongMac)
+            #expect(AccessCodes.problem(with: pass, mac: "mac-1", status: nil, now: Date().addingTimeInterval(366 * 86_400)) == .expired)
+        }
+
+        /// A tester must never get in as the admin, whatever they do to their invite.
+        @Test func testAnInviteIsNeverAnAdminPass() throws {
+            let (_, invite) = try code()
+            let dressedUp = invite.replacingOccurrences(of: "LISTY1-", with: "LISTYADMIN1-")
+            #expect(throws: (any Error).self) { try AccessCodes.readAdmin(invite, publicKey: key.publicKey) }
+            #expect(problem { try AccessCodes.readAdmin(dressedUp, publicKey: key.publicKey) } == .badSignature)
+            let pass = try AccessCodes.make(AccessCodes.AdminPass(name: "Ana", mac: "mac-1"), key: key)
+            let dressedDown = pass.replacingOccurrences(of: "LISTYADMIN1-", with: "LISTY1-")
+            #expect(problem { try AccessCodes.read(dressedDown, publicKey: key.publicKey) } == .badSignature)
+            let forged = try AccessCodes.make(AccessCodes.AdminPass(name: "Ana", mac: "mac-1"), key: Curve25519.Signing.PrivateKey())
+            #expect(problem { try AccessCodes.readAdmin(forged, publicKey: key.publicKey) } == .badSignature)
+        }
+
+        @Test func testTheMacsFingerprintHidesItsId() {
+            let a = AccessCodes.fingerprint("11111111-2222-3333-4444-555555555555")
+            #expect(a == AccessCodes.fingerprint("11111111-2222-3333-4444-555555555555"))
+            #expect(a != AccessCodes.fingerprint("11111111-2222-3333-4444-555555555556"))
+            #expect(a.count == 22)
+            #expect(!a.contains("1111"))
+        }
+
+        // MARK: The gate
+
+        /// A gate with its own settings, thrown away afterwards.
+        func withGate(release: String = "1.2.0-beta.1", alsoOpens: [String] = [], mac: String? = "mac-1", _ body: (AccessGate, UserDefaults) throws -> Void) throws {
+            let name = "listy-gate-\(UUID().uuidString)"
+            let defaults = try #require(UserDefaults(suiteName: name))
+            defer { defaults.removePersistentDomain(forName: name) }
+            try body(AccessGate(release: release, alsoOpens: alsoOpens, publicKey: key.publicKey, mac: mac, defaults: defaults), defaults)
+        }
+
+        func notice(latest: String = "1.2.0-beta.1", minimum: String = "1.2.0-beta.1", revoked: [String] = [], issued: Date = Date()) throws -> Data {
+            try AccessCodes.signedStatus(AccessCodes.Status(latest: latest, minimum: minimum, download: "https://example.com", revoked: revoked, issued: issued), key: key)
+        }
+
+        @Test func testATesterPastesAnInviteAndIsIn() throws {
+            try withGate { gate, _ in
+                var opened = 0, closed = 0
+                gate.onOpen = { opened += 1 }
+                gate.onClose = { closed += 1 }
+                gate.evaluate()
+                #expect(gate.state == .signedOut(nil))
+                #expect(gate.submit("hello") == AccessCodes.Problem.notACode.message)
+                let (c, text) = try code("1.2.0-beta.1")
+                #expect(gate.submit("Here's your invite:\n" + text) == nil)
+                #expect(gate.state == .mustGoOnline, "the notice hasn't been read yet")
+                gate.keep(notice: try notice(), key: key.publicKey)
+                gate.evaluate()
+                #expect(gate.isOpen)
+                #expect(gate.person == .tester(c))
+                #expect(!gate.isAdmin)
+                gate.evaluate()
+                #expect(opened == 1)
+                gate.signOut()
+                #expect(gate.state == .signedOut(nil))
+                #expect(gate.person == nil)
+                #expect(closed == 1, "the desktop paper goes away")
+            }
+        }
+
+        @Test func testARenamedReleaseStillTakesItsOldInvites() throws {
+            let (_, alpha) = try code("1.2.0-alpha.1")
+            try withGate { gate, _ in
+                #expect(gate.submit(alpha) == AccessCodes.Problem.wrongRelease("1.2.0-alpha.1").message)
+            }
+            try withGate(alsoOpens: ["1.2.0-alpha.1"]) { gate, _ in
+                gate.keep(notice: try notice(), key: key.publicKey)
+                #expect(gate.submit(alpha) == nil)
+                #expect(gate.isOpen)
+            }
+        }
+
+        @Test func testAnUpdateOrASwitchedOffInviteClosesTheDoor() throws {
+            try withGate { gate, _ in
+                let (c, text) = try code("1.2.0-beta.1")
+                gate.keep(notice: try notice(issued: Date().addingTimeInterval(-60)), key: key.publicKey)
+                #expect(gate.submit(text) == nil)
+                #expect(gate.isOpen)
+                gate.keep(notice: try notice(revoked: [c.id], issued: Date().addingTimeInterval(-30)), key: key.publicKey)
+                gate.evaluate()
+                #expect(gate.state == .signedOut(AccessCodes.Problem.switchedOff.message))
+                gate.keep(notice: try notice(latest: "1.2.0-beta.2", minimum: "1.2.0-beta.2"), key: key.publicKey)
+                gate.evaluate()
+                #expect(gate.state == .updateRequired(latest: "1.2.0-beta.2", download: "https://example.com", message: nil))
+            }
+        }
+
+        /// Handing Listy an older notice must not bring back an old release or a switched-off invite.
+        @Test func testAnOlderNoticeIsIgnored() throws {
+            try withGate { gate, _ in
+                gate.keep(notice: try notice(revoked: ["ABC234"]), key: key.publicKey)
+                gate.keep(notice: try notice(issued: Date().addingTimeInterval(-86_400)), key: key.publicKey)
+                #expect(gate.cachedStatus?.revoked == ["ABC234"])
+                gate.keep(notice: Data("junk".utf8), key: key.publicKey)
+                #expect(gate.cachedStatus?.revoked == ["ABC234"])
+            }
+        }
+
+        @Test func testOfflineForTooLongAsksToGoOnline() throws {
+            try withGate { gate, _ in
+                gate.keep(notice: try notice(), key: key.publicKey)
+                let (_, text) = try code("1.2.0-beta.1")
+                #expect(gate.submit(text) == nil)
+                gate.evaluate(now: Date().addingTimeInterval(2 * 86_400))
+                #expect(gate.isOpen)
+                gate.evaluate(now: Date().addingTimeInterval(4 * 86_400))
+                #expect(gate.state == .mustGoOnline)
+                gate.evaluate(now: Date().addingTimeInterval(-3 * 86_400))
+                #expect(gate.state == .mustGoOnline, "a clock set back doesn't help")
+            }
+        }
+
+        @Test func testTheAdminOpensEveryReleaseOnTheirOwnMac() throws {
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("listy-admin-\(UUID().uuidString).txt")
+            defer { try? FileManager.default.removeItem(at: file) }
+            try withGate(release: "0.9.0") { gate, _ in
+                #expect(gate.takeAdminPass(from: file) != nil, "Listy Admin hasn't set up this Mac")
+                let pass = AccessCodes.AdminPass(name: "Ana", mac: "mac-1")
+                try Data(AccessCodes.make(pass, key: key).utf8).write(to: file)
+                #expect(gate.takeAdminPass(from: file) == nil)
+                #expect(gate.isOpen, "no invite, no notice, an old release: still in")
+                #expect(gate.isAdmin)
+                #expect(gate.person?.name == "Ana")
+                gate.signOut()
+                #expect(!gate.isOpen)
+                #expect(!gate.isAdmin)
+            }
+            try withGate(mac: "mac-2") { gate, _ in
+                #expect(gate.takeAdminPass(from: file) == AccessCodes.Problem.wrongMac.message, "copied to another Mac, it's worthless")
+                #expect(!gate.isOpen)
+            }
         }
     }
 }

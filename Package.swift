@@ -5,7 +5,7 @@ let package = Package(
     name: "Listy",
     platforms: [.macOS(.v14)],
     targets: [
-        // Tester codes and the update notice: shared by the app and the developer's code tool.
+        // Who may open Listy (invites, the admin's pass, the update notice): shared by Listy and Listy Admin.
         .target(
             name: "ListyAccess",
             path: "Sources/ListyAccess"
@@ -15,11 +15,11 @@ let package = Package(
             dependencies: ["ListyAccess"],
             path: "Sources/Listy"
         ),
-        // Listy Codes: makes tester codes. For the developer's own Mac only.
+        // Listy Admin: makes invites and signs the admin in. For the admin's own Mac only.
         .executableTarget(
-            name: "ListyCodes",
+            name: "ListyAdmin",
             dependencies: ["ListyAccess"],
-            path: "Sources/ListyCodes"
+            path: "Sources/ListyAdmin"
         ),
         // Run with `swift test`: checks Quick add, repeats and report windows.
         .testTarget(

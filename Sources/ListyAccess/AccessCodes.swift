@@ -1,17 +1,22 @@
 import Foundation
 import CryptoKit
+import IOKit
 
-/// Tester access codes and the update notice, shared by Listy and the Listy Codes tool.
+/// Who may open Listy, shared by Listy and Listy Admin. There are two separate ways in:
 ///
-/// How it works:
-/// - The developer's private signing key lives only in the Keychain of the developer's Mac (Listy Codes makes it).
-///   The app carries only the matching public key, which can check codes but can't make them.
-/// - A code says who it's for and which release it unlocks. It can be used again and again, but only for that
-///   release: every update needs new codes.
-/// - The update notice (status.json, published on GitHub) is signed the same way. It names the newest release,
-///   the oldest one still allowed (older ones stop opening) and any codes that were switched off.
+/// - **Testers** paste their invite. It carries a code that says who it's for and which release it unlocks. A code can
+///   be used again and again, but only for that release: every update needs new invites.
+/// - **The admin** (the person who makes Listy) signs in with Touch ID or their Mac's password. That works only on the
+///   Mac Listy Admin set up, with a pass that Listy Admin signed for that one Mac. It opens every release.
+///
+/// Both are signed with the admin's private key, which lives only in the Keychain of the admin's Mac (Listy Admin makes
+/// it). The app carries only the matching public key, which can check a signature but can't make one.
+///
+/// The update notice (status.json, published on GitHub) is signed the same way. It names the newest release, the oldest
+/// one still allowed (older ones stop opening) and any invites that were switched off.
 public enum AccessCodes {
     public static let prefix = "LISTY1-"
+    public static let adminPrefix = "LISTYADMIN1-"
 
     /// What a tester code says. Short JSON keys keep codes shorter.
     public struct Code: Codable, Equatable, Sendable {
@@ -62,6 +67,29 @@ public enum AccessCodes {
         }
     }
 
+    /// The admin's own pass. It says which Mac it's for, so a copy of it is useless anywhere else.
+    public struct AdminPass: Codable, Equatable, Sendable {
+        public var id: String
+        public var name: String
+        /// A fingerprint of the Mac it was made on (see `thisMac`).
+        public var mac: String
+        public var issued: Date
+        public var expires: Date
+
+        public init(id: String = AccessCodes.newID(), name: String, mac: String, issued: Date = Date(),
+                    expires: Date = Date().addingTimeInterval(365 * 86_400)) {
+            self.id = id
+            self.name = name
+            self.mac = mac
+            self.issued = AccessCodes.wholeSeconds(issued)
+            self.expires = AccessCodes.wholeSeconds(expires)
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case id = "i", name = "n", mac = "m", issued = "t", expires = "x"
+        }
+    }
+
     public enum Problem: Error, Equatable, Sendable {
         case notACode
         case badSignature
@@ -69,14 +97,39 @@ public enum AccessCodes {
         case expired
         case switchedOff
         case noKey
+        case wrongMac
     }
 
-    // MARK: Making (Listy Codes only: needs the private key)
+    // MARK: Making (Listy Admin only: needs the private key)
 
     public static func make(_ code: Code, key: Curve25519.Signing.PrivateKey) throws -> String {
         let payload = try encoder.encode(code)
         let signature = try key.signature(for: payload)
         return prefix + base64URL(payload) + "." + base64URL(signature)
+    }
+
+    /// What's signed for an admin pass starts with this, so a tester code (or a notice) can never pass for one.
+    static let adminLabel = Data("Listy admin pass 1\n".utf8)
+
+    public static func make(_ pass: AdminPass, key: Curve25519.Signing.PrivateKey) throws -> String {
+        let payload = try encoder.encode(pass)
+        let signature = try key.signature(for: adminLabel + payload)
+        return adminPrefix + base64URL(payload) + "." + base64URL(signature)
+    }
+
+    /// The message to send a tester: three steps and their code. Listy reads the whole message, so they can paste it all.
+    public static func invite(name: String, code: String, release: String, download: String) -> String {
+        let first = name.split(separator: " ").first.map(String.init) ?? name
+        return """
+        Hi \(first)! You're invited to the Listy beta.
+
+        1. Download Listy: \(download)
+        2. Open Listy.dmg, drag Listy onto Applications, then open it from there. If your Mac says it can't check Listy, go to System Settings > Privacy & Security and click Open Anyway.
+        3. Copy this whole message, then click Paste in Listy.
+
+        Your invite (only for you, for Listy \(release)):
+        \(code)
+        """
     }
 
     public static func signedStatus(_ status: Status, key: Curve25519.Signing.PrivateKey) throws -> Data {
@@ -90,17 +143,60 @@ public enum AccessCodes {
 
     // MARK: Checking (the app: needs only the public key)
 
-    /// Reads a code and checks its signature. It doesn't check the release or the date: see `problem(with:...)`.
-    public static func read(_ text: String, publicKey: Curve25519.Signing.PublicKey) throws -> Code {
-        let clean = text.components(separatedBy: .whitespacesAndNewlines).joined()
-        guard clean.hasPrefix(prefix) else { throw Problem.notACode }
-        let parts = clean.dropFirst(prefix.count).split(separator: ".", omittingEmptySubsequences: false)
-        guard parts.count == 2, let payload = fromBase64URL(String(parts[0])), let signature = fromBase64URL(String(parts[1])) else {
+    /// Finds the code in whatever was pasted: the code alone, a line of it, or the whole invite message, with any
+    /// spaces and line breaks an email or chat put inside it. Nil if there's no complete code.
+    public static func find(in text: String, prefix: String = AccessCodes.prefix) -> String? {
+        guard text.utf8.count < 200_000 else { return nil }
+        // From the end: a forwarded message can have an older invite above the new one.
+        var end = text.endIndex
+        while let start = text.range(of: prefix, options: .backwards, range: text.startIndex..<end) {
+            if let code = complete(text[start.upperBound...], prefix: prefix) { return code }
+            end = start.lowerBound
+        }
+        return nil
+    }
+
+    private static func complete(_ rest: Substring, prefix: String) -> String? {
+        var payload = "", signature = ""
+        var afterDot = false
+        for ch in rest {
+            if ch.isWhitespace || ch == "\u{200B}" || ch == "\u{FEFF}" { continue }
+            if ch == ".", !afterDot {
+                afterDot = true
+                continue
+            }
+            guard ch.isASCII, ch.isLetter || ch.isNumber || ch == "-" || ch == "_" else { break }
+            if afterDot { signature.append(ch) } else { payload.append(ch) }
+            // A signature is always 64 bytes, which is 86 letters: whatever comes after it is just the message.
+            if signature.count == 86 { return prefix + payload + "." + signature }
+        }
+        return nil
+    }
+
+    /// Splits a code into what it says and its signature.
+    private static func parts(of text: String, prefix: String) throws -> (payload: Data, signature: Data) {
+        guard let clean = find(in: text, prefix: prefix) else { throw Problem.notACode }
+        let pieces = clean.dropFirst(prefix.count).split(separator: ".", omittingEmptySubsequences: false)
+        guard pieces.count == 2, let payload = fromBase64URL(String(pieces[0])), let signature = fromBase64URL(String(pieces[1])) else {
             throw Problem.notACode
         }
+        return (payload, signature)
+    }
+
+    /// Reads a tester's code and checks its signature. It doesn't check the release or the date: see `problem(with:...)`.
+    public static func read(_ text: String, publicKey: Curve25519.Signing.PublicKey) throws -> Code {
+        let (payload, signature) = try parts(of: text, prefix: prefix)
         guard publicKey.isValidSignature(signature, for: payload) else { throw Problem.badSignature }
         guard let code = try? decoder.decode(Code.self, from: payload) else { throw Problem.notACode }
         return code
+    }
+
+    /// Reads an admin pass and checks its signature. Which Mac it's for and its date: see `problem(with:mac:...)`.
+    public static func readAdmin(_ text: String, publicKey: Curve25519.Signing.PublicKey) throws -> AdminPass {
+        let (payload, signature) = try parts(of: text, prefix: adminPrefix)
+        guard publicKey.isValidSignature(signature, for: adminLabel + payload) else { throw Problem.badSignature }
+        guard let pass = try? decoder.decode(AdminPass.self, from: payload) else { throw Problem.notACode }
+        return pass
     }
 
     public static func readStatus(_ data: Data, publicKey: Curve25519.Signing.PublicKey) throws -> Status {
@@ -112,9 +208,18 @@ public enum AccessCodes {
         return status
     }
 
-    /// Whether a (signed, already read) code may open this release now.
-    public static func problem(with code: Code, release: String, status: Status?, now: Date = Date()) -> Problem? {
-        if code.release != release { return .wrongRelease(code.release) }
+    /// Whether a (signed, already read) admin pass may be used on this Mac now.
+    public static func problem(with pass: AdminPass, mac: String?, status: Status?, now: Date = Date()) -> Problem? {
+        guard let mac, !mac.isEmpty, pass.mac == mac else { return .wrongMac }
+        if pass.expires < now { return .expired }
+        if let s = status, s.revoked.contains(pass.id) { return .switchedOff }
+        return nil
+    }
+
+    /// Whether a (signed, already read) code may open this release now. `alsoOpens` names earlier releases whose codes
+    /// still count (a release that was only renamed).
+    public static func problem(with code: Code, release: String, alsoOpens: [String] = [], status: Status?, now: Date = Date()) -> Problem? {
+        if code.release != release && !alsoOpens.contains(code.release) { return .wrongRelease(code.release) }
         if let x = code.expires, x < now { return .expired }
         if let s = status, s.revoked.contains(code.id) { return .switchedOff }
         return nil
@@ -125,6 +230,30 @@ public enum AccessCodes {
         guard !clean.isEmpty, let raw = Data(base64Encoded: clean) else { return nil }
         return try? Curve25519.Signing.PublicKey(rawRepresentation: raw)
     }
+
+    /// This Mac's fingerprint: a one-way hash of its hardware id, never the id itself. Nil if macOS won't say.
+    public static let thisMac: String? = {
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPlatformExpertDevice"))
+        guard service != 0 else { return nil }
+        defer { IOObjectRelease(service) }
+        guard let id = IORegistryEntryCreateCFProperty(service, "IOPlatformUUID" as CFString, kCFAllocatorDefault, 0)?
+            .takeRetainedValue() as? String else { return nil }
+        return AccessCodes.fingerprint(id)
+    }()
+
+    static func fingerprint(_ hardwareID: String) -> String {
+        base64URL(Data(SHA256.hash(data: Data(("Listy admin Mac\n" + hardwareID).utf8)).prefix(16)))
+    }
+
+    /// Where Listy Admin leaves the admin pass for Listy, on this Mac only.
+    public static var adminPassFile: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Listy Codes", isDirectory: true)
+            .appendingPathComponent("admin-pass.txt")
+    }
+
+    /// Sent by Listy Admin when the pass is ready, so a Listy that's already open signs in straight away.
+    public static let adminReady = Notification.Name("local.listy.admin-ready")
 
     /// A short id like "K7QX2M" (no look-alike letters).
     public static func newID() -> String {
@@ -213,12 +342,13 @@ extension AccessCodes.Problem {
     /// What a tester sees.
     public var message: String {
         switch self {
-        case .notACode: return "That doesn't look like a Listy tester code. Copy the whole code, starting with LISTY1-."
-        case .badSignature: return "That code isn't valid. Ask for a new one."
-        case .wrongRelease(let r): return "That code is for Listy \(r). Each update needs a new code; ask for this version's."
-        case .expired: return "That code has expired. Ask for a new one."
-        case .switchedOff: return "That code has been switched off. Ask for a new one."
-        case .noKey: return "This copy of Listy can't check codes. Download Listy again from the official link."
+        case .notACode: return "There's no Listy invite in that. Copy the whole message you got and paste it again."
+        case .badSignature: return "That invite isn't valid. Ask for a new one."
+        case .wrongRelease(let r): return "That invite is for Listy \(r). Each update comes with a new invite; ask for this version's."
+        case .expired: return "That invite has expired. Ask for a new one."
+        case .switchedOff: return "That invite has been switched off. Ask for a new one."
+        case .noKey: return "This copy of Listy can't check invites. Download Listy again from the official link."
+        case .wrongMac: return "That admin pass was made for another Mac."
         }
     }
 }

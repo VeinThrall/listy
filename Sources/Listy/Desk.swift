@@ -275,6 +275,20 @@ final class DeskWindows {
         sync()
     }
 
+    /// Puts everything away (someone signed out).
+    func stop() {
+        watch = nil
+        screens = nil
+        for (_, p) in notes { p.orderOut(nil) }
+        notes = [:]
+        rail?.orderOut(nil)
+        rail = nil
+        spike?.orderOut(nil)
+        spike = nil
+        Self.spikeWindow = nil
+        settled = false
+    }
+
     /// After a screen is unplugged or changes size, anything no longer on a screen comes back where it can be seen.
     func rescue() {
         for (key, p) in notes where Self.onScreen(DeskSpot(x: Double(p.frame.minX), y: Double(p.frame.minY)), size: p.frame.size) == nil {

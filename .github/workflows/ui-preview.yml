@@ -30,6 +30,8 @@ jobs:
           exit $code
       - name: Build the app
         run: ./scripts/build-app.sh
+      - name: Build Listy Admin
+        run: ./scripts/build-admin.sh
       - name: Self-test
         run: '"build/Listy.app/Contents/MacOS/Listy" --self-test'
       - name: Screenshots of every page (demo data)
@@ -49,7 +51,7 @@ jobs:
           set +e
           APP="build/Listy.app"
           bad=0
-          for args in "--demo --demo-page notes" "--demo --demo-page notes --demo-notes" "--demo --demo-page today" "--demo --demo-page notes --demo-note 1" "--demo --demo-page today --demo-desk" "--demo --demo-page today --demo-desk --demo-look ticket --demo-finish" "--demo --demo-page today --demo-desk --demo-desk-view rail --demo-finish" "--demo --demo-page today --demo-desk --demo-desk-view both --demo-desk-spike" "--demo --demo-page today --demo-ask-desk" "--demo --demo-page today --demo-printer --demo-receipt --demo-print --demo-tear --demo-spike-receipt" "--demo --demo-page today --demo-printer --demo-desk --demo-desk-view both --demo-finish" "--demo --demo-page today --demo-printer --demo-receipt --demo-print --demo-tear --demo-burn-receipt" "--demo --demo-page today --demo-desk --demo-desk-count 2 --demo-spike 5 --demo-finish" "--demo --demo-page today --demo-desk-only --demo-paper-sheet" "--demo --demo-page today --demo-desk-only --demo-printer --demo-receipt --demo-carry-receipt" "--demo --demo-page today --demo-desk-only --demo-desk --demo-desk-count 2 --demo-carry-note"; do
+          for args in "--demo --demo-page notes" "--demo --demo-page notes --demo-notes" "--demo --demo-page today" "--demo --demo-page notes --demo-note 1" "--demo --demo-page today --demo-desk" "--demo --demo-page today --demo-desk --demo-look ticket --demo-finish" "--demo --demo-page today --demo-desk --demo-desk-view rail --demo-finish" "--demo --demo-page today --demo-desk --demo-desk-view both --demo-desk-spike" "--demo --demo-page today --demo-ask-desk" "--demo --demo-page today --demo-printer --demo-receipt --demo-print --demo-tear --demo-spike-receipt" "--demo --demo-page today --demo-printer --demo-desk --demo-desk-view both --demo-finish" "--demo --demo-page today --demo-printer --demo-receipt --demo-print --demo-tear --demo-burn-receipt" "--demo --demo-page today --demo-desk --demo-desk-count 2 --demo-spike 5 --demo-finish" "--demo --demo-page today --demo-sign-in tester" "--demo --demo-page today --demo-onboarding choices" "--demo --demo-page today --demo-desk-only --demo-paper-sheet" "--demo --demo-page today --demo-desk-only --demo-printer --demo-receipt --demo-carry-receipt" "--demo --demo-page today --demo-desk-only --demo-desk --demo-desk-count 2 --demo-carry-note"; do
             rm -f "$(getconf DARWIN_USER_TEMP_DIR)listy-demo-events.log"
             open -n "$APP" --args $args
             sleep 12

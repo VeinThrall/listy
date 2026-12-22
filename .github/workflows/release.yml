@@ -87,10 +87,10 @@ jobs:
           SIGN_IDENTITY: ${{ env.HAS_SIGNING == 'true' && secrets.MAC_SIGN_IDENTITY || '' }}
         run: ./scripts/build-app.sh
 
-      - name: Build Listy Codes (the developer's code tool; only attached to private drafts)
+      - name: Build Listy Admin (the admin's own app; only attached to private drafts)
         env:
           UNIVERSAL: "1"
-        run: ./scripts/build-codes.sh
+        run: ./scripts/build-admin.sh
 
       - name: Make the .dmg
         env:
@@ -117,7 +117,7 @@ jobs:
           path: |
             build/Listy.dmg
             build/Install Listy.command
-            build/Listy-Codes.zip
+            build/Listy-Admin.zip
 
   # The same disk image, installed and opened on several real Macs before anything is published.
   verify:
@@ -208,12 +208,12 @@ jobs:
           draft: ${{ inputs.draft == true }}
           prerelease: ${{ inputs.draft == true }}
           # Only the app goes out. The one-file installer carries the whole source code, so it is built and
-          # checked but never published. Listy Codes (the developer's code tool) goes only on private drafts.
+          # checked but never published. Listy Admin (the admin's own app) goes only on private drafts.
           files: |
             build/Listy.dmg
-            ${{ inputs.draft == true && 'build/Listy-Codes.zip' || '' }}
+            ${{ inputs.draft == true && 'build/Listy-Admin.zip' || '' }}
           body: |
-            **Listy ${{ inputs.draft == true && 'alpha (private draft)' || 'alpha' }}, for invited testers only.** You need the tester code that comes with this version; codes from earlier versions don't work.
+            **Listy ${{ inputs.draft == true && 'beta (private draft)' || 'beta' }}, for invited testers only.** You need the invite that comes with this version; invites from earlier versions don't work.
             Download **Listy.dmg**, open it, and drag Listy onto Applications.
             Needs macOS 14 Sonoma or later. Installed, opened and checked before publishing on GitHub's Macs: ${{ join(fromJSON(inputs.macs || '["macos-15", "macos-15-intel", "macos-26"]'), ', ') }}.
 

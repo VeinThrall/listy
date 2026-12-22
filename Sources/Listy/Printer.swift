@@ -870,6 +870,21 @@ final class PrinterWindows {
         sync()
     }
 
+    /// Puts the printer and its receipts away (someone signed out).
+    func stop() {
+        watch = nil
+        screens = nil
+        forgetReady()
+        printer?.orderOut(nil)
+        printer = nil
+        for (_, l) in loose {
+            l.carrier.stop()
+            l.panel.orderOut(nil)
+        }
+        loose = [:]
+        leaving = []
+    }
+
     // MARK: Sizes
 
     /// Room around a receipt in its window: enough for it to swing and flex in your hand, with its shadow. Longer

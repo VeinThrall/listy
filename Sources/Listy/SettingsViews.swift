@@ -203,6 +203,7 @@ struct NotificationSettings: View {
 // MARK: - Privacy and storage
 
 struct PrivacySettings: View {
+    @EnvironmentObject var gate: AccessGate
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var completions: CompletionStore
@@ -215,6 +216,9 @@ struct PrivacySettings: View {
 
     var body: some View {
         Form {
+            Section("Signed in") {
+                AccessCard(gate: gate)
+            }
             Section("Where your data is kept") {
                 Picker("Keep my tasks, ticks and notes in", selection: locationBinding) {
                     ForEach(DataLocation.allCases) { l in
@@ -238,7 +242,7 @@ struct PrivacySettings: View {
                 VStack(alignment: .leading, spacing: Space.s) {
                     bullet("Nothing is uploaded to GitHub, to the app's makers, or to any server of ours. There isn't one.")
                     bullet("The app only talks to AnimoSpace, Google (if you connect it) and your Mac's Calendar, to read your own things.")
-                    bullet("The alpha also downloads one small signed update notice from this app's GitHub releases about every six hours. It sends nothing about you or your tasks.")
+                    bullet("The beta also downloads one small signed update notice from this app's GitHub releases about every six hours. It sends nothing about you or your tasks.")
                     bullet("Sign-ins and keys live in this Mac's Keychain. AnimoSpace announcements and files are kept in memory, except Exam Prep files you choose to download.")
                     bullet("If you pick iCloud Drive, your task files sync through your own Apple account, like any file in iCloud Drive.")
                 }
@@ -332,7 +336,7 @@ struct AdvancedSettings: View {
                 Button("Google Calendar options…") { showGoogle = true }
             }
             Section("Setup") {
-                Button("Take the setup quiz again") { store.config.onboardingDone = false }
+                Button("Show the setup again") { store.config.onboardingDone = false }
                 HelpText("Your settings stay until you change them.")
             }
         }

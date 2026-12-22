@@ -11,7 +11,7 @@
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
     <key>NSHumanReadableCopyright</key>
-    <string>© 2026 VeinThrall. All rights reserved. Alpha for invited testers only.</string>
+    <string>© 2026 VeinThrall. All rights reserved. Beta for invited testers only.</string>
     <key>CFBundleExecutable</key>
     <string>Listy</string>
     <key>CFBundleIdentifier</key>
@@ -25,9 +25,14 @@
     <key>CFBundleShortVersionString</key>
     <string>1.2.0</string>
     <key>CFBundleVersion</key>
-    <string>12</string>
+    <string>13</string>
     <key>ListyRelease</key>
-    <string>1.2.0-alpha.1</string>
+    <string>1.2.0-beta.1</string>
+    <!-- Earlier releases whose invites still open this one: the first beta is the alpha with a new name. Take this out for the next release. -->
+    <key>ListyAlsoOpensWith</key>
+    <array>
+        <string>1.2.0-alpha.1</string>
+    </array>
     <key>ListyStatusURL</key>
     <string>https://github.com/VeinThrall/listy/releases/download/access/status.json</string>
     <key>ListyAccessKey</key>

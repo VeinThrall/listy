@@ -94,6 +94,14 @@ struct RootView: View {
         )
     }
 
+    /// AnimoSpace's sign-in. (During setup, the setup sheet shows it instead.)
+    var signInBinding: Binding<Bool> {
+        Binding(
+            get: { session.showingSignIn && store.config.onboardingDone },
+            set: { session.showingSignIn = $0 }
+        )
+    }
+
     var body: some View {
         NavigationSplitView {
             Sidebar(page: $page)
@@ -144,7 +152,7 @@ struct RootView: View {
                 .environmentObject(store)
         }
         .onChange(of: engine.courses) { _, _ in checkNewCourses() }
-        .sheet(isPresented: $session.showingSignIn) {
+        .sheet(isPresented: signInBinding) {
             CanvasSignInSheet().environmentObject(session)
         }
         .sheet(item: $taskEdit) { e in
@@ -184,7 +192,7 @@ struct RootView: View {
         }
         .onChange(of: store.config.onboardingDone) { _, done in
             // Right after setting up, once the setup sheet has gone.
-            if done { runAfter(0.8) { checkDesk() } }
+            if done { runAfter(0.8) { checkDesk(); checkNewCourses() } }
         }
         .onReceive(NotificationCenter.default.publisher(for: .animoNewTask)) { _ in newTask() }
     }
@@ -265,6 +273,7 @@ extension Notification.Name {
 struct Sidebar: View {
     @Binding var page: Page
     @EnvironmentObject var kitchen: Kitchen
+    @EnvironmentObject var gate: AccessGate
 
     var body: some View {
         List {
@@ -281,16 +290,13 @@ struct Sidebar: View {
         }
         .listStyle(.sidebar)
         .safeAreaInset(edge: .top) {
-            // Which build this is: testers see they're on the alpha.
-            if let release = Bundle.main.object(forInfoDictionaryKey: "ListyRelease") as? String, release.contains("-") {
-                HStack(spacing: Space.s) {
-                    AlphaBadge(release: release)
-                    Text(release).font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, Space.l)
-                .padding(.top, Space.xs)
+            // Testers see they're on the beta; the admin sees they're the admin. Click it for who's signed in.
+            HStack {
+                AccessMenu(gate: gate)
+                Spacer(minLength: 0)
             }
+            .padding(.horizontal, Space.l)
+            .padding(.top, Space.xs)
         }
         .safeAreaInset(edge: .bottom) {
             ConnectionsMini(selected: page == .connections) { page = .connections }

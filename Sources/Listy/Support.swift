@@ -2,51 +2,6 @@ import Foundation
 import Security
 import CryptoKit
 
-// MARK: - Keychain
-
-enum SecretKey: String, CaseIterable {
-    case canvasToken, canvasFeedURL, googleClientSecret, googleRefreshToken, googleICSURL
-    /// Your AnimoSpace sign-in, kept so you don't have to sign in every time. Only on this Mac.
-    case canvasSession
-    /// The alpha tester code for this release. Only on this Mac.
-    case accessCode
-}
-
-enum Keychain {
-    static let service = "Listy"
-
-    private static func base(_ key: SecretKey, service: String = Keychain.service) -> [String: Any] {
-        [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: key.rawValue
-        ]
-    }
-
-    static func set(_ value: String?, for key: SecretKey) {
-        SecItemDelete(base(key) as CFDictionary)
-        guard let value, !value.isEmpty, let data = value.data(using: .utf8) else { return }
-        var add = base(key)
-        add[kSecValueData as String] = data
-        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(add as CFDictionary, nil)
-    }
-
-    static func delete(_ key: SecretKey, service: String = Keychain.service) {
-        SecItemDelete(base(key, service: service) as CFDictionary)
-    }
-
-    static func get(_ key: SecretKey, service: String = Keychain.service) -> String? {
-        var q = base(key, service: service)
-        q[kSecReturnData as String] = true
-        q[kSecMatchLimit as String] = kSecMatchLimitOne
-        var out: AnyObject?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
-        let s = String(data: d, encoding: .utf8)
-        return (s?.isEmpty ?? true) ? nil : s
-    }
-}
-
 // MARK: - HTTP
 
 struct HTTPError: LocalizedError {

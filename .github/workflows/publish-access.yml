@@ -1,7 +1,7 @@
-# Publishes the Listy alpha's signed update notice, access/status.json, as the file the app checks:
+# Publishes the Listy beta's signed update notice, access/status.json, as the file the app checks:
 #   https://github.com/VeinThrall/listy/releases/download/access/status.json
-# Make status.json in Listy Codes (section 3), put it in access/status.json, then run this workflow.
-# The file is signed with the developer's key, so nobody can change what it says without that key.
+# Make status.json in Listy Admin (Update notice), put it in access/status.json, then run this workflow.
+# The file is signed with the admin's key, so nobody can change what it says without that key.
 name: Publish access notice
 
 on:
@@ -32,7 +32,7 @@ jobs:
         with:
           tag_name: access
           name: Listy access notice
-          body: The signed update notice the Listy alpha checks (status.json), made with Listy Codes. Not an app download.
+          body: The signed update notice the Listy beta checks (status.json), made with Listy Admin. Not an app download.
           prerelease: true
           make_latest: false
           files: access/status.json

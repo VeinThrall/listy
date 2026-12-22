@@ -15,7 +15,7 @@ struct ListyApp: App {
     @StateObject private var kitchen: Kitchen
     @StateObject private var notes: NotesStore
     @StateObject private var downloader: PrepDownloader
-    /// The alpha lock: nothing loads until a tester code for this release is in.
+    /// Who may open Listy: nothing loads until a tester's invite is in, or the admin has signed in.
     @StateObject private var gate: AccessGate
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     private let noteWindows: NoteWindows
@@ -49,7 +49,8 @@ struct ListyApp: App {
         let k = Kitchen(engine: e, completions: done, store: s)
         let n = NotesStore()
         let dl = PrepDownloader()
-        let gt = AccessGate(bypass: demo, defaults: demo ? Demo.defaults : .standard)
+        // (`--demo-sign-in` shows the sign-in screens, for screenshots.)
+        let gt = AccessGate(bypass: demo && Demo.argument("--demo-sign-in") == nil, defaults: demo ? Demo.defaults : .standard)
 
         if demo {
             let cal = s.calendar
@@ -119,11 +120,17 @@ struct ListyApp: App {
                 .environmentObject(rs)
                 .environmentObject(done))
         }
-        // Desktop notes show your tasks, so they wait until Listy is unlocked.
+        // Desktop notes show your tasks, so they wait until someone's signed in, and go away when they sign out.
         gt.onOpen = { [noteWindows, deskWindows, printerWindows] in
             noteWindows.start()
             deskWindows.start()
             printerWindows.start()
+        }
+        gt.onClose = { [noteWindows, deskWindows, printerWindows] in
+            noteWindows.stop()
+            deskWindows.stop()
+            printerWindows.stop()
+            DeskUndo.shared.close()
         }
         gt.start()
 
@@ -198,6 +205,7 @@ struct ListyApp: App {
                 .environmentObject(session)
                 .environmentObject(library)
                 .environmentObject(notes)
+                .environmentObject(gate)
                 .defaultAppStorage(demo ? Demo.defaults : .standard)
                 .tint(Theme.accent)
                 .id(store.config.school)

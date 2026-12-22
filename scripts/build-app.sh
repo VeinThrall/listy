@@ -65,8 +65,8 @@ mkdir -p "$APP/Contents/Resources/Sounds"
 cp Support/Sounds/*.caf "$APP/Contents/Resources/Sounds/"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
-# The public half of the developer's signing key, so the app can check tester codes (it can't make them).
-# Made by Listy Codes on the developer's Mac; the private half never leaves that Mac.
+# The public half of the admin's signing key, so the app can check invites (it can't make them).
+# Made by Listy Admin on the admin's Mac; the private half never leaves that Mac.
 if [ -s Support/access-public-key.txt ]; then
     plutil -replace ListyAccessKey -string "$(tr -d ' \n\r' < Support/access-public-key.txt)" "$APP/Contents/Info.plist"
 else
