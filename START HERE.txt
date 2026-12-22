@@ -8,7 +8,7 @@ On a Mac (macOS 14 Sonoma or later):
   Next time, open it from the Dock, the Desktop shortcut, Launchpad or Spotlight.
 
 Don't have a Mac to build on, or want a download link for friends?
-  Use the GitHub build: see "Make a download link with GitHub" in README.md.
+  Use the GitHub build: see "Shipping an update" in docs/ADMIN.md.
 
 To remove it later: double-click "Uninstall Listy.command".
 
@@ -18,4 +18,4 @@ AnimoSpace and allow Calendar access. Each is one button.
 Your data stays on this Mac (or your own iCloud Drive, if you choose). Nothing is uploaded.
 
 Everything else (Exam Prep, sticky notes, calendars, widgets, Siri)
-is in README.md.
+is in docs/GUIDE.md.

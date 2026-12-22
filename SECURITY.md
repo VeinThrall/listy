@@ -1,0 +1,38 @@
+# Security
+
+Listy runs on your Mac and has no server. This page says what it protects, from whom, and what it can't do.
+
+## What's worth protecting
+
+- Your sign-ins: AnimoSpace (or a feed link or access token) and, if you connect it, Google
+- Your tasks, notes, receipts and reports
+- The admin's signing key, which makes testers' invites
+
+## Who does what
+
+| | Can | Can't |
+|---|---|---|
+| Someone without an invite | Open the sign-in screen | See or do anything else |
+| A tester | Use the version their invite is for | Make invites, sign in as the admin, or use a stopped version |
+| The admin | Open every version on their own Mac, make and stop invites | See testers' tasks or sign-ins: nothing is sent anywhere |
+
+## How it's protected
+
+- **Sign-ins** are one item in the macOS Keychain, on this Mac only. Your school password is typed into the school's own page.
+- **Files** are in a folder only your user can open.
+- **Reading, not changing.** AnimoSpace, Gmail and Classroom are read-only: Listy has no code that posts, submits, sends or deletes there. Calendar changes are off until you turn them on, and deleting asks first.
+- **Text from outside is data.** Emails, announcements, calendar entries and file names are searched for dates and shown. They are never run, never opened by themselves, and never treated as instructions.
+- **Addresses** are checked before anything is fetched or opened: `https` only, and your access token is sent only to your school's own address.
+- **Invites and update notices** are signed (Curve25519). The app only holds the public half of the key. An invite opens one version, and the admin's pass is tied to one Mac.
+- **No third-party code.** Listy uses only what comes with macOS, so there are no packages to trust.
+- **The repository** holds code only. `.gitignore` blocks data files, and a check fails the build if one is added.
+
+## What it can't do
+
+- Stop someone who already controls your Mac account from reading what you can read.
+- Make the app impossible to copy or crack on someone else's Mac, or stop anyone reading this public code.
+- Vouch for what your school or Google do with your account.
+
+## Found a problem?
+
+Please report it privately with GitHub's **Report a vulnerability** button (Security tab) or to the person who invited you. Don't put sign-ins, invites or private data in an issue.

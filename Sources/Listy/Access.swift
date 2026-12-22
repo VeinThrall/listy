@@ -218,7 +218,7 @@ final class AccessGate: ObservableObject {
         busy = true
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         req.setValue("Listy/\(release)", forHTTPHeaderField: "User-Agent")
-        if let reply = try? await URLSession.shared.data(for: req),
+        if let reply = try? await URLSession.shared.data(for: req, delegate: SafeRedirects.shared),
            (reply.1 as? HTTPURLResponse)?.statusCode == 200 {
             keep(notice: reply.0, key: key)
         }
