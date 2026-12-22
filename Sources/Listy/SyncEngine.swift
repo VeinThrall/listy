@@ -85,10 +85,12 @@ final class SyncEngine: ObservableObject {
         loadCache()
         watchForReturns()
         scheduleTimer()
-        // Serves made from the desktop widget arrive through a small inbox file in the App Group.
-        inboxTimer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in
+        // Dones from the desktop widget arrive through a small inbox file in the App Group. The widget says so when it
+        // writes one; this looks now and then in case that was missed.
+        inboxTimer = Timer.scheduledTimer(withTimeInterval: 90, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.drainWidgetInbox() }
         }
+        inboxTimer?.tolerance = 30
         DistributedNotificationCenter.default().addObserver(forName: WidgetInbox.notification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.drainWidgetInbox() }
         }
@@ -126,6 +128,7 @@ final class SyncEngine: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: Double(minutes) * 60, repeats: true) { [weak self] _ in
             Task { @MainActor in await self?.refresh() }
         }
+        timer?.tolerance = Double(minutes) * 6
     }
 
     // MARK: Refresh

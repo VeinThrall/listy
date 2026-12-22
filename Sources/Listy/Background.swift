@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let menuBarOnly = !Demo.isOn && Config.stored().hideDockIcon
         BackgroundMode.applyDockIcon(hidden: menuBarOnly)
         UNUserNotificationCenter.current().delegate = self
+        Sounds.preload()
         // The main window should be there when the app opens. If macOS didn't open it (for example after the
         // window was closed when the app last quit), open it, unless you chose menu-bar-only.
         guard !menuBarOnly else { return }
@@ -24,7 +25,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             return
         }
         if Demo.isOn { Demo.afterLaunch() } else { OldAppCleanup.offer() }
-        Sounds.preload()
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 800_000_000)
             let shown = NSApp.windows.contains { $0.isVisible && $0.styleMask.contains(.titled) && !($0 is NSPanel) }
@@ -61,6 +61,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         !Config.stored().keepInMenuBar
     }
+
+    /// The Dock icon brings the main window back. (Notes on the desktop are windows too, so macOS thinks one is open.)
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        AppModel.shared.openMain?()
+        return false
+    }
+
+    // MARK: Right-clicking the Dock icon
+
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        guard AppModel.shared.gate?.isOpen == true else { return nil }
+        let menu = NSMenu()
+        func add(_ title: String, _ action: Selector) {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            menu.addItem(item)
+        }
+        add("New Task", #selector(dockNewTask))
+        add("New Note on Your Desktop", #selector(dockNewNote))
+        add("Focus Timer", #selector(dockTimer))
+        add("Refresh", #selector(dockRefresh))
+        return menu
+    }
+
+    @objc func dockNewTask() { AppModel.shared.newTask() }
+    @objc func dockNewNote() { AppModel.shared.newNote() }
+    @objc func dockTimer() { AppModel.shared.openTimer() }
+    @objc func dockRefresh() { AppModel.shared.refresh() }
 }
 
 enum BackgroundMode {
@@ -257,119 +285,6 @@ enum SnapshotBuilder {
         return WidgetSnapshot(generatedAt: now, timeZoneID: config.timeZoneID, rangeTitle: config.overviewRange.title,
                               completed: o.completed.count, pending: o.pending.count, missing: o.missing.count,
                               upcoming: Array(upcoming), overdue: o.missing.filter { !completions.isParked($0, now: now) }.prefix(4).map(item))
-    }
-}
-
-// MARK: - Menu bar panel
-
-struct MenuBarLabel: View {
-    @EnvironmentObject var kitchen: Kitchen
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        let soon = kitchen.today.count + kitchen.missed.count
-        Group {
-            if soon > 0 {
-                Label("\(soon)", systemImage: "graduationcap")
-                    .labelStyle(.titleAndIcon)
-            } else {
-                Image(systemName: "graduationcap")
-            }
-        }
-        .onAppear {
-            // The menu bar is always there, so it's the one place that can always reopen the main window.
-            let open = openWindow
-            AppModel.shared.openMain = { open(id: "main") }
-        }
-    }
-}
-
-/// The menu bar's little panel: what's next, with a check mark each, and a row of icons.
-struct MenuBarPanel: View {
-    @EnvironmentObject var engine: SyncEngine
-    @EnvironmentObject var store: ConfigStore
-    @EnvironmentObject var completions: CompletionStore
-    @EnvironmentObject var kitchen: Kitchen
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        let cal = store.calendar
-        let fmt = Fmt(tz: store.timeZone)
-        let next = Array(kitchen.open.filter { $0.due(cal: cal) > Date() }.prefix(5))
-
-        VStack(alignment: .leading, spacing: Space.m) {
-            HStack(spacing: Space.s) {
-                Text("Up next").font(.rounded(15, .bold))
-                if !kitchen.missed.isEmpty {
-                    Button { openMain(.orders) } label: {
-                        Label("\(kitchen.missed.count)", systemImage: "exclamationmark.circle.fill")
-                            .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                            .foregroundStyle(Theme.late)
-                    }
-                    .buttonStyle(.plain)
-                    .help("\(kitchen.missed.count) missed: see them")
-                    .accessibilityLabel("\(kitchen.missed.count) missed")
-                }
-                Spacer()
-                if engine.syncing {
-                    ProgressView().controlSize(.small).frame(width: 28, height: 28)
-                } else {
-                    IconButton(symbol: "arrow.clockwise", name: "Refresh. " + engine.subtitle, size: 28) { Task { await engine.refresh() } }
-                }
-                IconButton(symbol: "plus", name: "New note on your desktop", size: 28) {
-                    // Ready to type in. It's a task too.
-                    DeskActions.newNote(engine: engine, store: store, near: nil)
-                }
-            }
-            if next.isEmpty {
-                Text("Nothing due. Enjoy the break.").font(.callout).foregroundStyle(.secondary)
-            }
-            ForEach(next) { g in
-                HStack(alignment: .top, spacing: Space.s) {
-                    CheckButton(done: false, locked: g.done) { completions.toggle(g, cal: cal) }
-                    VStack(alignment: .leading, spacing: Space.xxs) {
-                        Text(g.title).font(.callout).lineLimit(2)
-                        Text(metaLine(g.course, fmt.string(g.start, g.allDay ? "EEE MMM d" : "EEE MMM d, h:mm a")))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 0)
-                    Chip(text: Countdown.text(to: g.due(cal: cal)), color: Countdown.color(to: g.due(cal: cal)))
-                }
-            }
-            Divider()
-            HStack(spacing: Space.s) {
-                Button { openMain(.today) } label: { Label("Open Listy", systemImage: "macwindow") }
-                    .buttonStyle(PillButtonStyle(prominent: true))
-                Spacer()
-                Menu { DeskMenuItems() } label: { panelIcon("menubar.dock.rectangle") }
-                    .menuStyle(.button)
-                    .menuIndicator(.hidden)
-                    .buttonStyle(RoundIconStyle())
-                    .fixedSize()
-                    .help("On your desktop")
-                    .accessibilityLabel("On your desktop")
-                SettingsLink { panelIcon("gearshape") }
-                    .buttonStyle(RoundIconStyle())
-                    .help("Settings")
-                    .accessibilityLabel("Settings")
-                IconButton(symbol: "power", name: "Quit Listy", size: 28) { NSApp.terminate(nil) }
-            }
-        }
-        .padding(Space.l)
-        .frame(width: 340)
-    }
-
-    /// Drawn like an IconButton, for controls that can't be one.
-    private func panelIcon(_ symbol: String) -> some View {
-        Image(systemName: symbol)
-            .font(.system(size: 12, weight: .semibold))
-            .frame(width: 28, height: 28)
-    }
-
-    func openMain(_ page: Page) {
-        AppModel.shared.show(page)
-        openWindow(id: "main")
     }
 }
 

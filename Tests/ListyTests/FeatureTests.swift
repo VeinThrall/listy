@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 @testable import Listy
@@ -246,16 +247,44 @@ extension ListyUnitTests {
         }
 
         @Test func testSoundSet() {
-            // 20, plus the receipt printer's line, totals and tear.
-            #expect(SoundEffect.allCases.count == 23)
-            #expect(Set(SoundEffect.allCases.map(\.rawValue)).count == 23)
+            #expect(SoundEffect.allCases.count == 24)
+            #expect(Set(SoundEffect.allCases.map(\.rawValue)).count == 24)
+        }
+
+        @Test func testTheSameRecordingNeverPlaysTwiceInARow() {
+            #expect(Sounds.another(than: nil, of: 1) == 0)
+            #expect(Sounds.another(than: 0, of: 1) == 0)
+            for count in 2...4 {
+                var heard = Set<Int>(), last: Int?
+                for _ in 0..<200 {
+                    let take = Sounds.another(than: last, of: count)
+                    #expect((0..<count).contains(take))
+                    #expect(take != last)
+                    heard.insert(take)
+                    last = take
+                }
+                #expect(heard.count == count)
+            }
+            // A take that's no longer there (fewer recordings than last time) doesn't matter.
+            #expect((0..<2).contains(Sounds.another(than: 7, of: 2)))
         }
 
         @Test func testSoundFilesExistInTheProject() {
             let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            let folder = root.appendingPathComponent("Support/Sounds")
             for e in SoundEffect.allCases {
-                let f = root.appendingPathComponent("Support/Sounds/\(e.rawValue).caf")
+                let f = folder.appendingPathComponent("\(e.rawValue).caf")
                 #expect(FileManager.default.fileExists(atPath: f.path), "missing \(f.lastPathComponent)")
+            }
+            // Nothing is left over: every file belongs to a sound, and extra takes are numbered 2, 3… with no gaps.
+            let files = (try? FileManager.default.contentsOfDirectory(atPath: folder.path))?.filter { $0.hasSuffix(".caf") } ?? []
+            let names = Set(files.map { String($0.dropLast(4)) })
+            for n in names {
+                let parts = n.split(separator: "-")
+                #expect(SoundEffect(rawValue: String(parts[0])) != nil, "\(n) isn't a sound")
+                if parts.count == 2, let take = Int(parts[1]) {
+                    #expect(take == 2 || names.contains("\(parts[0])-\(take - 1)"), "\(n) leaves a gap")
+                }
             }
         }
 
@@ -313,6 +342,37 @@ extension ListyUnitTests {
             } else {
                 #expect(Storage.folder(for: .iCloud) == Storage.folder(for: .thisMac))
             }
+        }
+
+        // MARK: Menu bar
+
+        /// The focus timer wakes up once a second, just after its clock has changed.
+        @Test func testTheFocusTimerTicksAsItsClockChanges() {
+            #expect(abs(CookTimer.untilNextSecond(1500) - 1.02) < 0.0001)
+            #expect(abs(CookTimer.untilNextSecond(1499.4) - 0.42) < 0.0001)
+            for left in stride(from: 0.05, to: 4, by: 0.07) {
+                let later = left - CookTimer.untilNextSecond(left)
+                #expect(Int(later.rounded(.up)) == Int(left.rounded(.up)) - 1 || later <= 0, "\(left)")
+            }
+        }
+
+        @Test func testTheMenuBarIconIsATemplateWithATick() {
+            #expect(MenuBarIcon.image.isTemplate)
+            #expect(MenuBarIcon.image.size == NSSize(width: 18, height: 18))
+            let ticket = MenuBarIcon.ticket
+            #expect(ticket.contains(NSPoint(x: 5, y: 7)), "paper")
+            #expect(!ticket.contains(NSPoint(x: 8.35, y: 12)), "the check mark is cut out of it")
+            #expect(NSRect(origin: .zero, size: MenuBarIcon.size).contains(ticket.bounds))
+        }
+
+        /// The About window names everyone whose recording asks for it, with links that open.
+        @Test func testEveryoneIsThankedWithALink() {
+            for t in About.sounds {
+                #expect(!t.who.isEmpty)
+                for w in t.who { #expect(URL(string: w.link)?.scheme == "https", "\(w.name)") }
+                if let l = t.license { #expect(l.name.hasPrefix("CC BY") && l.link.hasPrefix("https://creativecommons.org/licenses/by/")) }
+            }
+            #expect(About.sounds.filter { $0.license != nil }.count == 3)
         }
     }
 }

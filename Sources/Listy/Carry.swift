@@ -108,6 +108,9 @@ struct PaperSwing: Equatable {
 
     static let receiptLean: Double = 13
     static let receiptCurl: Double = 17
+    /// A sticky note is shorter and a little stiffer than a receipt.
+    static let noteLean: Double = 12
+    static let noteCurl: Double = 15
     private static let leanRate: Double = 2 * .pi * 1.7
     private static let curlRate: Double = 2 * .pi * 2.5
 
@@ -242,7 +245,7 @@ final class PaperCarrier: NSObject, ObservableObject {
     private var timer: Timer?
     private var framesSeen = 0
 
-    /// `curl` 0 is stiff, like a sticky note; a receipt flexes.
+    /// `curl` 0 is stiff, like a ticket on the rail; receipts and sticky notes flex.
     init(paper: CGSize, room: CGSize, lean: Double = PaperSwing.receiptLean, curl: Double = PaperSwing.receiptCurl) {
         self.paper = paper
         self.room = room
@@ -275,22 +278,31 @@ final class PaperCarrier: NSObject, ObservableObject {
         return CGPoint(x: min(max(x, 0), paper.width), y: min(max(y, 0), paper.height))
     }
 
-    /// Picks the paper up where the pointer is, or by `grip` (tickets always hang from their clips). `jolt` is for
-    /// a rip: it jerks as it comes free.
-    func grab(window w: NSWindow, grip: CGPoint? = nil, jolt: Bool = false) {
+    /// Picks the paper up where the pointer is, or by `grip` (tickets always hang from their clips). It jerks as it
+    /// comes free: `jolt` 1 is a receipt ripping, a sticky note's glue gives more gently.
+    func grab(window w: NSWindow, grip: CGPoint? = nil, jolt: Double = 0) {
         let mouse = pointer()
         start = (mouse, w.frame.origin)
         window = w
         begin(grip: grip ?? paperPoint(CGPoint(x: mouse.x - w.frame.minX, y: w.frame.maxY - mouse.y)), mouse: mouse)
-        if jolt { swing.jolt(lean: paper.width > 0 && bend.grip.x > paper.width / 2 ? 140 : -140, curl: 170) }
+        jerk(jolt)
     }
 
     /// Picks up paper that isn't a window of its own (a note on Today's board): only the swing is worked out here.
-    func grab(grip: CGPoint) {
+    func grab(grip: CGPoint, jolt: Double = 0) {
         start = nil
         window = nil
         begin(grip: grip, mouse: pointer())
+        jerk(jolt)
     }
+
+    private func jerk(_ jolt: Double) {
+        guard jolt > 0, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        swing.jolt(lean: (bend.grip.x > paper.width / 2 ? 140 : -140) * jolt, curl: 170 * jolt)
+    }
+
+    /// How hard a sticky note's glue holds on, against a receipt's rip.
+    static let glue: Double = 0.55
 
     private func begin(grip: CGPoint, mouse: NSPoint) {
         // With Reduce Motion on, paper follows your hand without swinging or bending.
@@ -324,13 +336,50 @@ final class PaperCarrier: NSObject, ObservableObject {
         if framesSeen == 0 { moveWindow(to: pointer()) }
     }
 
-    /// Lets go: it stays where it is and settles.
-    func letGo() {
+    /// Lets go: it stays where it is and settles. A sticky note is stuck up again at `hang` (the middle of its tape), so
+    /// from then on the rest of it flaps from there until it's still.
+    func letGo(hang: CGPoint? = nil) {
         guard held else { return }
         moveWindow(to: pointer())
         held = false
         start = nil
+        if let hang, !swing.isSettled {
+            let now = bend.grip
+            swing.regrip(hang)
+            swing.limit(room: room, tilt: abs(willLie) > abs(tilt) ? willLie : tilt, keep: keep)
+            // The point it turns about slides from your hand to the tape.
+            gripLag = CGVector(dx: now.x - hang.x, dy: now.y - hang.y)
+        }
         run()
+    }
+
+    /// Carries it by itself to `origin` (onto the spike), swinging as it goes as if a hand had it by the top edge.
+    func fly(window w: NSWindow, to origin: NSPoint, seconds: Double, arc: CGFloat, done: @escaping @MainActor () -> Void) {
+        let from = w.frame.origin
+        let began = CACurrentMediaTime()
+        let real = pointer
+        pointer = { Self.path(from: from, to: origin, arc: arc, part: (CACurrentMediaTime() - began) / seconds) }
+        if held {
+            start = (pointer(), from)
+            window = w
+            lastMouse = pointer()
+        } else {
+            grab(window: w, grip: CGPoint(x: paper.width / 2, y: 0))
+        }
+        runAfter(seconds) { [weak self] in
+            w.setFrameOrigin(origin)
+            self?.held = false
+            self?.start = nil
+            self?.pointer = real
+            done()
+        }
+    }
+
+    /// Where it is on its way: off gently, faster and faster, up over an arc and down onto the point.
+    nonisolated static func path(from a: NSPoint, to b: NSPoint, arc: CGFloat, part: Double) -> NSPoint {
+        let t = CGFloat(min(1, max(0, part)))
+        let e = t * t * (1.6 - 0.6 * t)
+        return NSPoint(x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e + arc * 4 * t * (1 - t))
     }
 
     /// Stops at once, lying flat (it's about to burn, crumple or go on the spike).
@@ -466,8 +515,23 @@ extension View {
     func ridesOnSheet() -> some View { modifier(RidesOnSheet()) }
 }
 
-/// Stiff paper (a sticky note) turning about the point you hold. Only this redraws while it swings; the note's own
-/// contents don't.
+/// Paper that bends in your hand: a sticky note. The sheet curves, and everything on it (its writing, its tape, its
+/// check mark) rides on the curve. Only this and the paper redraw while it swings.
+struct HeldSheet: ViewModifier {
+    @ObservedObject var carrier: PaperCarrier
+    /// A little bigger while it's lifted: about the point you hold, so the paper never slides under your pointer.
+    var scale: CGFloat = 1
+
+    func body(content: Content) -> some View {
+        content
+            .coordinateSpace(.named(PaperBend.space))
+            .environment(\.sheetBend, carrier.bend)
+            .scaleEffect(scale, anchor: carrier.bend.gripUnit)
+    }
+}
+
+/// Stiff paper (a ticket, a sheet of glass) turning about the point you hold. Only this redraws while it swings; its
+/// own contents don't.
 struct HeldTurn: ViewModifier {
     @ObservedObject var carrier: PaperCarrier
     /// How much of the swing to show (tickets on a rail each swing a little differently).

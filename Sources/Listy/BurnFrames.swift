@@ -1,8 +1,8 @@
 import SwiftUI
 import AppKit
 
-/// For the release checks only: `--demo --demo-burn-sheet` shows a ticket, a spike slip and a receipt burning, each held
-/// at four moments, in one window on the desktop, so a screenshot shows every stage of the fire (a live burn is over
+/// For the release checks only: `--demo --demo-burn-sheet` shows a ticket, a spike slip, a sticky note and a receipt
+/// burning, each held at four moments, in one window on the desktop, so a screenshot shows every stage of the fire (a live burn is over
 /// in two seconds and screenshots of it depend on timing). Sample paper only.
 @MainActor
 enum BurnFrames {
@@ -56,6 +56,12 @@ enum BurnFrames {
                     .frame(width: SpikeView.slip.width, height: SpikeView.slip.height)
                     .modifier(BurnAway(progress: p, embers: true, seed: PaperTone.seed(slip.id), slant: 0.55))
             })),
+            ("burn-note", AnyView(row { p in
+                StickyFace(paper: PostIt.blue, header: "FDNACCT", title: "Quiz 4: Ratio Analysis", note: nil, due: "in 2 days", onDone: {})
+                    .frame(width: DeskWindows.notePaper.width, height: DeskWindows.notePaper.height)
+                    .overlay(alignment: .top) { NoteTape(seed: 34, amount: 0) }
+                    .modifier(BurnAway(progress: p, embers: true, seed: 34, slant: -0.3))
+            })),
             ("burn-receipt", AnyView(row { p in
                 TornReceiptView(receipt: receipt)
                     .modifier(BurnAway(progress: p, embers: true, seed: receipt.number &* 7919 &+ 13, slant: -0.3))
@@ -107,53 +113,72 @@ enum BurnFrames {
     }
 }
 
-/// For the release checks only: `--demo --demo-paper-sheet` shows a receipt held at several moments of being carried,
-/// each inside an outline of its real window (nothing may cross it), and a sticky note's tape at each stage of its peel.
+/// For the release checks only: `--demo --demo-paper-sheet` shows a receipt and a sticky note held at several moments of
+/// being carried, each inside an outline of its real window (nothing may cross it), and a note's tape at each stage of
+/// its peel. `--demo-crumple-sheet` shows a note, a designed note and a receipt being scrunched up.
 @MainActor
 enum PaperFrames {
     static func show() {
         BurnFrames.present(AnyView(sheet), title: "Listy paper sheet", event: "paper sheet shown")
     }
 
-    /// Held near the top, by a side, and by the bottom; thrown right, thrown left, and lying still.
+    static func showCrumpling() {
+        BurnFrames.present(AnyView(crumpling), title: "Listy crumple sheet", event: "crumple sheet shown")
+    }
+
+    /// Lying still; held near the top and thrown right, then left; held by a side; and by the bottom.
     static let poses: [(grip: CGPoint, lean: Double, curl: Double)] = [
         (CGPoint(x: 0.5, y: 0.5), 0, 0), (CGPoint(x: 0.5, y: 0.06), 13, 17), (CGPoint(x: 0.5, y: 0.06), -13, -17),
         (CGPoint(x: 0.92, y: 0.5), 9, -17), (CGPoint(x: 0.2, y: 0.95), -13, 14),
     ]
     static let peels: [CGFloat] = [0, 0.17, 0.4, TapeSpot.held, 0.94]
+    static let scrunches: [CGFloat] = [0, 0.12, 0.28, 0.48, 0.7, 0.88]
 
-    static var sheet: some View {
-        let now = Date(timeIntervalSince1970: 1_796_847_300)
+    private static let now = Date(timeIntervalSince1970: 1_796_847_300)
+
+    private static var receipt: TornReceipt {
         let lines = [
             ReceiptLine(id: "p1", at: now.addingTimeInterval(-9000), text: "workout", minutes: 60),
             ReceiptLine(id: "p2", at: now.addingTimeInterval(-6000), text: "read chapter 5", minutes: 45),
             ReceiptLine(id: "p3", at: now.addingTimeInterval(-3000), text: "iced coffee", cents: 14_500),
             ReceiptLine(id: "p4", at: now.addingTimeInterval(-900), text: "lab report draft", minutes: 90),
         ]
-        let receipt = TornReceipt(id: "paper-frames-receipt", number: 8, started: now.addingTimeInterval(-9000), printed: now, lines: lines)
+        return TornReceipt(id: "paper-frames-receipt", number: 8, started: now.addingTimeInterval(-9000), printed: now, lines: lines)
+    }
+
+    private static func note(_ i: Int, lifted: Bool = false, urgent: Bool = false) -> some View {
+        StickyFace(paper: PostIt.all[i % PostIt.all.count], header: "FDNBUSM", title: "Business Case Analysis", note: i % 2 == 0 ? nil : "Ask Ana for the numbers",
+                   due: "in 1 day", dueUrgent: urgent, lifted: lifted, onDone: {})
+            .frame(width: DeskWindows.notePaper.width, height: DeskWindows.notePaper.height)
+    }
+
+    static var sheet: some View {
+        let receipt = Self.receipt
         let paper = PrinterWindows.paperSize(of: receipt)
         let room = PrinterWindows.room(for: paper)
-        return VStack(alignment: .leading, spacing: 26) {
+        return VStack(alignment: .leading, spacing: 22) {
             HStack(alignment: .top, spacing: 14) {
                 ForEach(Array(poses.enumerated()), id: \.offset) { _, pose in
-                    let grip = CGPoint(x: pose.grip.x * paper.width, y: pose.grip.y * paper.height)
-                    let bend = held(paper, grip: grip, lean: pose.lean, curl: pose.curl, room: room)
-                    TornReceiptView(receipt: receipt, lifted: !bend.isFlat)
-                        .environment(\.sheetBend, bend)
-                        .overlay(alignment: .topLeading) {
-                            Circle().stroke(Color.red.opacity(bend.isFlat ? 0 : 0.8), lineWidth: 2)
-                                .frame(width: 14, height: 14)
-                                .offset(x: grip.x - 7, y: grip.y - 7)
-                        }
-                        .padding(EdgeInsets(top: room.height, leading: room.width, bottom: room.height, trailing: room.width))
-                        .overlay(Rectangle().strokeBorder(Color.white.opacity(0.25), style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
+                    let bend = held(paper, pose, lean: PaperSwing.receiptLean, curl: PaperSwing.receiptCurl, room: room, keep: 26)
+                    outlined(room, bend: bend) {
+                        TornReceiptView(receipt: receipt, lifted: !bend.isFlat).environment(\.sheetBend, bend)
+                    }
+                }
+            }
+            HStack(alignment: .top, spacing: 14) {
+                ForEach(Array(poses.enumerated()), id: \.offset) { i, pose in
+                    let bend = held(DeskWindows.notePaper, pose, lean: PaperSwing.noteLean, curl: PaperSwing.noteCurl, room: DeskWindows.noteRoom, keep: 20)
+                    outlined(DeskWindows.noteRoom, bend: bend) {
+                        note(i, lifted: !bend.isFlat, urgent: i == 1)
+                            .overlay(alignment: .top) { NoteTape(seed: 20 + i * 7, amount: bend.isFlat ? 0 : TapeSpot.held) }
+                            .coordinateSpace(.named(PaperBend.space))
+                            .environment(\.sheetBend, bend)
+                    }
                 }
             }
             HStack(alignment: .top, spacing: 60) {
                 ForEach(Array(peels.enumerated()), id: \.offset) { i, amount in
-                    StickyFace(paper: PostIt.all[i % PostIt.all.count], header: "FDNBUSM", title: "Business Case Analysis", note: nil, due: "in 1 day",
-                               dueUrgent: i == 1, lifted: amount > 0.3, onDone: {})
-                        .frame(width: DeskWindows.notePaper.width, height: DeskWindows.notePaper.height)
+                    note(i, lifted: amount > 0.3, urgent: i == 1)
                         .overlay(alignment: .top) { NoteTape(seed: 20 + i * 7, amount: amount) }
                         .rotationEffect(.degrees(amount > 0.3 ? 6 : -1.4), anchor: .topLeading)
                 }
@@ -165,10 +190,52 @@ enum PaperFrames {
         .environment(\.colorScheme, .light)
     }
 
+    static var crumpling: some View {
+        let receipt = Self.receipt
+        let paper = PrinterWindows.paperSize(of: receipt)
+        return VStack(alignment: .leading, spacing: 30) {
+            HStack(alignment: .top, spacing: 40) {
+                ForEach(Array(scrunches.enumerated()), id: \.offset) { _, p in
+                    note(0).modifier(Crumpled(progress: p, paper: Color(hex: PostIt.canary), seed: 77))
+                }
+            }
+            HStack(alignment: .top, spacing: 40) {
+                ForEach(Array(scrunches.enumerated()), id: \.offset) { _, p in
+                    note(1).modifier(Crumpled(progress: p, paper: Color(hex: PostIt.pink), seed: 4012))
+                }
+            }
+            HStack(alignment: .top, spacing: 60) {
+                ForEach(Array(scrunches.enumerated()), id: \.offset) { _, p in
+                    TornReceiptView(receipt: receipt)
+                        .frame(width: paper.width, height: paper.height)
+                        .modifier(Crumpled(progress: p, paper: Color(hex: ReceiptPaper.tones(dark: false).top), seed: 8))
+                }
+            }
+        }
+        .padding(50)
+        .background(Color(hex: 0x6E7F80))
+        .environment(\.colorScheme, .light)
+    }
+
+    /// Paper with a red ring where it's held, inside an outline of its window.
+    private static func outlined<V: View>(_ room: CGSize, bend: PaperBend, @ViewBuilder _ paper: () -> V) -> some View {
+        paper()
+            .overlay(alignment: .topLeading) {
+                Circle().stroke(Color.red.opacity(bend.isFlat ? 0 : 0.8), lineWidth: 2)
+                    .frame(width: 14, height: 14)
+                    .offset(x: bend.grip.x - 7, y: bend.grip.y - 7)
+            }
+            .padding(EdgeInsets(top: room.height, leading: room.width, bottom: room.height, trailing: room.width))
+            .overlay(Rectangle().strokeBorder(Color.white.opacity(0.25), style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
+    }
+
     /// A pose, no further than its window lets it go (the same limit as when you carry it).
-    private static func held(_ paper: CGSize, grip: CGPoint, lean: Double, curl: Double, room: CGSize) -> PaperBend {
-        var swing = PaperSwing(size: paper, grip: grip)
-        swing.limit(room: room, tilt: 4, keep: 26)
-        return PaperBend(size: paper, grip: grip, lean: max(-swing.maxLean, min(swing.maxLean, lean)), curl: max(-swing.maxCurl, min(swing.maxCurl, curl)))
+    private static func held(_ paper: CGSize, _ pose: (grip: CGPoint, lean: Double, curl: Double), lean: Double, curl: Double,
+                             room: CGSize, keep: CGFloat) -> PaperBend {
+        let grip = CGPoint(x: pose.grip.x * paper.width, y: pose.grip.y * paper.height)
+        var swing = PaperSwing(size: paper, grip: grip, maxLean: lean, maxCurl: curl)
+        swing.limit(room: room, tilt: 4, keep: keep)
+        return PaperBend(size: paper, grip: grip, lean: max(-swing.maxLean, min(swing.maxLean, pose.lean)),
+                         curl: max(-swing.maxCurl, min(swing.maxCurl, pose.curl)))
     }
 }
