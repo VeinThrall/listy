@@ -88,6 +88,8 @@ extension ListyUnitTests {
             let same = try #require(SafeRedirects.next(request("https://DLSU.instructure.com/files/1"), from: school))
             #expect(same.value(forHTTPHeaderField: "Cookie") != nil, "the school's own address still gets it")
             #expect(SafeRedirects.next(request("http://dlsu.instructure.com/files/1"), from: school) == nil, "never over plain http")
+            let asked = #selector(URLSessionTaskDelegate.urlSession(_:task:willPerformHTTPRedirection:newRequest:completionHandler:))
+            #expect(SafeRedirects.shared.responds(to: asked), "macOS asks it before following one")
         }
 
         // MARK: Settings
