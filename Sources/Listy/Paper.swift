@@ -655,10 +655,12 @@ struct HandCheckButton: View {
     let action: () -> Void
     @State private var ticked = false
     @State private var hovering = false
+    @Environment(\.onFire) private var onFire
 
     var body: some View {
+        let drawn = ticked || onFire
         Button {
-            guard !ticked else { return }
+            guard !drawn else { return }
             withAnimation(.easeOut(duration: 0.22)) { ticked = true }
             runAfter(0.28) { action() }
         } label: {
@@ -667,10 +669,10 @@ struct HandCheckButton: View {
                     .stroke(ink.opacity(hovering ? 0.95 : 0.6), style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
                 // The tick that's waiting to be drawn: faint, so you can see it's a check mark, and red when you point at it.
                 HandTick()
-                    .stroke((hovering ? tickInk : ink).opacity(ticked ? 0 : (hovering ? 0.55 : 0.2)),
+                    .stroke((hovering ? tickInk : ink).opacity(drawn ? 0 : (hovering ? 0.55 : 0.2)),
                             style: StrokeStyle(lineWidth: max(1.8, size * 0.12), lineCap: .round, lineJoin: .round))
                 HandTick()
-                    .trim(from: 0, to: ticked ? 1 : 0)
+                    .trim(from: 0, to: drawn ? 1 : 0)
                     .stroke(tickInk, style: StrokeStyle(lineWidth: max(2.2, size * 0.14), lineCap: .round, lineJoin: .round))
             }
             .frame(width: size, height: size)

@@ -71,7 +71,7 @@ final class GoogleAuth: ObservableObject {
     }
 
     func connect() async throws {
-        await SignIns.shared.open()
+        await SignIns.shared.openToKeep()
         let clientID = store.config.googleClientID.trimmed
         guard !clientID.isEmpty, let secret = Keychain.get(.googleClientSecret) else {
             throw AppError.setup("Enter your Google OAuth client ID and client secret first.")

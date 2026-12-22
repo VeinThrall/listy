@@ -169,9 +169,18 @@ struct BurnEdge: Shape {
 
 // MARK: - Burning a view
 
-/// Burns a view away from the bottom up. `progress` goes from 0 (whole) to 1 (gone).
-/// `embers` adds smoke, sparks and ash (on a stack, one slip is enough); `seed` gives each paper its own edge;
-/// `slant` makes one side catch first.
+private struct OnFireKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// This paper is burning. (It's drawn afresh when it catches, so what was ticked on it has to be told.)
+    var onFire: Bool {
+        get { self[OnFireKey.self] }
+        set { self[OnFireKey.self] = newValue }
+    }
+}
+
 /// A done sticky note: the lighter clicks, catches, and the paper burns from the bottom up.
 enum NoteFire {
     static let catches: Double = 0.3
@@ -180,11 +189,15 @@ enum NoteFire {
     static let all: Double = catches + seconds + 0.1
 }
 
+/// Burns a view away from the bottom up. `progress` goes from 0 (whole) to 1 (gone).
+/// `embers` adds smoke, sparks and ash (on a stack, one slip is enough); `seed` gives each paper its own edge;
+/// `slant` makes one side catch first. With Reduce Motion it fades instead.
 struct BurnAway: ViewModifier, Animatable {
     var progress: CGFloat
     var embers: Bool = true
     var seed: Int = 0
     var slant: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var animatableData: CGFloat {
         get { progress }
@@ -195,6 +208,8 @@ struct BurnAway: ViewModifier, Animatable {
     func body(content: Content) -> some View {
         if progress <= 0.0005 {
             content
+        } else if reduceMotion {
+            content.environment(\.onFire, true).opacity(1 - Double(min(1, progress)))
         } else {
             burning(content)
         }
@@ -209,6 +224,7 @@ struct BurnAway: ViewModifier, Animatable {
         let scorch: CGFloat = 17 * ramp
         let curl: Double = Double(p) * 9
         return content
+            .environment(\.onFire, true)
             .overlay {
                 ZStack {
                     // The paper browns just ahead of the fire.

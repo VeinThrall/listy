@@ -80,8 +80,7 @@ enum BoardText {
 // MARK: - The board
 
 /// Task notes on the Today page. Each note is one of your tasks: it's on the Tasks rail too, and on your Mac's
-/// desktop if you like. Pick how they look: sticky notes (Done crumples it onto the spike) or order tickets
-/// (Done burns it).
+/// desktop if you like. Done burns a note where it's stuck.
 struct TodayBoard: View {
     @Binding var selection: DeadlineGroup?
     @EnvironmentObject var engine: SyncEngine

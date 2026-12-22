@@ -95,13 +95,17 @@ final class CanvasSession: ObservableObject {
         let c = CanvasClient(base: base, auth: .session(cookies: cookies))
         do {
             let me = try await c.getOne(Me.self, path: "api/v1/users/self")
+            // (You may have signed out, or in again, while this was on its way.)
+            guard self.cookies == cookies else { return }
             state = .signedIn(me.short_name ?? me.name ?? "you")
         } catch let e as HTTPError where e.status == 401 || e.status == 403 {
+            guard self.cookies == cookies else { return }
             if await SilentSignIn.run(base: base, session: self) { return }
+            guard self.cookies == cookies else { return }
             state = .expired
         } catch {
             // Offline or AnimoSpace busy: keep the sign-in and try again at the next sync.
-            if state == .checking { state = .signedIn("you") }
+            if self.cookies == cookies, state == .checking { state = .signedIn("you") }
         }
     }
 
@@ -117,7 +121,7 @@ final class CanvasSession: ObservableObject {
         let header = mine.map { "\($0.name)=\($0.value)" }.joined(separator: "; ")
         let c = CanvasClient(base: base, auth: .session(cookies: header))
         guard let me = try? await c.getOne(Me.self, path: "api/v1/users/self") else { return false }
-        await SignIns.shared.open()
+        await SignIns.shared.openToKeep()
         cookies = header
         Keychain.set(header, for: .canvasSession)
         state = .signedIn(me.short_name ?? me.name ?? "you")

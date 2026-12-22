@@ -256,9 +256,6 @@ struct Crumpled: ViewModifier, Animatable {
 /// The spike on the desktop, for paper that's on its way to it.
 @MainActor
 enum SpikeTrip {
-    /// Whether there's a spike on the desktop to go to.
-    static var open: Bool { DeskWindows.spikeWindow?.isVisible == true }
-
     /// Whether paper let go at this point on the screen lands on the spike.
     static func catches(_ mouse: NSPoint) -> Bool {
         guard let s = DeskWindows.spikeWindow, s.isVisible else { return false }

@@ -6,9 +6,9 @@ import Combine
 
 /// How task notes look, on the Today board and on your Mac's desktop.
 enum TaskNoteLook: String, Codable, CaseIterable, Identifiable {
-    /// A sticky note: Done crumples it, and its ticket goes on the spike.
+    /// A sticky note, taped up.
     case sticky
-    /// An order ticket: Done burns it away.
+    /// An order ticket on its clip.
     case ticket
 
     var id: String { rawValue }

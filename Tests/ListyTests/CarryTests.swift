@@ -1,5 +1,4 @@
-import CoreGraphics
-import Foundation
+import AppKit
 import SwiftUI
 import Testing
 @testable import Listy
@@ -107,7 +106,7 @@ extension ListyUnitTests {
                                            maxLean: PaperSwing.noteLean, maxCurl: PaperSwing.noteCurl)
                         s.limit(room: DeskWindows.noteRoom, tilt: tilt, keep: 20)
                         #expect(s.maxLean == PaperSwing.noteLean && s.maxCurl == PaperSwing.noteCurl, "its window lets it swing all the way")
-                        // The glue gives as it's picked up, and it's let go after a second and a half.
+                        // The tape gives as it's picked up, and it's let go after a second and a half.
                         s.jolt(lean: -140 * PaperCarrier.glue, curl: 170 * PaperCarrier.glue)
                         for frame in 0..<180 {
                             if frame == 90 {
@@ -189,22 +188,155 @@ extension ListyUnitTests {
 
         // MARK: Tape
 
-        @Test func testTapeIsStuckThenFoldsThenComesOff() {
-            let r = CGRect(origin: .zero, size: TapePeel.size)
-            #expect(TapePeel(amount: 0).isFlat)
-            #expect(TapePeel(amount: 1).isOff)
-            #expect(TapePeel(amount: -3).p == 0)
-            #expect(TapePeel(amount: 9).p == 1)
-            #expect(TapeFlap(amount: 0).path(in: r).isEmpty, "nothing's loose yet")
-            #expect(TapeFlat(amount: 1).path(in: r).isEmpty, "nothing's stuck any more")
-            let stuck = TapeFlat(amount: 0).path(in: r).boundingRect
-            #expect(stuck.width >= TapePeel.size.width)
-            var last = stuck.width + 1
-            for step in 1...9 {
-                let left = TapeFlat(amount: CGFloat(step) / 10).path(in: r).boundingRect.width
-                #expect(left < last, "less and less is stuck")
-                last = left
+        /// Pressed on, lifting under the pointer, off, and springing past; pulled about in every direction.
+        let tapes: [TapeSheet] = {
+            var all: [TapeSheet] = []
+            for lift in [-0.3, 0, 0.1, TapeSpot.hover, 0.6, TapeSpot.held, 1.3] as [CGFloat] {
+                for pull in [CGSize.zero, CGSize(width: -9, height: -3), CGSize(width: 4, height: 11), CGSize(width: 0, height: -12)] {
+                    for lead in [-1, 1] as [CGFloat] { all.append(TapeSheet(lift: lift, pull: pull, lead: lead)) }
+                }
             }
+            return all
+        }()
+
+        @Test func testThePartOnTheNoteNeverMoves() {
+            for tape in tapes {
+                for u in [0, 0.13, 0.5, 0.8, 1] as [CGFloat] {
+                    for y in [tape.edge, 13, 19, TapeSheet.size.height] as [CGFloat] {
+                        #expect(tape.point(u: u, y: y) == CGPoint(x: TapeSheet.size.width * u, y: y), "\(tape)")
+                    }
+                }
+            }
+        }
+
+        /// From pressed on to carried around, there's never a moment without tape on the note.
+        @Test func testTheTapeStaysOnTheNote() {
+            let r = CGRect(origin: .zero, size: TapeSheet.size)
+            for tape in tapes {
+                let whole = TapeOutline(sheet: tape).path(in: r)
+                #expect(whole.contains(CGPoint(x: 39, y: 18)), "\(tape)")
+                #expect(abs(whole.boundingRect.maxY - TapeSheet.size.height) < 0.01)
+                #expect(whole.boundingRect.width >= TapeSheet.size.width)
+                let loose = TapeOutline(sheet: tape, looseOnly: true).path(in: r)
+                #expect(!loose.isEmpty)
+                #expect(!loose.contains(CGPoint(x: 39, y: 18)), "that part isn't loose")
+            }
+        }
+
+        @Test func testOnlyItsLooseEndLifts() {
+            let flat = TapeSheet()
+            #expect(flat.isFlat)
+            #expect(flat.top == 0)
+            #expect(flat.strain == 0)
+            for lead in [-1, 1] as [CGFloat] {
+                var last: CGFloat = 0
+                for step in 1...10 {
+                    let tape = TapeSheet(lift: CGFloat(step) / 10, lead: lead)
+                    #expect(!tape.isFlat)
+                    #expect(tape.top > last, "it curls up toward you more and more")
+                    #expect(tape.top < tape.edge, "and still stands up from the note")
+                    last = tape.top
+                }
+                let held = TapeSheet(lift: TapeSpot.held, lead: lead)
+                let left = held.point(u: 0, y: 0).y, right = held.point(u: 1, y: 0).y
+                #expect(lead > 0 ? right > left : left > right, "one corner comes up the most")
+            }
+        }
+
+        /// While you start to pull, the end on the wall stays exactly where it was and the tape goes tight.
+        @Test func testTheWallKeepsItsEnd() {
+            for moved in [CGSize(width: 2, height: 10), CGSize(width: -9, height: 3), CGSize(width: 5, height: -8)] {
+                let tape = TapeSheet(pull: CGSize(width: -moved.width, height: -moved.height))
+                for u in [0, 0.5, 1] as [CGFloat] {
+                    let end = tape.point(u: u, y: 0)
+                    let onTheWall = CGPoint(x: end.x + moved.width, y: end.y + moved.height)
+                    #expect(distance(onTheWall, CGPoint(x: TapeSheet.size.width * u, y: 0)) < 0.0001)
+                }
+                #expect(tape.strain > 0.5 && tape.strain < 1)
+            }
+            #expect(TapeSheet(pull: CGSize(width: 0, height: TapeSpot.reach * 3)).strain == 1, "as tight as it gets")
+        }
+
+        @Test func testItHoldsOnUntilYouReachFarEnough() {
+            let reach = TapeSpot.reach
+            #expect(PaperCarrier.clings(after: .zero))
+            #expect(PaperCarrier.clings(after: CGVector(dx: reach - 0.5, dy: 0)))
+            #expect(PaperCarrier.clings(after: CGVector(dx: 0, dy: 0.5 - reach)))
+            #expect(!PaperCarrier.clings(after: CGVector(dx: reach, dy: 0)))
+            #expect(!PaperCarrier.clings(after: CGVector(dx: 0, dy: -reach)))
+            #expect(!PaperCarrier.clings(after: CGVector(dx: reach * 0.75, dy: reach * 0.75)), "whichever way you pull")
+        }
+
+        /// A pretend hand, and how often the wall has let go.
+        final class Hand {
+            var at = NSPoint(x: 500, y: 500)
+            var freed = 0
+        }
+
+        /// Waits a moment for something to come true. (The paper moves once per screen refresh.)
+        func soon(_ done: () -> Bool) async -> Bool {
+            for _ in 0..<300 {
+                if done() { return true }
+                try? await Task.sleep(nanoseconds: 10_000_000)
+            }
+            return done()
+        }
+
+        @Test func testTheTapeClingsAndThenComesAlong() async {
+            _ = NSApplication.shared
+            let hand = Hand()
+            let c = PaperCarrier(paper: BoardLayout.note, room: CGSize(width: 110, height: 110))
+            c.pointer = { hand.at }
+            c.grab(grip: CGPoint(x: 80, y: 10), jolt: PaperCarrier.glue) { hand.freed += 1 }
+            #expect(c.held)
+            guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+                #expect(hand.freed == 1, "with Reduce Motion on it's simply off")
+                c.stop()
+                return
+            }
+            #expect(c.cling == .zero)
+            #expect(hand.freed == 0)
+            hand.at = NSPoint(x: 506, y: 493)
+            let clings = await soon { c.cling != .zero }
+            #expect(clings)
+            #expect(c.cling == CGVector(dx: 6, dy: 7), "to the right, and down")
+            #expect(hand.freed == 0, "it's still on the wall")
+            hand.at = NSPoint(x: 520, y: 480)
+            let free = await soon { hand.freed > 0 }
+            #expect(free)
+            #expect(c.cling == .zero, "all at once")
+            #expect(c.held)
+            hand.at = NSPoint(x: 700, y: 300)
+            let swings = await soon { !c.bend.isFlat }
+            #expect(swings, "the note springs as it comes off")
+            c.letGo()
+            #expect(hand.freed == 1, "it only comes off once")
+            #expect(c.cling == .zero)
+            c.stop()
+        }
+
+        /// Nudged and let go again, a note is still taped to the wall: nothing came off, so nothing is pressed back on.
+        @Test func testANudgeDoesntTakeTheTapeOff() async {
+            _ = NSApplication.shared
+            guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+            let hand = Hand()
+            let c = PaperCarrier(paper: BoardLayout.note, room: CGSize(width: 110, height: 110))
+            c.pointer = { hand.at }
+            c.grab(grip: CGPoint(x: 80, y: 10), jolt: PaperCarrier.glue) { hand.freed += 1 }
+            hand.at = NSPoint(x: 495, y: 500)
+            let clings = await soon { c.cling != .zero }
+            #expect(clings)
+            c.letGo(hang: CGPoint(x: 79, y: 2))
+            #expect(c.cling == .zero, "back where it was")
+            #expect(!c.held)
+            #expect(hand.freed == 0)
+            // Paper with no tape (a receipt) just comes along.
+            c.grab(grip: CGPoint(x: 80, y: 10), jolt: 1)
+            hand.at = NSPoint(x: 498, y: 500)
+            let swings = await soon { c.bend.lean != 0 }
+            #expect(swings)
+            #expect(c.cling == .zero)
+            c.stop()
         }
 
         @Test func testEachNotesTapeSitsItsOwnWay() {

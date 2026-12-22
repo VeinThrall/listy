@@ -64,6 +64,47 @@ enum RailStretch {
         return NSRect(x: usual.minX, y: f.minY, width: usual.width, height: f.height)
     }
 
+    // MARK: More than one
+
+    /// The window of a single rail: the rail, a tall ticket, and room below it to swing.
+    static let one: CGFloat = 410
+    /// From one rail to the next below it, with everyday tickets hanging in between.
+    static let drop: CGFloat = 250
+    /// A rail and an everyday ticket: what has to show on the screen.
+    static let shown: CGFloat = 262
+    static let mostEver = 4
+
+    /// How many rails fit above each other on this screen.
+    static func most(on screen: NSRect) -> Int {
+        max(1, min(mostEver, 1 + Int(((screen.height - shown) / drop).rounded(.down))))
+    }
+
+    /// How tall the window is. (Tickets with steps and notes are taller than most, so there's more than `drop` for each.)
+    static func height(rows: Int) -> CGFloat { one + CGFloat(max(1, rows) - 1) * (drop + 90) }
+
+    /// The empty part at the bottom of that window.
+    static func below(rows: Int) -> CGFloat { height(rows: rows) - (one - 170) - CGFloat(max(1, rows) - 1) * drop }
+
+    /// The same rail with this many rows. The top one stays where it is, unless the last one's tickets would hang off the
+    /// bottom of the screen: then they all move up as far as they need to.
+    static func stacked(_ f: NSRect, rows: Int, screen: NSRect) -> NSRect {
+        let tall = height(rows: rows)
+        let needs = shown + CGFloat(max(1, rows) - 1) * drop
+        let top = min(max(f.maxY, screen.minY + needs), max(screen.maxY, f.maxY))
+        return NSRect(x: f.minX, y: top - tall, width: f.width, height: tall)
+    }
+
+    /// Which tickets hang on which rail: every rail but the last holds as many as fit, and the last has the rest (they
+    /// slide along).
+    static func hung<T>(_ tickets: [T], rows: Int, per: Int) -> [[T]] {
+        let n = max(1, rows), size = max(1, per)
+        return (0..<n).map { row in
+            let first = min(tickets.count, row * size)
+            let end = row == n - 1 ? tickets.count : min(tickets.count, first + size)
+            return Array(tickets[first..<end])
+        }
+    }
+
     /// Never wider than the screen it's on (you unplugged the big one).
     static func within(_ f: NSRect, screen: NSRect) -> NSRect {
         guard f.width > screen.width else { return f }
@@ -195,8 +236,8 @@ final class RailPuller: ObservableObject {
 
 // MARK: - The end caps
 
-/// A steel end cap of the desktop rail. Pull it and the rail gets longer or shorter; double-click it for the whole
-/// screen. The other end stays put.
+/// An end of the desktop rail. Pull it and the rail gets longer or shorter; double-click it for the whole screen. The
+/// other end stays put.
 struct RailCap: View {
     let end: RailEnd
     let window: WindowRef
@@ -206,7 +247,7 @@ struct RailCap: View {
     @State private var hovering = false
 
     var body: some View {
-        SteelCap(hot: hovering || puller.held == end)
+        RailEndCap(hot: hovering || puller.held == end)
             // Easy to catch: the cap is small, the area around it isn't.
             .frame(width: 34, height: 36)
             .background(Color.black.opacity(0.01))
@@ -222,12 +263,81 @@ struct RailCap: View {
                 let cursor: NSCursor = h ? .resizeLeftRight : .arrow
                 cursor.set()
             }
-            .help("Pull to make the rail longer or shorter. Double-click for the whole screen.")
+            .help("Pull: longer or shorter. Double-click: the whole screen")
             .accessibilityElement()
             .accessibilityLabel(end == .left ? "Left end of the rail" : "Right end of the rail")
             .accessibilityAdjustableAction { way in
                 if let w = window.window { puller.nudge(end, by: way == .increment ? 1 : -1, window: w) }
             }
+    }
+}
+
+// MARK: - The cord
+
+/// Hangs from the right end of the last rail. Pull it down and another rail drops into place; push it up and one goes
+/// away. A click does the same as a pull.
+struct RailCord: View {
+    let rows: Int
+    let most: Int
+    let hang: (Int) -> Void
+    @State private var pull: CGFloat = 0
+    @State private var hovering = false
+    /// This pull has already done its work.
+    @State private var spent = false
+
+    static let length: CGFloat = 30
+    /// How far you pull before the next rail lets go.
+    static let reach: CGFloat = 30
+
+    private var full: Bool { rows >= most }
+
+    var body: some View {
+        VStack(spacing: -1) {
+            CordLine().frame(width: 6, height: max(4, Self.length + pull))
+            CordEnd(hot: hovering || pull != 0, up: full)
+        }
+        .frame(width: 28, height: Self.length + CordEnd.size + 26, alignment: .top)
+        // (Nearly invisible, so all of it can be caught.)
+        .background(Color.black.opacity(0.01))
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                .onChanged { v in pulled(v.translation.height) }
+                .onEnded { _ in letGo() }
+        )
+        .simultaneousGesture(TapGesture().onEnded { hang(full ? 1 : rows + 1) })
+        .onHover { h in
+            withAnimation(.easeOut(duration: 0.12)) { hovering = h }
+            let cursor: NSCursor = h ? .resizeUpDown : .arrow
+            cursor.set()
+        }
+        .help(full ? "Push up: one rail fewer. Click: back to one" : "Pull down: another rail" + (rows > 1 ? ". Push up: one fewer" : ""))
+        .accessibilityElement()
+        .accessibilityLabel("Number of rails")
+        .accessibilityValue("\(rows)")
+        .accessibilityAdjustableAction { way in hang(rows + (way == .increment ? 1 : -1)) }
+    }
+
+    private func pulled(_ dy: CGFloat) {
+        guard !spent else { return }
+        // It gives a little less the further you pull.
+        pull = dy > 0 ? min(dy * 0.8, Self.reach + 6) : max(dy, -18)
+        if dy > Self.reach + 6, !full {
+            finish(rows + 1)
+        } else if dy < -16, rows > 1 {
+            finish(rows - 1)
+        }
+    }
+
+    private func finish(_ n: Int) {
+        spent = true
+        letGo(keep: true)
+        hang(n)
+    }
+
+    private func letGo(keep: Bool = false) {
+        if !keep { spent = false }
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.45)) { pull = 0 }
     }
 }
 

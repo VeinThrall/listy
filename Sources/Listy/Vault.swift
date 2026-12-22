@@ -116,6 +116,18 @@ final class SignIns: ObservableObject {
         state = .closed
         await open()
     }
+
+    /// Before keeping something new: after Deny, macOS asks once more, so what's already there isn't lost.
+    func openToKeep() async {
+        if state == .refused { await askAgain() } else { await open() }
+    }
+
+    /// Forgets every sign-in, whether or not macOS let Listy read them.
+    func eraseAll() async {
+        await open()
+        vault.erase()
+        state = .open
+    }
 }
 
 /// Reading and writing Keychain items: the real Keychain, or a pretend one for tests and sample data.
@@ -246,6 +258,16 @@ final class SecretVault: @unchecked Sendable {
         defer { lock.unlock() }
         guard refused else { return }
         values = nil
+        refused = false
+    }
+
+    /// Forgets everything, even what Listy may not read. (Deleting never makes macOS ask.)
+    func erase() {
+        lock.lock()
+        defer { lock.unlock() }
+        items.delete(service, Self.account)
+        for key in SecretKey.allCases { items.delete(service, key.rawValue) }
+        values = [:]
         refused = false
     }
 

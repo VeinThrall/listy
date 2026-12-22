@@ -23,6 +23,7 @@ struct SpikeView: View {
     /// The rod shivers when a slip is pushed down onto it, in degrees.
     @State private var shiver: Double = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.railLook) private var look
 
     static let size = CGSize(width: 176, height: 258)
     /// When a spike last started burning (there can be two: on the Tasks page and on the desktop).
@@ -115,10 +116,10 @@ struct SpikeView: View {
 
     // MARK: The spike
 
-    /// The steel rod, down to the nut that holds it.
+    /// The rod, down to the nut that holds it.
     var rod: some View {
         let length: CGFloat = baseY - 9 - tipY
-        return SteelRod()
+        return ChefSpikeRod()
             .frame(height: length)
             .shadow(color: Color.black.opacity(0.22), radius: 0.8, x: 1, y: 0)
             .position(x: rodX, y: tipY + length / 2)
@@ -136,7 +137,7 @@ struct SpikeView: View {
                 .blur(radius: 1.4)
                 .rotationEffect(.degrees(24), anchor: .leading)
                 .position(x: rodX + 13, y: holeY + 1)
-            SteelRod()
+            ChefSpikeRod()
                 .frame(height: length)
                 .shadow(color: Color.black.opacity(0.28), radius: 1, x: 1, y: 0)
                 .position(x: rodX, y: tipY + length / 2)
@@ -154,7 +155,10 @@ struct SpikeView: View {
     }
 
     var base: some View {
-        SpikeBase().position(x: rodX, y: baseY - 1)
+        Group {
+            if look == .kitchen { SpikeBase() } else { ChefSpikeBase(look: look) }
+        }
+        .position(x: rodX, y: baseY - 1)
     }
 
     /// "4/7": how close the stack is to burning.
@@ -263,6 +267,7 @@ struct SpikeSlipFace: View {
     let slip: SpikeSlip
     let stripe: Color
     let stamped: Bool
+    @Environment(\.railLook) private var look
 
     var doneAt: String { Fmt(tz: .current).time(slip.at) }
 
@@ -311,8 +316,9 @@ struct SpikeSlipFace: View {
                 .overlay(Circle().stroke(Color.white.opacity(0.5), lineWidth: 0.6).offset(y: 0.5))
                 .position(x: SpikeView.slip.width / 2, y: SpikeView.holeY)
             if stamped {
-                RubberStamp(text: "DONE", angle: -12, size: 9)
-                    .position(x: SpikeView.slip.width - 26, y: SpikeView.slip.height - 16)
+                // (In a chef's kitchen there's only one answer.)
+                RubberStamp(text: look == .kitchen ? "DONE" : "OUI, CHEF", angle: -12, size: look == .kitchen ? 9 : 7.5)
+                    .position(x: SpikeView.slip.width - (look == .kitchen ? 26 : 34), y: SpikeView.slip.height - 16)
             }
         }
         .clipShape(ReceiptShape(seed: seed, tooth: 3))
@@ -345,23 +351,32 @@ func runAfter(_ seconds: Double, _ work: @escaping @MainActor () -> Void) {
     }
 }
 
-/// The kitchen pass behind the order rail: a clean steel shelf. In Dark Mode, heat lamps glow over it.
+/// What the rail hangs in front of: a clean steel shelf (in Dark Mode, heat lamps glow over it), a warm wall behind the
+/// chef's board, or a white one.
 struct KitchenPass: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.railLook) private var look
+
+    private func shelf(dark: Bool) -> [Color] {
+        switch look {
+        case .kitchen: return dark ? [Color(hex: 0x2A2E33), Color(hex: 0x1E2125)] : [Color(hex: 0xF3F4F6), Color(hex: 0xE3E6E9)]
+        case .board: return dark ? [Color(hex: 0x332A22), Color(hex: 0x241D17)] : [Color(hex: 0xFAF4EA), Color(hex: 0xF0E5D4)]
+        case .whites: return dark ? [Color(hex: 0x2C2F33), Color(hex: 0x212327)] : [Color(hex: 0xFFFFFF), Color(hex: 0xF2F4F6)]
+        }
+    }
 
     var body: some View {
         let dark = scheme == .dark
-        let shelf: [Color] = dark ? [Color(hex: 0x2A2E33), Color(hex: 0x1E2125)] : [Color(hex: 0xF3F4F6), Color(hex: 0xE3E6E9)]
+        let shelf = shelf(dark: dark)
         let sheen: Color = Color.white.opacity(dark ? 0.06 : 0.5)
         ZStack(alignment: .top) {
-            // Steel shelf.
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .fill(LinearGradient(colors: shelf, startPoint: .top, endPoint: .bottom))
                 .opacity(dark ? 0.75 : 0.6)
-            // A soft sheen along the top edge, like brushed metal catching the light.
+            // A soft sheen along the top edge, where it catches the light.
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .fill(LinearGradient(colors: [sheen, Color.clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.18)))
-            if dark {
+            if dark && look == .kitchen {
                 // Three heat lamps keeping the orders warm.
                 GeometryReader { geo in
                     HStack(spacing: 0) {
