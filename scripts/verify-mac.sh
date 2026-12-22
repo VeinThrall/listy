@@ -180,6 +180,9 @@ done
 open "listy://open"
 t "The listy:// link opens the app" wait_for 30 app_running
 t "Quits after opening by link" stop_app
+LOOK_WAIT=6 "$(dirname "$0")/open-every-page.sh" "$DEST" > /tmp/every-page.txt 2>&1; pages=$?
+cat /tmp/every-page.txt
+t "Opens straight onto every page, and stays open" test "$pages" -eq 0
 eq "No crash reports" "$(crash_reports)" "$before_crashes"
 [ "$(crash_reports)" != "$before_crashes" ] && python3 "$(dirname "$0")/crashdump.py" | tee -a "$REPORT"
 

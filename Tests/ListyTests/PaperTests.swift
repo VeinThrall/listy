@@ -188,13 +188,32 @@ extension ListyUnitTests {
             #expect(moves.way == 1)
         }
 
+        /// Paper lying flat is its full height, and it's never turned inside out on its way down.
+        @Test func testPaperTipsWithoutA3DTurn() {
+            #expect(Tipped.height(0) == 1)
+            #expect(abs(Tipped.height(60) - 0.5) < 0.0001)
+            #expect(Tipped.height(74) > 0.2)
+        }
+
         // MARK: Textures
 
-        @Test func testEveryTextureIsMadeAndRepeats() {
-            for (name, picture) in [("paper", Grain.tile), ("steel", Grain.steel), ("plastic", Grain.plastic)] {
+        @Test func testEveryTextureIsMade() {
+            for (name, picture) in [("steel", Grain.steel), ("plastic", Grain.plastic)] {
                 #expect(picture != nil, "\(name)")
             }
-            #expect(Grain.tile?.width == 384 && Grain.tile?.height == 384, "192 points at two pixels a point: how far a bent sheet reaches past its edges")
+        }
+
+        /// Tickets and receipts are clean white, and a station's highlighter is bright, never a muddy brown.
+        @Test func testPaperIsClean() {
+            func dimmest(_ c: UInt32) -> UInt32 { min((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF) }
+            func brightest(_ c: UInt32) -> UInt32 { max((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF) }
+            let light = ReceiptPaper.tones(dark: false), dark = ReceiptPaper.tones(dark: true)
+            #expect(light.top == 0xFFFFFF && dimmest(light.bottom) >= 0xF5)
+            #expect(dimmest(dark.bottom) >= 0xE5)
+            for s in StationDef.defaults {
+                let marker = StationColor.marker(s.color)
+                #expect(brightest(marker) >= 0xF8 && dimmest(marker) >= 0xA8, "\(s.name)")
+            }
         }
     }
 }

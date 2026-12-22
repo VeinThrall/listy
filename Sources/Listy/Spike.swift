@@ -7,7 +7,7 @@ import SwiftUI
 struct SpikeView: View {
     /// Oldest first.
     let slips: [SpikeSlip]
-    /// The ink (stripe) color of a slip's station.
+    /// The highlighter color of a slip's station.
     let stripe: (SpikeSlip) -> Color
     /// Called once the flames are out, so the store can clear the spike.
     let onBurned: () -> Void
@@ -273,16 +273,14 @@ struct SpikeSlipFace: View {
             // The same thermal paper as the tickets and receipts.
             ReceiptShape(seed: seed, tooth: 3)
                 .fill(LinearGradient(colors: [Color(hex: tone.top), Color(hex: tone.bottom)], startPoint: .top, endPoint: .bottom))
-            Fibres(shape: ReceiptShape(seed: seed, tooth: 3))
             ReceiptShape(seed: seed, tooth: 3).fill(RollCurl.shade)
-            TornFibres(shape: ReceiptShape(seed: seed, tooth: 3))
             CutEdge(shape: ReceiptShape(seed: seed, tooth: 3), strength: 0.8)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
                     Text((slip.course ?? slip.kind).uppercased())
                         .font(.receipt(7, weight: .bold))
                         .padding(.horizontal, 2)
-                        .background(HighlighterShape().fill(stripe.opacity(0.35)))
+                        .background(HighlighterShape().fill(stripe))
                         .lineLimit(1)
                     Spacer(minLength: 2)
                     Text(doneAt.uppercased())
@@ -347,7 +345,7 @@ func runAfter(_ seconds: Double, _ work: @escaping @MainActor () -> Void) {
     }
 }
 
-/// The kitchen pass behind the order rail: a brushed-steel shelf warmed by heat lamps.
+/// The kitchen pass behind the order rail: a clean steel shelf. In Dark Mode, heat lamps glow over it.
 struct KitchenPass: View {
     @Environment(\.colorScheme) private var scheme
 
@@ -355,7 +353,6 @@ struct KitchenPass: View {
         let dark = scheme == .dark
         let shelf: [Color] = dark ? [Color(hex: 0x2A2E33), Color(hex: 0x1E2125)] : [Color(hex: 0xF3F4F6), Color(hex: 0xE3E6E9)]
         let sheen: Color = Color.white.opacity(dark ? 0.06 : 0.5)
-        let lamp: Color = Color(hex: 0xFFB45C).opacity(dark ? 0.16 : 0.13)
         ZStack(alignment: .top) {
             // Steel shelf.
             RoundedRectangle(cornerRadius: 22, style: .continuous)
@@ -364,19 +361,21 @@ struct KitchenPass: View {
             // A soft sheen along the top edge, like brushed metal catching the light.
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .fill(LinearGradient(colors: [sheen, Color.clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.18)))
-            // Three heat lamps keeping the orders warm.
-            GeometryReader { geo in
-                HStack(spacing: 0) {
-                    ForEach(0..<3, id: \.self) { _ in
-                        Ellipse()
-                            .fill(RadialGradient(colors: [lamp, Color.clear],
-                                                 center: .center, startRadius: 4, endRadius: geo.size.width / 6))
-                            .frame(width: geo.size.width / 3, height: min(260, geo.size.height * 0.6))
+            if dark {
+                // Three heat lamps keeping the orders warm.
+                GeometryReader { geo in
+                    HStack(spacing: 0) {
+                        ForEach(0..<3, id: \.self) { _ in
+                            Ellipse()
+                                .fill(RadialGradient(colors: [Color(hex: 0xFFB45C).opacity(0.16), Color.clear],
+                                                     center: .center, startRadius: 4, endRadius: geo.size.width / 6))
+                                .frame(width: geo.size.width / 3, height: min(260, geo.size.height * 0.6))
+                        }
                     }
+                    .offset(y: -40)
                 }
-                .offset(y: -40)
+                .allowsHitTesting(false)
             }
-            .allowsHitTesting(false)
         }
         .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Theme.hairline))
         .padding(.horizontal, Space.l)

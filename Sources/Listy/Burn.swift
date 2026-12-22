@@ -235,7 +235,7 @@ struct BurnAway: ViewModifier, Animatable {
                 }
             }
             // The paper curls back a little as it goes.
-            .rotation3DEffect(.degrees(curl), axis: (x: 1, y: 0, z: 0), anchor: .top, perspective: 0.6)
+            .scaleEffect(x: 1, y: Tipped.height(curl), anchor: .top)
     }
 }
 

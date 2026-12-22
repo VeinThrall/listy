@@ -151,14 +151,14 @@ struct ReceiptNoteFace: View {
     var printed: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text(String(format: "#%03ld", seed % 1000))
+                Text(Rail.number(seed))
                     .font(.receipt(9.5, weight: .semibold))
                     .foregroundStyle(Ink.print.opacity(0.5))
                 Text(station.name.uppercased())
                     .font(.receipt(9.5, weight: .bold))
                     .foregroundStyle(Ink.print)
                     .padding(.horizontal, 3)
-                    .background(HighlighterShape().fill(station.ink.opacity(0.32)))
+                    .background(HighlighterShape().fill(station.marker))
                     .lineLimit(1)
                 Spacer(minLength: 2)
                 if let countdown {

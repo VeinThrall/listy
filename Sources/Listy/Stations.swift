@@ -18,6 +18,9 @@ struct StationDef: Codable, Identifiable, Hashable {
     var paper: Color { Color(hex: color) }
     /// A deeper shade of the paper, for the chip dot, the selected chip and the band across the ticket.
     var ink: Color { Color(hex: StationColor.ink(color)) }
+
+    /// The highlighter behind its name on a ticket.
+    var marker: Color { Color(hex: StationColor.marker(color)) }
     /// Dark text on light paper, white text on dark paper.
     var text: Color { StationColor.isDark(color) ? .white : Color(red: 0.15, green: 0.14, blue: 0.12) }
 
@@ -109,6 +112,12 @@ enum StationColor {
         let (h, s, _) = hsl(hex)
         let (hh, ss) = s < 0.08 ? (40.0, 0.12) : (h, max(s, 0.55))
         return fromHSL(hh, ss, 0.38)
+    }
+
+    /// The same hue as a highlighter pen: light, bright and clear. Greys get the usual yellow one.
+    static func marker(_ hex: UInt32) -> UInt32 {
+        let (h, s, _) = hsl(hex)
+        return s < 0.08 ? fromHSL(50, 1, 0.8) : fromHSL(h, 0.95, 0.85)
     }
 
     static func fromHSL(_ h: Double, _ s: Double, _ l: Double) -> UInt32 {

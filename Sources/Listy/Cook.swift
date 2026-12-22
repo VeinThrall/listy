@@ -413,7 +413,7 @@ struct TicketSlip: View {
         let meta: String = metaLine(cookedText, stepText)
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: big ? 3 : 2) {
-                Text(metaLine(Rail.number(group), station.name.uppercased(), group.course))
+                Text(metaLine(Rail.number(PaperTone.seed(group.taskKey)), station.name.uppercased(), group.course))
                     .font(.system(size: (big ? 14 : 13) * 0.8, weight: .semibold))
                     .tracking(1)
                     .opacity(0.8)

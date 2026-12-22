@@ -67,7 +67,7 @@ struct TornPaperShape: Shape {
     }
 }
 
-/// Warm thermal paper with a little grain. On a bent sheet, light rolls over the curve.
+/// Clean white thermal paper. On a bent sheet, light rolls over the curve.
 struct ThermalPaper: View {
     var seed: Int = 0
     var top = true
@@ -84,11 +84,9 @@ struct ThermalPaper: View {
         let tone = ReceiptPaper.tones(dark: false)
         ZStack {
             shape.fill(LinearGradient(colors: [Color(hex: tone.top), Color(hex: tone.bottom)], startPoint: .top, endPoint: .bottom))
-            Fibres(shape: shape)
             shape.fill(RollCurl.shade)
             shape.fill(light)
-            if bottom { TornFibres(shape: shape, top: top) }
-            CutEdge(shape: shape, strength: 0.7)
+            CutEdge(shape: shape, strength: 0.8)
         }
         .compositingGroup()
         .shadow(color: Color.black.opacity(0.14), radius: 0.6, y: 0.5)
@@ -355,23 +353,23 @@ struct PrinterBody: View {
         let shape = PrinterCase()
         return ZStack(alignment: .topLeading) {
             shape.fill(SteelTone.down([
-                .init(color: Color(hex: 0xFAF5EA), location: 0),
-                .init(color: Color(hex: 0xF1EADB), location: 0.10),
-                .init(color: Color(hex: 0xE9E0CD), location: 0.36),
-                .init(color: Color(hex: 0xD9CFB9), location: 0.38),
-                .init(color: Color(hex: 0xE2D8C3), location: 0.62),
-                .init(color: Color(hex: 0xBFB298), location: 1)
+                .init(color: Color(hex: 0xFFFCF6), location: 0),
+                .init(color: Color(hex: 0xF8F4EB), location: 0.10),
+                .init(color: Color(hex: 0xF1EBDE), location: 0.36),
+                .init(color: Color(hex: 0xE4DCCB), location: 0.38),
+                .init(color: Color(hex: 0xECE5D6), location: 0.62),
+                .init(color: Color(hex: 0xCFC5B0), location: 1)
             ]))
-            MoldedOverlay(strength: 0.3)
+            MoldedOverlay(strength: 0.12)
             // It's rounded: the sides turn away from the light.
             Rectangle().fill(SteelTone.across([
-                .init(color: Color.black.opacity(0.2), location: 0),
+                .init(color: Color.black.opacity(0.14), location: 0),
                 .init(color: Color.white.opacity(0.10), location: 0.05),
                 .init(color: Color.white.opacity(0.28), location: 0.12),
                 .init(color: Color.white.opacity(0), location: 0.24),
                 .init(color: Color.white.opacity(0), location: 0.78),
-                .init(color: Color.black.opacity(0.03), location: 0.93),
-                .init(color: Color.black.opacity(0.22), location: 1)
+                .init(color: Color.black.opacity(0.02), location: 0.93),
+                .init(color: Color.black.opacity(0.16), location: 1)
             ]))
             Rectangle()
                 .fill(LinearGradient(stops: [
@@ -684,12 +682,9 @@ struct PrinterPanel: View {
         // The desktop is behind every window: a click here gives the pad the keyboard, so you can type.
         .simultaneousGesture(TapGesture().onEnded { window.window?.makeKey() })
         .background(
-            ZStack {
-                RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: 0xFFFEFA))
-                GrainOverlay(strength: 0.25).clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-            }
-            .shadow(color: Color.black.opacity(0.16), radius: 1, y: 1)
-            .shadow(color: Color.black.opacity(0.18), radius: 12, y: 8)
+            RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(hex: ReceiptPaper.tones(dark: false).top))
+                .shadow(color: Color.black.opacity(0.16), radius: 1, y: 1)
+                .shadow(color: Color.black.opacity(0.18), radius: 12, y: 8)
         )
     }
 
