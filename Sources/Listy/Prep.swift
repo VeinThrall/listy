@@ -280,7 +280,7 @@ final class PrepDownloader: ObservableObject {
         if url.host != client?.base.host {
             req = URLRequest(url: url)
         }
-        let (tmp, resp) = try await URLSession.shared.download(for: req)
+        let (tmp, resp) = try await URLSession.shared.download(for: req, delegate: SafeRedirects.shared)
         if let h = resp as? HTTPURLResponse, !(200..<300).contains(h.statusCode) {
             throw HTTPError(status: h.statusCode, body: "")
         }

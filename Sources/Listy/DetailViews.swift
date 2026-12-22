@@ -131,7 +131,7 @@ struct DetailSheet: View {
 
     func deleteTitle(_ e: SourceEntry) -> String {
         if e.source == .manual { return "Delete task" }
-        return "Delete from " + (e.detail ?? e.source.label)
+        return "Delete from " + (e.detail ?? e.source.label)   // (a button's name, not SQL) security-scan: ignore
     }
 
     func deleteMessage(_ e: SourceEntry) -> String {

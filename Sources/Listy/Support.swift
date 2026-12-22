@@ -18,7 +18,7 @@ struct HTTPError: LocalizedError {
 
 enum HTTP {
     static func data(_ req: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        let (d, r) = try await URLSession.shared.data(for: req)
+        let (d, r) = try await URLSession.shared.data(for: req, delegate: SafeRedirects.shared)
         guard let h = r as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         guard (200..<300).contains(h.statusCode) else {
             throw HTTPError(status: h.statusCode, body: String(decoding: d, as: UTF8.self))
@@ -34,6 +34,26 @@ enum HTTP {
     static func text(_ req: URLRequest) async throws -> String {
         let (d, _) = try await data(req)
         return String(decoding: d, as: UTF8.self)
+    }
+}
+
+/// Sent on to another address, a request leaves your sign-in behind, and it only ever goes on over https.
+/// (AnimoSpace keeps its files on another server, so this happens with every download.)
+final class SafeRedirects: NSObject, URLSessionTaskDelegate, Sendable {
+    static let shared = SafeRedirects()
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(Self.next(request, from: response.url))
+    }
+
+    /// The request to follow it with, or nil to stop there.
+    static func next(_ request: URLRequest, from: URL?) -> URLRequest? {
+        guard let to = request.url, to.scheme?.lowercased() == "https", let host = to.host?.lowercased() else { return nil }
+        guard host != from?.host?.lowercased() else { return request }
+        var clean = request
+        for header in ["Authorization", "Cookie"] { clean.setValue(nil, forHTTPHeaderField: header) }
+        return clean
     }
 }
 

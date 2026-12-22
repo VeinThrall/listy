@@ -70,6 +70,26 @@ extension ListyUnitTests {
             #expect(SyncEngine.failureNote("Offline.", keeping: kept) == "Offline. Showing the 2 from the last update.")
         }
 
+        // MARK: Following redirects
+
+        @Test func testSignInsStayBehindWhenARequestIsSentOn() throws {
+            let school = URL(string: "https://dlsu.instructure.com/files/1/download")
+            func request(_ to: String) -> URLRequest {
+                var r = URLRequest(url: URL(string: to)!)
+                r.setValue("Bearer secret", forHTTPHeaderField: "Authorization")
+                r.setValue("canvas_session=secret", forHTTPHeaderField: "Cookie")
+                r.setValue("application/json", forHTTPHeaderField: "Accept")
+                return r
+            }
+            let away = try #require(SafeRedirects.next(request("https://files.example.net/signed?x=1"), from: school))
+            #expect(away.value(forHTTPHeaderField: "Authorization") == nil)
+            #expect(away.value(forHTTPHeaderField: "Cookie") == nil)
+            #expect(away.value(forHTTPHeaderField: "Accept") == "application/json")
+            let same = try #require(SafeRedirects.next(request("https://DLSU.instructure.com/files/1"), from: school))
+            #expect(same.value(forHTTPHeaderField: "Cookie") != nil, "the school's own address still gets it")
+            #expect(SafeRedirects.next(request("http://dlsu.instructure.com/files/1"), from: school) == nil, "never over plain http")
+        }
+
         // MARK: Settings
 
         @Test func testNewSettingsHaveSafeDefaults() throws {

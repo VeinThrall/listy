@@ -18,6 +18,8 @@ jobs:
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
+      - name: No data files, sign-ins or keys in the repository
+        run: ./scripts/check-private.sh
       - name: Unit tests
         run: |
           set +e

@@ -50,6 +50,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: No data files, sign-ins or keys in the repository
+        run: ./scripts/check-private.sh
+
       - name: Show the Swift version
         run: |
           xcode-select -p
