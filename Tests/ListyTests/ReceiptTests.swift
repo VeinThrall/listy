@@ -134,10 +134,9 @@ extension ListyUnitTests {
             b.add(line("workout"))
             let torn = b.tear()
             let r = try #require(torn)
-            b.move(r.id, x: 40, y: 50)
-            #expect(b.loose.first?.x == 40)
-            #expect(b.loose.first?.y == 50)
-            b.move("nope", x: 1, y: 1)
+            b.move(r.id, left: 40, top: 50)
+            #expect(b.loose.first?.corner == CGPoint(x: 40, y: 50))
+            b.move("nope", left: 1, top: 1)
             let none = b.takeLoose("nope")
             #expect(none == nil)
             let taken = b.takeLoose(r.id)
@@ -145,7 +144,49 @@ extension ListyUnitTests {
             #expect(b.loose.isEmpty)
         }
 
+        @Test func testLookingAtTheNextReceiptChangesNothing() throws {
+            var b = ReceiptBook()
+            #expect(b.preview() == nil, "nothing printed, nothing to rip")
+            b.add(line("workout"))
+            let before = b
+            let now = Date(timeIntervalSince1970: 1_797_000_000)
+            let shown = try #require(b.preview(at: now))
+            #expect(b == before)
+            let torn = b.tear(at: now)
+            let r = try #require(torn)
+            #expect(shown.id == r.id, "what's ready to rip is what rips")
+            #expect(shown.lines == r.lines)
+            #expect(r.torn == now)
+        }
+
         // MARK: Saved files
+
+        /// Earlier builds saved the corner of the receipt's window; the paper has to come back in the same place.
+        @Test func testAPlaceSavedByAnEarlierBuildIsKept() throws {
+            var r = TornReceipt(id: "r", number: 3, started: Date(), printed: Date(), lines: [line("a"), line("b")])
+            #expect(r.corner == nil, "no place yet")
+            r.x = 100
+            r.y = 200
+            // The old window was 328 + 19.5 points a line tall, with 64 points at each side and 30 at the top.
+            #expect(r.corner == CGPoint(x: 164, y: 200 + 328 + 39 - 30))
+            var b = ReceiptBook()
+            b.add(line("a"))
+            let torn = b.tear(left: 1, top: 2)
+            let id = try #require(torn).id
+            b.move(id, left: 5, top: 6)
+            #expect(b.loose.first?.x == nil, "the new place replaces the old one")
+            #expect(b.loose.first?.corner == CGPoint(x: 5, y: 6))
+        }
+
+        @Test func testEachReceiptLiesItsOwnWay() {
+            var tilts = Set<Double>()
+            for n in 1...30 {
+                let r = TornReceipt(id: "r\(n)", number: n, started: Date(), printed: Date(), lines: [])
+                #expect(abs(r.restTilt) <= 4)
+                tilts.insert(r.restTilt)
+            }
+            #expect(tilts.count > 4)
+        }
 
         @Test func testOldOrDamagedFilesStillLoad() throws {
             let empty = try JSONDecoder().decode(ReceiptBook.self, from: Data("{}".utf8))
@@ -281,10 +322,10 @@ extension ListyUnitTests {
                 #expect(store.book.finished)
                 #expect(!store.log("too late"), "after PRINT, rip it off first")
                 #expect(ReceiptStore().book == store.book, "saved in your data folder")
-                let r = try #require(store.tear(x: 5, y: 6))
+                let r = try #require(store.tear(left: 5, top: 6))
                 #expect(r.lines.count == 2)
-                store.move(r.id, x: 7, y: 8)
-                #expect(ReceiptStore().book.loose.first?.x == 7)
+                store.move(r.id, left: 7, top: 8)
+                #expect(ReceiptStore().book.loose.first?.left == 7)
                 store.throwAway(r.id)
                 #expect(ReceiptStore().book.loose.isEmpty)
             }
@@ -360,7 +401,7 @@ extension ListyUnitTests {
                 let store = ReceiptStore()
                 store.log("workout", minutes: 60)
                 store.log("coffee", cents: 14_500)
-                let r = try #require(store.tear(x: nil, y: nil))
+                let r = try #require(store.tear(left: nil, top: nil))
                 store.spike(r.id)
                 #expect(store.book.loose.isEmpty)
                 #expect(done.spike.last?.id == r.id)

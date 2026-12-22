@@ -221,6 +221,10 @@ struct StickyTaskCard: View {
                    lifted: hovering && !editing, hovering: hovering, editing: editing, text: $text, editHint: writeHint,
                    onSave: save, onEdit: begin, titleWhileWriting: !DeskPick.isMine(group), onDone: finish)
             .frame(width: 184, height: 176)
+            .overlay(alignment: .top) {
+                // The tape's end lifts a little under your pointer, and comes off when it's done.
+                NoteTape(seed: PaperTone.seed(group.taskKey), amount: crumple ? 1 : (hovering && !editing ? 0.17 : 0), scale: 0.88)
+            }
             .scaleEffect(editing ? 1 : scale)
             .rotationEffect(.degrees(editing ? tilt * 0.3 : angle))
             .opacity(crumple ? 0 : 1)
@@ -237,7 +241,7 @@ struct StickyTaskCard: View {
                 Button("Hold until tomorrow") { onHold() }
                 Button("Void (not for me)") { onVoid() }
             }
-            .padding(.top, 10)
+            .padding(.top, 14)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("\(group.title), \(undated ? "anytime" : Countdown.text(to: due, now: now))")
     }

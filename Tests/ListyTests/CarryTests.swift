@@ -1,0 +1,243 @@
+import CoreGraphics
+import Foundation
+import SwiftUI
+import Testing
+@testable import Listy
+
+extension ListyUnitTests {
+    /// Paper in your hand: how it bends, how it swings, and that it's never cut off at its window's edge.
+    @MainActor
+    struct CarryTests {
+        /// A one-line receipt up to a full one.
+        let receipts: [CGSize] = [240, 300, 370, 440, 510].map { CGSize(width: 186, height: $0) }
+        let grips: [CGPoint] = [CGPoint(x: 0.05, y: 0.03), CGPoint(x: 0.5, y: 0.04), CGPoint(x: 0.95, y: 0.05), CGPoint(x: 0.5, y: 0.5),
+                                CGPoint(x: 0.04, y: 0.55), CGPoint(x: 0.96, y: 0.6), CGPoint(x: 0.1, y: 0.97), CGPoint(x: 0.9, y: 0.96)]
+
+        func grip(_ g: CGPoint, on size: CGSize) -> CGPoint { CGPoint(x: g.x * size.width, y: g.y * size.height) }
+
+        func distance(_ a: CGPoint, _ b: CGPoint) -> Double { Double(hypot(a.x - b.x, a.y - b.y)) }
+
+        // MARK: Bending
+
+        @Test func testAFlatSheetIsWhereItWas() {
+            let b = PaperBend(size: CGSize(width: 186, height: 400), grip: CGPoint(x: 90, y: 40))
+            #expect(b.isFlat)
+            for p in [CGPoint(x: 0, y: 0), CGPoint(x: 186, y: 400), CGPoint(x: 50, y: 210)] {
+                #expect(distance(b.point(x: p.x, y: p.y), p) < 0.0001)
+            }
+            #expect(b.angle(y: 300) == 0)
+        }
+
+        @Test func testThePointYouHoldNeverMoves() {
+            for size in receipts {
+                for g in grips {
+                    let at = grip(g, on: size)
+                    let b = PaperBend(size: size, grip: at, lean: 12, curl: -16)
+                    #expect(distance(b.point(x: at.x, y: at.y), at) < 0.0001)
+                }
+            }
+        }
+
+        /// Paper bends; it doesn't stretch.
+        @Test func testBendingKeepsItsLength() {
+            for size in receipts {
+                let b = PaperBend(size: size, grip: CGPoint(x: size.width / 2, y: 30), lean: 10, curl: 17)
+                var length: Double = 0
+                var last = b.point(x: b.grip.x, y: 0)
+                for i in 1...200 {
+                    let next = b.point(x: b.grip.x, y: size.height * CGFloat(i) / 200)
+                    length += distance(last, next)
+                    last = next
+                }
+                #expect(abs(length - Double(size.height)) < 0.5)
+                let top = b.point(x: 0, y: 0), corner = b.point(x: size.width, y: 0)
+                #expect(abs(distance(top, corner) - Double(size.width)) < 0.001, "as wide as ever")
+            }
+        }
+
+        @Test func testPrintTurnsWithThePaper() {
+            let b = PaperBend(size: CGSize(width: 186, height: 400), grip: CGPoint(x: 93, y: 0), lean: 5, curl: 10)
+            #expect(abs(b.angle(y: 0) - 5 * .pi / 180) < 0.000001)
+            #expect(abs(b.angle(y: 400) - 15 * .pi / 180) < 0.000001)
+        }
+
+        // MARK: Swinging
+
+        /// The hand's speed at a moment: a fast throw, a dead stop, back again, then a shake.
+        func hand(_ t: Double, _ kind: Int) -> CGVector {
+            switch kind {
+            case 0: return CGVector(dx: t < 0.3 ? 2600 : 0, dy: t < 0.3 ? 900 : 0)
+            case 1: return CGVector(dx: CGFloat(1800 * sin(t * 15)), dy: CGFloat(700 * cos(t * 11)))
+            case 2: return CGVector(dx: Int(t * 6) % 2 == 0 ? 5000 : -5000, dy: 0)
+            default: return CGVector(dx: CGFloat(900 * sin(t * 4)), dy: CGFloat(2500 * sin(t * 9)))
+            }
+        }
+
+        /// The bug this replaced: a receipt swinging past the edge of its window, where it was cut off.
+        @Test func testAReceiptIsNeverCutOffHoweverYouThrowIt() {
+            var cut: [String] = []
+            for size in receipts {
+                let room = PrinterWindows.room(for: size)
+                for g in grips {
+                    for tilt in [-4.0, 0, 4] {
+                        for kind in 0..<4 {
+                            var s = PaperSwing(size: size, grip: grip(g, on: size))
+                            s.limit(room: room, tilt: tilt, keep: 26)
+                            s.jolt(lean: -140, curl: 170)
+                            var inside = true
+                            for frame in 0..<180 {
+                                let t = Double(frame) / 60
+                                s.step(1.0 / 60, hand: hand(t, kind), held: t < 2.2)
+                                if !s.bend.fits(room: room, tilt: tilt, keep: 20) { inside = false }
+                            }
+                            if !inside { cut.append("\(size.height) \(g) \(tilt) \(kind)") }
+                        }
+                    }
+                }
+            }
+            #expect(cut.isEmpty, "\(cut.prefix(5))")
+        }
+
+        @Test func testANoteIsNeverCutOff() {
+            var cut: [String] = []
+            for g in grips {
+                for tilt in [-3.2, 3.4] {
+                    for kind in 0..<4 {
+                        var s = PaperSwing(size: DeskWindows.notePaper, grip: grip(g, on: DeskWindows.notePaper), maxLean: 9, maxCurl: 0)
+                        s.limit(room: DeskWindows.noteRoom, tilt: tilt, keep: 20)
+                        #expect(s.maxLean > 3, "it still swings enough to see")
+                        for frame in 0..<120 {
+                            s.step(1.0 / 60, hand: hand(Double(frame) / 60, kind), held: true)
+                            if !s.bend.fits(room: DeskWindows.noteRoom, tilt: tilt, keep: 15) { cut.append("\(g) \(tilt) \(kind)") }
+                        }
+                    }
+                }
+            }
+            #expect(cut.isEmpty, "\(cut.prefix(5))")
+        }
+
+        @Test func testItTrailsBehindYourHand() {
+            let size = CGSize(width: 186, height: 400)
+            var right = PaperSwing(size: size, grip: CGPoint(x: 93, y: 20))
+            for _ in 0..<12 { right.step(1.0 / 60, hand: CGVector(dx: 900, dy: 0), held: true) }
+            #expect(right.lean > 1, "moving right, the bottom swings left")
+            let bottom = right.bend.point(x: 93, y: 400)
+            #expect(bottom.x < 93 - 5)
+            var left = PaperSwing(size: size, grip: CGPoint(x: 93, y: 20))
+            for _ in 0..<12 { left.step(1.0 / 60, hand: CGVector(dx: -900, dy: 0), held: true) }
+            #expect(abs(left.lean + right.lean) < 0.0001, "the same the other way")
+        }
+
+        /// The old one stayed tilted while you held it still.
+        @Test func testHeldStillItHangsStraight() {
+            var s = PaperSwing(size: CGSize(width: 186, height: 400), grip: CGPoint(x: 93, y: 20))
+            for _ in 0..<20 { s.step(1.0 / 60, hand: CGVector(dx: 1500, dy: 0), held: true) }
+            #expect(!s.isSettled)
+            for _ in 0..<200 { s.step(1.0 / 60, hand: .zero, held: true) }
+            #expect(s.isSettled)
+            #expect(abs(s.lean) < 0.04)
+        }
+
+        @Test func testLetGoItSettlesSoon() {
+            var s = PaperSwing(size: CGSize(width: 186, height: 400), grip: CGPoint(x: 20, y: 380))
+            for _ in 0..<20 { s.step(1.0 / 60, hand: CGVector(dx: -4000, dy: 2000), held: true) }
+            var frames = 0
+            while !s.isSettled && frames < 600 {
+                s.step(1.0 / 60, hand: .zero, held: false)
+                frames += 1
+            }
+            #expect(frames < 180, "settled within three seconds")
+        }
+
+        /// The same motion looks the same on a 60 Hz and a 120 Hz screen.
+        @Test func testItMovesTheSameAtAnyRefreshRate() {
+            func run(_ hz: Int) -> Double {
+                var s = PaperSwing(size: CGSize(width: 186, height: 400), grip: CGPoint(x: 93, y: 20))
+                for i in 0..<hz / 2 { s.step(1 / Double(hz), hand: CGVector(dx: Double(i) / Double(hz) < 0.25 ? 1000 : 0, dy: 0), held: true) }
+                return s.lean
+            }
+            #expect(abs(run(60) - run(120)) < 0.6)
+        }
+
+        @Test func testALongPauseBetweenFramesIsHarmless() {
+            var s = PaperSwing(size: CGSize(width: 186, height: 400), grip: CGPoint(x: 93, y: 20))
+            s.step(30, hand: CGVector(dx: 90_000, dy: 0), held: true)
+            #expect(s.lean.isFinite)
+            #expect(abs(s.lean) <= s.maxLean)
+            #expect(abs(s.curl) <= s.maxCurl)
+        }
+
+        // MARK: Carrying
+
+        @Test func testTheGripIsWhereYouPressedEvenOnACrookedSheet() {
+            let c = PaperCarrier(paper: CGSize(width: 200, height: 300), room: CGSize(width: 100, height: 60))
+            #expect(distance(c.paperPoint(CGPoint(x: 100, y: 60)), .zero) < 0.0001)
+            #expect(c.paperPoint(CGPoint(x: 5000, y: -5000)) == CGPoint(x: 200, y: 0), "never outside the paper")
+            c.tilt = 90
+            // Turned a quarter clockwise about its middle, the sheet's top edge is on the right.
+            let p = c.paperPoint(CGPoint(x: 100 + 100 + 149, y: 60 + 150))
+            #expect(abs(p.x - 100) < 0.001)
+            #expect(p.y < 2)
+        }
+
+        // MARK: Tape
+
+        @Test func testTapeIsStuckThenFoldsThenComesOff() {
+            let r = CGRect(origin: .zero, size: TapePeel.size)
+            #expect(TapePeel(amount: 0).isFlat)
+            #expect(TapePeel(amount: 1).isOff)
+            #expect(TapePeel(amount: -3).p == 0)
+            #expect(TapePeel(amount: 9).p == 1)
+            #expect(TapeFlap(amount: 0).path(in: r).isEmpty, "nothing's loose yet")
+            #expect(TapeFlat(amount: 1).path(in: r).isEmpty, "nothing's stuck any more")
+            let stuck = TapeFlat(amount: 0).path(in: r).boundingRect
+            #expect(stuck.width >= TapePeel.size.width)
+            var last = stuck.width + 1
+            for step in 1...9 {
+                let left = TapeFlat(amount: CGFloat(step) / 10).path(in: r).boundingRect.width
+                #expect(left < last, "less and less is stuck")
+                last = left
+            }
+        }
+
+        @Test func testEachNotesTapeSitsItsOwnWay() {
+            let seeds = (0..<40).map { PaperTone.seed("note \($0)") }
+            #expect(seeds.allSatisfy { abs(TapeSpot.turn($0)) <= 4 })
+            #expect(seeds.allSatisfy { abs(TapeSpot.shift($0)) <= 12 })
+            #expect(Set(seeds.map { TapeSpot.turn($0) }).count > 4)
+        }
+
+        // MARK: Places
+
+        @Test func testPlacesSavedBeforeTheWindowsGrewStillPointAtTheSameSpot() {
+            let old = ["note:a": DeskSpot(x: 100, y: 200), "printer": DeskSpot(x: 12, y: 300), "rail": DeskSpot(x: 1, y: 2), "spike": DeskSpot(x: 3, y: 4)]
+            let new = DeskPlaces.upgraded(old)
+            #expect(new["note:a"] == DeskSpot(x: 84, y: 184))
+            #expect(new["printer"] == DeskSpot(x: 12, y: 250))
+            #expect(new["rail"] == old["rail"])
+            #expect(new["spike"] == old["spike"])
+            #expect(DeskWindows.margin == 46, "a new size needs a new version of the saved places")
+            #expect(PrinterLayout.window.height == 690, "a new size needs a new version of the saved places")
+        }
+
+        @Test func testANotesSavedFrameIsWithoutTheRoomAroundIt() {
+            let r = NSRect(x: 40, y: 50, width: 260, height: 230)
+            #expect(NoteWindows.noteFrame(for: NoteWindows.windowFrame(for: r)) == r)
+        }
+
+        @Test func testThePrinterStartsBesideYourWidgets() {
+            let screen = NSRect(x: 0, y: 0, width: 1800, height: 1080)
+            let seen = CGRect(x: 12, y: 400, width: 496, height: 280)
+            let usual = NSPoint(x: 12, y: 386)
+            #expect(DeskWidgets.clear(usual, seen: seen, screen: screen, widgets: []) == usual)
+            // Three large widgets along the top left.
+            let widgets = [CGRect(x: 8, y: 720, width: 360, height: 360), CGRect(x: 368, y: 720, width: 360, height: 360),
+                           CGRect(x: 728, y: 720, width: 360, height: 360)]
+            let o = DeskWidgets.clear(usual, seen: seen, screen: screen, widgets: widgets)
+            #expect(!DeskWidgets.covered(seen.offsetBy(dx: o.x, dy: o.y), by: widgets))
+            #expect(screen.contains(seen.offsetBy(dx: o.x, dy: o.y)))
+            // Widgets everywhere: the usual place is as good as any.
+            #expect(DeskWidgets.clear(usual, seen: seen, screen: screen, widgets: [screen]) == usual)
+        }
+    }
+}

@@ -142,6 +142,7 @@ struct TodayBoard: View {
                     ForEach(shown) { t in note(t, board: geo.size) }
                     if let d = draft { note(d, board: geo.size) }
                 }
+                .coordinateSpace(.named(BoardNoteView.space))
             }
             .frame(height: BoardLayout.height)
         }
@@ -330,6 +331,7 @@ struct BoardSurface: View {
 // MARK: - One note on the board
 
 struct BoardNoteView: View {
+    static let space = "today-board"
     let task: ManualTask
     let board: CGSize
     let look: TaskNoteLook
@@ -355,14 +357,17 @@ struct BoardNoteView: View {
     @State private var hovering = false
     @State private var pickingDue = false
     @State private var dueDraft = Date()
+    /// Swings the note while it's carried, and how far its tape is peeled.
+    @State private var carrier = PaperCarrier(paper: BoardLayout.note, room: CGSize(width: 90, height: 90), lean: 10, curl: 0)
+    @State private var peel: CGFloat = 0
 
     var spot: BoardSpot { task.board ?? BoardSpot(x: 0.5, y: 0.5, paper: BoardLayout.papers[0], tilt: 0) }
 
     var body: some View {
         let center = BoardLayout.center(spot, in: board)
         let tilt: Double = look == .sticky ? spot.tilt : spot.tilt * 0.4
-        let scale: CGFloat = crumpling ? 0.1 : (lifted ? 1.07 : (pressed ? 0.97 : 1))
-        let angle: Double = crumpling ? tilt + 70 : (lifted ? tilt * 0.3 + 2 : tilt)
+        let scale: CGFloat = lifted ? 1.06 : (pressed ? 0.975 : 1)
+        let angle: Double = crumpling ? tilt + 70 : (lifted ? tilt * 0.3 : tilt)
         let shade: Double = lifted ? 0.26 : 0.13
         let blurRadius: CGFloat = lifted ? 18 : 3
         let lift: CGSize = lifted ? CGSize(width: 4, height: 16) : CGSize(width: 0, height: 2)
@@ -377,7 +382,14 @@ struct BoardNoteView: View {
         .frame(width: BoardLayout.note.width, height: BoardLayout.note.height)
         .modifier(BurnAway(progress: burn, seed: PaperTone.seed(task.id)))
         .shadow(color: Color.black.opacity(shade), radius: blurRadius, x: lift.width, y: lift.height)
-        .scaleEffect(scale)
+        .overlay(alignment: .top) {
+            // Sticky notes are taped up. (Order tickets hang from a rail ball instead.)
+            if look == .sticky {
+                FlutteringTape(carrier: carrier, seed: PaperTone.seed(task.id), amount: peel, scale: 0.78)
+            }
+        }
+        .modifier(HeldTurn(carrier: carrier, scale: scale))
+        .scaleEffect(crumpling ? 0.1 : 1)
         .rotationEffect(.degrees(angle))
         .blur(radius: crumpling ? 2 : 0)
         .opacity(crumpling ? 0 : 1)
@@ -392,6 +404,8 @@ struct BoardNoteView: View {
         .position(x: center.x + drag.width, y: center.y + drag.height)
         .zIndex(layer)
         .transition(.scale(scale: 0.6).combined(with: .opacity))
+        // Done (or deleted): the tape comes off as the note crumples.
+        .onChange(of: crumpling) { _, on in withAnimation(.easeIn(duration: 0.16)) { peel = on ? 1 : 0 } }
     }
 
     @ViewBuilder var menu: some View {
@@ -439,43 +453,35 @@ struct BoardNoteView: View {
 
     // MARK: Moving
 
-    /// Press and drag: the note peels off the board and lifts; let go and it sticks where it is.
+    /// Press and drag: the tape peels back and the note lifts and swings from your pointer; let go and it's taped up
+    /// where it is.
     func moveGesture(center: CGPoint) -> some Gesture {
-        DragGesture(minimumDistance: 3, coordinateSpace: .global)
+        DragGesture(minimumDistance: 3, coordinateSpace: .named(Self.space))
             .onChanged { v in
                 if !lifted {
                     Sounds.play(.peel)
-                    withAnimation(.spring(response: 0.22, dampingFraction: 0.68)) { lifted = true }
+                    let size = BoardLayout.note
+                    carrier.grab(grip: CGPoint(x: min(max(v.startLocation.x - center.x + size.width / 2, 0), size.width),
+                                               y: min(max(v.startLocation.y - center.y + size.height / 2, 0), size.height)))
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.72)) { lifted = true }
+                    withAnimation(.easeOut(duration: 0.24)) { peel = TapeSpot.held }
                 }
                 drag = v.translation
+                carrier.follow()
             }
             .onEnded { v in
                 let dropped = CGPoint(x: center.x + v.translation.width, y: center.y + v.translation.height)
                 onMove(BoardLayout.spot(spot, droppedAt: dropped, in: board))
                 drag = .zero
-                Sounds.play(.stick)
-                withAnimation(.spring(response: 0.2, dampingFraction: 0.55)) {
-                    lifted = false
-                    pressed = true
+                carrier.letGo()
+                withAnimation(.spring(response: 0.26, dampingFraction: 0.7)) { lifted = false }
+                withAnimation(.easeInOut(duration: 0.2)) { peel = 0 }
+                runAfter(0.15) {
+                    guard !lifted else { return }
+                    Sounds.play(.stick)
+                    withAnimation(.easeOut(duration: 0.08)) { pressed = true }
+                    runAfter(0.09) { withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { pressed = false } }
                 }
-                runAfter(0.11) { withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { pressed = false } }
             }
-    }
-}
-
-/// A strip of see-through tape holding the note. It lifts at one end while the note is moving.
-struct Tape: View {
-    let lifted: Bool
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-            .fill(Color.white.opacity(0.55))
-            .overlay(RoundedRectangle(cornerRadius: 1.5, style: .continuous).strokeBorder(Color.black.opacity(0.05)))
-            .frame(width: 54, height: 17)
-            .rotationEffect(.degrees(lifted ? -9 : -3))
-            .rotation3DEffect(.degrees(lifted ? 28 : 0), axis: (x: 1, y: 0, z: 0), anchor: .leading)
-            .shadow(color: .black.opacity(lifted ? 0.12 : 0.05), radius: lifted ? 3 : 0.5, y: lifted ? 2 : 0.5)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
     }
 }

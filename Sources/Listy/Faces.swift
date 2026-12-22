@@ -36,9 +36,10 @@ struct StickyFace: View {
                             .font(.hand(compact ? 13 : 15, bold: true))
                             .foregroundStyle(Ink.pen.opacity(0.75))
                             .lineLimit(2)
-                            .padding(EdgeInsets(top: 11, leading: 12, bottom: -6, trailing: 10))
+                            .padding(EdgeInsets(top: compact ? 13 : 16, leading: 12, bottom: -6, trailing: 10))
                     }
                     NoteTextEditor(text: text, ink: Ink.pen, bottom: 8, hint: editHint, font: .hand(compact ? 13 : 14), onSave: onSave)
+                        .padding(.top, titleWhileWriting || compact ? 0 : 4)
                 }
             } else {
                 words
@@ -100,7 +101,8 @@ struct StickyFace: View {
                 }
             }
         }
-        .padding(EdgeInsets(top: 13, leading: 13, bottom: 7, trailing: 7))
+        // (The writing starts just below the tape.)
+        .padding(EdgeInsets(top: compact ? 14 : 17, leading: 13, bottom: 7, trailing: 7))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }

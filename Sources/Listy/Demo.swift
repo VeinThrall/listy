@@ -76,8 +76,18 @@ enum Demo {
                 try? await Task.sleep(nanoseconds: 1_800_000_000)
                 PrinterWindows.shared?.demoSpike()
             }
-            // Release checks: every stage of a burn at once, for one screenshot.
+            // Release checks: every stage of a burn (or of paper being carried) at once, for one screenshot.
             if CommandLine.arguments.contains("--demo-burn-sheet") { BurnFrames.show() }
+            if CommandLine.arguments.contains("--demo-paper-sheet") { PaperFrames.show() }
+            // Rip the receipt off and carry it around, or carry the first sticky note, with a pretend hand.
+            if CommandLine.arguments.contains("--demo-carry-receipt") {
+                try? await Task.sleep(nanoseconds: 1_800_000_000)
+                PrinterWindows.shared?.demoCarry()
+            }
+            if CommandLine.arguments.contains("--demo-carry-note") {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                NotificationCenter.default.post(name: .listyDemoCarry, object: nil)
+            }
             if CommandLine.arguments.contains("--demo-burn-receipt") {
                 try? await Task.sleep(nanoseconds: 1_800_000_000)
                 PrinterWindows.shared?.demoBurn()

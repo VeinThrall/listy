@@ -108,6 +108,9 @@ enum DeskPick {
 final class DeskPlaces {
     static let shared = DeskPlaces()
     private let key = "deskPlaces"
+    /// Goes up when a desktop window changes size, so places saved before are moved to match (once).
+    static let version = 2
+    private let versionKey = "deskPlacesVersion"
     private var spots: [String: DeskSpot] = [:]
     private var loaded = false
 
@@ -119,9 +122,28 @@ final class DeskPlaces {
     func set(_ id: String, _ spot: DeskSpot) {
         load()
         spots[id] = spot
+        save()
+    }
+
+    private func save() {
         // The demo starts from the same places every time, so it keeps them in memory only.
         guard !Demo.isOn, let data = try? JSONEncoder().encode(spots) else { return }
         UserDefaults.standard.set(data, forKey: key)
+    }
+
+    /// A place is its window's bottom-left corner. Windows that grew (version 2: more room around a note for it to
+    /// swing in, and a taller printer) are moved by as much, so everything stays exactly where you left it.
+    static func upgraded(_ old: [String: DeskSpot]) -> [String: DeskSpot] {
+        old.reduce(into: [:]) { out, item in
+            var spot = item.value
+            if item.key.hasPrefix("note:") {
+                spot.x -= 16
+                spot.y -= 16
+            } else if item.key == "printer" {
+                spot.y -= 50
+            }
+            out[item.key] = spot
+        }
     }
 
     /// Forgets the places of notes for tasks that are gone (done long ago, deleted), once there are many.
@@ -129,16 +151,70 @@ final class DeskPlaces {
         load()
         guard spots.count > 150 else { return }
         spots = spots.filter { !$0.key.hasPrefix("note:") || live.contains($0.key) }
-        guard !Demo.isOn, let data = try? JSONEncoder().encode(spots) else { return }
-        UserDefaults.standard.set(data, forKey: key)
+        save()
     }
 
     private func load() {
         guard !loaded else { return }
         loaded = true
-        guard !Demo.isOn, let data = UserDefaults.standard.data(forKey: key),
-              let saved = try? JSONDecoder().decode([String: DeskSpot].self, from: data) else { return }
-        spots = saved
+        guard !Demo.isOn else { return }
+        let defaults = UserDefaults.standard
+        if let data = defaults.data(forKey: key), let saved = try? JSONDecoder().decode([String: DeskSpot].self, from: data) {
+            spots = saved
+        }
+        if defaults.integer(forKey: versionKey) < Self.version {
+            defaults.set(Self.version, forKey: versionKey)
+            guard !spots.isEmpty else { return }
+            spots = Self.upgraded(spots)
+            save()
+        }
+    }
+}
+
+// MARK: - Making room for widgets
+
+/// Your Mac's own desktop widgets. They sit just above Listy's paper, so paper with no place of its own yet starts
+/// beside them instead of underneath.
+@MainActor
+enum DeskWidgets {
+    /// Where they are, in screen points with y going up.
+    static func frames() -> [CGRect] {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else { return [] }
+        let icons = Int(CGWindowLevelForKey(.desktopIconWindow))
+        let screen = NSScreen.screens.first?.frame ?? .zero
+        let me = Int(ProcessInfo.processInfo.processIdentifier)
+        return list.compactMap { w in
+            guard let layer = w[kCGWindowLayer as String] as? Int, layer > icons, layer < icons + 20,
+                  (w[kCGWindowOwnerPID as String] as? Int) != me,
+                  let b = w[kCGWindowBounds as String] as? [String: Double],
+                  let x = b["X"], let y = b["Y"], let width = b["Width"], let height = b["Height"],
+                  // (Not the strip behind the menu bar, which is as wide as the screen.)
+                  width > 60, height > 60, width < Double(screen.width) * 0.9 else { return nil }
+            return CGRect(x: x, y: Double(screen.maxY) - y - height, width: width, height: height)
+        }
+    }
+
+    /// The usual place, or the nearest one along (then further down) that keeps `seen`, the part of the window with
+    /// something in it, clear of every widget.
+    static func clear(_ usual: NSPoint, seen: CGRect, screen: NSRect, widgets: [CGRect]) -> NSPoint {
+        guard !widgets.isEmpty else { return usual }
+        func free(_ o: NSPoint) -> Bool { !covered(seen.offsetBy(dx: o.x, dy: o.y), by: widgets) }
+        var down: CGFloat = 0
+        while usual.y - down + seen.minY > screen.minY {
+            var along: CGFloat = 0
+            while usual.x + along + seen.maxX < screen.maxX {
+                let o = NSPoint(x: usual.x + along, y: usual.y - down)
+                if free(o) { return o }
+                along += 40
+            }
+            down += 60
+        }
+        return usual
+    }
+
+    /// Whether a widget would sit on top of something here.
+    static func covered(_ r: CGRect, by widgets: [CGRect]) -> Bool {
+        widgets.contains { $0.insetBy(dx: -8, dy: -8).intersects(r) }
     }
 }
 
@@ -147,9 +223,12 @@ final class DeskPlaces {
 /// Opens and closes the desktop windows as your tasks and settings change.
 @MainActor
 final class DeskWindows {
-    /// The area a note or ticket is drawn in, and the room around it for its shadow and lift.
+    /// A sticky note, the area it's drawn in, and the room around it for its tape, its shadow and its swing.
+    static let notePaper = CGSize(width: 206, height: 206)
     static let noteArea = CGSize(width: 220, height: 228)
-    static let margin: CGFloat = 30
+    static let margin: CGFloat = 46
+    /// From the note's edge to its window's edge.
+    static let noteRoom = CGSize(width: margin + (noteArea.width - notePaper.width) / 2, height: margin + (noteArea.height - notePaper.height) / 2)
     static let spikeMargin: CGFloat = 12
     static let railHeight: CGFloat = 410
     /// A note made from the menu bar or another note: it opens ready to type in.
@@ -162,6 +241,8 @@ final class DeskWindows {
     private var notes: [String: NotePanel] = [:]
     private var rail: NotePanel?
     private var spike: NotePanel?
+    /// The notes that were there when Listy opened are up; any after that are new, so their tape is put on as you watch.
+    private var settled = false
     private var watch: AnyCancellable?
     private var screens: AnyCancellable?
     private let engine: SyncEngine
@@ -230,8 +311,9 @@ final class DeskWindows {
             notes[key] = nil
         }
         for g in wanted where notes[g.taskKey] == nil {
-            openNote(g)
+            openNote(g, fresh: settled)
         }
+        settled = settled || !wanted.isEmpty || !on
 
         let wantRail = on && cfg.deskView != .notes
         if wantRail {
@@ -265,8 +347,8 @@ final class DeskWindows {
     /// by hand. When the right side is full, the next ones pile on a little lower and to the left.
     static func noteOrigin(index: Int) -> NSPoint {
         let s = screen
-        let w = noteWindow.width - 26
-        let h = noteWindow.height - 34
+        let w = noteArea.width + 34
+        let h = noteArea.height + 26
         let perRow = max(1, min(4, Int((s.width * 0.6) / w)))
         let rows = max(1, Int((s.height - 40) / h))
         let capacity = perRow * rows
@@ -276,7 +358,7 @@ final class DeskWindows {
         let row = CGFloat(slot / perRow)
         let jx = CGFloat((index * 37) % 31) - 15
         let jy = CGFloat((index * 53) % 23) - 11
-        return NSPoint(x: s.maxX - 12 - (col + 1) * w + jx - pile * 24, y: s.maxY - 6 - (row + 1) * h + jy - pile * 20)
+        return NSPoint(x: s.maxX + 18 - margin - (col + 1) * w + jx - pile * 24, y: s.maxY + 24 - margin - (row + 1) * h + jy - pile * 20)
     }
 
     static func railFrame() -> NSRect {
@@ -313,18 +395,23 @@ final class DeskWindows {
         return p
     }
 
-    /// The first spot (top right first) where a new note doesn't cover one that's already up.
+    /// The first spot (top right first) where a new note doesn't cover one that's already up or sit under a widget.
     private func freeOrigin(ignoring skip: String? = nil) -> NSPoint {
         let size = Self.noteWindow
-        let taken = notes.filter { $0.key != skip }.values.map { $0.frame.insetBy(dx: 70, dy: 70) }
+        let inside = Self.margin + 40
+        let taken = notes.filter { $0.key != skip }.values.map { $0.frame.insetBy(dx: inside, dy: inside) }
+        let widgets = DeskWidgets.frames()
         for i in 0..<80 {
             let o = Self.noteOrigin(index: i)
-            if !taken.contains(where: { $0.intersects(NSRect(origin: o, size: size).insetBy(dx: 70, dy: 70)) }) { return o }
+            let window = NSRect(origin: o, size: size)
+            if taken.contains(where: { $0.intersects(window.insetBy(dx: inside, dy: inside)) }) { continue }
+            if DeskWidgets.covered(window.insetBy(dx: Self.noteRoom.width, dy: Self.noteRoom.height), by: widgets) { continue }
+            return o
         }
         return Self.noteOrigin(index: notes.count)
     }
 
-    private func openNote(_ g: DeadlineGroup) {
+    private func openNote(_ g: DeadlineGroup, fresh: Bool = false) {
         let size = Self.noteWindow
         let mine = engine.manualTask(for: g)
         let saved = DeskPlaces.shared.spot("note:" + g.taskKey) ?? mine?.desk
@@ -332,7 +419,7 @@ final class DeskWindows {
         let p = panel(NSRect(origin: origin, size: size), title: "Listy note: \(g.title)")
         let ref = WindowRef()
         ref.window = p
-        p.contentView = DeskHosting(rootView: wrap(AnyView(DeskNoteView(key: g.taskKey, window: ref))))
+        p.contentView = DeskHosting(rootView: wrap(AnyView(DeskNoteView(key: g.taskKey, window: ref, fresh: fresh))))
         p.orderFrontRegardless()
         notes[g.taskKey] = p
     }
@@ -378,7 +465,10 @@ struct WindowDrag {
     func changed(_ start: inout (mouse: NSPoint, origin: NSPoint)?) {
         guard let w = window.window else { return }
         let mouse = NSEvent.mouseLocation
-        if start == nil { start = (mouse, w.frame.origin) }
+        if start == nil {
+            start = (mouse, w.frame.origin)
+            Demo.log("drag " + place)
+        }
         if let s = start {
             w.setFrameOrigin(NSPoint(x: s.origin.x + mouse.x - s.mouse.x, y: s.origin.y + mouse.y - s.mouse.y))
         }
@@ -387,6 +477,7 @@ struct WindowDrag {
     @MainActor
     func ended() {
         guard let w = window.window else { return }
+        Demo.log("dropped " + place)
         DeskPlaces.shared.set(place, DeskSpot(x: Double(w.frame.origin.x), y: Double(w.frame.origin.y)))
     }
 }
@@ -396,6 +487,8 @@ struct WindowDrag {
 struct DeskNoteView: View {
     let key: String
     let window: WindowRef
+    /// Just put up (not one that was there when Listy opened): its tape goes on as you watch.
+    let fresh: Bool
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var completions: CompletionStore
     @EnvironmentObject var store: ConfigStore
@@ -408,9 +501,24 @@ struct DeskNoteView: View {
     @State private var pressed = false
     @State private var crumple = false
     @State private var finishing = false
-    @State private var dragStart: (mouse: NSPoint, origin: NSPoint)?
+    /// Carries the note: its window follows your hand and the paper swings from where you hold it.
+    @State private var carrier: PaperCarrier
+    /// How far its tape is peeled: 0 stuck down, 1 off.
+    @State private var peel: CGFloat
     @State private var pickingDue = false
     @State private var dueDraft = Date()
+
+    init(key: String, window: WindowRef, fresh: Bool = false) {
+        self.key = key
+        self.window = window
+        self.fresh = fresh
+        let c = PaperCarrier(paper: DeskWindows.notePaper, room: DeskWindows.noteRoom, lean: 9, curl: 0)
+        c.tilt = Self.tilt(key)
+        // Room for the lifted shadow, and for how much bigger it looks in your hand.
+        c.keep = 20
+        _carrier = State(initialValue: c)
+        _peel = State(initialValue: fresh ? 1 : 0)
+    }
 
     var group: DeadlineGroup? { (kitchen.open + kitchen.anytime).first { $0.taskKey == key } }
 
@@ -428,14 +536,18 @@ struct DeskNoteView: View {
     /// On the desktop a task is always a sticky note (order tickets hang on the rail instead).
     func note(_ g: DeadlineGroup) -> some View {
         let tilt: Double = Self.tilt(key)
-        let scale: CGFloat = crumple ? 0.1 : (lifted ? 1.06 : (pressed ? 0.97 : 1))
-        let angle: Double = crumple ? tilt + 70 : (lifted ? tilt * 0.3 + 1.5 : (editing ? tilt * 0.3 : tilt))
+        let scale: CGFloat = lifted ? 1.05 : (pressed ? 0.975 : 1)
+        let angle: Double = crumple ? tilt + 70 : (lifted || editing ? tilt * 0.3 : tilt)
         let mask: GestureMask = editing ? .subviews : .all
         // One click to write on it; press and drag to move it.
         let click = TapGesture().onEnded { begin(g) }
         return face(g)
-            .frame(width: 206, height: 206)
-            .scaleEffect(scale)
+            .frame(width: DeskWindows.notePaper.width, height: DeskWindows.notePaper.height)
+            .overlay(alignment: .top) {
+                FlutteringTape(carrier: carrier, seed: PaperTone.seed(key), amount: peel)
+            }
+            .modifier(HeldTurn(carrier: carrier, scale: scale))
+            .scaleEffect(crumple ? 0.1 : 1)
             .rotationEffect(.degrees(angle))
             .blur(radius: crumple ? 2 : 0)
             .opacity(crumple ? 0 : 1)
@@ -451,11 +563,15 @@ struct DeskNoteView: View {
             .onReceive(NotificationCenter.default.publisher(for: .listyDemoWrite)) { _ in
                 if engine.demo, DeskWindows.firstNoteKey == key { begin(g) }
             }
+            .onReceive(NotificationCenter.default.publisher(for: .listyDemoCarry)) { _ in
+                if engine.demo, DeskWindows.firstNoteKey == key { demoCarry() }
+            }
             // Click anywhere else and what you wrote is kept, like putting the pen down.
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification, object: window.window)) { _ in
                 if editing { save(g) }
             }
             .onAppear {
+                if fresh, peel > 0 { withAnimation(.easeOut(duration: 0.34).delay(0.12)) { peel = 0 } }
                 if DeskWindows.editOnOpen.remove(key) != nil {
                     text = ""
                     editing = true
@@ -482,26 +598,53 @@ struct DeskNoteView: View {
 
     // MARK: Moving
 
-    /// Press and drag: the note peels off the desktop and lifts; let go and it sticks right there.
+    /// Press and drag: the tape peels back and the note comes away in your hand; let go and it's taped up right there.
     func moveGesture() -> some Gesture {
         DragGesture(minimumDistance: 2, coordinateSpace: .global)
             .onChanged { _ in
-                if dragStart == nil {
-                    Sounds.play(.peel)
-                    withAnimation(.spring(response: 0.22, dampingFraction: 0.68)) { lifted = true }
-                }
-                WindowDrag(window: window, place: "note:" + key).changed(&dragStart)
+                if !carrier.held { pickUp() }
+                carrier.follow()
             }
-            .onEnded { _ in
-                dragStart = nil
-                WindowDrag(window: window, place: "note:" + key).ended()
-                Sounds.play(.stick)
-                withAnimation(.spring(response: 0.2, dampingFraction: 0.55)) {
-                    lifted = false
-                    pressed = true
-                }
-                runAfter(0.11) { withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { pressed = false } }
-            }
+            .onEnded { _ in putDown() }
+    }
+
+    func pickUp() {
+        guard let w = window.window, !finishing else { return }
+        Demo.log("drag note:" + key)
+        Sounds.play(.peel)
+        // In front of the other paper while you carry it.
+        w.orderFrontRegardless()
+        carrier.grab(window: w)
+        withAnimation(.spring(response: 0.24, dampingFraction: 0.72)) { lifted = true }
+        withAnimation(.easeOut(duration: 0.24)) { peel = TapeSpot.held }
+    }
+
+    func putDown() {
+        guard carrier.held else { return }
+        carrier.letGo()
+        Demo.log("dropped note:" + key)
+        if Demo.isOn { Demo.log(carrier.everCut ? "note cut off while carried" : "note carried whole") }
+        if let w = window.window {
+            DeskPlaces.shared.set("note:" + key, DeskSpot(x: Double(w.frame.origin.x), y: Double(w.frame.origin.y)))
+        }
+        withAnimation(.spring(response: 0.26, dampingFraction: 0.7)) { lifted = false }
+        // The tape rolls flat again, and your thumb presses it on.
+        withAnimation(.easeInOut(duration: 0.2)) { peel = 0 }
+        runAfter(0.15) {
+            guard !carrier.held else { return }
+            Sounds.play(.stick)
+            withAnimation(.easeOut(duration: 0.08)) { pressed = true }
+            runAfter(0.09) { withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { pressed = false } }
+        }
+    }
+
+    /// Demo screenshots and checks: a pretend hand picks it up near a corner, carries it around and puts it down.
+    func demoCarry() {
+        guard let w = window.window else { return }
+        let hand = DemoHand(start: NSPoint(x: w.frame.midX - 60, y: w.frame.midY + 70), mirrored: true)
+        carrier.pointer = { hand.now }
+        pickUp()
+        runAfter(DemoHand.seconds) { putDown() }
     }
 
     // MARK: Writing on it
@@ -547,9 +690,14 @@ struct DeskNoteView: View {
         finishing = true
         if editing { save(g) }
         let cal = store.calendar
-        Sounds.play(.crumple)
-        withAnimation(.easeIn(duration: 0.38)) { crumple = true }
-        runAfter(0.42) {
+        // The tape comes off, then the note crumples.
+        Sounds.play(.peel)
+        withAnimation(.easeIn(duration: 0.18)) { peel = 1 }
+        runAfter(0.13) {
+            Sounds.play(.crumple)
+            withAnimation(.easeIn(duration: 0.38)) { crumple = true }
+        }
+        runAfter(0.55) {
             if !completions.isDone(g) { completions.toggle(g, cal: cal, spike: true) }
             if engine.demo { Demo.log("desk note done") }
             DeskUndo.shared.offer("Done: \(g.title)") { [completions] in completions.undo(g.taskKey) }
@@ -635,12 +783,11 @@ struct DeskRailView: View {
     @EnvironmentObject var kitchen: Kitchen
 
     @State private var burning: [String: CGFloat] = [:]
-    @State private var dragStart: (mouse: NSPoint, origin: NSPoint)?
     /// The ticket the knobs last slid to.
     @State private var target: String?
-    /// How far the hanging tickets swing (degrees) as the rail is moved, like paper on a moving line.
-    @State private var sway: Double = 0
-    @State private var lastMouseX: CGFloat?
+    /// Moves the rail and swings the hanging tickets, like paper on a moving line. (Only the swing redraws while
+    /// you move it; the tickets themselves don't.)
+    @State private var carrier = PaperCarrier(paper: CGSize(width: 230, height: 300), room: CGSize(width: 200, height: 200), lean: 4.6, curl: 0)
 
     var body: some View {
         let tickets = DeskWindows.railGroups(kitchen: kitchen, config: store.config)
@@ -659,16 +806,18 @@ struct DeskRailView: View {
                     .gesture(
                         DragGesture(minimumDistance: 2, coordinateSpace: .global)
                             .onChanged { _ in
-                                WindowDrag(window: window, place: "rail").changed(&dragStart)
-                                swing()
+                                if !carrier.held, let w = window.window {
+                                    // Tickets hang from their clips, at the top.
+                                    carrier.grab(window: w, grip: CGPoint(x: 115, y: 0))
+                                    Demo.log("drag rail")
+                                }
+                                carrier.follow()
                             }
                             .onEnded { _ in
-                                dragStart = nil
-                                lastMouseX = nil
+                                // Let go: the tickets swing back and settle.
+                                carrier.letGo()
                                 WindowDrag(window: window, place: "rail").ended()
                                 Sounds.play(.stick)
-                                // Let go: the tickets swing back and settle.
-                                withAnimation(.interpolatingSpring(stiffness: 60, damping: 3.6)) { sway = 0 }
                             }
                     )
                     .help("Drag the rail to move it")
@@ -712,13 +861,14 @@ struct DeskRailView: View {
                                 ticket(g, list: list, now: now, cal: cal, fmt: fmt)
                                     .modifier(BurnAway(progress: burning[g.taskKey] ?? 0, embers: true, seed: seed))
                                     // Each ticket hangs from its clip and swings a little differently.
-                                    .rotationEffect(.degrees(sway * (0.75 + Double(seed % 50) / 100)), anchor: .top)
+                                    .modifier(HeldTurn(carrier: carrier, share: 0.75 + Double(seed % 50) / 100, anchor: .top))
                                     // A new ticket prints onto the rail.
                                     .transition(.feedIn)
                                     .id(g.id)
                             }
                         }
-                        .padding(.horizontal, 22)
+                        // (Room at the ends for the first and last tickets to swing.)
+                        .padding(.horizontal, 32)
                         .padding(.bottom, 34)
                     }
                     // No scroll bar hanging under the tickets: slide with the knobs, a trackpad or Shift-scroll.
@@ -744,15 +894,6 @@ struct DeskRailView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification, object: window.window)) { _ in
             NotificationCenter.default.post(name: .listyStopWriting, object: nil)
         }
-    }
-
-    /// While the rail is carried, the tickets swing the other way from the movement, like paper on a moving line.
-    func swing() {
-        let x = NSEvent.mouseLocation.x
-        defer { lastMouseX = x }
-        guard let last = lastMouseX else { return }
-        let angle = max(-12, min(12, -Double(x - last) * 0.9))
-        withAnimation(.interpolatingSpring(stiffness: 90, damping: 7)) { sway = angle }
     }
 
     /// Moves the rail three tickets along.
@@ -1052,6 +1193,8 @@ extension Notification.Name {
     static let listyStopWriting = Notification.Name("listyStopWriting")
     /// Demo screenshots: open the first desktop note or rail ticket for writing.
     static let listyDemoWrite = Notification.Name("listyDemoWrite")
+    /// Demo screenshots and checks: the first desktop note is picked up and carried around.
+    static let listyDemoCarry = Notification.Name("listyDemoCarry")
 }
 
 extension Rail {

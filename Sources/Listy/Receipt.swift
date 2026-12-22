@@ -37,11 +37,27 @@ struct TornReceipt: Codable, Hashable, Identifiable {
     var started: Date
     var printed: Date
     var lines: [ReceiptLine]
-    /// Where it lies on the desktop (its window's bottom-left corner).
+    /// When it was ripped off.
+    var torn: Date?
+    /// Where the paper's top-left corner is on the desktop (screen points, y going up).
+    var left: Double?
+    var top: Double?
+    /// Builds before the bending receipt saved its window's bottom-left corner instead.
     var x: Double?
     var y: Double?
 
     var totals: ReceiptTotals { ReceiptTotals(lines) }
+
+    /// Where it lies. A place saved by an earlier build is worked out from the window it had then.
+    var corner: CGPoint? {
+        if let left, let top { return CGPoint(x: left, y: top) }
+        guard let x, let y else { return nil }
+        let oldHeight = min(328 + Double(lines.count) * 19.5, 900)
+        return CGPoint(x: x + 64, y: y + oldHeight - 30)
+    }
+
+    /// How crooked it lies when it's put down, always the same for the same receipt.
+    var restTilt: Double { Double((number * 37) % 9) - 4 }
 }
 
 /// Items, focus time and money spent.
@@ -128,11 +144,11 @@ struct ReceiptBook: Codable, Equatable {
     }
 
     /// Rips the paper off. Returns the torn receipt (nil with nothing printed).
-    mutating func tear(at now: Date = Date(), x: Double? = nil, y: Double? = nil) -> TornReceipt? {
+    mutating func tear(at now: Date = Date(), left: Double? = nil, top: Double? = nil) -> TornReceipt? {
         guard !current.isEmpty else { return nil }
         let r = TornReceipt(id: "receipt-\(nextNumber)-\(Int(now.timeIntervalSince1970))", number: nextNumber,
                             started: started ?? current.first?.at ?? now, printed: printedAt ?? now,
-                            lines: current, x: x, y: y)
+                            lines: current, torn: now, left: left, top: top)
         nextNumber += 1
         loose.append(r)
         current = []
@@ -146,10 +162,19 @@ struct ReceiptBook: Codable, Equatable {
         return r
     }
 
-    mutating func move(_ id: String, x: Double, y: Double) {
+    /// The receipt you'd get by ripping the paper off now (nil with nothing printed). Nothing changes.
+    func preview(at now: Date = Date()) -> TornReceipt? {
+        var copy = self
+        return copy.tear(at: now)
+    }
+
+    /// Puts a torn receipt's top-left corner here on the desktop.
+    mutating func move(_ id: String, left: Double, top: Double) {
         guard let i = loose.firstIndex(where: { $0.id == id }) else { return }
-        loose[i].x = x
-        loose[i].y = y
+        loose[i].left = left
+        loose[i].top = top
+        loose[i].x = nil
+        loose[i].y = nil
     }
 
     @discardableResult
@@ -343,17 +368,17 @@ final class ReceiptStore: ObservableObject {
         if demo { Demo.log("receipt printed") }
     }
 
-    /// Rips the paper off; it lies on the desktop at x, y (screen coordinates of its window's corner).
+    /// Rips the paper off; its top-left corner is at left, top on the screen.
     @discardableResult
-    func tear(x: Double?, y: Double?) -> TornReceipt? {
-        guard let r = book.tear(at: Self.now(), x: x, y: y) else { return nil }
+    func tear(at now: Date = ReceiptStore.now(), left: Double?, top: Double?) -> TornReceipt? {
+        guard let r = book.tear(at: now, left: left, top: top) else { return nil }
         save()
         if demo { Demo.log("receipt torn") }
         return r
     }
 
-    func move(_ id: String, x: Double, y: Double) {
-        book.move(id, x: x, y: y)
+    func move(_ id: String, left: Double, top: Double) {
+        book.move(id, left: left, top: top)
         save()
     }
 

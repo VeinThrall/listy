@@ -104,7 +104,7 @@ extension ListyUnitTests {
             }
             let store = ReceiptStore()
             store.log("workout", minutes: 60)
-            let r = try #require(store.tear(x: 10, y: 10))
+            let r = try #require(store.tear(left: 10, top: 10))
             store.burn(r.id)
             #expect(store.book.loose.isEmpty)
             #expect(ReceiptStore().book.loose.isEmpty, "gone from the saved file too")

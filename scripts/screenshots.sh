@@ -140,6 +140,14 @@ CROP="0 0 760 800" SHOT_WAIT=5 shot "printer-task" screen --demo-page today --de
 # Burning, drawn by the app itself at fixed moments (a ticket, a spike slip, a receipt), then caught live on the
 # desktop: a receipt, a ticket on the rail and the stack on the spike (times counted from launch).
 shot "burn-sheet" screen --demo-page today --demo-desk-only --demo-burn-sheet
+# Paper being carried: every pose inside its window's outline and the tape at each stage of its peel, then live.
+shot "paper-sheet" screen --demo-page today --demo-desk-only --demo-paper-sheet
+for w in 3.4 3.7 4.0 4.9 5.8; do
+    NOWAIT=1 SHOT_WAIT=$w shot "carry-receipt-$w" screen $P --demo-carry-receipt
+done
+for w in 2.6 2.9 3.2 4.2 5.0; do
+    NOWAIT=1 SHOT_WAIT=$w shot "carry-note-$w" screen --demo-page today --demo-desk --demo-desk-only --demo-desk-count 2 --demo-carry-note
+done
 for w in 10.2 10.8 11.4 12.0; do
     NOWAIT=1 CROP="220 60 640 760" SHOT_WAIT=$w shot "burn-receipt-$w" screen $P --demo-print --demo-tear --demo-burn-receipt
 done

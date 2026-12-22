@@ -4,20 +4,32 @@ import Combine
 
 // A receipt printer on your desktop.
 // Type what you did and it prints a line; tasks you finish print by themselves. PRINT adds the totals.
-// Grab the paper and pull: it rips off (with a tear) and follows your hand. Drop it on the spike to spike it,
-// or anywhere on the desktop to keep it there.
+// Grab the paper and pull: it rips off (with a tear) and hangs from your hand, bending as you carry it (Carry.swift).
+// Drop it on the spike to spike it, or anywhere on the desktop to keep it there.
 
 // MARK: - Paper
 
-/// Receipt paper with torn, serrated ends, like paper ripped against a printer's teeth.
+/// Receipt paper with torn, serrated ends, like paper ripped against a printer's teeth. It can be bent.
 struct TornPaperShape: Shape {
     var seed: Int = 0
     var top: Bool = true
     var bottom: Bool = true
     var tooth: CGFloat = 3.2
+    /// How the sheet is bent (nil: it lies flat).
+    var bend: PaperBend? = nil
+    /// How far the paper's edge is inside the rectangle it's drawn in (a bent sheet reaches past its own edges).
+    var inset: CGFloat = 0
 
-    func path(in r: CGRect) -> Path {
+    func path(in rect: CGRect) -> Path {
+        let r = rect.insetBy(dx: inset, dy: inset)
         var p = Path()
+        guard r.width > 1, r.height > 1 else { return p }
+        let bent: PaperBend? = (bend?.isFlat ?? true) ? nil : bend
+        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            guard let bent else { return CGPoint(x: x, y: y) }
+            let q = bent.point(x: x - r.minX, y: y - r.minY)
+            return CGPoint(x: r.minX + q.x, y: r.minY + q.y)
+        }
         let n = max(4, Int(r.width / 6.5))
         let step = r.width / CGFloat(n)
         var s = UInt32(truncatingIfNeeded: seed) &* 2_654_435_761 &+ 7
@@ -27,55 +39,79 @@ struct TornPaperShape: Shape {
         }
         let topY = r.minY + (top ? tooth : 0)
         let bottomY = r.maxY - (bottom ? tooth : 0)
-        p.move(to: CGPoint(x: r.minX, y: topY))
+        /// A long edge: straight when it's flat, and in short pieces when it's bent.
+        func side(_ x: CGFloat, from a: CGFloat, to b: CGFloat) {
+            let pieces = bent == nil ? 1 : 16
+            for i in 1...pieces { p.addLine(to: at(x, a + (b - a) * CGFloat(i) / CGFloat(pieces))) }
+        }
+        p.move(to: at(r.minX, topY))
         if top {
             for i in 0..<n {
                 let x0 = r.minX + CGFloat(i) * step
-                p.addLine(to: CGPoint(x: x0 + step / 2, y: topY - depth()))
-                p.addLine(to: CGPoint(x: x0 + step, y: topY))
+                p.addLine(to: at(x0 + step / 2, topY - depth()))
+                p.addLine(to: at(x0 + step, topY))
             }
         } else {
-            p.addLine(to: CGPoint(x: r.maxX, y: topY))
+            p.addLine(to: at(r.maxX, topY))
         }
-        p.addLine(to: CGPoint(x: r.maxX, y: bottomY))
+        side(r.maxX, from: topY, to: bottomY)
         if bottom {
             for i in 0..<n {
                 let x0 = r.maxX - CGFloat(i) * step
-                p.addLine(to: CGPoint(x: x0 - step / 2, y: bottomY + depth()))
-                p.addLine(to: CGPoint(x: x0 - step, y: bottomY))
+                p.addLine(to: at(x0 - step / 2, bottomY + depth()))
+                p.addLine(to: at(x0 - step, bottomY))
             }
         } else {
-            p.addLine(to: CGPoint(x: r.minX, y: bottomY))
+            p.addLine(to: at(r.minX, bottomY))
         }
+        side(r.minX, from: bottomY, to: topY)
         p.closeSubpath()
         return p
     }
 }
 
-/// Warm thermal paper with a little grain.
+/// Warm thermal paper with a little grain. On a bent sheet, light rolls over the curve.
 struct ThermalPaper: View {
     var seed: Int = 0
     var top = true
     var bottom = true
     var lifted = false
+    @Environment(\.sheetBend) private var bend
+
+    /// How far a bent sheet can reach past its own edges: two of the grain's tiles, so the grain never shifts.
+    private static let reach: CGFloat = 192
 
     var body: some View {
-        let shape = TornPaperShape(seed: seed, top: top, bottom: bottom)
+        let shape = TornPaperShape(seed: seed, top: top, bottom: bottom, bend: bend)
         let shadow: Double = lifted ? 0.28 : 0.16
         let blur: CGFloat = lifted ? 16 : 7
         let drop: CGFloat = lifted ? 14 : 5
         let tone = ReceiptPaper.tones(dark: false)
+        let reach: CGFloat = bend == nil ? 0 : Self.reach
         ZStack {
             shape.fill(LinearGradient(colors: [Color(hex: tone.top), Color(hex: tone.bottom)], startPoint: .top, endPoint: .bottom))
-            GrainOverlay(strength: 0.3).clipShape(shape)
+            GrainOverlay(strength: 0.3)
+                .padding(-reach)
+                .clipShape(TornPaperShape(seed: seed, top: top, bottom: bottom, bend: bend, inset: reach))
             // The faint curl thermal paper keeps from the roll.
             shape.fill(LinearGradient(colors: [Color.black.opacity(0.05), .clear, .clear, Color.black.opacity(0.035)],
                                       startPoint: .leading, endPoint: .trailing))
+            shape.fill(light)
         }
         .compositingGroup()
         .shadow(color: Color.black.opacity(0.14), radius: 0.6, y: 0.5)
         .shadow(color: Color.black.opacity(shadow), radius: blur, x: 2, y: drop)
         .accessibilityHidden(true)
+    }
+
+    /// The bend catches the light on one side and falls into shade on the other.
+    private var light: LinearGradient {
+        let curl: Double = bend?.curl ?? 0
+        let a: Double = min(0.16, abs(curl) * 0.009)
+        let stops: [Gradient.Stop] = curl >= 0
+            ? [.init(color: Color.white.opacity(0), location: 0), .init(color: Color.white.opacity(a * 0.6), location: 0.55), .init(color: Color.black.opacity(a), location: 1)]
+            : [.init(color: Color.white.opacity(0), location: 0), .init(color: Color.black.opacity(a * 0.5), location: 0.5), .init(color: Color.white.opacity(a * 0.8), location: 1)]
+        return LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
     }
 }
 
@@ -151,39 +187,34 @@ struct ReceiptHeader: View {
     }
 }
 
-/// Totals, the thank-you, the barcode and the number: what PRINT adds. `rows` lets it print one row at a time.
+/// Totals, the thank-you, the barcode and the number: what PRINT adds.
 struct ReceiptFooter: View {
     let totals: ReceiptTotals
     let number: Int
     let printed: Date
-    var rows: Int = .max
     var tz: TimeZone = .current
-
-    static let rowCount = 6
 
     var body: some View {
         VStack(spacing: 5) {
-            if rows >= 1 {
-                DashedRule()
-                total("ITEMS", "\(totals.items)")
+            DashedRule().ridesOnSheet()
+            total("ITEMS", "\(totals.items)").ridesOnSheet()
+            total("FOCUS TIME", totals.minutes > 0 ? ReceiptFormat.duration(totals.minutes) : "—").ridesOnSheet()
+            total("SPENT", ReceiptFormat.money(totals.cents)).ridesOnSheet()
+            DashedRule().ridesOnSheet()
+            Text("THANK YOU FOR SHOWING UP").font(.receipt(9.5, weight: .bold)).tracking(0.6)
+                .frame(maxWidth: .infinity)
+                .ridesOnSheet()
+            ReceiptBarcode(seed: number &* 7919 &+ Int(printed.timeIntervalSince1970) / 86_400)
+                .frame(maxWidth: .infinity)
+                .ridesOnSheet()
+            HStack {
+                Text(ReceiptFormat.number(number))
+                Spacer()
+                Text(ReceiptFormat.time(printed, tz: tz))
             }
-            if rows >= 2 { total("FOCUS TIME", totals.minutes > 0 ? ReceiptFormat.duration(totals.minutes) : "—") }
-            if rows >= 3 { total("SPENT", ReceiptFormat.money(totals.cents)) }
-            if rows >= 4 {
-                DashedRule()
-                Text("THANK YOU FOR SHOWING UP").font(.receipt(9.5, weight: .bold)).tracking(0.6)
-                    .frame(maxWidth: .infinity)
-            }
-            if rows >= 5 { ReceiptBarcode(seed: number &* 7919 &+ Int(printed.timeIntervalSince1970) / 86_400).padding(.horizontal, 6) }
-            if rows >= 6 {
-                HStack {
-                    Text(ReceiptFormat.number(number))
-                    Spacer()
-                    Text(ReceiptFormat.time(printed, tz: tz))
-                }
-                .font(.receipt(8.5))
-                .opacity(0.75)
-            }
+            .font(.receipt(8.5))
+            .opacity(0.75)
+            .ridesOnSheet()
         }
         .foregroundStyle(Ink.print)
     }
@@ -197,25 +228,95 @@ struct ReceiptFooter: View {
     }
 }
 
-/// A torn-off receipt, read top to bottom.
+/// A finished receipt, read top to bottom. It's the same sheet in the printer (cut straight at the slot) and in your
+/// hand (torn at the top), so nothing changes at the moment it rips.
 struct TornReceiptView: View {
     let receipt: TornReceipt
     var lifted = false
+    /// Torn at the top, or still coming out of the printer.
+    var torn = true
 
     static let width: CGFloat = PrinterLayout.paperWidth
 
     var body: some View {
+        rows
+            .background(ThermalPaper(seed: receipt.number, top: torn, lifted: lifted))
+            .coordinateSpace(.named(PaperBend.space))
+    }
+
+    var rows: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ReceiptHeader(started: receipt.started)
-            DashedRule()
-            ForEach(receipt.lines) { ReceiptLineRow(line: $0) }
+            ReceiptHeader(started: receipt.started).ridesOnSheet()
+            DashedRule().ridesOnSheet()
+            ForEach(receipt.lines) { ReceiptLineRow(line: $0).ridesOnSheet() }
             ReceiptFooter(totals: receipt.totals, number: receipt.number, printed: receipt.printed)
         }
         .padding(.horizontal, 12)
         .padding(.top, 15)
         .padding(.bottom, 14)
         .frame(width: Self.width)
-        .background(ThermalPaper(seed: receipt.number, lifted: lifted))
+    }
+}
+
+/// The paper while the day is still going: what you did last is at the top, by the slot, and the title, printed
+/// first, has come out furthest.
+struct PrinterTape: View {
+    let lines: [ReceiptLine]
+    let started: Date
+    /// The line that's printing right now, and how far along it is.
+    var printingID: String? = nil
+    var printed: CGFloat = 1
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(lines.reversed()) { line in
+                ReceiptLineRow(line: line)
+                    .modifier(PrintReveal(progress: line.id == printingID ? printed : 1))
+                    .ridesOnSheet()
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+            DashedRule().ridesOnSheet()
+            ReceiptHeader(started: started).ridesOnSheet()
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 15)
+        .padding(.bottom, 14)
+        .frame(width: PrinterLayout.paperWidth, alignment: .leading)
+    }
+}
+
+/// Ripped off before PRINT, the receipt finishes itself in your hand: the paper runs out to its full length first,
+/// then the totals and the reading order develop on it. `progress` goes from 0 (the tape as it was) to 1 (finished).
+struct FinishingReceipt: View, Animatable {
+    let receipt: TornReceipt
+    let tapeHeight: CGFloat
+    let fullHeight: CGFloat
+    var lifted = false
+    var progress: CGFloat
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    var body: some View {
+        let paper = min(1, max(0, progress / 0.5))
+        let ink = min(1, max(0, (progress - 0.35) / 0.65))
+        let height = tapeHeight + (fullHeight - tapeHeight) * paper
+        ZStack(alignment: .top) {
+            TornReceiptView(receipt: receipt).rows
+                .opacity(Double(ink))
+            if ink < 1 {
+                PrinterTape(lines: receipt.lines, started: receipt.started)
+                    .opacity(Double(1 - ink))
+            }
+        }
+        .frame(width: PrinterLayout.paperWidth, height: fullHeight, alignment: .top)
+        .background(alignment: .top) {
+            ThermalPaper(seed: receipt.number, lifted: lifted)
+                .frame(height: height)
+        }
+        .coordinateSpace(.named(PaperBend.space))
     }
 }
 
@@ -279,7 +380,8 @@ struct PrinterBody: View {
 
 /// Where things sit in the printer's window.
 enum PrinterLayout {
-    static let window = NSSize(width: 520, height: 640)
+    /// Tall enough for a full receipt (16 lines and the totals) to hang, be pulled, and keep its shadow.
+    static let window = NSSize(width: 520, height: 690)
     static let body = CGSize(width: 210, height: 108)
     static let bodyOrigin = CGPoint(x: 16, y: 16)
     static let panelOrigin = CGPoint(x: 240, y: 16)
@@ -287,6 +389,8 @@ enum PrinterLayout {
     /// The paper comes out of the slot here (window coordinates, from the top-left).
     static let slot = CGPoint(x: 16 + 105, y: 16 + 82)
     static let paperWidth: CGFloat = 186
+    /// The part of the window with something in it (y going up): the printer, its pad and a few lines of paper.
+    static let seen = CGRect(x: 12, y: window.height - 290, width: 496, height: 280)
     /// How far you pull before it rips.
     static let tearPull: CGFloat = 34
 }
@@ -417,6 +521,21 @@ struct PrinterPanel: View {
 
 // MARK: - The printer on the desktop
 
+/// How much of the paper has come out of the slot: 1 all of it, 0 none.
+private struct FeedOut: ViewModifier, Animatable {
+    var part: CGFloat
+
+    var animatableData: CGFloat {
+        get { part }
+        set { part = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let hidden: CGFloat = part - 1
+        return content.visualEffect { paper, geo in paper.offset(y: hidden * geo.size.height) }
+    }
+}
+
 struct DeskPrinterView: View {
     let window: WindowRef
     @EnvironmentObject var receipts: ReceiptStore
@@ -424,13 +543,16 @@ struct DeskPrinterView: View {
     @State private var dragStart: (mouse: NSPoint, origin: NSPoint)?
     /// How far the paper's being pulled (before it rips).
     @State private var pull: CGFloat = 0
-    /// After it rips: the torn receipt and its window, following your hand.
-    @State private var torn: (id: String, start: NSPoint, origin: NSPoint)?
-    @State private var footerRows = 0
+    /// After it rips: the receipt that's in your hand.
+    @State private var torn: String?
     @State private var printing = false
     /// The line that's printing right now, and how far along it is.
     @State private var revealID: String?
     @State private var reveal: CGFloat = 1
+    /// How much of the paper is out of the printer: 1 all of it, 0 none.
+    @State private var out: CGFloat = 1
+    /// The finished receipt is on the paper (after PRINT), instead of the running tape.
+    @State private var finished = false
 
     var body: some View {
         let book = receipts.book
@@ -447,13 +569,7 @@ struct DeskPrinterView: View {
             if book.hasPaper || torn != nil {
                 hangingPaper(book)
                     .opacity(torn == nil ? 1 : 0)
-                    .offset(x: PrinterLayout.slot.x - PrinterLayout.paperWidth / 2, y: PrinterLayout.slot.y - 2 + pull * 0.45)
-                    .gesture(rip)
-                    .contextMenu {
-                        Button("Rip it off") { ripOffAndDrop() }
-                        if !book.finished { Button("Print the totals") { receipts.printReceipt() } }
-                    }
-                    .help("Pull the paper to rip it off")
+                    .offset(x: PrinterLayout.slot.x - PrinterLayout.paperWidth / 2, y: PrinterLayout.slot.y - 2)
             }
             // The slot's lip, over the paper's edge, so it looks like it's coming out of the printer.
             Capsule()
@@ -468,35 +584,39 @@ struct DeskPrinterView: View {
         // Paper and cream plastic look the same in Dark Mode (and the pad's hints stay readable on it).
         .environment(\.colorScheme, .light)
         .onChange(of: receipts.feeds) { _, _ in feed() }
-        .onChange(of: book.finished) { _, done in if done { printFooter() } else { footerRows = 0 } }
-        .onAppear { footerRows = book.finished ? ReceiptFooter.rowCount : 0 }
+        .onChange(of: book.finished) { _, done in
+            if done { printReceipt() } else { finished = false; out = 1 }
+        }
+        .onAppear { finished = book.finished }
     }
 
-    /// The paper in the printer, newest line by the slot (it's printed first that comes out furthest).
+    /// The paper in the printer. Only the part that's come out of the slot shows.
     func hangingPaper(_ book: ReceiptBook) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if book.finished {
-                ReceiptFooter(totals: ReceiptTotals(book.current), number: book.nextNumber, printed: book.printedAt ?? Date(), rows: footerRows)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+        let sheet = finished ? book.preview(at: book.printedAt ?? Date()) : nil
+        return ZStack(alignment: .top) {
+            // (One container for both, so a pull that's under way carries on when the paper in it changes.)
+            ZStack(alignment: .top) {
+                if let sheet {
+                    TornReceiptView(receipt: sheet, lifted: pull > 4, torn: false)
+                } else {
+                    PrinterTape(lines: book.current, started: book.started ?? Date(), printingID: revealID, printed: reveal)
+                        .background(ThermalPaper(seed: book.nextNumber, top: false, lifted: pull > 4))
+                        .animation(.spring(response: 0.28, dampingFraction: 0.86), value: book.current.count)
+                }
             }
-            ForEach(book.current.reversed()) { line in
-                ReceiptLineRow(line: line)
-                    .modifier(PrintReveal(progress: line.id == revealID ? reveal : 1))
-                    .transition(.move(edge: .top).combined(with: .opacity))
+            .contentShape(Rectangle())
+            .gesture(rip)
+            .contextMenu {
+                Button("Rip it off") { ripOffAndDrop() }
+                if !book.finished { Button("Print the totals") { receipts.printReceipt() } }
             }
-            DashedRule()
-            ReceiptHeader(started: book.started ?? Date())
+            .help("Pull the paper to rip it off")
+            .modifier(FeedOut(part: out))
+            .offset(y: pull * 0.45)
         }
-        .padding(.horizontal, 12)
-        .padding(.top, 14)
-        .padding(.bottom, 13)
-        .frame(width: PrinterLayout.paperWidth, alignment: .leading)
-        .background(ThermalPaper(seed: book.nextNumber, top: false, bottom: true, lifted: pull > 4))
-        .frame(maxHeight: PrinterLayout.window.height - PrinterLayout.slot.y - 12, alignment: .top)
-        .clipped()
-        .animation(.spring(response: 0.28, dampingFraction: 0.86), value: book.current.count)
-        .animation(.easeOut(duration: 0.12), value: footerRows)
-        .contentShape(Rectangle())
+        .frame(width: PrinterLayout.paperWidth, height: PrinterLayout.window.height - PrinterLayout.slot.y - 12, alignment: .top)
+        // Cut off only at the slot. (Its shadow needs the room at the sides and below.)
+        .mask(Rectangle().padding(EdgeInsets(top: 0, leading: -40, bottom: -40, trailing: -40)))
     }
 
     // MARK: Printing
@@ -511,15 +631,23 @@ struct DeskPrinterView: View {
         runAfter(0.55) { printing = false }
     }
 
-    /// PRINT: the totals, thank-you and barcode come out a row at a time.
-    func printFooter() {
-        footerRows = 0
+    /// PRINT: the tape runs back in, and the finished receipt feeds out a line at a time: the very sheet you rip off.
+    func printReceipt() {
         printing = true
         Sounds.play(.printTotals)
-        for i in 1...ReceiptFooter.rowCount {
-            runAfter(Double(i) * 0.2) { footerRows = i }
+        withAnimation(.easeIn(duration: 0.22)) { out = 0 }
+        runAfter(0.25) {
+            guard receipts.book.finished else { return }
+            finished = true
+            let steps = 15
+            for i in 1...steps {
+                runAfter(Double(i) * 0.082) {
+                    guard receipts.book.finished else { return }
+                    withAnimation(.easeOut(duration: 0.07)) { out = CGFloat(i) / CGFloat(steps) }
+                }
+            }
         }
-        runAfter(Double(ReceiptFooter.rowCount) * 0.2 + 0.3) { printing = false }
+        runAfter(1.6) { printing = false }
     }
 
     // MARK: Moving the printer
@@ -540,131 +668,129 @@ struct DeskPrinterView: View {
     var rip: some Gesture {
         DragGesture(minimumDistance: 2, coordinateSpace: .global)
             .onChanged { v in
-                let mouse = NSEvent.mouseLocation
-                if let t = torn {
-                    // Torn off: the receipt's own window follows the pointer exactly.
-                    PrinterWindows.shared?.moveLoose(t.id, to: NSPoint(x: t.origin.x + mouse.x - t.start.x, y: t.origin.y + mouse.y - t.start.y))
+                if let id = torn {
+                    // Torn off: it hangs from your hand now.
+                    PrinterWindows.shared?.carrying(id)
                     return
                 }
-                pull = max(0, v.translation.height) + abs(v.translation.width) * 0.3
-                if pull > PrinterLayout.tearPull { ripOff(startMouse: mouse) }
+                // Not while it's still printing.
+                guard out >= 1 else { return }
+                if pull == 0 { PrinterWindows.shared?.getReady(receipts.book) }
+                pull = max(0.01, max(0, v.translation.height) + abs(v.translation.width) * 0.3)
+                if pull > PrinterLayout.tearPull { ripOff() }
             }
             .onEnded { _ in
-                if let t = torn {
+                if let id = torn {
                     torn = nil
-                    PrinterWindows.shared?.dropLoose(t.id)
+                    PrinterWindows.shared?.putDown(id)
                 } else {
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.55)) { pull = 0 }
+                    PrinterWindows.shared?.forgetReady()
                 }
             }
     }
 
-    /// Where the paper is on the screen right now (as a torn receipt's window would sit).
-    func paperFrame() -> NSRect? {
+    /// Where the paper's top-left corner is on the screen right now.
+    func paperCorner() -> CGPoint? {
         guard let w = window.window else { return nil }
-        let size = PrinterWindows.looseSize(for: receipts.book.current.count)
-        // The paper's top-left in the window (from the top), turned into screen coordinates (from the bottom).
-        let left = w.frame.minX + PrinterLayout.slot.x - size.width / 2
-        let top = w.frame.maxY - (PrinterLayout.slot.y - 2 + pull * 0.45) + PrinterWindows.looseMargin
-        return NSRect(x: left, y: top - size.height, width: size.width, height: size.height)
+        return CGPoint(x: w.frame.minX + PrinterLayout.slot.x - PrinterLayout.paperWidth / 2,
+                       y: w.frame.maxY - (PrinterLayout.slot.y - 2 + pull * 0.45))
     }
 
-    func ripOff(startMouse: NSPoint) {
-        guard torn == nil, let frame = paperFrame() else { return }
+    func ripOff() {
+        guard torn == nil, let corner = paperCorner() else { return }
         Sounds.play(.tear)
-        guard let r = receipts.tear(x: Double(frame.minX), y: Double(frame.minY)) else { return }
-        PrinterWindows.shared?.openLoose(r, lifted: true)
-        torn = (r.id, startMouse, frame.origin)
+        guard let id = PrinterWindows.shared?.rip(at: corner) else { return }
+        torn = id
         pull = 0
     }
 
     /// From the right-click menu: rips it off and lets it drop just below the printer.
     func ripOffAndDrop() {
-        guard let frame = paperFrame() else { return }
+        guard out >= 1, let corner = paperCorner() else { return }
         Sounds.play(.tear)
-        guard let r = receipts.tear(x: Double(frame.minX + 30), y: Double(frame.minY - 60)) else { return }
-        PrinterWindows.shared?.openLoose(r, lifted: false)
+        guard let r = receipts.tear(left: Double(corner.x + 30), top: Double(corner.y - 60)) else { return }
+        PrinterWindows.shared?.openLoose(r)
     }
 }
 
 // MARK: - A torn receipt on the desktop
 
 struct LooseReceiptView: View {
-    let id: String
-    let window: WindowRef
-    var startLifted = false
+    let receipt: TornReceipt
+    /// The tape's height when it was ripped off before PRINT (it finishes itself in your hand).
+    var tapeHeight: CGFloat? = nil
+    @ObservedObject var carrier: PaperCarrier
     @EnvironmentObject var receipts: ReceiptStore
-    @State private var dragStart: (mouse: NSPoint, origin: NSPoint)?
-    @State private var lastX: CGFloat?
-    @State private var sway: Double = 0
-    @State private var lifted = false
     @State private var skewering = false
     /// 0 whole, 1 burnt away.
     @State private var burn: CGFloat = 0
+    /// How far a receipt ripped off early has finished itself.
+    @State private var finishing: CGFloat = 0
+    @State private var lifted = false
+    /// How crooked it lies.
+    @State private var tilt: Double = 0
 
-    var receipt: TornReceipt? { receipts.book.loose.first { $0.id == id } }
+    var id: String { receipt.id }
 
     var body: some View {
-        if let r = receipt {
-            // Paper sways as it's carried, then settles; going onto the spike, it tips flat and shrinks away.
-            let tilt: Double = Double((r.number * 37) % 9) - 4
-            let yaw: Double = skewering ? 74 : sway * 0.8
-            let axis: (x: CGFloat, y: CGFloat, z: CGFloat) = skewering ? (x: 1, y: 0, z: 0) : (x: 0, y: 1, z: 0)
-            let pivot: UnitPoint = skewering ? .top : .center
-            let lean: Double = lifted ? 0.4 : 1
-            // It swings from where it's held (the top), and lies a little crooked when put down.
-            let hang: Double = skewering ? 0 : sway
-            let crooked: Double = skewering ? 0 : tilt * lean
-            let size: CGFloat = skewering ? 0.62 : (lifted ? 1.03 : 1)
-            let shown: Double = skewering ? 0 : 1
-            TornReceiptView(receipt: r, lifted: lifted)
-                .modifier(BurnAway(progress: burn, embers: true, seed: r.number &* 7919 &+ 13, slant: -0.3))
-                .rotation3DEffect(.degrees(yaw), axis: axis, anchor: pivot, perspective: 0.55)
-                .rotationEffect(.degrees(hang), anchor: .top)
-                .rotationEffect(.degrees(crooked))
-                .scaleEffect(size)
-                .opacity(shown)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .padding(.top, PrinterWindows.looseMargin)
-                .contentShape(Rectangle())
-                .environment(\.colorScheme, .light)
-                .gesture(carry)
-                .contextMenu {
-                    Button("Spike it") { PrinterWindows.shared?.spikeLoose(id) }
-                    Button("Burn it") { startBurn() }
-                    Button("Copy as text") { copy(r) }
-                    Divider()
-                    Button("Throw away", role: .destructive) {
-                        Sounds.play(.crumple)
-                        receipts.throwAway(id)
-                    }
+        // Going onto the spike, it tips flat and shrinks away.
+        let size: CGFloat = skewering ? 0.62 : (lifted ? 1.03 : 1)
+        sheet
+            .environment(\.sheetBend, carrier.bend)
+            .modifier(BurnAway(progress: burn, embers: true, seed: receipt.number &* 7919 &+ 13, slant: -0.3))
+            .rotation3DEffect(.degrees(skewering ? 74 : 0), axis: (x: 1, y: 0, z: 0), anchor: .top, perspective: 0.55)
+            .scaleEffect(size, anchor: skewering ? .top : carrier.bend.gripUnit)
+            .rotationEffect(.degrees(skewering ? 0 : tilt))
+            .opacity(skewering ? 0 : 1)
+            .contentShape(Rectangle())
+            .gesture(carry)
+            .contextMenu {
+                Button("Spike it") { PrinterWindows.shared?.spikeLoose(id) }
+                Button("Burn it") { startBurn() }
+                Button("Copy as text") { copy(receipt) }
+                Divider()
+                Button("Throw away", role: .destructive) {
+                    Sounds.play(.crumple)
+                    receipts.throwAway(id)
                 }
-                .onReceive(NotificationCenter.default.publisher(for: .listyBurnReceipt)) { note in
-                    if note.userInfo?["id"] as? String == id { startBurn() }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .environment(\.colorScheme, .light)
+            .onReceive(NotificationCenter.default.publisher(for: .listyBurnReceipt)) { note in
+                if note.userInfo?["id"] as? String == id { startBurn() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .listySkewerReceipt)) { note in
+                guard note.userInfo?["id"] as? String == id else { return }
+                withAnimation(.easeIn(duration: 0.34)) { skewering = true }
+            }
+            .onChange(of: carrier.held) { _, held in
+                withAnimation(.spring(response: 0.26, dampingFraction: 0.72)) { lifted = held }
+                if held {
+                    if tapeHeight != nil, finishing == 0 { withAnimation(.easeOut(duration: 0.42)) { finishing = 1 } }
+                } else {
+                    // Put down, it lies a little crooked, its own way.
+                    withAnimation(.interpolatingSpring(stiffness: 60, damping: 7)) { tilt = receipt.restTilt }
                 }
-                .onReceive(NotificationCenter.default.publisher(for: .listySkewerReceipt)) { note in
-                    guard note.userInfo?["id"] as? String == id else { return }
-                    withAnimation(.easeIn(duration: 0.34)) { skewering = true }
-                }
-                .onReceive(NotificationCenter.default.publisher(for: .listyCarryReceipt)) { note in
-                    // Being carried from the printer: lifted, swaying with the pointer.
-                    guard note.userInfo?["id"] as? String == id else { return }
-                    if let dx = note.userInfo?["dx"] as? Double { swing(dx) }
-                    if note.userInfo?["done"] as? Bool == true { settle() }
-                }
-                .onAppear {
-                    guard startLifted else { return }
-                    // Just ripped off: it jerks and swings from your hand, then settles into the swing.
-                    lifted = true
-                    sway = r.number % 2 == 0 ? 9 : -9
-                    runAfter(0.02) { withAnimation(.interpolatingSpring(stiffness: 60, damping: 4)) { sway = 0 } }
-                }
+            }
+            .onAppear {
+                tilt = carrier.tilt
+                lifted = carrier.held
+            }
+    }
+
+    @ViewBuilder private var sheet: some View {
+        if let tapeHeight {
+            FinishingReceipt(receipt: receipt, tapeHeight: tapeHeight, fullHeight: carrier.paper.height, lifted: lifted, progress: finishing)
+        } else {
+            TornReceiptView(receipt: receipt, lifted: lifted)
         }
     }
 
     /// Burn it: the lighter catches and it burns away from the bottom, then it's gone.
     func startBurn() {
         guard burn == 0, !skewering else { return }
+        carrier.stop()
         Sounds.play(.lighter)
         withAnimation(.easeOut(duration: 0.2)) { burn = 0.001 }
         runAfter(0.3) {
@@ -678,34 +804,10 @@ struct LooseReceiptView: View {
     var carry: some Gesture {
         DragGesture(minimumDistance: 2, coordinateSpace: .global)
             .onChanged { _ in
-                guard burn == 0 else { return }
-                let mouse = NSEvent.mouseLocation
-                if dragStart == nil {
-                    Sounds.play(.peel)
-                    withAnimation(.spring(response: 0.22, dampingFraction: 0.7)) { lifted = true }
-                }
-                WindowDrag(window: window, place: "receipt").changedOnly(&dragStart)
-                if let x = lastX { swing(Double(mouse.x - x)) }
-                lastX = mouse.x
+                guard burn == 0, !skewering else { return }
+                PrinterWindows.shared?.carrying(id)
             }
-            .onEnded { _ in
-                dragStart = nil
-                lastX = nil
-                PrinterWindows.shared?.dropLoose(id)
-            }
-    }
-
-    /// Carried, it swings the other way from the movement, like paper held at the top.
-    func swing(_ dx: Double) {
-        withAnimation(.interpolatingSpring(stiffness: 70, damping: 5)) { sway = max(-14, min(14, -dx * 0.9)) }
-    }
-
-    /// Put down: it swings back and forth a little and comes to rest.
-    func settle() {
-        withAnimation(.interpolatingSpring(stiffness: 60, damping: 3.6)) {
-            sway = 0
-            lifted = false
-        }
+            .onEnded { _ in PrinterWindows.shared?.putDown(id) }
     }
 
     func copy(_ r: TornReceipt) {
@@ -719,19 +821,9 @@ struct LooseReceiptView: View {
     }
 }
 
-extension WindowDrag {
-    /// Moves the window with the pointer without saving a place (receipts save theirs in the receipt file).
-    @MainActor
-    func changedOnly(_ start: inout (mouse: NSPoint, origin: NSPoint)?) {
-        changed(&start)
-    }
-}
-
 extension Notification.Name {
     /// A torn receipt is going onto the spike (userInfo: id): it tips flat as it goes down.
     static let listySkewerReceipt = Notification.Name("listySkewerReceipt")
-    /// A torn receipt is being carried from the printer (userInfo: id, dx, done).
-    static let listyCarryReceipt = Notification.Name("listyCarryReceipt")
     /// Burn a torn receipt (userInfo: id).
     static let listyBurnReceipt = Notification.Name("listyBurnReceipt")
 }
@@ -742,16 +834,19 @@ extension Notification.Name {
 @MainActor
 final class PrinterWindows {
     static weak var shared: PrinterWindows?
-    /// Room above and below a torn receipt for its shadow and lift.
-    static let looseMargin: CGFloat = 30
-    /// Room at its sides: it tilts and sways as it's carried.
-    static let looseSide: CGFloat = 64
+
+    /// A receipt lying on the desktop: its window, and what carries it.
+    struct Loose {
+        let panel: NotePanel
+        let carrier: PaperCarrier
+    }
 
     private var printer: NotePanel?
-    private var loose: [String: NotePanel] = [:]
+    private var loose: [String: Loose] = [:]
+    /// The next receipt's window, made as you start to pull, so the rip never waits for it (or blinks).
+    private var ready: (receipt: TornReceipt, paper: Loose)?
     /// Receipts on their way onto the spike (their windows stay until they're down).
     private var leaving: Set<String> = []
-    private var lastMouseX: CGFloat?
     private let store: ConfigStore
     private let receipts: ReceiptStore
     private let wrap: (AnyView) -> AnyView
@@ -775,6 +870,49 @@ final class PrinterWindows {
         sync()
     }
 
+    // MARK: Sizes
+
+    /// Room around a receipt in its window: enough for it to swing and flex in your hand, with its shadow. Longer
+    /// paper swings further out at the bottom.
+    static func room(for paper: CGSize) -> CGSize {
+        CGSize(width: min(230, max(110, paper.height * 0.42)), height: 66)
+    }
+
+    /// Exactly how big a receipt's paper is.
+    static func paperSize(of r: TornReceipt) -> CGSize {
+        measure(TornReceiptView(receipt: r), lines: r.lines.count, extra: 122)
+    }
+
+    static func tapeHeight(of book: ReceiptBook) -> CGFloat {
+        measure(PrinterTape(lines: book.current, started: book.started ?? Date()), lines: book.current.count, extra: 0).height
+    }
+
+    private static func measure<V: View>(_ view: V, lines: Int, extra: CGFloat) -> CGSize {
+        let height = NSHostingView(rootView: view).fittingSize.height
+        // (A sensible size if macOS can't lay it out yet.)
+        let fallback = 100 + CGFloat(lines) * 18 + extra
+        return CGSize(width: PrinterLayout.paperWidth, height: height > 60 ? height.rounded(.up) : fallback)
+    }
+
+    /// The window around a paper whose top-left corner is at `corner` on the screen.
+    static func windowFrame(paper: CGSize, corner: CGPoint) -> NSRect {
+        let around = room(for: paper)
+        let size = NSSize(width: paper.width + around.width * 2, height: paper.height + around.height * 2)
+        return NSRect(x: corner.x - around.width, y: corner.y + around.height - size.height, width: size.width, height: size.height)
+    }
+
+    /// The paper's top-left corner on the screen, from its window.
+    private static func cornerOnScreen(_ l: Loose) -> CGPoint {
+        CGPoint(x: l.panel.frame.minX + l.carrier.room.width, y: l.panel.frame.maxY - l.carrier.room.height)
+    }
+
+    /// Whether enough of the paper itself is on one of the screens to see it.
+    private static func visible(paper: CGSize, corner: CGPoint) -> Bool {
+        DeskWindows.onScreen(DeskSpot(x: Double(corner.x), y: Double(corner.y - paper.height)), size: paper) != nil
+    }
+
+    // MARK: Keeping up
+
     /// After a screen is unplugged or changes size, the printer and receipts come back where they can be seen.
     func rescue() {
         if let p = printer, DeskWindows.onScreen(DeskSpot(x: Double(p.frame.minX), y: Double(p.frame.minY)), size: p.frame.size) == nil {
@@ -782,19 +920,18 @@ final class PrinterWindows {
             DeskPlaces.shared.set("printer", DeskSpot(x: Double(p.frame.minX), y: Double(p.frame.minY)))
         }
         for (i, entry) in loose.sorted(by: { $0.key < $1.key }).enumerated() {
-            let p = entry.value
-            guard DeskWindows.onScreen(DeskSpot(x: Double(p.frame.minX), y: Double(p.frame.minY)), size: p.frame.size) == nil else { continue }
-            let o = Self.printerOrigin()
-            p.setFrameOrigin(NSPoint(x: o.x + 300 + CGFloat(i) * 24, y: o.y - CGFloat(i) * 24))
-            receipts.move(entry.key, x: Double(p.frame.minX), y: Double(p.frame.minY))
+            let l = entry.value
+            guard !Self.visible(paper: l.carrier.paper, corner: Self.cornerOnScreen(l)) else { continue }
+            let spot = Self.spareCorner(i)
+            l.panel.setFrame(Self.windowFrame(paper: l.carrier.paper, corner: spot), display: true)
+            receipts.move(entry.key, left: Double(spot.x), top: Double(spot.y))
         }
     }
 
-    /// A torn receipt's window size, from how many lines it has.
-    static func looseSize(for lines: Int) -> NSSize {
-        // Header ~70, each line ~19, footer ~165, paper padding ~30, plus the margin all round.
-        let h = 70 + CGFloat(lines) * 19.5 + 168 + 30 + looseMargin * 2
-        return NSSize(width: TornReceiptView.width + looseSide * 2, height: min(h, 900))
+    /// Beside the printer, for a receipt with no place of its own.
+    private static func spareCorner(_ i: Int) -> CGPoint {
+        let o = printerOrigin()
+        return CGPoint(x: o.x + 330 + CGFloat(i % 6) * 26, y: o.y + PrinterLayout.window.height - 190 - CGFloat(i % 6) * 26)
     }
 
     func sync() {
@@ -805,16 +942,17 @@ final class PrinterWindows {
             printer = nil
         }
         let ids = Set(receipts.book.loose.map(\.id))
-        for (id, p) in loose where !ids.contains(id) && !leaving.contains(id) {
-            p.orderOut(nil)
+        for (id, l) in loose where !ids.contains(id) && !leaving.contains(id) {
+            l.carrier.stop()
+            l.panel.orderOut(nil)
             loose[id] = nil
         }
         guard on else {
-            for (_, p) in loose { p.orderOut(nil) }
+            for (_, l) in loose { l.panel.orderOut(nil) }
             loose = [:]
             return
         }
-        for r in receipts.book.loose where loose[r.id] == nil { openLoose(r, lifted: false) }
+        for r in receipts.book.loose where loose[r.id] == nil { openLoose(r) }
     }
 
     // MARK: Opening
@@ -833,10 +971,13 @@ final class PrinterWindows {
     }
 
     /// Where the printer goes the first time: the top left of the main screen (sticky notes start at the top right,
-    /// the rail and the spike along the bottom), with its paper hanging down.
+    /// the rail and the spike along the bottom), with its paper hanging down, clear of any widgets there.
     static func printerOrigin() -> NSPoint {
         let s = DeskWindows.screen
-        return NSPoint(x: s.minX + 12, y: s.maxY - PrinterLayout.window.height - 4)
+        let usual = NSPoint(x: s.minX + 12, y: s.maxY - PrinterLayout.window.height - 4)
+        // (Only the left half: sticky notes start on the right.)
+        let left = NSRect(x: s.minX, y: s.minY, width: max(540, s.width * 0.5), height: s.height)
+        return DeskWidgets.clear(usual, seen: PrinterLayout.seen, screen: left, widgets: DeskWidgets.frames())
     }
 
     private func openPrinter() {
@@ -850,52 +991,105 @@ final class PrinterWindows {
         printer = p
     }
 
+    private func make(_ r: TornReceipt, corner: CGPoint, tapeHeight: CGFloat? = nil, tilt: Double) -> Loose {
+        let paper = Self.paperSize(of: r)
+        let carrier = PaperCarrier(paper: paper, room: Self.room(for: paper))
+        carrier.tilt = tilt
+        carrier.willLie = r.restTilt
+        // The shadow, and the little bit bigger it looks when it's lifted.
+        carrier.keep = 26
+        let p = panel(Self.windowFrame(paper: paper, corner: corner), title: "Listy receipt \(r.number)")
+        p.contentView = DeskHosting(rootView: wrap(AnyView(LooseReceiptView(receipt: r, tapeHeight: tapeHeight, carrier: carrier))))
+        return Loose(panel: p, carrier: carrier)
+    }
+
     @discardableResult
-    func openLoose(_ r: TornReceipt, lifted: Bool) -> NotePanel {
-        if let p = loose[r.id] { return p }
-        let size = Self.looseSize(for: r.lines.count)
-        let saved = DeskSpot(x: r.x ?? 0, y: r.y ?? 0)
-        let origin = r.x != nil ? (DeskWindows.onScreen(saved, size: size) ?? Self.printerOrigin()) : Self.printerOrigin()
-        let p = panel(NSRect(origin: origin, size: size), title: "Listy receipt \(r.number)")
-        let ref = WindowRef()
-        ref.window = p
-        p.contentView = DeskHosting(rootView: wrap(AnyView(LooseReceiptView(id: r.id, window: ref, startLifted: lifted))))
-        p.orderFrontRegardless()
-        loose[r.id] = p
-        return p
+    func openLoose(_ r: TornReceipt) -> NotePanel {
+        if let l = loose[r.id] { return l.panel }
+        let paper = Self.paperSize(of: r)
+        let spot = r.corner.flatMap { Self.visible(paper: paper, corner: $0) ? $0 : nil } ?? Self.spareCorner(loose.count)
+        let l = make(r, corner: spot, tilt: r.restTilt)
+        l.panel.orderFrontRegardless()
+        loose[r.id] = l
+        return l.panel
+    }
+
+    // MARK: Ripping
+
+    /// You've started to pull: the receipt's window is made and drawn now, out of sight, so it's there when it rips.
+    func getReady(_ book: ReceiptBook, at now: Date = ReceiptStore.now()) {
+        forgetReady()
+        guard let r = book.preview(at: now), let pw = printer else { return }
+        let corner = CGPoint(x: pw.frame.minX + PrinterLayout.slot.x - PrinterLayout.paperWidth / 2, y: pw.frame.maxY - PrinterLayout.slot.y)
+        let l = make(r, corner: corner, tapeHeight: book.finished ? nil : Self.tapeHeight(of: book), tilt: 0)
+        l.panel.alphaValue = 0
+        l.panel.orderFrontRegardless()
+        ready = (r, l)
+    }
+
+    func forgetReady() {
+        ready?.paper.panel.orderOut(nil)
+        ready = nil
+    }
+
+    /// It rips: the paper leaves the printer and is in your hand, in the same place, already swinging.
+    func rip(at corner: CGPoint) -> String? {
+        // Made as the pull began. If a task you finished has printed since, the sheet is made again with it on.
+        let now = ready?.receipt.torn ?? ReceiptStore.now()
+        if ready == nil || ready?.receipt.lines != receipts.book.current { getReady(receipts.book, at: now) }
+        guard let (sheet, l) = ready else { return nil }
+        ready = nil
+        guard let r = receipts.tear(at: now, left: Double(corner.x), top: Double(corner.y)), r.id == sheet.id else {
+            l.panel.orderOut(nil)
+            return nil
+        }
+        l.panel.setFrame(Self.windowFrame(paper: l.carrier.paper, corner: corner), display: true)
+        l.panel.alphaValue = 1
+        l.panel.orderFrontRegardless()
+        loose[r.id] = l
+        l.carrier.grab(window: l.panel, jolt: true)
+        Demo.log("ripped receipt")
+        return r.id
     }
 
     // MARK: Carrying and dropping
 
-    /// While a just-torn receipt is carried from the printer.
-    func moveLoose(_ id: String, to origin: NSPoint) {
-        guard let p = loose[id] else { return }
-        let x = NSEvent.mouseLocation.x
-        let dx = lastMouseX.map { Double(x - $0) } ?? 0
-        lastMouseX = x
-        p.setFrameOrigin(origin)
-        NotificationCenter.default.post(name: .listyCarryReceipt, object: nil, userInfo: ["id": id, "dx": dx])
+    /// The pointer is moving with a receipt under it: picks it up the first time.
+    func carrying(_ id: String) {
+        guard let l = loose[id], !leaving.contains(id) else { return }
+        if !l.carrier.held {
+            Sounds.play(.peel)
+            l.panel.orderFrontRegardless()
+            l.carrier.grab(window: l.panel)
+            Demo.log("drag receipt")
+        }
+        l.carrier.follow()
     }
 
     /// Let go: over the spike it goes on the spike; anywhere else it stays where it fell.
-    func dropLoose(_ id: String) {
-        lastMouseX = nil
-        guard let p = loose[id] else { return }
-        if let spike = DeskWindows.spikeWindow, spike.isVisible,
-           spike.frame.insetBy(dx: -36, dy: -24).contains(NSEvent.mouseLocation) {
+    func putDown(_ id: String) {
+        guard let l = loose[id], l.carrier.held else { return }
+        let mouse = l.carrier.pointer()
+        l.carrier.letGo()
+        if Demo.isOn { Demo.log(l.carrier.everCut ? "receipt cut off while carried" : "receipt carried whole") }
+        if let spike = DeskWindows.spikeWindow, spike.isVisible, spike.frame.insetBy(dx: -36, dy: -24).contains(mouse) {
             spikeLoose(id)
             return
         }
         Sounds.play(.stick)
-        NotificationCenter.default.post(name: .listyCarryReceipt, object: nil, userInfo: ["id": id, "done": true])
-        receipts.move(id, x: Double(p.frame.minX), y: Double(p.frame.minY))
+        if let r = receipts.book.loose.first(where: { $0.id == id }) { l.carrier.tilt = r.restTilt }
+        let spot = Self.cornerOnScreen(l)
+        receipts.move(id, left: Double(spot.x), top: Double(spot.y))
     }
 
     /// Onto the spike: the receipt slides to the spike's point, tips flat and goes down onto the pile.
     func spikeLoose(_ id: String) {
-        guard let p = loose[id], !leaving.contains(id) else { return }
+        guard let l = loose[id], !leaving.contains(id) else { return }
+        l.carrier.letGo()
+        let p = l.panel
         guard let spike = DeskWindows.spikeWindow, spike.isVisible else {
             // No spike on the desktop to watch it land on: the click plays here (and only once).
+            l.carrier.stop()
             p.orderOut(nil)
             loose[id] = nil
             SpikeView.dropSounds[id] = Date()
@@ -906,7 +1100,7 @@ final class PrinterWindows {
         leaving.insert(id)
         let tip = NSPoint(x: spike.frame.minX + DeskWindows.spikeMargin + 88, y: spike.frame.maxY - DeskWindows.spikeMargin - 40)
         let size = p.frame.size
-        let target = NSRect(x: tip.x - size.width / 2, y: tip.y - size.height + Self.looseMargin + 10, width: size.width, height: size.height)
+        let target = NSPoint(x: tip.x - size.width / 2, y: tip.y - size.height + l.carrier.room.height + 10)
         NotificationCenter.default.post(name: .listySkewerReceipt, object: nil, userInfo: ["id": id])
         // It slides to the spike's point, speeding up as it goes (60 steps a second, for 0.3 seconds).
         let start = p.frame.origin
@@ -915,10 +1109,11 @@ final class PrinterWindows {
             let t = Double(i) / Double(steps)
             let e = CGFloat(t * t)
             runAfter(0.3 * t) {
-                p.setFrameOrigin(NSPoint(x: start.x + (target.minX - start.x) * e, y: start.y + (target.minY - start.y) * e))
+                p.setFrameOrigin(NSPoint(x: start.x + (target.x - start.x) * e, y: start.y + (target.y - start.y) * e))
             }
         }
         runAfter(0.4) { [weak self] in
+            l.carrier.stop()
             p.orderOut(nil)
             self?.loose[id] = nil
             self?.leaving.remove(id)
@@ -932,8 +1127,21 @@ final class PrinterWindows {
     func demoTear() {
         guard let pw = printer else { return }
         Sounds.play(.tear)
-        guard let r = receipts.tear(x: Double(pw.frame.minX + 300), y: Double(pw.frame.minY + 40)) else { return }
-        openLoose(r, lifted: false)
+        guard let r = receipts.tear(left: Double(pw.frame.minX + 364), top: Double(pw.frame.maxY - 190)) else { return }
+        openLoose(r)
+    }
+
+    /// Rips the paper off by its middle and carries it around with a pretend hand, then puts it down: the real rip,
+    /// the real swing (demo screenshots and checks).
+    func demoCarry() {
+        guard let pw = printer, receipts.book.hasPaper else { return }
+        let corner = CGPoint(x: pw.frame.minX + PrinterLayout.slot.x - PrinterLayout.paperWidth / 2, y: pw.frame.maxY - PrinterLayout.slot.y)
+        getReady(receipts.book)
+        guard let l = ready?.paper else { return }
+        let hand = DemoHand(start: NSPoint(x: corner.x + 104, y: corner.y - 46))
+        l.carrier.pointer = { hand.now }
+        guard let id = rip(at: corner) else { return }
+        runAfter(DemoHand.seconds) { [weak self] in self?.putDown(id) }
     }
 
     /// Spikes the first receipt on the desktop (demo checks).
