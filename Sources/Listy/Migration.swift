@@ -8,6 +8,7 @@ enum LegacyMigration {
     static let oldFolderName = "AnimoDeadlines"
     static let oldKeychainService = "AnimoDeadlines"
     static let doneKey = "movedFromAnimoDeadlines"
+    static let signInsKey = "movedSignInsFromAnimoDeadlines"
 
     static func run() {
         let defaults = UserDefaults.standard
@@ -53,8 +54,10 @@ enum LegacyMigration {
     }
 
     /// Sign-ins: moved from the old Keychain entry to Listy's. macOS may ask once to allow it, so never on the main
-    /// thread. (Looking whether there are any never makes it ask.)
-    static func signIns(into vault: SecretVault) {
+    /// thread. (Looking whether there are any never makes it ask.) Only once: press Deny and it won't ask at every start.
+    static func signIns(into vault: SecretVault, defaults: UserDefaults = .standard) {
+        guard !defaults.bool(forKey: signInsKey) else { return }
+        defer { defaults.set(true, forKey: signInsKey) }
         for key in SecretKey.allCases where vault.items.exists(oldKeychainService, key.rawValue) && vault.get(key.rawValue) == nil {
             guard case .value(let d) = vault.items.read(oldKeychainService, key.rawValue),
                   let s = String(data: d, encoding: .utf8), !s.isEmpty else { continue }

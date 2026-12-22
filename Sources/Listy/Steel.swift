@@ -225,39 +225,24 @@ struct SteelPlate: View {
     }
 }
 
-/// An end cap of the desktop rail: a brushed plate with grooves cut across the middle, so your thumb holds.
+/// An end cap of the desktop rail: a brushed plate with an arrow cut into it, both ways.
 struct SteelCap: View {
-    /// Under the pointer, or in your hand: it lights up, and shows which way it goes.
+    /// Under the pointer, or in your hand: it lights up.
     let hot: Bool
     static let size = CGSize(width: 22, height: 32)
 
     var body: some View {
         SteelPlate(size: Self.size, corner: 4.5)
             .overlay {
-                ZStack {
-                    HStack(spacing: 1.35) {
-                        ForEach(0..<6, id: \.self) { _ in groove }
-                    }
-                    .opacity(hot ? 0 : 1)
-                    Image(systemName: "arrow.left.and.right")
-                        .font(.system(size: 9.5, weight: .black))
-                        .foregroundStyle(Color(hex: 0x23282D))
-                        // A light lower edge makes it look pressed into the steel.
-                        .shadow(color: Color.white.opacity(0.7), radius: 0, y: 0.7)
-                        .opacity(hot ? 1 : 0)
-                }
+                Image(systemName: "arrow.left.and.right")
+                    .font(.system(size: 9.5, weight: .black))
+                    .foregroundStyle(Color(hex: 0x23282D).opacity(hot ? 1 : 0.78))
+                    // A light lower edge makes it look cut into the steel.
+                    .shadow(color: Color.white.opacity(0.7), radius: 0, y: 0.7)
             }
             .brightness(hot ? 0.05 : 0)
-            .scaleEffect(hot ? 1.08 : 1)
+            .scaleEffect(hot ? 1.12 : 1)
             .animation(.easeOut(duration: 0.14), value: hot)
-    }
-
-    private var groove: some View {
-        ZStack {
-            Capsule().fill(Color.white.opacity(0.7)).frame(width: 0.9).offset(x: 0.8)
-            Capsule().fill(Color.black.opacity(0.42)).frame(width: 0.9)
-        }
-        .frame(width: 1.1, height: 13)
     }
 }
 
@@ -289,30 +274,56 @@ struct RailGrip: View {
     }
 }
 
-/// A turned steel knob on the rail: its rim is knurled, its face is polished.
+/// A knob on the rail: turned steel with a knurled rim, polished copper, or a cloth-covered button.
 struct RailKnob: View {
     let symbol: String
     let help: String
     let action: () -> Void
     @State private var hovering = false
+    @Environment(\.railLook) private var look
+
+    private var face: [Color] {
+        switch look {
+        case .kitchen: return [Color(hex: 0xFFFFFF), Color(hex: 0xD3D9DE), Color(hex: 0x929AA2)]
+        case .board: return [Color(hex: 0xFFEBDB), Color(hex: 0xE5A273), Color(hex: 0xA65B30)]
+        case .whites: return [Color(hex: 0xFFFFFF), Color(hex: 0xF7F8F9), Color(hex: 0xD9DDE1)]
+        }
+    }
+
+    private var ink: Color {
+        switch look {
+        case .kitchen: return Color(hex: 0x2B3137)
+        case .board: return ChefTone.engraved
+        case .whites: return Theme.accent
+        }
+    }
+
+    private var rim: AnyShapeStyle {
+        switch look {
+        case .kitchen: return AnyShapeStyle(SteelTone.across(SteelTone.round))
+        case .board: return AnyShapeStyle(SteelTone.across(ChefSpikeRod.copper))
+        case .whites: return AnyShapeStyle(Theme.accent)
+        }
+    }
 
     var body: some View {
         Button(action: action) {
             ZStack {
-                Circle().fill(SteelTone.across(SteelTone.round))
+                Circle().fill(rim)
+                if look != .whites {
+                    Circle()
+                        .strokeBorder(Color.black.opacity(0.4), style: StrokeStyle(lineWidth: 2.2, dash: [0.9, 1.1]))
+                }
                 Circle()
-                    .strokeBorder(Color.black.opacity(0.45), style: StrokeStyle(lineWidth: 2.2, dash: [0.9, 1.1]))
+                    .fill(RadialGradient(colors: face, center: UnitPoint(x: 0.35, y: 0.28), startRadius: 0.5, endRadius: 11))
+                    .padding(look == .whites ? 1.6 : 2.8)
                 Circle()
-                    .fill(RadialGradient(colors: [Color(hex: 0xFFFFFF), Color(hex: 0xD3D9DE), Color(hex: 0x929AA2)],
-                                         center: UnitPoint(x: 0.35, y: 0.28), startRadius: 0.5, endRadius: 11))
-                    .padding(2.8)
-                Circle()
-                    .strokeBorder(LinearGradient(colors: [Color.black.opacity(0.35), Color.white.opacity(0.8)], startPoint: .top, endPoint: .bottom), lineWidth: 0.6)
-                    .padding(2.6)
+                    .strokeBorder(LinearGradient(colors: [Color.black.opacity(0.3), Color.white.opacity(0.8)], startPoint: .top, endPoint: .bottom), lineWidth: 0.6)
+                    .padding(look == .whites ? 1.6 : 2.6)
                 Image(systemName: symbol)
-                    .font(.system(size: 8, weight: .heavy))
-                    .foregroundStyle(Color(hex: 0x2B3137))
-                    .shadow(color: Color.white.opacity(0.7), radius: 0, y: 0.6)
+                    .font(.system(size: 8.5, weight: .heavy))
+                    .foregroundStyle(ink)
+                    .shadow(color: Color.white.opacity(0.6), radius: 0, y: 0.6)
             }
             .frame(width: 20, height: 20)
             .shadow(color: Color.black.opacity(hovering ? 0.45 : 0.32), radius: hovering ? 2 : 1.2, y: 1)
@@ -326,27 +337,51 @@ struct RailKnob: View {
     }
 }
 
-/// A small steel name plate on the rail ("No due date").
+/// A small name plate on the rail ("No due date"): steel, copper, or a name tag sewn on.
 struct RailPlate: View {
     let text: String
+    @Environment(\.railLook) private var look
+
+    private var ink: Color {
+        switch look {
+        case .kitchen: return Color(hex: 0x3A4047)
+        case .board: return ChefTone.engraved
+        case .whites: return Theme.accent
+        }
+    }
+
+    @ViewBuilder private func pin(_ turn: Double) -> some View {
+        switch look {
+        case .kitchen: Screw(size: 4, turn: turn)
+        case .board: CopperBolt(size: 4)
+        case .whites: Circle().fill(Theme.accent.opacity(0.7)).frame(width: 2.4, height: 2.4)
+        }
+    }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 3, style: .continuous)
         HStack(spacing: 6) {
-            Screw(size: 4, turn: 12)
+            pin(12)
             Text(text.uppercased())
                 .font(.system(size: 9, weight: .heavy))
                 .tracking(1)
-                .foregroundStyle(Color(hex: 0x3A4047))
-                .shadow(color: Color.white.opacity(0.7), radius: 0, y: 0.7)
-            Screw(size: 4, turn: 57)
+                .foregroundStyle(ink)
+                .shadow(color: Color.white.opacity(0.6), radius: 0, y: 0.7)
+            pin(57)
         }
         .padding(.horizontal, 5)
         .frame(height: 20)
         .background {
             ZStack {
-                shape.fill(LinearGradient(colors: [Color(hex: 0xF4F6F8), Color(hex: 0xB4BBC1)], startPoint: .top, endPoint: .bottom))
-                BrushedOverlay(strength: 0.6)
+                switch look {
+                case .kitchen:
+                    shape.fill(LinearGradient(colors: [Color(hex: 0xF4F6F8), Color(hex: 0xB4BBC1)], startPoint: .top, endPoint: .bottom))
+                    BrushedOverlay(strength: 0.6)
+                case .board:
+                    shape.fill(LinearGradient(colors: [Color(hex: 0xFFDFC4), Color(hex: 0xD88E5E)], startPoint: .top, endPoint: .bottom))
+                case .whites:
+                    shape.fill(SteelTone.down(ChefTone.cotton))
+                }
             }
             .clipShape(shape)
             .compositingGroup()

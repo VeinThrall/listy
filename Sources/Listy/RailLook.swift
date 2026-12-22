@@ -191,9 +191,9 @@ struct RailBar: View {
         }
     }
 
-    private func chef<Bar: View>(@ViewBuilder _ bar: () -> Bar) -> some View {
+    private func chef<Drawn: View>(@ViewBuilder _ drawn: () -> Drawn) -> some View {
         ZStack {
-            bar().fixedSize(horizontal: false, vertical: true)
+            drawn().fixedSize(horizontal: false, vertical: true)
             if brackets {
                 HStack {
                     RailMount()
@@ -333,7 +333,7 @@ struct ToqueShape: Shape {
 
 // MARK: - Its ends
 
-/// An end of the desktop rail, to pull: it lights up and shows which way it goes while the pointer is on the rail.
+/// An end of the desktop rail, to pull: its arrow shows which way it goes, and it lights up under the pointer.
 struct RailEndCap: View {
     let hot: Bool
     @Environment(\.railLook) private var look
@@ -344,7 +344,7 @@ struct RailEndCap: View {
         case .board: chef(fill: AnyShapeStyle(SteelTone.down(ChefTone.copper)), ink: ChefTone.engraved) {
             VStack {
                 CopperBolt(size: 4.6)
-                Spacer()
+                Spacer(minLength: 0)
                 CopperBolt(size: 4.6)
             }
             .padding(.vertical, 3)
@@ -352,7 +352,7 @@ struct RailEndCap: View {
         case .whites: chef(fill: AnyShapeStyle(SteelTone.down(ChefTone.cotton)), ink: Theme.accent) {
             HStack {
                 Rectangle().fill(Theme.accent).frame(width: 1.8)
-                Spacer()
+                Spacer(minLength: 0)
                 Rectangle().fill(Theme.accent).frame(width: 1.8)
             }
         }
@@ -367,31 +367,13 @@ struct RailEndCap: View {
             .frame(width: SteelCap.size.width, height: SteelCap.size.height)
             .overlay(shape.strokeBorder(ChefTone.edge(0.35), lineWidth: 0.7))
             .overlay {
-                ZStack {
-                    if look == .whites { KnotButton(size: 11).opacity(hot ? 0 : 1) } else { ThumbGrooves(ink: ink).opacity(hot ? 0 : 1) }
-                    Image(systemName: "arrow.left.and.right")
-                        .font(.system(size: 9.5, weight: .black))
-                        .foregroundStyle(ink)
-                        .opacity(hot ? 1 : 0)
-                }
+                Image(systemName: "arrow.left.and.right")
+                    .font(.system(size: 9.5, weight: .black))
+                    .foregroundStyle(ink.opacity(hot ? 1 : 0.82))
             }
             .shadow(color: Color.black.opacity(0.32), radius: 2, y: 1.8)
-            .scaleEffect(hot ? 1.08 : 1)
+            .scaleEffect(hot ? 1.12 : 1)
             .animation(.easeOut(duration: 0.14), value: hot)
-    }
-}
-
-/// Grooves for your thumb.
-struct ThumbGrooves: View {
-    let ink: Color
-
-    var body: some View {
-        HStack(spacing: 1.35) {
-            ForEach(0..<6, id: \.self) { _ in
-                Capsule().fill(ink.opacity(0.55)).frame(width: 0.9, height: 13)
-                    .overlay(Capsule().fill(Color.white.opacity(0.5)).frame(width: 0.7).offset(x: 0.9))
-            }
-        }
     }
 }
 
@@ -451,7 +433,17 @@ struct CordLine: View {
 struct CordEnd: View {
     static let size: CGFloat = 19
     let hot: Bool
+    /// Nowhere further down to go: it points back up.
+    var up = false
     @Environment(\.railLook) private var look
+
+    private var ink: Color {
+        switch look {
+        case .kitchen: return Color(hex: 0x2B3137)
+        case .board: return ChefTone.engraved
+        case .whites: return Theme.accent
+        }
+    }
 
     var body: some View {
         ZStack {
@@ -464,10 +456,10 @@ struct CordEnd: View {
                                                        center: UnitPoint(x: 0.34, y: 0.28), startRadius: 0, endRadius: 16))
             }
             Circle().strokeBorder(Color.black.opacity(0.22), lineWidth: 0.6)
-            Image(systemName: "chevron.down")
+            Image(systemName: up ? "chevron.up" : "chevron.down")
                 .font(.system(size: 8.5, weight: .black))
-                .foregroundStyle(look == .whites ? Theme.accent : (look == .board ? ChefTone.engraved : Color(hex: 0x2B3137)))
-                .offset(y: 0.6)
+                .foregroundStyle(ink)
+                .offset(y: up ? -0.6 : 0.6)
         }
         .frame(width: Self.size, height: Self.size)
         .shadow(color: Color.black.opacity(hot ? 0.42 : 0.3), radius: hot ? 2.6 : 1.6, y: 1.4)

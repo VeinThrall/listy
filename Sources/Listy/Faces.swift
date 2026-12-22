@@ -145,7 +145,7 @@ struct ReceiptNoteFace: View {
             }
         }
         .background(ReceiptPaper(seed: seed))
-        .overlay(alignment: .top) { RailBall().ridesOnSheet().offset(y: -5) }
+        .overlay(alignment: .top) { RailClip().ridesOnSheet().offset(y: -5) }
     }
 
     var printed: some View {

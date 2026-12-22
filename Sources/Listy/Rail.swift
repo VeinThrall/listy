@@ -236,29 +236,19 @@ struct RailView: View {
                 show(RailToast(kind: .added, key: key, text: title))
             }
         }
-        // Asked once, on top of everything else on the page.
-        .overlay {
-            if askHowItLooks {
-                ZStack {
-                    Color.black.opacity(0.16)
-                    TasksViewChooser()
-                }
-                .transition(.opacity)
-            }
-        }
     }
 
     /// Your own tasks (made in Listy), as opposed to ones from school accounts.
     static func isMine(_ g: DeadlineGroup) -> Bool { g.entries.allSatisfy { $0.source == .manual } }
 
-    /// The steel rails with every ticket hanging from them. They extend with the window: a wider one fits more tickets
+    /// The rails with every ticket hanging from them. They extend with the window: a wider one fits more tickets
     /// on each rail, and the rest hang on another rail below.
     func railArea(_ shown: [DeadlineGroup], _ anytime: [DeadlineGroup], current: StationDef?, list: [StationDef],
                   now: Date, cal: Calendar, fmt: Fmt, bottom: CGFloat) -> some View {
         Group {
             if shown.isEmpty && anytime.isEmpty {
                 VStack(spacing: 0) {
-                    SteelRail()
+                    RailBar()
                         .padding(.top, Space.l)
                     EmptyRail(text: emptyText(current))
                 }
@@ -270,7 +260,7 @@ struct RailView: View {
                         LazyVStack(alignment: .leading, spacing: Space.xl) {
                             ForEach(rows) { row in
                                 VStack(alignment: .leading, spacing: 0) {
-                                    SteelRail()
+                                    RailBar()
                                         .overlay(alignment: .leading) {
                                             if let label = row.label { RailPlate(text: label).padding(.leading, 52).offset(y: -7) }
                                         }
@@ -324,11 +314,6 @@ struct RailView: View {
                 horizontal: horizontal
             )
         }
-    }
-
-    /// Asked once, the first time you open Tasks (not in screenshots of sample data unless asked for).
-    var askHowItLooks: Bool {
-        !store.config.tasksViewAsked && (!engine.demo || CommandLine.arguments.contains("--demo-ask-view"))
     }
 
     func filtered(_ list: [DeadlineGroup], _ current: StationDef?, _ stations: [StationDef]) -> [DeadlineGroup] {
@@ -482,6 +467,54 @@ struct PrintedIconStyle: ButtonStyle {
     }
 }
 
+/// The line on a ticket you're working on: since when, or the focus timer counting down right there.
+private struct OnTheStove: View {
+    let key: String
+    /// "3:20 PM", once you've started on it.
+    let since: String?
+    let stop: () -> Void
+    @EnvironmentObject var cook: CookTimer
+
+    var body: some View {
+        if cook.ticketKey == key, cook.started {
+            HStack(spacing: Space.xs) {
+                if cook.running { FlickerFlame() } else { Image(systemName: "pause.fill") }
+                Text(CookTimer.clock(cook.left)).monospacedDigit().contentTransition(.numericText(countsDown: true))
+                Spacer(minLength: 0)
+                small(cook.running ? "pause.fill" : "play.fill", cook.running ? "Pause" : "Go on") { cook.running ? cook.pause() : cook.start() }
+                small("stop.fill", "Stop the timer") { cook.stop() }
+            }
+            .font(.receipt(13, weight: .bold))
+            .foregroundStyle(Ink.soon)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Focus timer")
+        } else if let since {
+            HStack(spacing: Space.xs) {
+                FlickerFlame()
+                Text(since.uppercased())
+                Spacer(minLength: 0)
+                small("xmark", "Stop cooking", action: stop)
+            }
+            .font(.receipt(10, weight: .bold))
+            .foregroundStyle(Ink.soon)
+            .help("Cooking since \(since)")
+        }
+    }
+
+    private func small(_ symbol: String, _ name: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 9, weight: .bold))
+                .frame(width: 26, height: 24)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(name)
+        .accessibilityLabel(name)
+        // (Easy to hit, without making the line taller.)
+        .padding(.vertical, -6)
+    }
+}
+
 /// One rail's worth of tickets on the Tasks page.
 struct RailRow: Identifiable {
     let id: String
@@ -581,6 +614,8 @@ struct TicketView: View {
     var onStartWriting: () -> Void = {}
     /// Demo screenshots: this ticket opens for writing when the demo says so.
     var writeOnSignal: Bool = false
+    /// Off the rail (on its way to the spike): what held it stays behind.
+    var hung: Bool = true
     /// Writing on the ticket: click it, type, and Save (or click away).
     @State private var writing = false
     @State private var draft = ""
@@ -594,8 +629,9 @@ struct TicketView: View {
         let stamp: String? = PaperDue.stamp(due: due, undated: undated, now: now)
 
         VStack(spacing: 0) {
-            // The steel ball that holds the ticket in the rail.
-            RailBall()
+            // The ball, hook or button that holds the ticket on the rail.
+            RailClip()
+                .opacity(hung ? 1 : 0)
                 .zIndex(1)
 
             VStack(alignment: .leading, spacing: 8) {
@@ -686,25 +722,7 @@ struct TicketView: View {
 
                 if !steps.isEmpty { stepList }
 
-                if let f = fired {
-                    HStack(spacing: Space.xs) {
-                        FlickerFlame()
-                        Text("COOKING · \(fmt.time(f).uppercased())")
-                        Spacer(minLength: 0)
-                        Button(action: onFire) {
-                            Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
-                                .frame(width: 24, height: 24)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .help("Stop")
-                        .accessibilityLabel("Stop cooking")
-                        // (Easy to hit, without making the line taller.)
-                        .padding(-8)
-                    }
-                    .font(.receipt(10, weight: .bold))
-                    .foregroundStyle(Ink.soon)
-                }
+                OnTheStove(key: group.taskKey, since: fired.map { fmt.time($0) }, stop: onFire)
 
                 if let stamp {
                     // Stamped by hand in the space above the tear-off line, never over the printing.
