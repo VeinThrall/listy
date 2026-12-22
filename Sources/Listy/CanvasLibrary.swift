@@ -412,10 +412,6 @@ final class LibraryStore: ObservableObject {
         return courses.first { $0.code == code }
     }
 
-    var allNews: [NewsItem] {
-        courses.flatMap { $0.news }.sorted { ($0.posted ?? .distantPast) > ($1.posted ?? .distantPast) }
-    }
-
     /// Reads AnimoSpace again if it's been more than three hours, or right away when asked.
     func refresh(session: CanvasSession, force: Bool = false) async {
         guard !session.demo else { return }

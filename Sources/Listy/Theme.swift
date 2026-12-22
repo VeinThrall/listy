@@ -103,8 +103,6 @@ enum Theme {
     static let gold = Color.adaptive(0xA8862B, 0xD9B95E)
     /// "To do" counts.
     static let blue = Color.adaptive(0x3A6EA5, 0x86AEE3)
-    /// Activities with no due date.
-    static let purple = Color.adaptive(0x6B5BA8, 0xA99AE6)
 
     // Older names, kept so every screen reads the same palette.
     static var green: Color { accent }
@@ -166,8 +164,6 @@ extension Font {
     }
     static let pageTitle: Font = .system(size: 26, weight: .bold)
     static let cardTitle: Font = .system(size: 14, weight: .semibold)
-    /// Big numbers (counts, countdowns): rounded figures read well at a glance.
-    static let bigNumber: Font = .system(size: 28, weight: .semibold, design: .rounded)
 }
 
 // MARK: - Cards
@@ -449,20 +445,6 @@ extension SourceKind {
 
 extension DeadlineGroup {
     var chipColor: Color { kind == "Holiday" ? Theme.second : lead.source.color }
-}
-
-struct Pill: View {
-    let text: String
-    var plain = false
-    var body: some View {
-        Text(text)
-            .font(.system(size: 11, weight: .medium))
-            .padding(.horizontal, Space.s)
-            .frame(height: 20)
-            .background(plain ? Color.clear : Color.secondary.opacity(0.12), in: Capsule())
-            .overlay(Capsule().strokeBorder(Color.secondary.opacity(plain ? 0.3 : 0), lineWidth: 1))
-            .lineLimit(1)
-    }
 }
 
 struct SourceBadge: View {

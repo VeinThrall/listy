@@ -15,6 +15,8 @@ enum RailStretch {
     static let ends: CGFloat = 64
     /// The shortest it goes: one ticket.
     static let least: CGFloat = length(tickets: 1)
+    /// The least room after the last ticket for it to count as showing (it clears the end cap).
+    static let clear: CGFloat = 12
     /// How near a whole number of tickets it settles onto when you let go.
     static let catchRange: CGFloat = 34
 
@@ -26,7 +28,7 @@ enum RailStretch {
 
     /// How many whole tickets show at this width.
     static func fits(_ width: CGFloat) -> Int {
-        max(1, Int(((width - ends + gap) / (TicketView.width + gap)).rounded(.down)))
+        max(1, Int(((width - ends / 2 - clear + gap) / (TicketView.width + gap)).rounded(.down)))
     }
 
     /// The rail after your hand has moved `dx` with an end in it. The other end stays where it is, and the end you're

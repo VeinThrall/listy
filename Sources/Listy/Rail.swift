@@ -83,10 +83,6 @@ enum Rail {
         return t[n % t.count]
     }
 
-    static func cond(_ size: CGFloat, _ weight: Font.Weight = .bold) -> Font {
-        .system(size: size, weight: weight).width(.condensed)
-    }
-
     /// For your own task: saves the title and note you wrote on its ticket. Nil for tasks from school.
     @MainActor
     static func rewrite(_ g: DeadlineGroup, engine: SyncEngine) -> ((String, String?) -> Void)? {
@@ -1109,7 +1105,6 @@ struct SyncStatusButton: View {
         }
     }
 }
-
 
 /// A small flame that flickers while a ticket is cooking.
 struct FlickerFlame: View {
