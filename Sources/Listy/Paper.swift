@@ -616,7 +616,7 @@ struct ReceiptPaper: View {
 
     /// The paper's warm white, top and bottom (a touch dimmer in Dark Mode).
     static func tones(dark: Bool) -> (top: UInt32, bottom: UInt32) {
-        dark ? (0xEFEBE2, 0xE3DED2) : (0xFFFDF6, 0xF4F0E4)
+        dark ? (0xF6F2E9, 0xECE7DB) : (0xFFFDF6, 0xF6F2E7)
     }
 
     var body: some View {

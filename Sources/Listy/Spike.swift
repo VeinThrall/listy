@@ -48,7 +48,7 @@ struct SpikeView: View {
                     ForEach(Array(shown.enumerated()), id: \.element.id) { i, slip in
                         slipView(slip, index: i, depth: shown.count - 1 - i)
                     }
-                    rodThrough(top: shown.last.map { landed.contains($0.id) } ?? false, count: shown.count)
+                    rodThrough(top: shown.lastIndex { landed.contains($0.id) })
                 }
                 .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
                 .rotationEffect(.degrees(shiver), anchor: UnitPoint(x: rodX / Self.size.width, y: baseY / Self.size.height))
@@ -122,10 +122,10 @@ struct SpikeView: View {
             .position(x: rodX, y: tipY + length / 2)
     }
 
-    /// The part of the rod above the top slip, drawn in front of it, so the slips look pierced.
-    @ViewBuilder func rodThrough(top landedTop: Bool, count: Int) -> some View {
-        if count > 0 && landedTop && !burning {
-            let holeY: CGFloat = restY(count - 1)
+    /// The part of the rod above the top slip that's down, drawn in front of it, so the slips look pierced.
+    @ViewBuilder func rodThrough(top: Int?) -> some View {
+        if let top, !burning {
+            let holeY: CGFloat = restY(top)
             let length: CGFloat = max(0, holeY - tipY)
             // Its shadow lies across the slip, down and to the right.
             Capsule()

@@ -731,7 +731,7 @@ struct TicketView: View {
                     .padding(.leading, -6)
                     Spacer(minLength: 0)
                     if fired == nil {
-                        Button(action: onFire) { Image(systemName: "flame") }
+                        Button(action: onFire) { Image(systemName: "frying.pan") }
                             .buttonStyle(PrintedIconStyle())
                             .help("Start cooking (you're working on it)")
                             .accessibilityLabel("Start cooking")

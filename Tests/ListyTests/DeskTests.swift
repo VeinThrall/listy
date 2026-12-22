@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 @testable import Listy
@@ -135,6 +136,42 @@ extension ListyUnitTests {
             for key in ["", "a", "manual:demo-waiver", String(repeating: "z", count: 300)] {
                 #expect(PaperTone.seed(key) >= 0)
             }
+        }
+
+        // MARK: The Undo slip
+
+        /// It comes up by your pointer, always on the screen, and never on top of the spike.
+        @Test func testTheUndoSlipKeepsClearOfTheSpike() {
+            let screen = NSRect(x: 0, y: 0, width: 1800, height: 1100)
+            let spike = NSRect(x: 1584, y: 4, width: 200, height: 282)
+            let size = DeskUndo.size
+            let usual = DeskUndo.place(size: size, mouse: NSPoint(x: 900, y: 600), screen: screen, spike: spike)
+            #expect(usual == NSPoint(x: 900 - size.width / 2, y: 600 - size.height - 18))
+            for mouse in [NSPoint(x: 1684, y: 200), NSPoint(x: 1600, y: 90), NSPoint(x: 1799, y: 1), NSPoint(x: 0, y: 1099), NSPoint(x: 3, y: 2)] {
+                for s in [nil, spike, spike.offsetBy(dx: -1580, dy: 0)] as [NSRect?] {
+                    let r = NSRect(origin: DeskUndo.place(size: size, mouse: mouse, screen: screen, spike: s), size: size)
+                    #expect(screen.contains(r), "\(mouse) \(String(describing: s))")
+                    if let s { #expect(!r.intersects(s.insetBy(dx: 23, dy: 0)), "\(mouse) \(s)") }
+                }
+            }
+        }
+
+        // MARK: Free spots
+
+        @Test func testNewNotesDontStartOnTopOfPaperThatsUp() {
+            let up = NSRect(x: 500, y: 500, width: 206, height: 206)
+            #expect(NotePanel.covers(up, [up]))
+            #expect(NotePanel.covers(up.offsetBy(dx: 100, dy: 60), [up]))
+            #expect(!NotePanel.covers(up.offsetBy(dx: 180, dy: 0), [up]), "a little over the edge is fine, like notes put up by hand")
+            #expect(!NotePanel.covers(up, []))
+        }
+
+        @Test func testAPanelKnowsWhereItsPaperIs() {
+            let p = NotePanel(contentRect: NSRect(x: 100, y: 200, width: 400, height: 300), styleMask: [.borderless], backing: .buffered, defer: true)
+            p.isReleasedWhenClosed = false
+            #expect(p.paper == NSRect(x: 100, y: 200, width: 400, height: 300))
+            p.room = NSEdgeInsets(top: 10, left: 20, bottom: 30, right: 40)
+            #expect(p.paper == NSRect(x: 120, y: 230, width: 340, height: 260))
         }
     }
 }

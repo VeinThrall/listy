@@ -452,15 +452,12 @@ final class DeskWindows {
 
     /// The first spot (top right first) where a new note doesn't cover one that's already up or sit under a widget.
     private func freeOrigin(ignoring skip: String? = nil) -> NSPoint {
-        let size = Self.noteWindow
-        let inside = Self.margin + 40
-        let taken = notes.filter { $0.key != skip }.values.map { Self.savedNoteFrame($0.frame).insetBy(dx: inside, dy: inside) }
+        let taken = NotePanel.taken(except: skip.flatMap { notes[$0] })
         let widgets = DeskWidgets.frames()
         for i in 0..<80 {
             let o = Self.noteOrigin(index: i)
-            let window = NSRect(origin: o, size: size)
-            if taken.contains(where: { $0.intersects(window.insetBy(dx: inside, dy: inside)) }) { continue }
-            if DeskWidgets.covered(window.insetBy(dx: Self.noteInset.width, dy: Self.noteInset.height), by: widgets) { continue }
+            let paper = NSRect(origin: o, size: Self.noteWindow).insetBy(dx: Self.noteInset.width, dy: Self.noteInset.height)
+            if NotePanel.covers(paper, taken) || DeskWidgets.covered(paper, by: widgets) { continue }
             return o
         }
         return Self.noteOrigin(index: notes.count)
@@ -472,6 +469,7 @@ final class DeskWindows {
         let saved = DeskPlaces.shared.spot("note:" + g.taskKey) ?? mine?.desk
         let origin = Self.onScreen(saved, size: size) ?? freeOrigin()
         let p = panel(Self.noteWindowFrame(NSRect(origin: origin, size: size)), title: "Listy note: \(g.title)")
+        p.room = NSEdgeInsets(top: Self.noteRoom.height, left: Self.noteRoom.width, bottom: Self.noteRoom.height, right: Self.noteRoom.width)
         let ref = WindowRef()
         ref.window = p
         p.contentView = DeskHosting(rootView: wrap(AnyView(DeskNoteView(key: g.taskKey, window: ref, fresh: fresh))))
@@ -481,6 +479,8 @@ final class DeskWindows {
 
     private func openRail() {
         let p = panel(Self.savedRail(), title: "Listy rail")
+        // (Most tickets are about this long; the rest of its window is room to swing and burn.)
+        p.room.bottom = Self.railHeight - 240
         let ref = WindowRef()
         ref.window = p
         p.contentView = DeskHosting(rootView: wrap(AnyView(DeskRailView(window: ref))))
@@ -574,6 +574,7 @@ struct DeskNoteView: View {
         self.fresh = fresh
         let c = PaperCarrier(paper: DeskWindows.notePaper, room: DeskWindows.noteRoom, lean: PaperSwing.noteLean, curl: PaperSwing.noteCurl)
         c.tilt = Self.tilt(key)
+        c.spikes = true
         // Room for the lifted shadow, and for how much bigger it looks in your hand.
         c.keep = 20
         _carrier = State(initialValue: c)
@@ -677,7 +678,6 @@ struct DeskNoteView: View {
             .onChanged { _ in
                 if !carrier.held { pickUp() }
                 carrier.follow()
-                SpikeAim.shared.look(at: carrier.pointer())
             }
             .onEnded { _ in putDown() }
     }
@@ -697,7 +697,6 @@ struct DeskNoteView: View {
     func putDown() {
         guard carrier.held, !finishing else { return }
         let mouse = carrier.pointer()
-        SpikeAim.shared.clear()
         Demo.log("dropped note:" + key)
         if Demo.isOn { Demo.log(carrier.everCut ? "note cut off while carried" : "note carried whole") }
         if let g = group, SpikeTrip.catches(mouse) {
@@ -805,6 +804,7 @@ struct DeskNoteView: View {
             Sounds.play(.peel)
         }
         w.orderFrontRegardless()
+        SpikeAim.shared.set(true)
         withAnimation(.easeIn(duration: 0.18)) { peel = 1 }
         withAnimation(.spring(response: 0.24, dampingFraction: 0.72)) { lifted = true }
         let trip = SpikeTrip.flight(hypot(to.x - w.frame.minX, to.y - w.frame.minY))
@@ -812,6 +812,7 @@ struct DeskNoteView: View {
             withAnimation(.easeIn(duration: Skewered.seconds)) { skewering = true }
         }
         carrier.fly(window: w, to: to, seconds: trip.seconds, arc: trip.arc) {
+            SpikeAim.shared.set(false)
             runAfter(0.08) { done(g, spike: true) }
         }
     }
@@ -955,11 +956,13 @@ struct DeskRailView: View {
         }
     }
 
-    /// The steel bar, with a grip plate in the middle: hold it (or anywhere on the bar) and drag to move the rail.
+    /// The steel bar, with a grip plate near the middle: hold it (or anywhere on the bar) and drag to move the rail.
+    /// (With an odd number of tickets the middle one's ball is in the middle, so the plate sits in the gap beside it.)
     var bar: some View {
-        SteelRail(inset: 12, brackets: false)
+        let beside: CGFloat = fits == 1 ? 62 : (TicketView.width + RailStretch.gap) / 2
+        return SteelRail(inset: 12, brackets: false)
             .padding(.vertical, 10)
-            .overlay(RailGrip().offset(y: -1.5))
+            .overlay(RailGrip().offset(x: fits % 2 == 0 ? 0 : beside, y: -1.5))
             .background(Color.black.opacity(0.01))
             .contentShape(Rectangle())
             .gesture(
@@ -1183,16 +1186,28 @@ final class DeskUndo {
     private var shown = UUID()
     private var action: (@MainActor () -> Void)?
 
+    static let size = NSSize(width: 236, height: 76)
+
+    /// Just below your pointer, on its screen, and beside the spike rather than on top of it.
+    nonisolated static func place(size: NSSize, mouse: NSPoint, screen: NSRect, spike: NSRect?) -> NSPoint {
+        var o = NSPoint(x: mouse.x - size.width / 2, y: mouse.y - size.height - 18)
+        o.x = min(max(o.x, screen.minX + 6), screen.maxX - size.width - 6)
+        o.y = min(max(o.y, screen.minY + 6), screen.maxY - size.height - 6)
+        if let k = spike?.insetBy(dx: 22, dy: 0), k.intersects(NSRect(origin: o, size: size)) {
+            let left = k.minX - size.width
+            o.x = left >= screen.minX + 6 ? left : min(k.maxX, screen.maxX - size.width - 6)
+        }
+        return o
+    }
+
     func offer(_ text: String, symbol: String = "checkmark", label: String = "Done", undo: @escaping @MainActor () -> Void) {
         close()
         action = undo
-        let size = NSSize(width: 236, height: 70)
+        let size = Self.size
         let mouse = NSEvent.mouseLocation
-        var origin = NSPoint(x: mouse.x - size.width / 2, y: mouse.y - size.height - 18)
-        if let s = (NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.screens.first)?.visibleFrame {
-            origin.x = min(max(origin.x, s.minX + 6), s.maxX - size.width - 6)
-            origin.y = min(max(origin.y, s.minY + 6), s.maxY - size.height - 6)
-        }
+        let screen = (NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.screens.first)?.visibleFrame ?? DeskWindows.screen
+        let spike = DeskWindows.spikeWindow
+        let origin = Self.place(size: size, mouse: mouse, screen: screen, spike: spike?.isVisible == true ? spike?.frame : nil)
         let p = NotePanel(contentRect: NSRect(origin: origin, size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         p.isOpaque = false
         p.backgroundColor = .clear
@@ -1211,7 +1226,13 @@ final class DeskUndo {
         let id = UUID()
         shown = id
         runAfter(6) { [weak self] in
-            if self?.shown == id { self?.close() }
+            guard let self, self.shown == id, let p = self.panel else { return }
+            // Nobody took it back: it fades away.
+            NSAnimationContext.runAnimationGroup { c in
+                c.duration = 0.25
+                p.animator().alphaValue = 0
+            }
+            runAfter(0.26) { [weak self] in if self?.shown == id { self?.close() } }
         }
     }
 
@@ -1237,6 +1258,9 @@ struct UndoSlip: View {
     /// What the symbol means, for VoiceOver.
     var label = "Done"
     let undo: @MainActor () -> Void
+    /// It drops into place, a little crooked for a moment, like a slip someone has just put down.
+    @State private var down = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 9) {
@@ -1257,7 +1281,11 @@ struct UndoSlip: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
         .background(ReceiptPaper(seed: 3))
+        .rotationEffect(.degrees(down || reduceMotion ? 0 : -3.5))
+        .offset(y: down || reduceMotion ? 0 : -9)
+        .opacity(down ? 1 : 0)
         .padding(8)
+        .onAppear { withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.32, dampingFraction: 0.68)) { down = true } }
         .transition(.opacity)
     }
 }

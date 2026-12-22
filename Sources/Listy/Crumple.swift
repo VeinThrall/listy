@@ -128,7 +128,7 @@ struct CrumpleMesh {
 
     static func ink(_ shade: Int) -> Color {
         let v = Double(shade) * 0.09
-        return shade > 0 ? Color.white.opacity(min(0.8, v * 1.6)) : Color(hex: 0x1A1206).opacity(min(0.44, -v * 0.64))
+        return shade > 0 ? Color.white.opacity(min(0.8, v * 1.7)) : Color(hex: 0x2A1C0A).opacity(min(0.33, -v * 0.52))
     }
 }
 
@@ -278,25 +278,25 @@ enum SpikeTrip {
 
     /// How long the trip takes, and how high it arcs: a quick drop from nearby, a longer flight from across the screen.
     nonisolated static func flight(_ distance: CGFloat) -> (seconds: Double, arc: CGFloat) {
-        let seconds = min(0.62, max(0.3, Double(distance) / 1700))
+        let seconds = min(0.64, max(Skewered.seconds, Double(distance) / 1700))
         return (seconds, distance < 260 ? 0 : min(90, distance * 0.09))
     }
 }
 
-/// The spike notices paper held over it.
+/// The spike notices paper held over it, or on its way to it.
 @MainActor
 final class SpikeAim: ObservableObject {
     static let shared = SpikeAim()
     @Published private(set) var on = false
 
+    /// Where the paper in your hand is now. You feel a tap when it's over the spike.
     func look(at mouse: NSPoint) {
         let now = SpikeTrip.catches(mouse)
-        guard now != on else { return }
-        on = now
-        if now { Haptics.tick() }
+        if now && !on { Haptics.tick() }
+        set(now)
     }
 
-    func clear() { if on { on = false } }
+    func set(_ now: Bool) { if on != now { on = now } }
 }
 
 /// Light catching the spike's point, while there's paper above it.
@@ -336,19 +336,32 @@ struct GlintStar: Shape {
     }
 }
 
-/// Paper going down onto the spike: it tips flat and shrinks away as it's pushed onto the pile.
-struct Skewered: ViewModifier {
-    let on: Bool
+/// Paper going down onto the spike: it tips flat over the point, is pushed down the rod, and only then is gone (its slip
+/// is on the pile by now).
+struct Skewered: ViewModifier, Animatable {
+    /// 0 in the air, 1 down on the pile.
+    var progress: CGFloat
+
+    init(on: Bool) { progress = on ? 1 : 0 }
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
 
     func body(content: Content) -> some View {
-        content
-            .rotation3DEffect(.degrees(on ? 74 : 0), axis: (x: 1, y: 0, z: 0), anchor: .top, perspective: 0.55)
-            .scaleEffect(on ? 0.62 : 1, anchor: .top)
-            .opacity(on ? 0 : 1)
+        let p = min(1, max(0, progress))
+        // Tipping comes first, then the push.
+        let tip = min(1, p / 0.8), push = max(0, (p - 0.45) / 0.55)
+        return content
+            .rotation3DEffect(.degrees(Double(tip) * 74), axis: (x: 1, y: 0, z: 0), anchor: .top, perspective: 0.55)
+            .scaleEffect(1 - 0.38 * p, anchor: .top)
+            .offset(y: push * push * 52)
+            .opacity(Double(1 - max(0, (p - 0.74) / 0.26)))
     }
 
     /// How long it takes to go down.
-    static let seconds: Double = 0.34
+    nonisolated static let seconds: Double = 0.36
 }
 
 /// The tap you feel under your finger on a trackpad, when something catches.

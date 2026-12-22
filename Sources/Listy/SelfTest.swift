@@ -507,7 +507,7 @@ enum SelfTest {
         same("The spike burns at seven", CompletionStore.spikeHolds, 7)
         // Every icon the sidebar and notes use exists on this Mac (a missing one would show as a blank space).
         let symbols = Page.allCases.map(\.symbol) + TaskNoteLook.allCases.map(\.symbol) + NoteContent.allCases.map(\.symbol)
-            + ["checklist", "menubar.dock.rectangle", "scope", "tag", "person.crop.circle", "flame.fill", "pin.fill"]
+            + ["checklist", "menubar.dock.rectangle", "scope", "tag", "person.crop.circle", "flame.fill", "frying.pan", "frying.pan.fill", "pin.fill"]
         let missingSymbols = symbols.filter { NSImage(systemSymbolName: $0, accessibilityDescription: nil) == nil }
         check("Every sidebar and note icon exists", missingSymbols.isEmpty, "missing: \(missingSymbols)")
         same("The Tasks page has a checklist icon", Page.orders.symbol, "checklist")

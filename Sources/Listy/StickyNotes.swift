@@ -350,6 +350,33 @@ final class NotesStore: ObservableObject {
 final class NotePanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    /// The empty room around what it shows, for shadows and swinging.
+    var room = NSEdgeInsets()
+    /// Where its paper is on the screen.
+    var paper: NSRect {
+        NSRect(x: frame.minX + room.left, y: frame.minY + room.bottom,
+               width: max(0, frame.width - room.left - room.right), height: max(0, frame.height - room.top - room.bottom))
+    }
+
+    /// Every panel there is. (Notes go up while Listy is still opening, before the app can be asked for its windows.)
+    private static let all = NSHashTable<NotePanel>.weakObjects()
+
+    override init(contentRect: NSRect, styleMask style: NSWindow.StyleMask, backing: NSWindow.BackingStoreType, defer flag: Bool) {
+        super.init(contentRect: contentRect, styleMask: style, backing: backing, defer: flag)
+        Self.all.add(self)
+    }
+
+    /// Where Listy's paper already is on your desktop, so a new note starts on a free spot.
+    static func taken(except skip: NSWindow? = nil) -> [NSRect] {
+        all.allObjects.filter { $0.isVisible && $0 !== skip }.map(\.paper)
+    }
+
+    /// Whether paper here would cover some that's already up. (Notes put up by hand overlap a little at the edges.)
+    static func covers(_ paper: NSRect, _ taken: [NSRect]) -> Bool {
+        let core = paper.insetBy(dx: 33, dy: 33)
+        return taken.contains { $0.insetBy(dx: 33, dy: 33).intersects(core) }
+    }
 }
 
 /// Shows each note marked "on the desktop" in its own borderless window, behind your other windows
@@ -472,12 +499,12 @@ final class NoteWindows {
     /// The smallest a note can be.
     static let smallest = NSSize(width: 170, height: 140)
 
-    /// The first free place for a note with none of its own, clear of your Mac's widgets.
+    /// The first free place for a note with none of its own, clear of your Mac's widgets and of the paper that's up.
     private func startRect(index: Int) -> NSRect {
-        let widgets = DeskWidgets.frames()
+        let widgets = DeskWidgets.frames(), taken = NotePanel.taken()
         for i in index..<(index + 40) {
-            let r = Self.defaultRect(index: i)
-            if !DeskWidgets.covered(r.insetBy(dx: 14, dy: 14), by: widgets) { return r }
+            let r = Self.defaultRect(index: i), paper = r.insetBy(dx: NoteCard.edge, dy: NoteCard.edge)
+            if !DeskWidgets.covered(paper, by: widgets) && !NotePanel.covers(paper, taken) { return r }
         }
         return Self.defaultRect(index: index)
     }
@@ -494,6 +521,8 @@ final class NoteWindows {
         p.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
         p.level = note.style.placement == .desktop ? Self.desktopLevel : .floating
         p.title = "Sticky note: \(note.content.title)"
+        let around = Self.room + NoteCard.edge
+        p.room = NSEdgeInsets(top: around, left: around, bottom: around, right: around)
         let ref = WindowRef()
         ref.window = p
         p.contentView = DeskHosting(rootView: wrap(AnyView(DesktopNote(id: note.id, window: ref))))
@@ -596,7 +625,7 @@ struct NotePaper: View {
             case .plain:
                 EmptyView()
             case .lines:
-                PaperPattern(pattern: .lines, bend: bend, origin: origin).stroke(style.ink.opacity(0.14), lineWidth: 1).mask { shape }
+                PaperPattern(pattern: .lines, bend: bend, origin: origin).stroke(style.ink.opacity(0.1), lineWidth: 1).mask { shape }
             case .grid:
                 PaperPattern(pattern: .grid, bend: bend, origin: origin).stroke(style.ink.opacity(0.09), lineWidth: 1).mask { shape }
             case .dots:
