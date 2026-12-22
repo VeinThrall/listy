@@ -70,18 +70,8 @@ enum Rail {
         return t.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// A stable small number per task, like an order number.
-    static func number(_ g: DeadlineGroup) -> String {
-        var h: UInt32 = 7
-        for u in g.taskKey.unicodeScalars { h = h &* 31 &+ u.value }
-        return String(format: "#%03d", Int(h % 1000))
-    }
-
-    static func tilt(_ g: DeadlineGroup) -> Double {
-        let t: [Double] = [-1.2, 0.8, -0.4, 1.2, -0.8, 0.5]
-        let n = Int(number(g).dropFirst()) ?? 0
-        return t[n % t.count]
-    }
+    /// The order number printed on a task's ticket, the same everywhere the task shows up.
+    static func number(_ seed: Int) -> String { String(format: "#%03ld", seed % 1000) }
 
     /// For your own task: saves the title and note you wrote on its ticket. Nil for tasks from school.
     @MainActor
@@ -231,7 +221,7 @@ struct RailView: View {
         }
         .overlay(alignment: .bottomTrailing) {
             // The order spike on the counter: done tickets go here, and at seven the lighter burns them.
-            SpikeView(slips: completions.spike, stripe: { slipColors($0, list).ink }, onBurned: { completions.burnSpike() },
+            SpikeView(slips: completions.spike, stripe: { Rail.slipStripe($0, engine: engine, list: list) }, onBurned: { completions.burnSpike() },
                       wait: reduceMotion ? 0 : SpikeFlight.lands)
                 .padding(.trailing, SpikeFlight.corner.width)
                 .padding(.bottom, SpikeFlight.corner.height)
@@ -338,14 +328,6 @@ struct RailView: View {
     /// Asked once, the first time you open Tasks (not in screenshots of sample data unless asked for).
     var askHowItLooks: Bool {
         !store.config.tasksViewAsked && (!engine.demo || CommandLine.arguments.contains("--demo-ask-view"))
-    }
-
-    func slipColors(_ slip: SpikeSlip, _ list: [StationDef]) -> (paper: Color, ink: Color, text: Color) {
-        let st = (engine.groups + engine.anytime).first { $0.taskKey == slip.id }.map { Rail.station($0, list) }
-            ?? list.first { $0.name.caseInsensitiveCompare(slip.kind) == .orderedSame }
-            ?? list.last
-        guard let st else { return (Color(hex: 0xFAF8F3), Theme.accent, Color(red: 0.15, green: 0.14, blue: 0.12)) }
-        return (st.paper, st.ink, st.text)
     }
 
     func filtered(_ list: [DeadlineGroup], _ current: StationDef?, _ stations: [StationDef]) -> [DeadlineGroup] {
@@ -616,13 +598,13 @@ struct TicketView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Text(String(format: "#%03ld", seed % 1000))
+                    Text(Rail.number(seed))
                         .font(.receipt(10, weight: .semibold))
                         .foregroundStyle(Ink.print.opacity(0.5))
                     Text(station.name.uppercased())
                         .font(.receipt(10, weight: .bold))
                         .padding(.horizontal, 3)
-                        .background(HighlighterShape().fill(station.ink.opacity(0.3)))
+                        .background(HighlighterShape().fill(station.marker))
                         .lineLimit(1)
                     Spacer(minLength: Space.xs)
                     if onBoard == true {
@@ -707,9 +689,16 @@ struct TicketView: View {
                         FlickerFlame()
                         Text("COOKING · \(fmt.time(f).uppercased())")
                         Spacer(minLength: 0)
-                        Button(action: onFire) { Image(systemName: "xmark").font(.system(size: 8, weight: .bold)) }
-                            .buttonStyle(.plain)
-                            .help("Stop")
+                        Button(action: onFire) {
+                            Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
+                                .frame(width: 24, height: 24)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("Stop")
+                        .accessibilityLabel("Stop cooking")
+                        // (Easy to hit, without making the line taller.)
+                        .padding(-8)
                     }
                     .font(.receipt(10, weight: .bold))
                     .foregroundStyle(Ink.soon)
@@ -853,8 +842,7 @@ struct TicketView: View {
     }
 
     var stepList: some View {
-        let done = steps.filter { $0.done }.count
-        return VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 5) {
             ForEach(steps.prefix(6)) { st in
                 Button { onToggleStep(st.id) } label: {
                     HStack(alignment: .center, spacing: 6) {
@@ -879,15 +867,6 @@ struct TicketView: View {
             if steps.count > 6 {
                 Text("+\(steps.count - 6) more").font(.receipt(10)).opacity(0.6)
             }
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Ink.print.opacity(0.1))
-                    Capsule().fill(Ink.red.opacity(0.75))
-                        .frame(width: geo.size.width * CGFloat(done) / CGFloat(max(steps.count, 1)))
-                }
-            }
-            .frame(height: 2)
-            .padding(.top, 2)
         }
     }
 

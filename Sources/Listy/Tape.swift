@@ -135,23 +135,6 @@ struct TapeGleam: Shape {
     }
 }
 
-/// Tiny air bubbles where it isn't quite pressed down, different on each strip.
-struct TapeBubbles: Shape {
-    let seed: Int
-
-    func path(in r: CGRect) -> Path {
-        var path = Path()
-        var dice = Grain.Dice(state: UInt32(truncatingIfNeeded: seed) &* 2_654_435_761 &+ 97)
-        for _ in 0..<6 {
-            let x = r.minX + 5 + (r.width - 12) * CGFloat(dice.unit())
-            let y = r.minY + 3 + (r.height - 6) * CGFloat(dice.unit())
-            let q = 0.6 + 1.0 * CGFloat(dice.unit())
-            path.addEllipse(in: CGRect(x: x - q * 1.5, y: y - q, width: q * 3, height: q * 2))
-        }
-        return path
-    }
-}
-
 // MARK: - The strip
 
 /// Clear tape: what's behind it shows through. `amount` can be animated from 0 (stuck) to 1 (off, and it flutters away).
@@ -194,15 +177,15 @@ struct TapeStrip: View, Animatable {
             // Where it presses on the paper. (Two soft edges instead of a blur: a page can have dozens of these.)
             shape.fill(Color.black.opacity(0.07)).offset(x: 0.3, y: 0.9)
             shape.fill(Color.black.opacity(0.05)).offset(x: 0.5, y: 1.9)
-            shape.fill(Color(hex: 0xFFF9E6).opacity(0.45))
+            shape.fill(Color.white.opacity(0.42))
             ZStack {
                 // Light along its top edge, a broad soft gleam across it and a thin hard one.
                 Rectangle().fill(LinearGradient(stops: [
-                    .init(color: Color.white.opacity(0.55), location: 0),
-                    .init(color: Color.white.opacity(0.12), location: 0.10),
-                    .init(color: Color.white.opacity(0.02), location: 0.45),
-                    .init(color: Color.black.opacity(0.03), location: 0.9),
-                    .init(color: Color.black.opacity(0.12), location: 1)
+                    .init(color: Color.white.opacity(0.6), location: 0),
+                    .init(color: Color.white.opacity(0.14), location: 0.10),
+                    .init(color: Color.white.opacity(0.04), location: 0.45),
+                    .init(color: Color.black.opacity(0.012), location: 0.9),
+                    .init(color: Color.black.opacity(0.07), location: 1)
                 ], startPoint: .top, endPoint: .bottom))
                 TapeGleam(a: 0.18, b: 0.40).fill(LinearGradient(stops: [
                     .init(color: Color.white.opacity(0), location: 0),
@@ -210,9 +193,7 @@ struct TapeStrip: View, Animatable {
                     .init(color: Color.white.opacity(0), location: 1)
                 ], startPoint: UnitPoint(x: 0.08, y: 0), endPoint: UnitPoint(x: 0.34, y: 0.25)))
                 TapeGleam(a: 0.66, b: 0.70).fill(Color.white.opacity(0.22))
-                TapeStreaks(seed: seed).stroke(Color.white.opacity(0.22), lineWidth: 0.45)
-                TapeBubbles(seed: seed).stroke(Color.black.opacity(0.13), lineWidth: 0.4).offset(y: 0.35)
-                TapeBubbles(seed: seed).fill(Color.white.opacity(0.17))
+                TapeStreaks(seed: seed).stroke(Color.white.opacity(0.2), lineWidth: 0.45)
                 if let over { step(at: over) }
             }
             .clipShape(shape)
@@ -244,7 +225,7 @@ struct TapeStrip: View, Animatable {
         return ZStack {
             shape.fill(Color.black.opacity(0.24)).blur(radius: 2.6).offset(x: 2 + 2 * peel.p, y: 4 + 3 * peel.p)
             // The sticky side is milkier.
-            shape.fill(Color(hex: 0xFFFCF3).opacity(0.8))
+            shape.fill(Color.white.opacity(0.82))
             shape.fill(LinearGradient(stops: [
                 .init(color: Color.black.opacity(0.2), location: 0),
                 .init(color: Color.white.opacity(0.85), location: roll * 0.35),

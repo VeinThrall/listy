@@ -85,8 +85,7 @@ struct SpikeFlight: ViewModifier, Animatable {
         content.visualEffect { [progress, hop] view, place in
             let p = Self.pose(progress, size: place.size, page: progress > 0 ? place.bounds(of: .named(Self.page)) : nil, point: point, hop: hop)
             return view
-                .rotation3DEffect(.degrees(p.tip), axis: (x: 1, y: 0, z: 0), anchor: .top, perspective: 0.5)
-                .scaleEffect(p.scale, anchor: .top)
+                .scaleEffect(x: p.scale, y: p.scale * Tipped.height(p.tip), anchor: .top)
                 .rotationEffect(.degrees(p.lean), anchor: .top)
                 .offset(p.move)
                 .opacity(p.fade)

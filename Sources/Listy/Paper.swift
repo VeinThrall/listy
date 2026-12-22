@@ -1,9 +1,9 @@
 import SwiftUI
 import AppKit
 
-// Real paper: sticky notes that curl and catch the light, kitchen tickets printed on thermal paper,
-// handwriting, a red pen, rubber stamps. Drawn with plain shapes and one small grain picture (no Canvas:
-// it crashed on Intel Macs before).
+// Clean paper: sticky notes that curl and catch the light, kitchen tickets printed on white thermal paper,
+// handwriting, a red pen, rubber stamps. The sheets are smooth, with no texture: only light and shadow shape them.
+// Drawn with plain shapes (no Canvas: it crashed on Intel Macs before).
 
 // MARK: - Ink and type
 
@@ -70,19 +70,17 @@ enum PaperTone {
 
 // MARK: - Textures
 
-/// Small pictures of real surfaces, worked out once when Listy opens: paper with its fibres, brushed steel, and the
-/// fine grain of molded plastic. The same numbers every time, so nothing ever flickers or changes.
+/// Small pictures of real surfaces, worked out once when Listy opens: brushed steel, and the fine grain of molded
+/// plastic. (Paper has none: it's clean.) The same numbers every time, so nothing ever flickers or changes.
 enum Grain {
-    /// Paper: a little cloudy, with fine fibres lying every way. For multiplying over a paper color.
-    static let tile: CGImage? = paper(size: 384, seed: 0x5EED_1234)
     /// Steel brushed from left to right. For overlaying on a grey (middle grey changes nothing).
     static let steel: CGImage? = brushed(width: 512, height: 64, seed: 0x0005_7EE1)
     /// The leathery grain of a plastic case, lit from the top left. For a soft light over its color.
     static let plastic: CGImage? = molded(size: 128, seed: 0x0009_1A57)
 
-    /// Makes them ahead of time, away from the main thread, so the first note never waits for its paper.
+    /// Makes them ahead of time, away from the main thread, so the first rail never waits for its steel.
     static func warmUp() {
-        Task.detached(priority: .userInitiated) { _ = (tile, steel, plastic) }
+        Task.detached(priority: .userInitiated) { _ = (steel, plastic) }
     }
 
     /// Repeatable random numbers.
@@ -120,41 +118,6 @@ enum Grain {
                 out[y * width + x] += amount * (up + (down - up) * ty - 0.5)
             }
         }
-    }
-
-    static func paper(size n: Int, seed: UInt32) -> CGImage? {
-        var dice = Dice(state: seed)
-        var v = [Float](repeating: 0.935, count: n * n)
-        addClouds(&v, width: n, height: n, cell: 64, amount: 0.030, dice: &dice)
-        addClouds(&v, width: n, height: n, cell: 16, amount: 0.030, dice: &dice)
-        addClouds(&v, width: n, height: n, cell: 4, amount: 0.045, dice: &dice)
-        for i in v.indices { v[i] += 0.05 * (dice.unit() - 0.5) }
-        // The fibres: short curved hairs, some darker than the paper and some lighter.
-        for _ in 0..<520 {
-            var x = dice.unit() * Float(n), y = dice.unit() * Float(n)
-            var angle = dice.unit() * 2 * .pi
-            let length = Int(8 + 26 * dice.unit())
-            let bend = (dice.unit() - 0.5) * 0.16
-            let dark = dice.unit() < 0.62
-            let ink = (dark ? -1 : 1) * (0.03 + 0.05 * dice.unit())
-            for k in 0..<length {
-                let w = ink * sin(.pi * max(0.04, Float(k) / Float(length)))
-                let fx = x - x.rounded(.down), fy = y - y.rounded(.down)
-                let ix = Int(x.rounded(.down)), iy = Int(y.rounded(.down))
-                func dab(_ dx: Int, _ dy: Int, _ q: Float) {
-                    let px = ((ix + dx) % n + n) % n, py = ((iy + dy) % n + n) % n
-                    v[py * n + px] += w * q
-                }
-                dab(0, 0, (1 - fx) * (1 - fy))
-                dab(1, 0, fx * (1 - fy))
-                dab(0, 1, (1 - fx) * fy)
-                dab(1, 1, fx * fy)
-                x += cos(angle)
-                y += sin(angle)
-                angle += bend
-            }
-        }
-        return picture(v, width: n, height: n)
     }
 
     static func brushed(width: Int, height: Int, seed: UInt32) -> CGImage? {
@@ -225,38 +188,6 @@ struct TextureOverlay: View {
             Image(decorative: tile, scale: 2)
                 .resizable(resizingMode: .tile)
                 .blendMode(blend)
-                .opacity(strength)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
-    }
-}
-
-/// Paper fibres over a surface.
-struct GrainOverlay: View {
-    var strength: Double = 0.45
-
-    var body: some View { TextureOverlay(tile: Grain.tile, blend: .multiply, strength: strength) }
-}
-
-/// Paper fibres inside a sheet's outline. A bent sheet reaches past its own edges, so there the fibres are drawn exactly
-/// one tile further out: they never shift when a swing starts or ends. (Cut to shape first and then blended, so they
-/// darken the paper's own color instead of greying it.)
-struct Fibres<S: Shape>: View {
-    let shape: S
-    var strength: Double = 0.5
-    @Environment(\.sheetBend) private var bend
-
-    /// The size of one tile, in points.
-    static var tile: CGFloat { 192 }
-
-    var body: some View {
-        if let picture = Grain.tile {
-            Image(decorative: picture, scale: 2)
-                .resizable(resizingMode: .tile)
-                .padding((bend?.isFlat ?? true) ? 0 : -Self.tile)
-                .clipShape(shape)
-                .blendMode(.multiply)
                 .opacity(strength)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -362,9 +293,8 @@ struct PostItPaper: View {
     @Environment(\.sheetBend) private var bend
     @Environment(\.sheetScrunched) private var scrunched
 
-    /// How far past its own edges the paper's surface is drawn while it's bent: exactly one of the fibres' tiles, so
-    /// they never shift when a swing starts or ends.
-    private static let reach: CGFloat = Fibres<PostItShape>.tile
+    /// How far past its own edges the paper's surface is drawn while it's bent, so a bent edge is never bare.
+    private static let reach: CGFloat = 120
 
     var body: some View {
         GeometryReader { geo in
@@ -406,28 +336,27 @@ struct PostItPaper: View {
         }
     }
 
-    /// The paper itself: its color, a little deeper towards the bottom, and its fibres.
+    /// The paper itself: its own clear color, a touch deeper where it starts to curl.
     private func surface(w: CGFloat, h: CGFloat) -> some View {
         let m: CGFloat = (bend?.isFlat ?? true) ? 0 : Self.reach
         let top = UnitPoint(x: 0.5, y: m / (h + m * 2)), bottom = UnitPoint(x: 0.5, y: 1 - m / (h + m * 2))
         let base: [Gradient.Stop] = [
-            .init(color: Color(hex: PaperTone.lighter(color, 0.12)), location: 0),
+            .init(color: Color(hex: PaperTone.lighter(color, 0.1)), location: 0),
             .init(color: Color(hex: color), location: 0.18),
-            .init(color: Color(hex: PaperTone.lighter(color, 0.12)), location: 0.21),
-            .init(color: Color(hex: color), location: 0.5),
-            .init(color: Color(hex: PaperTone.deeper(color, 0.45)), location: 0.84),
-            .init(color: Color(hex: PaperTone.deeper(color, 0.2)), location: 0.93),
-            .init(color: Color(hex: PaperTone.lighter(color, 0.2)), location: 1)
+            .init(color: Color(hex: PaperTone.lighter(color, 0.14)), location: 0.21),
+            .init(color: Color(hex: color), location: 0.55),
+            .init(color: Color(hex: PaperTone.deeper(color, 0.12)), location: 0.86),
+            .init(color: Color(hex: PaperTone.deeper(color, 0.05)), location: 0.94),
+            .init(color: Color(hex: PaperTone.lighter(color, 0.25)), location: 1)
         ]
         let light: [Gradient.Stop] = [
-            .init(color: Color.white.opacity(0.2), location: 0),
-            .init(color: Color.white.opacity(0), location: 0.42),
-            .init(color: Color.black.opacity(0), location: 0.7),
-            .init(color: Color.black.opacity(0.035), location: 1)
+            .init(color: Color.white.opacity(0.24), location: 0),
+            .init(color: Color.white.opacity(0), location: 0.5),
+            .init(color: Color.black.opacity(0), location: 0.75),
+            .init(color: Color.black.opacity(0.012), location: 1)
         ]
         return ZStack {
             Rectangle().fill(LinearGradient(stops: base, startPoint: top, endPoint: bottom))
-            GrainOverlay(strength: 0.8)
             Rectangle().fill(LinearGradient(stops: light, startPoint: UnitPoint(x: m / (w + m * 2), y: top.y), endPoint: UnitPoint(x: 1 - m / (w + m * 2), y: bottom.y)))
         }
         .onSheet(x: -m, y: -m, width: w + m * 2, height: h + m * 2)
@@ -438,9 +367,9 @@ struct PostItPaper: View {
         Rectangle()
             .fill(LinearGradient(stops: [
                 .init(color: Color.black.opacity(0), location: 0),
-                .init(color: Color.black.opacity(0.022), location: 0.38),
-                .init(color: Color.white.opacity(0.10), location: 0.46),
-                .init(color: Color.white.opacity(0.05), location: 0.7),
+                .init(color: Color.black.opacity(0.02), location: 0.38),
+                .init(color: Color.white.opacity(0.16), location: 0.46),
+                .init(color: Color.white.opacity(0.06), location: 0.7),
                 .init(color: Color.white.opacity(0), location: 1)
             ], startPoint: .top, endPoint: .bottom))
             .onSheet(x: -20, y: h * 0.185 - 5, width: w + 40, height: 14)
@@ -451,9 +380,9 @@ struct PostItPaper: View {
         Rectangle()
             .fill(LinearGradient(stops: [
                 .init(color: Color.black.opacity(0), location: 0),
-                .init(color: Color.black.opacity(0.02), location: 0.6),
-                .init(color: Color.white.opacity(0.05), location: 0.86),
-                .init(color: Color.white.opacity(0.24), location: 1)
+                .init(color: Color.black.opacity(0.01), location: 0.6),
+                .init(color: Color.white.opacity(0.06), location: 0.86),
+                .init(color: Color.white.opacity(0.3), location: 1)
             ], startPoint: .top, endPoint: .bottom))
             .onSheet(x: -20, y: h * 0.72, width: w + 40, height: h * 0.28 + 4)
     }
@@ -465,7 +394,7 @@ struct PostItPaper: View {
             .fill(RadialGradient(stops: [
                 .init(color: Color.white.opacity(0.42), location: 0),
                 .init(color: Color.white.opacity(0.13), location: 0.32),
-                .init(color: Color.black.opacity(0.03), location: 0.62),
+                .init(color: Color.black.opacity(0.018), location: 0.62),
                 .init(color: Color.black.opacity(0), location: 1)
             ], center: UnitPoint(x: 0.97, y: 0.97), startRadius: 0, endRadius: right))
             .onSheet(x: w - right, y: h - right, width: right + 4, height: right + 4)
@@ -473,7 +402,7 @@ struct PostItPaper: View {
             .fill(RadialGradient(stops: [
                 .init(color: Color.white.opacity(0.28), location: 0),
                 .init(color: Color.white.opacity(0.07), location: 0.4),
-                .init(color: Color.black.opacity(0.025), location: 0.7),
+                .init(color: Color.black.opacity(0.015), location: 0.7),
                 .init(color: Color.black.opacity(0), location: 1)
             ], center: UnitPoint(x: 0.04, y: 0.96), startRadius: 0, endRadius: left))
             .onSheet(x: -4, y: h - left, width: left + 4, height: left + 4)
@@ -488,6 +417,13 @@ extension View {
             .ridesOnSheet()
             .position(x: x + width / 2, y: y + height / 2)
     }
+}
+
+/// A sheet tipped back from its top edge, seen from the front: all you see is that it gets shorter. (Drawn flat on
+/// purpose. While a window opens nothing in it has a size yet, and a 3D turn would divide by that: macOS 27 then stops
+/// the app, because the buttons on the paper would be nowhere.)
+enum Tipped {
+    static func height(_ degrees: Double) -> CGFloat { CGFloat(cos(degrees * .pi / 180)) }
 }
 
 /// Classic sticky-note colors, a little muted, like real paper under room light.
@@ -580,43 +516,26 @@ struct ReceiptShape: Shape {
 /// away into shade.
 enum RollCurl {
     static let shade = LinearGradient(stops: [
-        .init(color: Color.black.opacity(0.085), location: 0),
-        .init(color: Color.black.opacity(0.03), location: 0.07),
-        .init(color: Color.white.opacity(0.22), location: 0.3),
+        .init(color: Color.black.opacity(0.05), location: 0),
+        .init(color: Color.black.opacity(0.012), location: 0.06),
+        .init(color: Color.white.opacity(0.2), location: 0.3),
         .init(color: Color.white.opacity(0), location: 0.62),
-        .init(color: Color.black.opacity(0.02), location: 0.9),
-        .init(color: Color.black.opacity(0.065), location: 1)
+        .init(color: Color.black.opacity(0.01), location: 0.93),
+        .init(color: Color.black.opacity(0.04), location: 1)
     ], startPoint: .leading, endPoint: .trailing)
 }
 
-/// Torn paper shows its white fibres along the tear.
-struct TornFibres<S: Shape>: View {
-    let shape: S
-    /// The top edge is torn too (a receipt ripped off the printer).
-    var top = false
-
-    var body: some View {
-        shape.stroke(LinearGradient(stops: [
-            .init(color: Color.white.opacity(top ? 0.9 : 0), location: 0),
-            .init(color: Color.white.opacity(0), location: 0.03),
-            .init(color: Color.white.opacity(0), location: 0.955),
-            .init(color: Color.white.opacity(0.9), location: 0.985)
-        ], startPoint: .top, endPoint: .bottom), lineWidth: 1.5)
-        .clipShape(shape)
-    }
-}
-
-/// Thermal ticket paper, the same as the receipt printer's: warm white, faint grain, the slight curl it keeps from
-/// the roll, hanging a few millimetres off the wall.
+/// Thermal ticket paper, the same as the receipt printer's: clean white, with the slight curl it keeps from the roll,
+/// hanging a few millimetres off the wall.
 struct ReceiptPaper: View {
     var seed: Int = 0
     @Environment(\.colorScheme) private var scheme
     @Environment(\.sheetBend) private var bend
     @Environment(\.sheetScrunched) private var scrunched
 
-    /// The paper's warm white, top and bottom (a touch dimmer in Dark Mode).
+    /// The paper's white, top and bottom (a hair softer in Dark Mode).
     static func tones(dark: Bool) -> (top: UInt32, bottom: UInt32) {
-        dark ? (0xF6F2E9, 0xECE7DB) : (0xFFFDF6, 0xF6F2E7)
+        dark ? (0xFDFDFC, 0xF7F7F5) : (0xFFFFFF, 0xFAFAF8)
     }
 
     var body: some View {
@@ -624,16 +543,13 @@ struct ReceiptPaper: View {
         let shape = ReceiptShape(seed: seed, bend: bend)
         ZStack {
             shape.fill(LinearGradient(colors: [Color(hex: tone.top), Color(hex: tone.bottom)], startPoint: .top, endPoint: .bottom))
-            Fibres(shape: shape)
             shape.fill(RollCurl.shade)
             // Where it tucks under the rail, or came off the roll.
             shape.fill(LinearGradient(stops: [
-                .init(color: Color.black.opacity(0.07), location: 0),
-                .init(color: Color.white.opacity(0.35), location: 0.05),
-                .init(color: Color.white.opacity(0), location: 0.2)
+                .init(color: Color.black.opacity(0.06), location: 0),
+                .init(color: Color.black.opacity(0), location: 0.06)
             ], startPoint: .top, endPoint: .bottom))
-            TornFibres(shape: shape)
-            CutEdge(shape: shape, strength: 0.7)
+            CutEdge(shape: shape, strength: 0.8)
         }
         .compositingGroup()
         .shadow(color: Color.black.opacity(0.13), radius: 0.6, y: 0.6)

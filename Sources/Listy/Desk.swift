@@ -1361,7 +1361,7 @@ extension Rail {
         let st = (engine.groups + engine.anytime).first { $0.taskKey == slip.id }.map { station($0, list) }
             ?? list.first { $0.name.caseInsensitiveCompare(slip.kind) == .orderedSame }
             ?? list.last
-        return st?.ink ?? Theme.accent
+        return st?.marker ?? Color(hex: StationColor.marker(0xFFFFFF))
     }
 }
 

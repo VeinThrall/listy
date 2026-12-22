@@ -604,7 +604,7 @@ struct NoteOutline: Shape {
     }
 }
 
-/// The paper of a designed note: its color, its fibres, a pattern, and a cut edge. It bends in your hand; frosted glass
+/// The paper of a designed note: its color, a pattern, and a cut edge. It bends in your hand; frosted glass
 /// doesn't.
 struct NotePaper: View {
     let style: NoteStyle
@@ -637,12 +637,11 @@ struct NotePaper: View {
                 shape.fill(Color(hex: style.paper).opacity(0.42 * (1 - style.seeThrough * 0.8)))
             }
             if style.finish != .glass {
-                Fibres(shape: shape, strength: 0.7 * solid)
                 // Light from the top left.
                 shape.fill(LinearGradient(stops: [
                     .init(color: Color.white.opacity(0.18 * solid), location: 0),
                     .init(color: Color.white.opacity(0), location: 0.45),
-                    .init(color: Color.black.opacity(0.035 * solid), location: 1)
+                    .init(color: Color.black.opacity(0.02 * solid), location: 1)
                 ], startPoint: .topLeading, endPoint: .bottomTrailing))
             }
             switch style.pattern {

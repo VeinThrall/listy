@@ -233,12 +233,8 @@ struct Crumpled: ViewModifier, Animatable {
 
     private func sheet(_ p: CGFloat) -> some View {
         let shape = CrumpleSheet(progress: p, seed: seed)
-        return ZStack {
-            shape.fill(paper)
-            Fibres(shape: shape, strength: 0.8)
-        }
-        .compositingGroup()
-        .shadow(color: Color.black.opacity(0.28), radius: 4, x: 1, y: 3)
+        return shape.fill(paper)
+            .shadow(color: Color.black.opacity(0.28), radius: 4, x: 1, y: 3)
         .allowsHitTesting(false)
     }
 
@@ -354,8 +350,7 @@ struct Skewered: ViewModifier, Animatable {
         // Tipping comes first, then the push.
         let tip = min(1, p / 0.8), push = max(0, (p - 0.45) / 0.55)
         return content
-            .rotation3DEffect(.degrees(Double(tip) * 74), axis: (x: 1, y: 0, z: 0), anchor: .top, perspective: 0.55)
-            .scaleEffect(1 - 0.38 * p, anchor: .top)
+            .scaleEffect(x: 1 - 0.38 * p, y: (1 - 0.38 * p) * Tipped.height(Double(tip) * 74), anchor: .top)
             .offset(y: push * push * 52)
             .opacity(Double(1 - max(0, (p - 0.74) / 0.26)))
     }

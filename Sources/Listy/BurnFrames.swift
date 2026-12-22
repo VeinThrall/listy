@@ -52,7 +52,7 @@ enum BurnFrames {
                 sampleTicket.modifier(BurnAway(progress: p, embers: true, seed: PaperTone.seed("burn-frames-ticket")))
             })),
             ("burn-slip", AnyView(row { p in
-                SpikeSlipFace(slip: slip, stripe: Color(hex: 0x2F7D4F), stamped: true)
+                SpikeSlipFace(slip: slip, stripe: Color(hex: StationColor.marker(0xDDEEDF)), stamped: true)
                     .frame(width: SpikeView.slip.width, height: SpikeView.slip.height)
                     .modifier(BurnAway(progress: p, embers: true, seed: PaperTone.seed(slip.id), slant: 0.55))
             })),
