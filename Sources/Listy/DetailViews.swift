@@ -15,19 +15,34 @@ struct DetailSheet: View {
     var body: some View {
         let fmt = Fmt(tz: store.timeZone)
         VStack(alignment: .leading, spacing: Space.l) {
-            VStack(alignment: .leading, spacing: Space.s) {
-                HStack(spacing: Space.s) {
-                    if let c = group.course { Chip(text: c, color: group.chipColor) }
-                    Chip(text: group.undated ? "No due date" : group.kind, color: .secondary)
+            HStack(alignment: .top, spacing: Space.m) {
+                VStack(alignment: .leading, spacing: Space.s) {
+                    HStack(spacing: Space.s) {
+                        if let c = group.course { Chip(text: c, color: group.chipColor) }
+                        Chip(text: group.undated ? "No due date" : group.kind, color: .secondary)
+                    }
+                    Text(group.title).font(.rounded(22, .bold)).fixedSize(horizontal: false, vertical: true)
+                    if let w = when(fmt) { Text(w).font(.callout).foregroundStyle(.secondary) }
                 }
-                Text(group.title).font(.rounded(22, .bold)).fixedSize(horizontal: false, vertical: true)
-                Text(when(fmt)).font(.callout).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                if group.isTask && !group.done {
+                    let isDone = completions.isDone(group)
+                    IconButton(symbol: isDone ? "arrow.uturn.backward" : "checkmark", name: isDone ? "Not done after all" : "Done",
+                               prominent: !isDone, size: 34) {
+                        completions.toggle(group, cal: store.calendar)
+                    }
+                }
+                IconButton(symbol: "xmark", name: "Close", size: 34) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+            }
+            if group.isTask && group.done {
+                Label("Turned in on " + group.lead.source.shortLabel, systemImage: "checkmark.circle.fill")
+                    .font(.callout)
+                    .foregroundStyle(Theme.ink)
             }
             if let c = group.conflict {
                 Label(c, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.gold)
             }
-            Divider()
-            SectionHeading(group.entries.count > 1 ? "Found in \(group.entries.count) places" : "Source", symbol: "link")
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(group.entries) { e in
@@ -41,25 +56,6 @@ struct DetailSheet: View {
             if group.isTask { stepsSection }
             if let errorText {
                 Text(errorText).foregroundStyle(.red).font(.callout)
-            }
-            HStack {
-                if group.isTask {
-                    if group.done {
-                        Label("Turned in on " + group.lead.source.shortLabel, systemImage: "checkmark.circle.fill").foregroundStyle(Theme.ink)
-                    } else {
-                        let isDone = completions.isDone(group)
-                        Button {
-                            completions.toggle(group, cal: store.calendar)
-                        } label: {
-                            Label(isDone ? "Send back to rail" : "Done ✓", systemImage: isDone ? "arrow.uturn.backward.circle" : "checkmark.circle")
-                        }
-                        .buttonStyle(PillButtonStyle(prominent: !isDone))
-                    }
-                }
-                Spacer()
-                Button("Done") { dismiss() }
-                    .buttonStyle(PillButtonStyle())
-                    .keyboardShortcut(.cancelAction)
             }
         }
         .padding(Space.xl)
@@ -89,12 +85,12 @@ struct DetailSheet: View {
         let steps = completions.steps(group)
         let done = steps.filter(\.done).count
         return VStack(alignment: .leading, spacing: 8) {
-            Divider()
             HStack(alignment: .firstTextBaseline) {
                 Text("Steps").font(.headline)
                 Spacer()
-                Text(steps.isEmpty ? "Break it into smaller pieces" : "\(done) of \(steps.count) done")
-                    .font(.caption).foregroundStyle(.secondary)
+                if !steps.isEmpty {
+                    Text("\(done)/\(steps.count)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }
             }
             ForEach(steps) { st in
                 HStack(spacing: 8) {
@@ -116,15 +112,18 @@ struct DetailSheet: View {
                         .help("Remove step")
                 }
             }
-            HStack {
-                TextField("Add a step, like “Outline” or “Cite sources”", text: $newStep)
-                    .textFieldStyle(.roundedBorder)
+            HStack(spacing: 8) {
+                Image(systemName: "plus")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 20)
+                TextField("Add a step", text: $newStep)
+                    .textFieldStyle(.plain)
                     .onSubmit(addStep)
-                Button("Add step", action: addStep)
-                    .disabled(newStep.trimmingCharacters(in: .whitespaces).isEmpty)
             }
+            .padding(.vertical, 4)
             if let r = group.repeatRule {
-                Text("↻ Repeats \(r.label.lowercased()). Steps and serving apply to this date only; Edit or Delete changes the whole series.")
+                Text("↻ Repeats \(r.label.lowercased()). Edit or Delete changes every date.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -148,8 +147,8 @@ struct DetailSheet: View {
         newStep = ""
     }
 
-    func when(_ fmt: Fmt) -> String {
-        if group.undated { return "No due date. Do it whenever you're ready." }
+    func when(_ fmt: Fmt) -> String? {
+        if group.undated { return nil }
         if group.allDay { return fmt.string(group.start, "EEEE, MMMM d") + " · All day" }
         var s = fmt.string(group.start, "EEEE, MMMM d · h:mm a")
         if let e = group.end { s += " – " + fmt.time(e) }
@@ -167,13 +166,12 @@ struct EntryCard: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 SourceBadge(source: entry.source)
-                if let d = entry.detail { Text(d).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                if let d = entry.detail, d != entry.source.label, d != "AnimoSpace" { Text(d).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                 Spacer()
                 Text(entryWhen)
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
-            Text(entry.title).font(.body.weight(.medium))
             if let n = entry.note, !n.isEmpty {
                 // Shown as plain text only; never followed as instructions.
                 Text(String(n.prefix(400))).font(.caption).foregroundStyle(.secondary).lineLimit(5)
@@ -198,18 +196,14 @@ struct EntryCard: View {
                 }
                 Spacer()
                 if entry.writable {
-                    Button("Edit", action: onEdit)
-                    Button("Delete", role: .destructive, action: onDelete)
+                    IconButton(symbol: "pencil", name: "Edit", size: 28, action: onEdit)
+                    IconButton(symbol: "trash", name: "Delete", tint: Theme.late, size: 28, action: onDelete)
                 }
             }
             .font(.callout)
         }
         .padding(12)
-        .background(entry.source.color.opacity(0.07))
-        .overlay(alignment: .leading) {
-            Rectangle().fill(entry.source.color).frame(width: 3)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .background(entry.source.color.opacity(0.07), in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
     }
 
     var entryWhen: String {
@@ -244,9 +238,14 @@ struct EventEditor: View {
     var body: some View {
         let calendars = engine.writableCalendars()
         VStack(alignment: .leading, spacing: 0) {
-            Text(draft.externalID == nil ? "New event" : "Edit event")
-                .font(.title2.bold())
-                .padding([.top, .horizontal], 20)
+            HStack {
+                Text(draft.externalID == nil ? "New event" : "Edit event")
+                    .font(.title2.bold())
+                Spacer()
+                if saving { ProgressView().controlSize(.small) }
+                SheetButtons(save: "Save to your calendar", canSave: !saving && !draft.title.trimmed.isEmpty, onSave: { save() }, onClose: { dismiss() })
+            }
+            .padding([.top, .horizontal], 20)
             Form {
                 if draft.externalID == nil {
                     Picker("Calendar", selection: targetBinding) {
@@ -267,17 +266,8 @@ struct EventEditor: View {
             .formStyle(.grouped)
             .environment(\.timeZone, store.timeZone)
             if let errorText {
-                Text(errorText).foregroundStyle(.red).font(.callout).padding(.horizontal, 20)
+                Text(errorText).foregroundStyle(.red).font(.callout).padding([.horizontal, .bottom], 20)
             }
-            HStack {
-                Text("Saves to your calendar right away.").font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(saving ? "Saving…" : "Save") { save() }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(saving || draft.title.trimmed.isEmpty)
-            }
-            .padding(20)
         }
         .frame(width: 500)
         .onChange(of: draft.start) { old, new in

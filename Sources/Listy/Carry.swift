@@ -293,6 +293,10 @@ final class PaperCarrier: NSObject, ObservableObject {
     }
 
     private func begin(grip: CGPoint, mouse: NSPoint) {
+        // With Reduce Motion on, paper follows your hand without swinging or bending.
+        let calm = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let maxLean = calm ? 0 : self.maxLean
+        let maxCurl = calm ? 0 : self.maxCurl
         var next = PaperSwing(size: paper, grip: grip, maxLean: maxLean, maxCurl: maxCurl)
         next.limit(room: room, tilt: abs(willLie) > abs(tilt) ? willLie : tilt, keep: keep)
         gripLag = .zero

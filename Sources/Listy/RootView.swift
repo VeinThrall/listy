@@ -46,6 +46,7 @@ struct RootView: View {
     @EnvironmentObject var completions: CompletionStore
     @EnvironmentObject var cook: CookTimer
     @EnvironmentObject var session: CanvasSession
+    @EnvironmentObject var kitchen: Kitchen
     @Environment(\.openWindow) private var openWindow
     @AppStorage("page") private var page: Page = .today
     @State private var taskList: TaskListKind?
@@ -94,6 +95,16 @@ struct RootView: View {
         )
     }
 
+    /// One quiet line under the page's name, and only when it says something.
+    var underTitle: String {
+        if engine.syncing { return "Syncing…" }
+        guard page == .orders else { return "" }
+        let hanging = kitchen.open.count + kitchen.anytime.count
+        let cooking = (kitchen.open + kitchen.anytime).filter { completions.fired[$0.taskKey] != nil }.count
+        let orders = hanging == 1 ? "1 order" : "\(hanging) orders"
+        return cooking > 0 ? orders + " · \(cooking) cooking" : orders
+    }
+
     /// AnimoSpace's sign-in. (During setup, the setup sheet shows it instead.)
     var signInBinding: Binding<Bool> {
         Binding(
@@ -121,7 +132,7 @@ struct RootView: View {
         .animation(.easeInOut(duration: 0.2), value: cook.showing)
         .frame(minWidth: 1040, minHeight: 680)
         .navigationTitle(page.title)
-        .navigationSubtitle(engine.subtitle)
+        .navigationSubtitle(underTitle)
         .preferredColorScheme(store.config.appearance.scheme)
         .toolbar { toolbar }
         .toolbar(cook.showing ? .hidden : .visible, for: .windowToolbar)
@@ -211,7 +222,7 @@ struct RootView: View {
     var detail: some View {
         switch page {
         case .today:
-            TodayView(page: $page, selection: $selection, taskList: $taskList, newTask: newTask)
+            TodayView(page: $page, selection: $selection, taskList: $taskList)
         case .orders:
             RailView(selection: $selection, taskList: $taskList) { g in cook.open(for: g) }
         case .calendar:
@@ -230,6 +241,10 @@ struct RootView: View {
     @ToolbarContentBuilder
     var toolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
+            if page == .orders {
+                TasksViewPicker()
+                CoursesMenu()
+            }
             if page == .calendar {
                 SourceFilter(shown: $shown)
                 if engine.newDraft() != nil {
@@ -277,16 +292,12 @@ struct Sidebar: View {
 
     var body: some View {
         List {
-            Section {
-                row(.today, badge: kitchen.today.count)
-                row(.orders, badge: kitchen.open.count)
-                row(.calendar)
-                row(.prep, badge: kitchen.exams.count)
-            }
-            Section("Yours") {
-                row(.notes)
-                row(.report)
-            }
+            row(.today, badge: kitchen.today.count)
+            row(.orders, badge: kitchen.open.count)
+            row(.calendar)
+            row(.prep, badge: kitchen.exams.count)
+            row(.notes)
+            row(.report)
         }
         .listStyle(.sidebar)
         .safeAreaInset(edge: .top) {
@@ -358,23 +369,31 @@ struct ConnectionsMini: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: Space.s) {
-                Image(systemName: "link")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.ink)
-                    .frame(width: 26, height: 26)
-                    .background(Theme.mint, in: Circle())
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Connections").font(.rounded(13, .semibold))
-                    Text(summary).font(.caption).foregroundStyle(problem ? Theme.red : .secondary).lineLimit(1)
-                }
-                Spacer(minLength: 0)
+            HStack(spacing: 9) {
+                Image(systemName: Page.connections.symbol)
+                    .font(.system(size: 13, weight: .medium))
+                    .frame(width: 18)
+                    .foregroundStyle(selected ? Color.white : Theme.ink)
+                // Its name, unless something needs you: then what that is.
+                Text(problem || connected == 0 ? summary : Page.connections.title)
+                    .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? Color.white : (problem ? Theme.late : Color.primary))
+                    .lineLimit(1)
+                Spacer(minLength: Space.xs)
+                Circle()
+                    .fill(problem ? Theme.late : (connected == 0 ? Theme.soon : Theme.accent))
+                    .frame(width: 7, height: 7)
+                    .opacity(selected ? 0 : 1)
             }
-            .padding(Space.s)
-            .background(selected ? Theme.mint : Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
+            .padding(.horizontal, Space.s + 2)
+            .frame(height: 30)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(selected ? Theme.accent : Color.clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .help(summary)
+        .accessibilityLabel("Connections, " + summary)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     var connected: Int {

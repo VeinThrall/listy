@@ -5,7 +5,6 @@ struct TodayView: View {
     @Binding var page: Page
     @Binding var selection: DeadlineGroup?
     @Binding var taskList: TaskListKind?
-    let newTask: () -> Void
     @EnvironmentObject var kitchen: Kitchen
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var store: ConfigStore
@@ -16,19 +15,20 @@ struct TodayView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.xl) {
                 header
-                QuickAddBar(more: newTask)
+                QuickAddBar()
                 if nothingSetUp { setupCard }
                 TodayBoard(selection: $selection)
                 HStack(alignment: .top, spacing: Space.l) {
+                    // (Only cards with something in them.)
                     VStack(spacing: Space.l) {
                         NextUpCard(selection: $selection)
-                        todayCard
-                        anytimeCard
+                        if !kitchen.today.isEmpty || !kitchen.tomorrow.isEmpty || !kitchen.missed.isEmpty { todayCard }
+                        if !kitchen.anytime.isEmpty || needsSignIn { anytimeCard }
                     }
                     .frame(maxWidth: .infinity)
                     VStack(spacing: Space.l) {
                         WeekCard(taskList: $taskList)
-                        examsCard
+                        if !kitchen.exams.isEmpty { examsCard }
                     }
                     .frame(width: 340)
                 }
@@ -44,6 +44,8 @@ struct TodayView: View {
         return !c.canvasEnabled && !c.classroomEnabled && !c.gmailEnabled && !c.googleCalendarEnabled && !c.appleEnabled
             && engine.manualTasks.isEmpty && !engine.demo
     }
+
+    var needsSignIn: Bool { store.config.canvasEnabled && !session.isSignedIn && !engine.demo }
 
     var greeting: String {
         let h = store.calendar.component(.hour, from: Date())
@@ -80,8 +82,12 @@ struct TodayView: View {
         VStack(alignment: .leading, spacing: Space.s) {
             SectionHeading(title: "Today", symbol: "sun.max") {
                 if !kitchen.missed.isEmpty {
-                    Button("\(kitchen.missed.count) missed") { taskList = .missing }
-                        .buttonStyle(PillButtonStyle(tint: Theme.late))
+                    Button { taskList = .missing } label: {
+                        Label("\(kitchen.missed.count)", systemImage: "exclamationmark.circle.fill")
+                    }
+                    .buttonStyle(PillButtonStyle(tint: Theme.late))
+                    .help("\(kitchen.missed.count) missed: see them")
+                    .accessibilityLabel("\(kitchen.missed.count) missed")
                 }
             }
             if kitchen.today.isEmpty {
@@ -98,19 +104,7 @@ struct TodayView: View {
 
     var examsCard: some View {
         VStack(alignment: .leading, spacing: Space.s) {
-            SectionHeading(title: "Quizzes & exams", symbol: "graduationcap") {
-                if !kitchen.exams.isEmpty {
-                    Button { page = .prep } label: {
-                        HStack(spacing: 2) { Text("Prep"); Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)) }
-                    }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Theme.ink)
-                }
-            }
-            if kitchen.exams.isEmpty {
-                Text("None in the next six weeks.").font(.callout).foregroundStyle(.secondary).padding(.vertical, Space.xs)
-            }
+            SectionHeading("Quizzes & exams", symbol: "graduationcap")
             ForEach(kitchen.exams.prefix(4)) { g in
                 ExamRow(group: g) {
                     prepSelection = g.taskKey
@@ -125,21 +119,24 @@ struct TodayView: View {
         VStack(alignment: .leading, spacing: Space.s) {
             SectionHeading(title: "No due date", symbol: "infinity") {
                 if kitchen.anytime.count > 4 {
-                    Button("All \(kitchen.anytime.count)") { page = .orders }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Theme.ink)
+                    Button { page = .orders } label: {
+                        HStack(spacing: 2) {
+                            Text("\(kitchen.anytime.count)").monospacedDigit()
+                            Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold))
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Theme.ink)
+                    .help("See all \(kitchen.anytime.count)")
                 }
             }
             if kitchen.anytime.isEmpty {
-                if store.config.canvasEnabled && !session.isSignedIn && !engine.demo {
-                    HStack {
-                        Text("Sign in to AnimoSpace to see these.").font(.callout).foregroundStyle(.secondary)
-                        Spacer()
-                        Button("Sign in") { session.showingSignIn = true }.buttonStyle(PillButtonStyle())
-                    }
-                } else {
-                    Text("Nothing open.").font(.callout).foregroundStyle(.secondary).padding(.vertical, Space.xs)
+                HStack {
+                    Text("Sign in to AnimoSpace to see these.").font(.callout).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Sign in") { session.showingSignIn = true }.buttonStyle(PillButtonStyle())
                 }
             }
             ForEach(kitchen.anytime.prefix(4)) { g in TaskRow(group: g) { selection = g } }
@@ -150,7 +147,6 @@ struct TodayView: View {
 
 /// Type a task the way you'd say it, press Return, and it's on the rail.
 struct QuickAddBar: View {
-    let more: () -> Void
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var store: ConfigStore
     @State private var text = ""
@@ -162,7 +158,8 @@ struct QuickAddBar: View {
             Image(systemName: "plus")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(focused ? Theme.ink : Color.secondary)
-            TextField("Add a task  —  “FDNACCT quiz Fri 3pm”", text: $text)
+            TextField("FDNACCT quiz fri 3pm", text: $text)
+                .accessibilityLabel("Add a task")
                 .textFieldStyle(.plain)
                 .font(.system(size: 14))
                 .focused($focused)
@@ -174,12 +171,6 @@ struct QuickAddBar: View {
                     .lineLimit(1)
                     .transition(.opacity)
             }
-            Button(action: more) {
-                Image(systemName: "slider.horizontal.3").font(.system(size: 13, weight: .medium))
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-            .help("More options")
         }
         .padding(.horizontal, Space.l)
         .frame(height: 44)
@@ -228,11 +219,14 @@ struct NextUpCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.m) {
-            SectionHeading("Up next", symbol: "arrow.forward.circle")
             if let g = kitchen.next {
                 let cal = store.calendar
                 let due = g.due(cal: cal)
                 let st = Rail.station(g, Stations.list(store.config))
+                SectionHeading(title: "Up next", symbol: "arrow.forward.circle") {
+                    IconButton(symbol: "timer", name: "Focus on this", size: 34) { cook.open(for: g) }
+                    IconButton(symbol: "checkmark", name: "Done", prominent: true, size: 34) { completions.toggle(g, cal: cal) }
+                }
                 VStack(alignment: .leading, spacing: Space.xs) {
                     Text(metaLine(g.course, st.name))
                         .font(.system(size: 12, weight: .medium))
@@ -254,13 +248,6 @@ struct NextUpCard: View {
                     }
                     .font(.callout)
                 }
-                HStack(spacing: Space.s) {
-                    Button { completions.toggle(g, cal: cal) } label: { Label("Done", systemImage: "checkmark") }
-                        .buttonStyle(PillButtonStyle(prominent: true))
-                    Button { cook.open(for: g) } label: { Label("Focus", systemImage: "timer") }
-                        .buttonStyle(PillButtonStyle())
-                }
-                .padding(.top, Space.xs)
             } else {
                 EmptyState(symbol: "checkmark.seal", title: "All clear", message: "Nothing else is due.")
             }
@@ -280,15 +267,26 @@ struct WeekCard: View {
         let total = max(o.total, 1)
         let share = Double(o.completed.count) / Double(total)
         return VStack(alignment: .leading, spacing: Space.l) {
-            SectionHeading(title: store.config.overviewRange.title, symbol: "chart.pie") {
-                Picker("Range", selection: $store.config.overviewRange) {
-                    ForEach(OverviewRange.allCases) { r in Text(r.short).tag(r) }
+            // The title is the switch: click it for the week, two weeks or the term.
+            Menu {
+                Picker("Count", selection: $store.config.overviewRange) {
+                    ForEach(OverviewRange.allCases) { r in Text(r.title).tag(r) }
                 }
-                .pickerStyle(.segmented)
+                .pickerStyle(.inline)
                 .labelsHidden()
-                .controlSize(.small)
-                .frame(width: 150)
+            } label: {
+                HStack(spacing: Space.s) {
+                    Image(systemName: "chart.pie").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+                    Text(store.config.overviewRange.title).font(.cardTitle)
+                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(.tertiary)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
             }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .help("Change how far ahead this counts")
             HStack(spacing: Space.xl) {
                 ZStack {
                     Circle().stroke(Theme.fill, lineWidth: 9)

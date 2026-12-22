@@ -284,6 +284,7 @@ struct MenuBarLabel: View {
     }
 }
 
+/// The menu bar's little panel: what's next, with a check mark each, and a row of icons.
 struct MenuBarPanel: View {
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var store: ConfigStore
@@ -294,29 +295,32 @@ struct MenuBarPanel: View {
     var body: some View {
         let cal = store.calendar
         let fmt = Fmt(tz: store.timeZone)
-        let o = kitchen.overview
         let next = Array(kitchen.open.filter { $0.due(cal: cal) > Date() }.prefix(5))
 
         VStack(alignment: .leading, spacing: Space.m) {
             HStack(spacing: Space.s) {
-                Text("Listy").font(.rounded(15, .bold))
-                Spacer()
-                Text(engine.subtitle).font(.caption).foregroundStyle(.secondary)
-                Button {
-                    Task { await engine.refresh() }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
+                Text("Up next").font(.rounded(15, .bold))
+                if !kitchen.missed.isEmpty {
+                    Button { openMain(.orders) } label: {
+                        Label("\(kitchen.missed.count)", systemImage: "exclamationmark.circle.fill")
+                            .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(Theme.late)
+                    }
+                    .buttonStyle(.plain)
+                    .help("\(kitchen.missed.count) missed: see them")
+                    .accessibilityLabel("\(kitchen.missed.count) missed")
                 }
-                .buttonStyle(.borderless)
-                .help("Refresh now")
-                .disabled(engine.syncing)
+                Spacer()
+                if engine.syncing {
+                    ProgressView().controlSize(.small).frame(width: 28, height: 28)
+                } else {
+                    IconButton(symbol: "arrow.clockwise", name: "Refresh. " + engine.subtitle, size: 28) { Task { await engine.refresh() } }
+                }
+                IconButton(symbol: "plus", name: "New note on your desktop", size: 28) {
+                    // Ready to type in. It's a task too.
+                    DeskActions.newNote(engine: engine, store: store, near: nil)
+                }
             }
-            HStack(spacing: Space.s) {
-                StatTile(label: "Done", count: o.completed.count, color: Theme.green) { openMain(.today) }
-                StatTile(label: "To do", count: o.pending.count, color: Theme.blue) { openMain(.orders) }
-                StatTile(label: "Missed", count: o.missing.count, color: Theme.red) { openMain(.orders) }
-            }
-            Text("Up next").font(.rounded(13, .semibold)).foregroundStyle(.secondary)
             if next.isEmpty {
                 Text("Nothing due. Enjoy the break.").font(.callout).foregroundStyle(.secondary)
             }
@@ -334,43 +338,33 @@ struct MenuBarPanel: View {
                 }
             }
             Divider()
-            Toggle("Sticky notes on the desktop", isOn: $store.config.notesOnDesktop)
-                .toggleStyle(.switch)
-                .tint(Theme.green)
-                .font(.callout)
-            Picker("Tasks on the desktop", selection: $store.config.deskChoice) {
-                ForEach(DeskChoice.allCases) { c in Text(c.title).tag(c) }
-            }
-            .font(.callout)
             HStack(spacing: Space.s) {
-                Spacer()
-                Button {
-                    // A new sticky note on the desktop, ready to type in.
-                    DeskActions.newNote(engine: engine, store: store, near: nil)
-                } label: {
-                    Label("New note", systemImage: "plus")
-                }
-                .buttonStyle(PillButtonStyle())
-                .help("A new task note on your desktop")
-            }
-            HStack {
-                Button("Open Listy") { openMain(.today) }
+                Button { openMain(.today) } label: { Label("Open Listy", systemImage: "macwindow") }
                     .buttonStyle(PillButtonStyle(prominent: true))
                 Spacer()
-                SettingsLink { Image(systemName: "gearshape") }
-                    .buttonStyle(.borderless)
+                Menu { DeskMenuItems() } label: { panelIcon("menubar.dock.rectangle") }
+                    .menuStyle(.button)
+                    .menuIndicator(.hidden)
+                    .buttonStyle(RoundIconStyle())
+                    .fixedSize()
+                    .help("On your desktop")
+                    .accessibilityLabel("On your desktop")
+                SettingsLink { panelIcon("gearshape") }
+                    .buttonStyle(RoundIconStyle())
                     .help("Settings")
-                Button {
-                    NSApp.terminate(nil)
-                } label: {
-                    Image(systemName: "power")
-                }
-                .buttonStyle(.borderless)
-                .help("Quit Listy")
+                    .accessibilityLabel("Settings")
+                IconButton(symbol: "power", name: "Quit Listy", size: 28) { NSApp.terminate(nil) }
             }
         }
         .padding(Space.l)
-        .frame(width: 360)
+        .frame(width: 340)
+    }
+
+    /// Drawn like an IconButton, for controls that can't be one.
+    private func panelIcon(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 12, weight: .semibold))
+            .frame(width: 28, height: 28)
     }
 
     func openMain(_ page: Page) {
@@ -383,14 +377,16 @@ struct MenuBarPanel: View {
 
 struct BackgroundSettingsSection: View {
     @EnvironmentObject var store: ConfigStore
-    @EnvironmentObject var engine: SyncEngine
     @State private var loginOn = BackgroundMode.opensAtLogin
     @State private var loginError: String?
-    @State private var notifyNote: String?
 
     var body: some View {
-        Section("Running in the background") {
-            Toggle("Keep running in the menu bar when the window is closed", isOn: $store.config.keepInMenuBar)
+        Section("When the window is closed") {
+            Toggle("Keep running in the menu bar", isOn: $store.config.keepInMenuBar)
+                .help("Keeps syncing, updating widgets and sending reminders")
+            if store.config.keepInMenuBar {
+                Toggle("Hide the Dock icon", isOn: $store.config.hideDockIcon)
+            }
             Toggle("Open at login", isOn: Binding(get: { loginOn }, set: { on in
                 do {
                     try BackgroundMode.setOpensAtLogin(on)
@@ -400,28 +396,12 @@ struct BackgroundSettingsSection: View {
                     loginError = "Couldn't change this. Move the app to your Applications folder and try again."
                 }
             }))
-            Toggle("Hide the Dock icon (menu bar only)", isOn: $store.config.hideDockIcon)
-                .disabled(!store.config.keepInMenuBar)
-            Picker("Deadline reminders", selection: $store.config.reminderLead) {
-                ForEach(ReminderLead.allCases) { r in Text(r.label).tag(r) }
-            }
             if let loginError { HelpText(loginError, tint: Theme.gold) }
-            if let notifyNote { HelpText(notifyNote, tint: Theme.gold) }
-            HelpText("Keeps syncing, updates widgets and sends reminders.")
         }
         .onChange(of: store.config.hideDockIcon) { _, hidden in BackgroundMode.applyDockIcon(hidden: hidden) }
         .onChange(of: store.config.keepInMenuBar) { _, keep in
             if !keep && store.config.hideDockIcon {
                 store.config.hideDockIcon = false
-            }
-        }
-        .onChange(of: store.config.reminderLead) { _, lead in
-            Task {
-                if lead != .off {
-                    let ok = await Reminders.requestPermission()
-                    notifyNote = ok ? nil : "Notifications are off for Listy. Turn them on in System Settings → Notifications."
-                }
-                engine.publish()
             }
         }
     }

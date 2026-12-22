@@ -168,14 +168,19 @@ struct NoteTextEditor: View {
                 .focused($focused)
                 .padding(EdgeInsets(top: 12, leading: 7, bottom: 0, trailing: 7))
             HStack {
-                Text(hint).font(.system(size: 9.5)).foregroundStyle(ink.opacity(0.45))
+                if text.isEmpty { Text(hint).font(.system(size: 9.5)).foregroundStyle(ink.opacity(0.45)) }
                 Spacer(minLength: 0)
-                Button("Save", action: onSave)
-                    .buttonStyle(.plain)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(ink)
-                    .keyboardShortcut(.return, modifiers: [.command])
-                    .help("Save (⌘Return)")
+                Button(action: onSave) {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(ink)
+                        .frame(width: 24, height: 20)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.return, modifiers: [.command])
+                .help("Keep it (⌘Return, or just click away)")
+                .accessibilityLabel("Save")
             }
             .padding(.horizontal, 10)
             .padding(.bottom, bottom)

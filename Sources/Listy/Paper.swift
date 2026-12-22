@@ -364,8 +364,6 @@ struct HandCheckButton: View {
     var ink: Color = Ink.pen
     var tickInk: Color = Ink.red
     var size: CGFloat = 20
-    var label: String? = nil
-    var labelFont: Font = .receipt(12, weight: .bold)
     let help: String
     let action: () -> Void
     @State private var ticked = false
@@ -377,33 +375,26 @@ struct HandCheckButton: View {
             withAnimation(.easeOut(duration: 0.22)) { ticked = true }
             runAfter(0.28) { action() }
         } label: {
-            HStack(spacing: 6) {
-                ZStack {
-                    HandBox()
-                        .stroke(ink.opacity(hovering ? 0.95 : 0.6), style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
-                    HandTick()
-                        .trim(from: 0, to: ticked ? 1 : 0)
-                        .stroke(tickInk, style: StrokeStyle(lineWidth: 2.6, lineCap: .round, lineJoin: .round))
-                }
-                .frame(width: size, height: size)
-                if let label {
-                    Text(label)
-                        .font(labelFont)
-                        .foregroundStyle(ink)
-                        .tracking(0.6)
-                }
+            ZStack {
+                HandBox()
+                    .stroke(ink.opacity(hovering ? 0.95 : 0.6), style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+                // The tick that's waiting to be drawn: faint, so you can see it's a check mark, and red when you point at it.
+                HandTick()
+                    .stroke((hovering ? tickInk : ink).opacity(ticked ? 0 : (hovering ? 0.55 : 0.26)),
+                            style: StrokeStyle(lineWidth: max(1.8, size * 0.12), lineCap: .round, lineJoin: .round))
+                HandTick()
+                    .trim(from: 0, to: ticked ? 1 : 0)
+                    .stroke(tickInk, style: StrokeStyle(lineWidth: max(2.2, size * 0.14), lineCap: .round, lineJoin: .round))
             }
-            .padding(4)
-            .background(
-                HighlighterShape()
-                    .fill(Color(hex: 0xFFE45C).opacity(hovering && label != nil ? 0.55 : 0))
-            )
+            .frame(width: size, height: size)
+            .padding(6)
+            .background(HighlighterShape().fill(Color(hex: 0xFFE45C).opacity(hovering ? 0.5 : 0)))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
         .help(help)
-        .accessibilityLabel(label ?? "Done")
+        .accessibilityLabel(help)
     }
 }
 

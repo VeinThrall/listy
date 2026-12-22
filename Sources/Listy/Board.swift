@@ -109,32 +109,23 @@ struct TodayBoard: View {
                         Image(systemName: look == .sticky ? "checkmark.circle.fill" : "flame.fill")
                             .foregroundStyle(look == .sticky ? Theme.accent : Theme.soon)
                         Text(finishedText).lineLimit(1).truncationMode(.middle)
-                        Button("Undo", action: undoFinish)
-                            .buttonStyle(.plain)
-                            .foregroundStyle(Theme.ink)
-                            .fontWeight(.semibold)
+                        IconButton(symbol: "arrow.uturn.backward", name: "Undo", size: 28, action: undoFinish)
                     }
                     .font(.callout)
                     .transition(.opacity.combined(with: .move(edge: .trailing)))
                 }
-                lookPicker
-                desktopSwitch
-                Button(action: addNote) { Label("Note", systemImage: "plus") }
-                    .buttonStyle(PillButtonStyle())
-                    .help("New note. It's added to your Tasks too.")
+                IconButton(symbol: "plus", name: "New note (it's a task too)", action: addNote)
             }
             GeometryReader { geo in
                 ZStack(alignment: .topLeading) {
                     BoardSurface()
                         .contentShape(Rectangle())
                         .onTapGesture { if editing != nil { commit() } }
+                        .contextMenu { boardMenu }
                     if shown.isEmpty && draft == nil {
                         VStack(spacing: Space.xs) {
                             Image(systemName: "note.text.badge.plus").font(.system(size: 22)).foregroundStyle(.tertiary)
                             Text("Add a note for anything you need to do.").font(.callout).foregroundStyle(.secondary)
-                            Text(look == .sticky ? "Drag notes around. Double-click to edit. Done puts it on the spike."
-                                                 : "Drag tickets around. Double-click to edit. Done burns it.")
-                                .font(.caption).foregroundStyle(.tertiary)
                         }
                         .frame(width: geo.size.width, height: geo.size.height)
                         .allowsHitTesting(false)
@@ -154,37 +145,15 @@ struct TodayBoard: View {
         }
     }
 
-    /// Sticky notes or order tickets, for this board. (On the desktop, notes are sticky notes and tickets hang on the rail.)
-    var lookPicker: some View {
+    /// Right-click the board: a new note, and how the notes look (sticky notes crumple when done; tickets burn).
+    @ViewBuilder var boardMenu: some View {
+        Button("New note", action: addNote)
+        Divider()
         Picker("Look", selection: $store.config.taskNoteLook) {
-            ForEach(TaskNoteLook.allCases) { l in
-                Text(l.short).tag(l)
-            }
+            ForEach(TaskNoteLook.allCases) { l in Text(l.title).tag(l) }
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .controlSize(.small)
-        .fixedSize()
-        .help("Sticky notes crumple onto the spike when done; order tickets burn")
+        .pickerStyle(.inline)
         .onChange(of: store.config.taskNoteLook) { _, _ in Sounds.play(.toggleOn) }
-    }
-
-    /// What your Mac's desktop shows: sticky notes, a rail, both, or nothing.
-    var desktopSwitch: some View {
-        Menu {
-            Picker("On your desktop", selection: $store.config.deskChoice) {
-                ForEach(DeskChoice.allCases) { c in
-                    Label(c.title, systemImage: c.symbol).tag(c)
-                }
-            }
-            .pickerStyle(.inline)
-        } label: {
-            Label("Desktop: " + store.config.deskChoice.title, systemImage: "menubar.dock.rectangle")
-        }
-        .controlSize(.small)
-        .fixedSize()
-        .help("Show your tasks on your Mac's desktop: sticky notes, a rail, or both")
-        .onChange(of: store.config.deskChoice) { _, c in Sounds.play(c == .off ? .toggleOff : .toggleOn) }
     }
 
     func note(_ t: ManualTask, board: CGSize) -> some View {
@@ -409,46 +378,43 @@ struct BoardNoteView: View {
     }
 
     @ViewBuilder var menu: some View {
-        Button("Edit") { onEdit() }
-        Button(look == .sticky ? "Done (crumple)" : "Done (burn)") { onDone() }
-        Button("Details") { onOpen() }
-        Divider()
-        Button(task.isUndated ? "Remind me…" : "Change reminder…") {
+        Button { onDone() } label: { Label("Done", systemImage: "checkmark") }
+        Button { onEdit() } label: { Label("Edit", systemImage: "pencil") }
+        Button {
             dueDraft = task.isUndated ? Date().addingTimeInterval(3600) : task.due
             pickingDue = true
-        }
-        if !task.isUndated { Button("No due date") { onDue(nil) } }
+        } label: { Label("Due…", systemImage: "calendar") }
         if look == .sticky {
-            Menu("Color") {
+            Menu {
                 ForEach(BoardLayout.papers, id: \.self) { c in
                     Button(BoardLayout.paperName(c)) { onRecolor(c) }
                 }
-            }
+            } label: { Label("Color", systemImage: "paintpalette") }
         }
+        Button { onOpen() } label: { Label("Details", systemImage: "info.circle") }
         Divider()
-        Button("Take off the board (keep the task)") { onUnpin() }
-        Button("Delete note and task", role: .destructive) { onDelete() }
+        Button { onUnpin() } label: { Label("Take off the board", systemImage: "pin.slash") }
+        Button(role: .destructive) { onDelete() } label: { Label("Delete", systemImage: "trash") }
     }
 
     var duePicker: some View {
-        VStack(alignment: .leading, spacing: Space.m) {
-            Text("Remind me").font(.headline)
+        HStack(spacing: Space.s) {
             DatePicker("Due", selection: $dueDraft, displayedComponents: [.date, .hourAndMinute])
                 .datePickerStyle(.field)
-            Text("It shows on your Tasks rail with this due date, and you get your usual reminders.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Spacer()
-                Button("Cancel") { pickingDue = false }
-                Button("Save") {
-                    onDue(dueDraft)
+                .labelsHidden()
+            if !task.isUndated {
+                IconButton(symbol: "infinity", name: "No due date", size: 28) {
+                    onDue(nil)
                     pickingDue = false
                 }
-                .keyboardShortcut(.defaultAction)
             }
+            IconButton(symbol: "checkmark", name: "Save", prominent: true, size: 28) {
+                onDue(dueDraft)
+                pickingDue = false
+            }
+            .keyboardShortcut(.defaultAction)
         }
-        .padding(Space.l)
-        .frame(width: 280)
+        .padding(Space.m)
     }
 
     // MARK: Moving
