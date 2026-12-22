@@ -1,7 +1,6 @@
-Listy 1.1.0 (formerly Animo Deadlines) — checks run before packing (no Mac needed for these).
-On real Macs, GitHub's build then runs swift test, the app's built-in self-test (3 times per Mac),
-opens every screen, checks sticky notes reach the desktop, and installs, updates and removes the app
-on macOS 15 (Apple silicon), macOS 15 (Intel) and macOS 26. See scripts/verify-mac.sh.
+Listy 1.2.0-beta.1: the checks run on the code before it's packed.
+Then, on real Macs, the app is built, its 310 built-in checks and 223 unit tests run, every screen is opened with
+sample data, and the .dmg is installed, updated and removed. See docs/ADMIN.md and scripts/verify-mac.sh.
 
   #  Result  Group            Check
   1  PASS    Swift source     No private declaration used from another file
