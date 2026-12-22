@@ -179,7 +179,8 @@ struct RailView: View {
                 .padding(.top, Space.xl)
             switch view {
             case .rail:
-                railArea(shown, anytime, current: current, list: list, now: now, cal: cal, fmt: fmt, bottom: 110)
+                // (Room at the bottom to scroll the last rail clear of the spike.)
+                railArea(shown, anytime, current: current, list: list, now: now, cal: cal, fmt: fmt, bottom: SpikeView.size.height + Space.l)
             case .notes:
                 notesArea(shown + anytime, list: list, now: now, cal: cal, horizontal: false)
                     .frame(maxHeight: .infinity, alignment: .top)
@@ -253,28 +254,47 @@ struct RailView: View {
     /// Your own tasks (made in Listy), as opposed to ones from school accounts.
     static func isMine(_ g: DeadlineGroup) -> Bool { g.entries.allSatisfy { $0.source == .manual } }
 
-    /// The steel rail with tickets hanging from it.
+    /// The steel rails with every ticket hanging from them. They extend with the window: a wider one fits more tickets
+    /// on each rail, and the rest hang on another rail below.
     func railArea(_ shown: [DeadlineGroup], _ anytime: [DeadlineGroup], current: StationDef?, list: [StationDef],
                   now: Date, cal: Calendar, fmt: Fmt, bottom: CGFloat) -> some View {
-        VStack(spacing: 0) {
-            SteelRail()
-                .padding(.top, Space.l)
+        Group {
             if shown.isEmpty && anytime.isEmpty {
-                EmptyRail(text: emptyText(current))
-            } else {
-                ScrollView(.horizontal) {
-                    LazyHStack(alignment: .top, spacing: Space.xl) {
-                        ForEach(shown) { g in ticket(g, list: list, now: now, cal: cal, fmt: fmt).transition(completions.isDone(g) ? Self.toSpike : .opacity) }
-                        if !anytime.isEmpty {
-                            LaneMarker(title: "No due date", count: anytime.count)
-                            ForEach(anytime) { g in ticket(g, list: list, now: now, cal: cal, fmt: fmt).transition(completions.isDone(g) ? Self.toSpike : .opacity) }
-                        }
-                    }
-                    .padding(.horizontal, Space.page)
-                    .padding(.bottom, bottom)
+                VStack(spacing: 0) {
+                    SteelRail()
+                        .padding(.top, Space.l)
+                    EmptyRail(text: emptyText(current))
                 }
-                .padding(.top, -10)
-                .frame(maxHeight: .infinity, alignment: .top)
+            } else {
+                GeometryReader { geo in
+                    let per = RailRows.perRail(width: geo.size.width)
+                    let gap = RailRows.gap(width: geo.size.width, per: per)
+                    let rows = RailRows.hung(due: shown, anytime: anytime, per: per)
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: Space.xl) {
+                            ForEach(rows) { row in
+                                VStack(alignment: .leading, spacing: 0) {
+                                    SteelRail()
+                                        .overlay(alignment: .leading) {
+                                            if let label = row.label { RailPlate(text: label).padding(.leading, 52) }
+                                        }
+                                    HStack(alignment: .top, spacing: gap) {
+                                        ForEach(row.tickets) { g in
+                                            ticket(g, list: list, now: now, cal: cal, fmt: fmt)
+                                                .transition(completions.isDone(g) ? Self.toSpike : .opacity)
+                                        }
+                                    }
+                                    .padding(.horizontal, Space.page)
+                                    .padding(.top, -10)
+                                }
+                                // A done ticket flies to the spike in front of the rails below it.
+                                .zIndex(Double(rows.count - row.order))
+                            }
+                        }
+                        .padding(.top, Space.l)
+                        .padding(.bottom, bottom)
+                    }
+                }
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
@@ -521,26 +541,66 @@ struct PrintedIconStyle: ButtonStyle {
     }
 }
 
-/// Where the tickets with no due date start.
-struct LaneMarker: View {
-    let title: String
-    let count: Int
+/// A small steel plate on a rail, stamped with what hangs there.
+struct RailPlate: View {
+    let text: String
 
     var body: some View {
-        VStack(spacing: Space.s) {
-            Rectangle().fill(Theme.hairline).frame(width: 1, height: 48)
-            Image(systemName: "infinity")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Theme.purple)
-            Text(title)
-                .font(.system(size: 11, weight: .medium))
-                .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
-                .frame(width: 64)
-            Text("\(count)").font(.system(size: 12, weight: .semibold).monospacedDigit()).foregroundStyle(.secondary)
-            Rectangle().fill(Theme.hairline).frame(width: 1, height: 48)
+        Text(text.uppercased())
+            .font(.system(size: 9, weight: .heavy))
+            .tracking(1)
+            .foregroundStyle(Color(hex: 0x3A4047))
+            .shadow(color: Color.white.opacity(0.7), radius: 0, y: 0.7)
+            .padding(.horizontal, 9)
+            .frame(height: 20)
+            .background(
+                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                    .fill(LinearGradient(colors: [Color(hex: 0xEDF0F2), Color(hex: 0xB4BBC1)], startPoint: .top, endPoint: .bottom))
+            )
+            .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).stroke(Color.black.opacity(0.22), lineWidth: 0.6))
+            .shadow(color: Color.black.opacity(0.22), radius: 1, y: 1)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// One rail's worth of tickets on the Tasks page.
+struct RailRow: Identifiable {
+    let id: String
+    /// 0 for the top rail.
+    let order: Int
+    /// What's stamped on the rail's plate, if it has one.
+    let label: String?
+    let tickets: [DeadlineGroup]
+}
+
+/// How many tickets hang on each rail of the Tasks page, and which. No views here, so it can be tested.
+enum RailRows {
+    static let gap: CGFloat = Space.l
+
+    static func perRail(width: CGFloat) -> Int {
+        max(1, Int(((width - Space.page * 2 + gap) / (TicketView.width + gap)).rounded(.down)))
+    }
+
+    /// The space left over goes between the tickets, up to a point, so a rail looks evenly hung.
+    static func gap(width: CGFloat, per: Int) -> CGFloat {
+        guard per > 1 else { return gap }
+        let spare = (width - Space.page * 2 - CGFloat(per) * TicketView.width) / CGFloat(per - 1)
+        return min(max(gap, spare), 56)
+    }
+
+    /// Tasks with a date first, soonest first; the ones without start a rail of their own.
+    static func hung(due: [DeadlineGroup], anytime: [DeadlineGroup], per: Int) -> [RailRow] {
+        let size = max(1, per)
+        var rows: [RailRow] = []
+        func hang(_ list: [DeadlineGroup], as name: String, label: String?) {
+            for first in stride(from: 0, to: list.count, by: size) {
+                let tickets = Array(list[first..<min(first + size, list.count)])
+                rows.append(RailRow(id: "\(name)-\(first / size)", order: rows.count, label: first == 0 ? label : nil, tickets: tickets))
+            }
         }
-        .padding(.top, Space.xl)
+        hang(due, as: "due", label: nil)
+        hang(anytime, as: "anytime", label: "No due date")
+        return rows
     }
 }
 

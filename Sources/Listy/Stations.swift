@@ -158,18 +158,12 @@ struct StationSettings: View {
                 } label: {
                     Label("Add station", systemImage: "plus")
                 }
-            } header: {
-                Text("Stations")
             } footer: {
-                HelpText("Tickets go to the first station whose name or words match. The rest go to the last one.")
-            }
-
-            Section("Preview") {
-                StationPreview(list: list)
-            }
-
-            Section {
-                Button("Restore the default stations…") { confirmReset = true }
+                HStack {
+                    HelpText("A ticket goes to the first station its words match.")
+                    Spacer()
+                    IconButton(symbol: "arrow.counterclockwise", name: "Restore the default stations", size: 28) { confirmReset = true }
+                }
             }
         }
         .formStyle(.grouped)
@@ -242,22 +236,23 @@ struct StationRow: View {
             .accessibilityLabel("Color for \(station.name)")
             .popover(isPresented: $picking, arrowEdge: .bottom) { ColorChooser(color: $station.color, name: station.name.isEmpty ? "Station" : station.name) }
 
-            VStack(alignment: .leading, spacing: 6) {
-                TextField("Name", text: $station.name)
-                    .textFieldStyle(.roundedBorder)
+            VStack(alignment: .leading, spacing: 4) {
+                TextField("Name", text: $station.name, prompt: Text("Name"))
                     .font(.body.weight(.semibold))
                 if station.catchAll {
-                    Text("Catches everything the other stations don't. Always last.")
-                        .font(.caption).foregroundStyle(.secondary)
+                    Text("Everything else").font(.callout).foregroundStyle(.secondary)
                 } else {
-                    TextField("Words that send tasks here, separated by commas", text: Binding(
+                    TextField("Words", text: Binding(
                         get: { station.keywords.joined(separator: ", ") },
                         set: { station.keywords = $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } }
-                    ))
-                    .textFieldStyle(.roundedBorder)
+                    ), prompt: Text("Words that send tasks here"))
                     .font(.callout)
+                    .foregroundStyle(.secondary)
                 }
             }
+            .labelsHidden()
+            .textFieldStyle(.plain)
+            .multilineTextAlignment(.leading)
 
             if !station.catchAll {
                 HStack(spacing: 2) {
@@ -532,46 +527,5 @@ struct GradientSlider: View {
             @unknown default: break
             }
         }
-    }
-}
-
-/// How the chips and a ticket will look.
-struct StationPreview: View {
-    let list: [StationDef]
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(list) { st in
-                        HStack(spacing: 6) {
-                            Circle().fill(st.ink).frame(width: 8, height: 8)
-                            Text(st.name)
-                        }
-                        .font(.system(size: 12, weight: .medium))
-                        .padding(.horizontal, 12)
-                        .frame(height: 26)
-                        .foregroundStyle(st.text)
-                        .background(st.paper, in: Capsule())
-                        .overlay(Capsule().stroke(st.ink))
-                    }
-                }
-                .padding(2)
-            }
-            HStack(spacing: 14) {
-                ForEach(list.prefix(3)) { st in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("#014 · \(st.name.uppercased())").font(Rail.cond(13))
-                        Text("Sample task").font(.system(size: 13, weight: .bold, design: .monospaced))
-                    }
-                    .padding(EdgeInsets(top: 12, leading: 10, bottom: 14, trailing: 10))
-                    .frame(width: 150, alignment: .leading)
-                    .foregroundStyle(st.text)
-                    .background(st.paper, in: TicketShape(tooth: 5))
-                    .overlay(alignment: .top) { Rectangle().fill(st.ink).frame(height: 4) }
-                    .shadow(color: .black.opacity(0.15), radius: 4, y: 2)
-                }
-            }
-        }
-        .padding(.vertical, 4)
     }
 }
