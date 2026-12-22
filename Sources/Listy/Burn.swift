@@ -311,18 +311,19 @@ struct BurnFire: View {
     func smoke(_ k: Int, g: BurnGeometry, size: CGSize, t: Double, strength: CGFloat) -> some View {
         let phase: CGFloat = CGFloat((t * 0.32 + Double(k) / 7).truncatingRemainder(dividingBy: 1))
         let u: CGFloat = 0.15 + BurnNoise.unit(k, seed &+ 3) * 0.7
-        let start: CGFloat = g.y(u) - 8
-        let rise: CGFloat = phase * (size.height * 0.45 + 70)
+        let y: CGFloat = g.y(u) - 8 - phase * (size.height * 0.45 + 70)
         let drift: CGFloat = phase * 30 * (BurnNoise.unit(k, seed &+ 9) - 0.5) * 2
         let x: CGFloat = u * size.width + CGFloat(sin(t * 0.8 + Double(k) * 1.3)) * 8 + drift
         let d: CGFloat = 14 + phase * 40
-        let shown: CGFloat = 0.18 * sin(CGFloat.pi * phase) * strength
+        // Light smoke, and over the paper only a haze, so it never looks like a stain. It shows once it's past the top.
+        let clear: CGFloat = min(1, max(0.3, (24 - y) / 48))
+        let shown: CGFloat = 0.22 * sin(CGFloat.pi * phase) * strength * clear
         return Circle()
-            .fill(Color(hex: 0x4A4541))
+            .fill(Color(hex: 0xA9A6A2))
             .frame(width: d, height: d)
             .blur(radius: 7 + phase * 9)
             .opacity(Double(shown))
-            .position(x: x, y: start - rise)
+            .position(x: x, y: y)
     }
 
     func spark(_ k: Int, g: BurnGeometry, size: CGSize, t: Double, strength: CGFloat) -> some View {

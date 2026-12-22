@@ -632,7 +632,7 @@ struct TicketView: View {
                                    hint: onRewrite != nil ? "First line is the title" : "Your note on this task",
                                    font: .receipt(12.5), onSave: finishWriting)
                         .frame(height: 138)
-                        .background(Color(hex: 0xFFFEF8).opacity(0.7), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        .background(Ink.print.opacity(0.03), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).stroke(Ink.print.opacity(0.18), lineWidth: 1))
                 } else {
                 VStack(alignment: .leading, spacing: 3) {
