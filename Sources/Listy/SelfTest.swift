@@ -614,7 +614,11 @@ enum SelfTest {
         if let screenFrame = (NSScreen.screens.first ?? NSScreen.main)?.visibleFrame {
             let o = PrinterWindows.printerOrigin()
             let printer = NSRect(origin: o, size: PrinterLayout.window)
-            check("The receipt printer starts on the screen", screenFrame.insetBy(dx: -1, dy: -1).contains(printer) || screenFrame.height < printer.height)
+            let shown = PrinterLayout.seen.offsetBy(dx: o.x, dy: o.y)
+            check("The receipt printer starts on the screen", screenFrame.insetBy(dx: -1, dy: -1).contains(shown) || screenFrame.height < printer.height)
+            let widgets = DeskWidgets.frames()
+            check("The receipt printer starts clear of your widgets (\(widgets.count) here)",
+                  !DeskWidgets.covered(shown, by: widgets) || widgets.count > 2)
             let top = NSRect(x: printer.minX, y: printer.maxY - 230, width: printer.width, height: 230)
             check("The printer and its pad start clear of the rail and the spike", !top.intersects(DeskWindows.railFrame())
                   && !top.intersects(NSRect(origin: DeskWindows.spikeOrigin(), size: SpikeView.size)))
@@ -623,14 +627,47 @@ enum SelfTest {
         let lines = (0..<ReceiptBook.maxLines).map { i in line("a long line of work \(i)", 45, 250) }
         let big = TornReceipt(id: "self-test", number: 999_999, started: evening, printed: evening, lines: lines)
         let small = TornReceipt(id: "self-test-1", number: 1, started: evening, printed: evening, lines: Array(lines.prefix(1)))
-        let bigHeight = NSHostingView(rootView: TornReceiptView(receipt: big)).fittingSize.height
-        let smallHeight = NSHostingView(rootView: TornReceiptView(receipt: small)).fittingSize.height
-        check("A torn receipt's window holds all of it (\(Int(bigHeight)) pt for \(ReceiptBook.maxLines) lines)",
-              bigHeight > 200 && bigHeight + PrinterWindows.looseMargin * 2 <= PrinterWindows.looseSize(for: ReceiptBook.maxLines).height)
-        check("A one-line receipt's window holds all of it (\(Int(smallHeight)) pt)",
-              smallHeight > 150 && smallHeight + PrinterWindows.looseMargin * 2 <= PrinterWindows.looseSize(for: 1).height)
+        let bigPaper = PrinterWindows.paperSize(of: big), smallPaper = PrinterWindows.paperSize(of: small)
+        check("A receipt's paper is measured (\(Int(smallPaper.height)) pt for one line, \(Int(bigPaper.height)) pt for \(ReceiptBook.maxLines))",
+              smallPaper.height > 150 && bigPaper.height > smallPaper.height + 200)
+        for paper in [smallPaper, bigPaper] {
+            let window = PrinterWindows.windowFrame(paper: paper, corner: CGPoint(x: 500, y: 800))
+            let room = PrinterWindows.room(for: paper)
+            check("A \(Int(paper.height)) pt receipt's window holds all of it, with room to swing",
+                  window.width == paper.width + room.width * 2 && window.height == paper.height + room.height * 2
+                  && window.minX == 500 - room.width && window.maxY == 800 + room.height)
+            check("A \(Int(paper.height)) pt receipt is never cut off while you carry it", Self.neverCut(paper, room: room))
+        }
+        // Pulled down 15 points before it rips, with a lifted shadow under it.
         check("A full receipt hangs below the printer without being cut off",
-              bigHeight - 2 <= PrinterLayout.window.height - PrinterLayout.slot.y - 12)
+              bigPaper.height + 15 + 40 <= PrinterLayout.window.height - PrinterLayout.slot.y)
+        var book = ReceiptBook()
+        for l in lines { book.add(l) }
+        let tape = PrinterWindows.tapeHeight(of: book)
+        check("The running tape is shorter than the finished receipt (\(Int(tape)) pt)", tape > 100 && tape < bigPaper.height)
+        check("Ripping it off gives the very receipt that was hanging there", book.preview(at: evening)?.id == book.tear(at: evening)?.id)
+        // Sticky notes swing too, inside their own windows.
+        let note = PaperBend(size: DeskWindows.notePaper, grip: CGPoint(x: 4, y: 4), lean: 5)
+        check("A sticky note's window has room for its tape and its swing", note.fits(room: DeskWindows.noteRoom, tilt: 3.4, keep: 10)
+              && DeskWindows.noteWindow.width == DeskWindows.notePaper.width + DeskWindows.noteRoom.width * 2)
+        check("Tape draws stuck, peeling and off", !TapeFlat(amount: 0).path(in: CGRect(x: 0, y: 0, width: 78, height: 24)).isEmpty
+              && !TapeFlap(amount: 0.5).path(in: CGRect(x: 0, y: 0, width: 78, height: 24)).isEmpty
+              && TapeFlat(amount: 1).path(in: CGRect(x: 0, y: 0, width: 78, height: 24)).isEmpty)
+    }
+
+    /// Throws a receipt around by each corner and its middle, and watches its edges.
+    private static func neverCut(_ paper: CGSize, room: CGSize) -> Bool {
+        for (gx, gy) in [(0.05, 0.05), (0.95, 0.05), (0.5, 0.5), (0.05, 0.95), (0.95, 0.95)] as [(CGFloat, CGFloat)] {
+            var swing = PaperSwing(size: paper, grip: CGPoint(x: gx * paper.width, y: gy * paper.height))
+            swing.limit(room: room, tilt: 4, keep: 26)
+            swing.jolt(lean: -140, curl: 170)
+            for frame in 0..<150 {
+                let push: CGFloat = (frame / 10) % 2 == 0 ? 4000 : -4000
+                swing.step(1.0 / 60, hand: CGVector(dx: push, dy: push / 3), held: frame < 110)
+                if !swing.bend.fits(room: room, tilt: 4, keep: 12) { return false }
+            }
+        }
+        return true
     }
 
     /// Burning paper (tickets, spike slips, receipts) and paper printing.

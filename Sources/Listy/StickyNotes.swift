@@ -356,10 +356,15 @@ final class NotePanel: NSPanel {
 /// (or above them, if you choose). Positions are remembered.
 @MainActor
 final class NoteWindows {
+    /// Extra room around a note's saved frame, for its tape and its swing. The saved frames stay as they were.
+    static let room: CGFloat = 26
+
+    static func windowFrame(for note: NSRect) -> NSRect { note.insetBy(dx: -room, dy: -room) }
+    static func noteFrame(for window: NSRect) -> NSRect { window.insetBy(dx: room, dy: room) }
+
     private var panels: [String: NotePanel] = [:]
     private var placements: [String: NotePlacement] = [:]
     private var watch: AnyCancellable?
-    private var observers: [String: [NSObjectProtocol]] = [:]
     private var screens: AnyCancellable?
     private let notes: NotesStore
     private let store: ConfigStore
@@ -392,13 +397,22 @@ final class NoteWindows {
         for (i, entry) in panels.sorted(by: { $0.key < $1.key }).enumerated() {
             let p = entry.value
             guard !Self.visible(p.frame) else { continue }
-            let r = Self.defaultRect(index: i)
-            p.setFrame(NSRect(origin: r.origin, size: p.frame.size), display: true)
-            notes.setFrame(entry.key, p.frame)
+            let r = NSRect(origin: Self.defaultRect(index: i).origin, size: Self.noteFrame(for: p.frame).size)
+            p.setFrame(Self.windowFrame(for: r), display: true)
+            notes.setFrame(entry.key, r)
         }
     }
 
-    static let desktopLevel = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
+    /// Where paper on the desktop sits: above the desktop icons, below every app's windows.
+    /// `--desk-level N` (N layers above the icons) is for trying other levels while testing.
+    static let desktopLevel: NSWindow.Level = {
+        let icons = Int(CGWindowLevelForKey(.desktopIconWindow))
+        let args = CommandLine.arguments
+        if let i = args.firstIndex(of: "--desk-level"), i + 1 < args.count, let n = Int(args[i + 1]) {
+            return NSWindow.Level(rawValue: icons + n)
+        }
+        return NSWindow.Level(rawValue: icons + 1)
+    }()
 
     private func sync(_ list: [StickyNote], enabled: Bool) {
         let wanted = enabled ? list.filter(\.onDesktop) : []
@@ -407,8 +421,6 @@ final class NoteWindows {
             panel.orderOut(nil)
             panels[id] = nil
             placements[id] = nil
-            observers[id]?.forEach { NotificationCenter.default.removeObserver($0) }
-            observers[id] = nil
         }
         for (i, note) in wanted.enumerated() {
             if let panel = panels[note.id] {
@@ -416,8 +428,8 @@ final class NoteWindows {
                     panel.level = note.style.placement == .desktop ? Self.desktopLevel : .floating
                     placements[note.id] = note.style.placement
                 }
-                if let f = note.frame, !panel.inLiveResize, panel.frame.size != f.rect.size {
-                    panel.setFrame(f.rect, display: true)
+                if let f = note.frame, !Self.resizing.contains(note.id), Self.noteFrame(for: panel.frame).size != f.rect.size {
+                    panel.setFrame(Self.windowFrame(for: f.rect), display: true)
                 }
             } else {
                 open(note, index: i)
@@ -445,10 +457,25 @@ final class NoteWindows {
         return NSRect(x: max(screen.minX + 10, x), y: max(screen.minY + 10, y), width: size.width, height: size.height)
     }
 
+    /// Notes whose corner is being dragged right now.
+    static var resizing: Set<String> = []
+    /// The smallest a note can be.
+    static let smallest = NSSize(width: 170, height: 140)
+
+    /// The first free place for a note with none of its own, clear of your Mac's widgets.
+    private func startRect(index: Int) -> NSRect {
+        let widgets = DeskWidgets.frames()
+        for i in index..<(index + 40) {
+            let r = Self.defaultRect(index: i)
+            if !DeskWidgets.covered(r.insetBy(dx: 14, dy: 14), by: widgets) { return r }
+        }
+        return Self.defaultRect(index: index)
+    }
+
     private func open(_ note: StickyNote, index: Int) {
         let saved = note.frame?.rect
-        let rect = saved.flatMap { Self.visible($0) ? $0 : nil } ?? Self.defaultRect(index: index)
-        let p = NotePanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel, .resizable], backing: .buffered, defer: false)
+        let rect = saved.flatMap { Self.visible($0) ? $0 : nil } ?? startRect(index: index)
+        let p = NotePanel(contentRect: Self.windowFrame(for: rect), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         p.isOpaque = false
         p.backgroundColor = .clear
         p.hasShadow = false
@@ -456,7 +483,6 @@ final class NoteWindows {
         p.isReleasedWhenClosed = false
         p.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
         p.level = note.style.placement == .desktop ? Self.desktopLevel : .floating
-        p.minSize = NSSize(width: 170, height: 140)
         p.title = "Sticky note: \(note.content.title)"
         let ref = WindowRef()
         ref.window = p
@@ -464,14 +490,10 @@ final class NoteWindows {
         p.orderFrontRegardless()
         panels[note.id] = p
         placements[note.id] = note.style.placement
-        let id = note.id
-        for name in [NSWindow.didMoveNotification, NSWindow.didEndLiveResizeNotification] {
-            observers[id, default: []].append(NotificationCenter.default.addObserver(forName: name, object: p, queue: .main) { [weak self, weak p] _ in
-                Task { @MainActor in
-                    guard let self, let p else { return }
-                    self.notes.setFrame(id, p.frame)
-                }
-            })
+        // Its first place is kept, so changing its size later never moves it.
+        if note.frame == nil {
+            let id = note.id
+            runAfter(0) { [notes] in notes.setFrame(id, rect) }
         }
     }
 }
@@ -569,13 +591,19 @@ struct DesktopNote: View {
     var window: WindowRef? = nil
     @EnvironmentObject var notes: NotesStore
     @EnvironmentObject var store: ConfigStore
-    @State private var dragStart: (mouse: NSPoint, origin: NSPoint)?
     @State private var lifted = false
     @State private var crumple = false
+    @State private var hovering = false
+    /// How far its tape is peeled.
+    @State private var peel: CGFloat = 0
+    /// Carries the note, and swings it.
+    @State private var carrier = PaperCarrier(paper: CGSize(width: 260, height: 230), room: CGSize(width: 30, height: 30), lean: 6, curl: 0)
+    /// Dragging the corner to resize it.
+    @State private var resizeStart: (mouse: NSPoint, frame: NSRect)?
 
     var body: some View {
         if let note = notes.notes.first(where: { $0.id == id }) {
-            NoteCard(note: note, live: true)
+            NoteCard(note: note, live: true, peel: peel, carrier: carrier)
                 .overlay(alignment: .bottomTrailing) {
                     if note.content == .text {
                         // Done with a note of your own: it crumples off the desktop (it stays in Listy's Sticky Notes).
@@ -587,12 +615,15 @@ struct DesktopNote: View {
                             .padding(.bottom, 18)
                     }
                 }
-                // Lifted off the desktop while you hold it: a little bigger, a deeper shadow, a slight turn.
+                .overlay(alignment: .bottomTrailing) { resizeCorner(note) }
+                // Lifted off the desktop while you hold it: a little bigger, a deeper shadow, and it swings.
                 .shadow(color: .black.opacity(lifted ? 0.3 : 0), radius: lifted ? 10 : 0, x: 2, y: lifted ? 8 : 0)
-                .scaleEffect(crumple ? 0.1 : (lifted ? 1.03 : 1))
-                .rotationEffect(.degrees(crumple ? 64 : (lifted ? 1.2 : 0)))
+                .modifier(HeldTurn(carrier: carrier, scale: lifted ? 1.03 : 1))
+                .scaleEffect(crumple ? 0.1 : 1)
+                .rotationEffect(.degrees(crumple ? 64 : 0))
                 .opacity(crumple ? 0 : 1)
                 .contentShape(Rectangle())
+                .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hovering = h } }
                 // Press and drag anywhere on the note to move it. A click opens it in Listy to change it
                 // (a "My note" note you just click and type in).
                 .gesture(move.exclusively(before: TapGesture().onEnded {
@@ -607,40 +638,103 @@ struct DesktopNote: View {
                     Button("Hide this note") { notes.update(id) { $0.onDesktop = false } }
                     Button("Hide all notes") { store.config.notesOnDesktop = false }
                 }
+                .padding(NoteWindows.room)
         }
     }
 
-    /// The note peels off when you start dragging, follows the pointer exactly, and sticks where you let go.
-    /// (Its window saves the new place when it moves.)
+    /// The tape peels back when you start dragging, the note follows your pointer exactly and swings from it, and it's
+    /// taped up again where you let go.
     var move: some Gesture {
         DragGesture(minimumDistance: 2, coordinateSpace: .global)
             .onChanged { _ in
-                guard let w = window?.window else { return }
-                let mouse = NSEvent.mouseLocation
-                if dragStart == nil {
-                    dragStart = (mouse, w.frame.origin)
-                    Sounds.play(.peel)
-                    withAnimation(.spring(response: 0.22, dampingFraction: 0.7)) { lifted = true }
-                }
-                if let s = dragStart {
-                    w.setFrameOrigin(NSPoint(x: s.origin.x + mouse.x - s.mouse.x, y: s.origin.y + mouse.y - s.mouse.y))
-                }
+                if !carrier.held { pickUp() }
+                carrier.follow()
             }
-            .onEnded { _ in
-                dragStart = nil
-                Sounds.play(.stick)
-                withAnimation(.spring(response: 0.25, dampingFraction: 0.6)) { lifted = false }
-            }
+            .onEnded { _ in putDown() }
+    }
+
+    func pickUp() {
+        guard let w = window?.window, !crumple else { return }
+        Demo.log("drag sticky note")
+        Sounds.play(.peel)
+        w.orderFrontRegardless()
+        carrier.fit(paper: NoteWindows.noteFrame(for: w.frame).size, room: CGSize(width: NoteWindows.room, height: NoteWindows.room))
+        // (The paper is 14 points inside that frame, which leaves 8 for its shadow.)
+        carrier.keep = -6
+        carrier.willLie = notes.notes.first { $0.id == id }?.style.tilt ?? 0
+        carrier.grab(window: w)
+        withAnimation(.spring(response: 0.24, dampingFraction: 0.72)) { lifted = true }
+        withAnimation(.easeOut(duration: 0.24)) { peel = TapeSpot.held }
+    }
+
+    func putDown() {
+        guard carrier.held else { return }
+        carrier.letGo()
+        Demo.log("dropped sticky note")
+        if let w = window?.window { notes.setFrame(id, NoteWindows.noteFrame(for: w.frame)) }
+        withAnimation(.spring(response: 0.26, dampingFraction: 0.7)) { lifted = false }
+        withAnimation(.easeInOut(duration: 0.2)) { peel = 0 }
+        runAfter(0.15) { if !carrier.held { Sounds.play(.stick) } }
+    }
+
+    /// The corner you drag to make the note bigger or smaller. It's clearer while the pointer is on the note.
+    func resizeCorner(_ note: StickyNote) -> some View {
+        ResizeCorner()
+            .stroke(note.style.ink.opacity(0.45), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
+            .frame(width: 9, height: 9)
+            .frame(width: 24, height: 24)
+            .contentShape(Rectangle())
+            .padding(14)
+            .opacity(lifted ? 0 : (hovering ? 1 : 0.35))
+            .help("Drag to resize the note")
+            .gesture(
+                DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                    .onChanged { _ in resize() }
+                    .onEnded { _ in
+                        resizeStart = nil
+                        NoteWindows.resizing.remove(id)
+                        if let w = window?.window { notes.setFrame(id, NoteWindows.noteFrame(for: w.frame)) }
+                    }
+            )
+            .accessibilityHidden(true)
+    }
+
+    private func resize() {
+        guard let w = window?.window else { return }
+        let mouse = NSEvent.mouseLocation
+        if resizeStart == nil {
+            resizeStart = (mouse, NoteWindows.noteFrame(for: w.frame))
+            NoteWindows.resizing.insert(id)
+        }
+        guard let s = resizeStart else { return }
+        // The top-left corner stays put; the corner you hold follows the pointer.
+        let width = min(900, max(NoteWindows.smallest.width, s.frame.width + mouse.x - s.mouse.x))
+        let height = min(900, max(NoteWindows.smallest.height, s.frame.height - mouse.y + s.mouse.y))
+        w.setFrame(NoteWindows.windowFrame(for: NSRect(x: s.frame.minX, y: s.frame.maxY - height, width: width, height: height)), display: true)
     }
 
     func finishText() {
         guard !crumple else { return }
+        Sounds.play(.peel)
+        withAnimation(.easeIn(duration: 0.16)) { peel = 1 }
         Sounds.play(.crumple)
-        withAnimation(.easeIn(duration: 0.36)) { crumple = true }
-        runAfter(0.4) {
+        withAnimation(.easeIn(duration: 0.36).delay(0.1)) { crumple = true }
+        runAfter(0.5) {
             notes.update(id) { $0.onDesktop = false }
             DeskUndo.shared.offer("Note taken off the desktop") { [notes, id] in notes.update(id) { $0.onDesktop = true } }
         }
+    }
+}
+
+/// Two short strokes across a note's bottom-right corner: drag here to resize it.
+struct ResizeCorner: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX, y: r.maxY))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.minY))
+        p.move(to: CGPoint(x: r.midX + 0.5, y: r.maxY))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.midY + 0.5))
+        return p
     }
 }
 
@@ -649,6 +743,9 @@ struct NoteCard: View {
     let note: StickyNote
     /// On the desktop (true) or a preview in the gallery (false).
     var live = false
+    /// How far its tape is peeled, and what's carrying it (on the desktop).
+    var peel: CGFloat = 0
+    var carrier: PaperCarrier? = nil
     @EnvironmentObject var kitchen: Kitchen
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var notes: NotesStore
@@ -698,12 +795,12 @@ struct NoteCard: View {
         }
         .overlay(alignment: .top) {
             if s.tape {
-                Rectangle()
-                    .fill(Color.white.opacity(0.55))
-                    .overlay(Rectangle().stroke(Color.black.opacity(0.05)))
-                    .frame(width: 64, height: 18)
-                    .rotationEffect(.degrees(-3))
-                    .offset(y: -6)
+                let seed = PaperTone.seed(note.id)
+                if let carrier {
+                    FlutteringTape(carrier: carrier, seed: seed, amount: peel, drop: 2)
+                } else {
+                    NoteTape(seed: seed, amount: 0, drop: 2)
+                }
             }
         }
         .rotationEffect(.degrees(s.tilt))
