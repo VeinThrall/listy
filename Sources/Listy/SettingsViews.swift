@@ -99,12 +99,6 @@ struct DesktopSettings: View {
                         Text("All").tag(0)
                     }
                 }
-                if store.config.deskChoice == .rail || store.config.deskChoice == .both {
-                    Picker("A done ticket", selection: $store.config.deskDoneSpike) {
-                        Text("Burns").tag(false)
-                        Text("Goes on the spike").tag(true)
-                    }
-                }
             }
             Section("Also there") {
                 Toggle(isOn: $store.config.deskPrinter) {
