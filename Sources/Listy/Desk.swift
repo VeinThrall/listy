@@ -737,6 +737,7 @@ struct DeskNoteView: View {
         carrier.pointer = { hand.now }
         pickUp()
         runAfter(DemoHand.seconds) { putDown() }
+        runAfter(DemoHand.seconds + 0.5) { carrier.pointer = { NSEvent.mouseLocation } }
     }
 
     // MARK: Writing on it
@@ -1351,6 +1352,7 @@ extension Notification.Name {
     static let listyDemoWrite = Notification.Name("listyDemoWrite")
     /// Demo screenshots and checks: the first desktop note is picked up and carried around.
     static let listyDemoCarry = Notification.Name("listyDemoCarry")
+    static let listyDemoCarryDesigned = Notification.Name("listyDemoCarryDesigned")
     /// Demo screenshots and checks: the desktop rail is pulled out to both edges of the screen.
     static let listyDemoStretch = Notification.Name("listyDemoStretch")
 }
