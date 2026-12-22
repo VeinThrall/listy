@@ -57,6 +57,67 @@ enum Keychain {
     }
 }
 
+/// Your sign-ins, read once Listy is open to you and never on the main thread: after an update macOS asks for your Mac's
+/// password before it shares them, and that can take a while. Meanwhile Listy's window is there with your tasks from
+/// last time, and says what macOS is asking about.
+@MainActor
+final class SignIns: ObservableObject {
+    static let shared = SignIns(vault: Keychain.vault)
+
+    enum State: Equatable {
+        /// Not read yet, or only just asked for.
+        case closed
+        /// macOS is showing its question.
+        case asking
+        case open
+        /// You pressed Deny.
+        case refused
+    }
+
+    @Published private(set) var state: State = .closed
+    private let vault: SecretVault
+    /// Reading takes a moment. Longer than this and macOS must be asking.
+    private let moment: TimeInterval
+    private var opening: Task<Void, Never>?
+
+    init(vault: SecretVault, moment: TimeInterval = 0.8) {
+        self.vault = vault
+        self.moment = moment
+        // (For looking at the note with sample data.)
+        if Demo.argument("--demo-keychain") == "asking" { state = .asking }
+        if Demo.argument("--demo-keychain") == "refused" { state = .refused }
+    }
+
+    /// Whether they can be read and changed without macOS having to ask first.
+    var ready: Bool { state == .open }
+
+    /// Waits until they've been read, or refused.
+    func open() async {
+        guard state == .closed || state == .asking else { return }
+        if opening == nil {
+            opening = Task {
+                let note = Task {
+                    try? await Task.sleep(nanoseconds: UInt64(moment * 1_000_000_000))
+                    if !Task.isCancelled, state == .closed { state = .asking }
+                }
+                let shared = await vault.load { LegacyMigration.signIns(into: $0) }
+                note.cancel()
+                state = shared ? .open : .refused
+                opening = nil
+            }
+        }
+        await opening?.value
+    }
+
+    /// After Deny: macOS asks once more.
+    func askAgain() async {
+        guard state == .refused else { return }
+        vault.forgetRefusal()
+        state = .closed
+        await open()
+    }
+}
+
 /// Reading and writing Keychain items: the real Keychain, or a pretend one for tests and sample data.
 struct KeychainStore: Sendable {
     enum Answer: Equatable, Sendable {
@@ -162,6 +223,30 @@ final class SecretVault: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return loaded()[key]
+    }
+
+    /// Reads everything now, on another thread: macOS may be asking for your Mac's password meanwhile. False if you
+    /// pressed Deny. (`then` is for anything else that has to be read before Listy carries on.)
+    func load(then more: @escaping @Sendable (SecretVault) -> Void = { _ in }) async -> Bool {
+        await withCheckedContinuation { done in
+            DispatchQueue.global(qos: .userInitiated).async {
+                self.lock.lock()
+                _ = self.loaded()
+                let shared = !self.refused
+                self.lock.unlock()
+                if shared { more(self) }
+                done.resume(returning: shared)
+            }
+        }
+    }
+
+    /// You pressed Deny last time; the next read asks again.
+    func forgetRefusal() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard refused else { return }
+        values = nil
+        refused = false
     }
 
     func set(_ value: String?, for key: String) {

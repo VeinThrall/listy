@@ -651,9 +651,9 @@ enum SelfTest {
         let note = PaperBend(size: DeskWindows.notePaper, grip: CGPoint(x: 4, y: 4), lean: 5)
         check("A sticky note's window has room for its tape and its swing", note.fits(room: DeskWindows.noteRoom, tilt: 3.4, keep: 10)
               && DeskWindows.noteWindow.width + DeskWindows.swingRoom * 2 == DeskWindows.notePaper.width + DeskWindows.noteRoom.width * 2)
-        check("Tape draws stuck, peeling and off", !TapeFlat(amount: 0).path(in: CGRect(x: 0, y: 0, width: 78, height: 24)).isEmpty
-              && !TapeFlap(amount: 0.5).path(in: CGRect(x: 0, y: 0, width: 78, height: 24)).isEmpty
-              && TapeFlat(amount: 1).path(in: CGRect(x: 0, y: 0, width: 78, height: 24)).isEmpty)
+        let flat = TapeSheet(), loose = TapeSheet(lift: TapeSpot.held)
+        check("Tape stays on the note and only its loose end lifts", flat.point(u: 0.5, y: 20) == loose.point(u: 0.5, y: 20)
+              && loose.top > flat.top && !TapeOutline(sheet: loose, looseOnly: true).path(in: CGRect(x: 0, y: 0, width: 78, height: 24)).isEmpty)
     }
 
     /// Throws a receipt around by each corner and its middle, and watches its edges.

@@ -52,7 +52,7 @@ struct PrepView: View {
                 .padding(.horizontal, Space.xl)
                 .padding(.top, Space.l)
             }
-            if !session.isSignedIn && !engine.demo {
+            if session.needsSignIn && !engine.demo {
                 VStack(alignment: .leading, spacing: Space.s) {
                     Text("Sign in to AnimoSpace to gather news, files and recordings.")
                         .font(.callout)
@@ -154,7 +154,7 @@ struct PrepPackView: View {
                 recordingsSection
 
                 if !pack.hasMaterials {
-                    if session.isSignedIn {
+                    if !session.needsSignIn {
                         EmptyState(symbol: "tray", title: "Nothing yet",
                                    message: "Check back closer to the date.")
                             .card()

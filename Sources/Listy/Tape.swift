@@ -1,97 +1,84 @@
 import SwiftUI
 
-// The strip of clear tape that holds a sticky note up.
-// Pick the note up and the tape peels from one end, folding back over itself; put the note down and it rolls flat
-// again and is pressed on. Done peels it right off. Drawn with plain shapes, like the rest of the paper.
+// The strip of clear tape that holds a sticky note up: half of it on the note, half on the wall.
+// Pull the note and the wall's half clings for a moment, then lets go all at once and comes along: it stays on the note,
+// its loose end curling up and fluttering above the paper while you carry it. Put the note down and it's pressed flat
+// again. Drawn with plain shapes, like the rest of the paper.
 
 // MARK: - Its shape
 
-/// Where the tape is folded for each stage of the peel: 0 is stuck down, 1 is off. No views, so it can be tested.
-struct TapePeel: Equatable {
+/// Where every point of the tape is. No views, so it can be tested.
+struct TapeSheet: Equatable {
     static let size = CGSize(width: 78, height: 24)
-    /// The fold doesn't run quite straight across: tape comes away at a slight angle.
-    static let slant: CGFloat = 3.2
     static let teeth = 9
     static let tooth: CGFloat = 1.9
+    /// How far the loose half curls toward you once it's off the wall, from the paper's edge to its end.
+    static let curl: Double = 78
 
-    var amount: CGFloat
+    /// 0: pressed onto the wall. 1: off it, and held by the note alone. (It overshoots a little as it springs free.)
+    var lift: CGFloat = 0
+    /// How far the wall is still holding its end back, while you pull the note away.
+    var pull: CGSize = .zero
+    /// Where the paper's edge runs under it, from the tape's top.
+    var edge: CGFloat = 11
+    /// The corner that comes up further: -1 the left one, 1 the right one.
+    var lead: CGFloat = 1
 
-    var p: CGFloat { min(1, max(0, amount)) }
-    /// How far along the tape the fold is.
-    var fold: CGFloat { Self.size.width * p }
-    /// How long the folded-back part looks. It stands up off the paper a little, so it looks shorter than it is.
-    var flap: CGFloat { fold * (0.60 + 0.22 * p) }
-    /// The loose end is nearer to you, so it looks a little bigger, and it lifts.
-    var grow: CGFloat { 1 + 0.10 * p }
-    var lift: CGFloat { -3.5 * CGFloat(sin(Double(min(1, p * 1.2)) * .pi / 2)) }
+    var isFlat: Bool { abs(lift) < 0.004 && abs(pull.width) < 0.05 && abs(pull.height) < 0.05 }
+    /// How tight it's stretched, from 0 to 1.
+    var strain: CGFloat { min(1, hypot(pull.width, pull.height) / TapeSpot.reach) }
 
-    /// The fold's x at the top (y 0) and at the bottom.
-    var foldTop: CGFloat { fold + Self.slant }
-    var foldBottom: CGFloat { fold - Self.slant }
-    var isFlat: Bool { p <= 0.001 }
-    var isOff: Bool { p >= 0.999 }
-}
-
-/// The part that's still stuck down.
-struct TapeFlat: Shape {
-    var amount: CGFloat
-
-    func path(in r: CGRect) -> Path {
-        let peel = TapePeel(amount: amount)
-        var path = Path()
-        guard !peel.isOff else { return path }
-        let w = r.width, h = r.height
-        let n = TapePeel.teeth, tooth = TapePeel.tooth
-        if peel.isFlat {
-            // Both ends are cut by the dispenser's teeth.
-            path.move(to: CGPoint(x: r.minX, y: r.maxY))
-            for i in 0..<n {
-                let mid = r.maxY - h * (CGFloat(i) + 0.5) / CGFloat(n)
-                let end = r.maxY - h * CGFloat(i + 1) / CGFloat(n)
-                path.addLine(to: CGPoint(x: r.minX - tooth, y: mid))
-                path.addLine(to: CGPoint(x: r.minX, y: end))
-            }
-        } else {
-            path.move(to: CGPoint(x: r.minX + min(w, max(0, peel.foldBottom)), y: r.maxY))
-            path.addLine(to: CGPoint(x: r.minX + min(w, max(0, peel.foldTop)), y: r.minY))
-        }
-        path.addLine(to: CGPoint(x: r.maxX, y: r.minY))
-        for i in 0..<n {
-            let mid = r.minY + h * (CGFloat(i) + 0.5) / CGFloat(n)
-            let end = r.minY + h * CGFloat(i + 1) / CGFloat(n)
-            path.addLine(to: CGPoint(x: r.maxX + tooth, y: mid))
-            path.addLine(to: CGPoint(x: r.maxX, y: end))
-        }
-        path.closeSubpath()
-        return path
+    /// How much the loose half is curled at `u` along the tape (0 to 1), in radians.
+    func curl(at u: CGFloat) -> Double {
+        let across = Double(2 * u - 1)
+        let most = Double(min(1.45, max(-0.5, lift))) * Self.curl * .pi / 180
+        // The corners come up more than the middle, and one of them the most.
+        return most * (0.86 + 0.14 * across * across + 0.2 * Double(lead) * across)
     }
+
+    /// Where a point of the flat tape is now: `u` along it (0 to 1), `y` down it (0 to its height).
+    func point(u: CGFloat, y: CGFloat) -> CGPoint {
+        let w = Self.size.width
+        guard y < edge, edge > 0.1 else { return CGPoint(x: w * u, y: y) }
+        let s = Double((edge - y) / edge)
+        let a = curl(at: u)
+        // Bent into an arc that starts flat at the paper's edge: how far up it still reaches, and how far it stands out.
+        let up = abs(a) < 1e-4 ? s : sin(a * s) / a
+        let out = abs(a) < 1e-4 ? 0 : (1 - cos(a * s)) / a
+        // Nearer to you, so a little wider; stretched, so a little narrower in the middle.
+        let near = 1 + 0.06 * CGFloat(out) - 0.05 * strain * CGFloat(sin(s * .pi))
+        return CGPoint(x: w / 2 + w * (u - 0.5) * near + pull.width * CGFloat(s),
+                       y: edge - edge * CGFloat(up) + pull.height * CGFloat(s))
+    }
+
+    /// The highest point of the loose half.
+    var top: CGFloat { min(point(u: 0, y: 0).y, point(u: 0.5, y: 0).y, point(u: 1, y: 0).y) }
 }
 
-/// The part that has come away, folded back over the rest.
-struct TapeFlap: Shape {
-    var amount: CGFloat
+/// The tape's outline, or only its loose half. Both ends are cut by the dispenser's teeth.
+struct TapeOutline: Shape {
+    var sheet: TapeSheet
+    var looseOnly = false
 
     func path(in r: CGRect) -> Path {
-        let peel = TapePeel(amount: amount)
-        var path = Path()
-        guard !peel.isFlat else { return path }
-        let length = peel.flap
-        let half = r.height / 2 * peel.grow
-        let top0 = CGPoint(x: r.minX + peel.foldTop, y: r.minY)
-        let bottom0 = CGPoint(x: r.minX + peel.foldBottom, y: r.maxY)
-        let top1 = CGPoint(x: top0.x + length - 1.5, y: r.midY - half + peel.lift)
-        let bottom1 = CGPoint(x: bottom0.x + length + 1.5, y: r.midY + half + peel.lift)
-        path.move(to: top0)
-        path.addCurve(to: top1, control1: CGPoint(x: top0.x + length * 0.35, y: top0.y - 1.2),
-                      control2: CGPoint(x: top1.x - length * 0.3, y: top1.y - 0.8))
-        let n = TapePeel.teeth
-        for i in 0..<n {
-            let a = (CGFloat(i) + 0.5) / CGFloat(n), b = CGFloat(i + 1) / CGFloat(n)
-            path.addLine(to: CGPoint(x: top1.x + (bottom1.x - top1.x) * a + TapePeel.tooth * peel.grow, y: top1.y + (bottom1.y - top1.y) * a))
-            path.addLine(to: CGPoint(x: top1.x + (bottom1.x - top1.x) * b, y: top1.y + (bottom1.y - top1.y) * b))
+        let h = TapeSheet.size.height, n = TapeSheet.teeth * 2
+        let bottom = looseOnly ? sheet.edge : h
+        func at(_ u: CGFloat, _ y: CGFloat, out: CGFloat = 0) -> CGPoint {
+            let p = sheet.point(u: u, y: y)
+            return CGPoint(x: r.minX + p.x + out, y: r.minY + p.y)
         }
-        path.addCurve(to: bottom0, control1: CGPoint(x: bottom1.x - length * 0.3, y: bottom1.y - 0.8),
-                      control2: CGPoint(x: bottom0.x + length * 0.35, y: bottom0.y - 0.6))
+        var path = Path()
+        path.move(to: at(0, bottom))
+        for k in stride(from: n, through: 0, by: -1) {
+            let y = h * CGFloat(k) / CGFloat(n)
+            if y < bottom { path.addLine(to: at(0, y, out: k % 2 == 1 ? -TapeSheet.tooth : 0)) }
+        }
+        for i in 1...12 { path.addLine(to: at(CGFloat(i) / 12, 0)) }
+        for k in 0...n {
+            let y = h * CGFloat(k) / CGFloat(n)
+            if y < bottom { path.addLine(to: at(1, y, out: k % 2 == 1 ? TapeSheet.tooth : 0)) }
+        }
+        path.addLine(to: at(1, bottom))
         path.closeSubpath()
         return path
     }
@@ -137,104 +124,104 @@ struct TapeGleam: Shape {
 
 // MARK: - The strip
 
-/// Clear tape: what's behind it shows through. `amount` can be animated from 0 (stuck) to 1 (off, and it flutters away).
+/// Clear tape: what's behind it shows through. How far it's come off the wall, and how hard the wall is still pulling,
+/// can be animated.
 struct TapeStrip: View, Animatable {
-    var amount: CGFloat
-    /// The loose end lifting and falling as the note swings. (Not part of the animation, so it never interrupts it.)
+    var lift: CGFloat
+    var pull: CGSize = .zero
+    /// The loose end lagging behind as the note swings. (Not part of the animation, so it never interrupts it.)
     var flutter: CGFloat = 0
     var seed: Int = 0
-    /// Where the edge of the paper under it runs, from the tape's top (nil: nothing under it), and how much that edge
-    /// leans against the tape.
-    var over: CGFloat? = nil
+    /// Where the edge of the paper under it runs, from the tape's top, and how much that edge leans against the tape.
+    var over: CGFloat = 11
     var overTurn: Double = 0
 
-    var animatableData: CGFloat {
-        get { amount }
-        set { amount = newValue }
+    var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>> {
+        get { AnimatablePair(lift, AnimatablePair(pull.width, pull.height)) }
+        set {
+            lift = newValue.first
+            pull = CGSize(width: newValue.second.first, height: newValue.second.second)
+        }
     }
 
     var body: some View {
-        let peel = TapePeel(amount: amount > 0.05 && amount < 0.95 ? min(0.95, max(0.05, amount + flutter)) : amount)
-        // The last tenth of the peel: it comes free and drifts off.
-        let gone: Double = Double(max(0, min(1, (peel.p - 0.9) / 0.1)))
+        let sheet = TapeSheet(lift: lift + flutter * min(1, max(0, lift)), pull: pull, edge: over, lead: seed % 2 == 0 ? 1 : -1)
+        let whole = TapeOutline(sheet: sheet)
+        let loose = TapeOutline(sheet: sheet, looseOnly: true)
+        // How much of the look of loose tape to show.
+        let up = Double(min(1, max(0, abs(sheet.lift))))
         ZStack {
-            stuck(peel)
-            if !peel.isFlat { loose(peel) }
+            if up > 0.02 {
+                // Off the wall, it throws a softer shadow further down, onto the top of the note.
+                loose.fill(Color.black.opacity(0.24 * up)).blur(radius: 2.2).offset(x: 1.4 * up, y: 1.5 + 4.5 * up)
+            }
+            // Where it presses on the paper. (Two soft edges instead of a blur: a page can have dozens of these.)
+            whole.fill(Color.black.opacity(0.07)).offset(x: 0.3, y: 0.9)
+            whole.fill(Color.black.opacity(0.05)).offset(x: 0.5, y: 1.9)
+            whole.fill(Color.white.opacity(0.42))
+            light(whole)
+            if up > 0.02 { curled(loose, sheet, up) }
+            if sheet.strain > 0.02 { tight(loose, Double(sheet.strain)) }
+            whole.stroke(LinearGradient(colors: [Color.white.opacity(0.75), Color.white.opacity(0.18), Color.black.opacity(0.16)],
+                                        startPoint: .top, endPoint: .bottom), lineWidth: 0.55)
         }
-        .frame(width: TapePeel.size.width, height: TapePeel.size.height)
-        .rotationEffect(.degrees(gone * 22))
-        .offset(x: 10 * CGFloat(gone), y: -12 * CGFloat(gone))
-        .opacity(1 - gone)
-        // Half the strips peel from the left, half from the right.
-        .scaleEffect(x: seed % 2 == 0 ? 1 : -1, y: 1)
+        .frame(width: TapeSheet.size.width, height: TapeSheet.size.height)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 
-    private func stuck(_ peel: TapePeel) -> some View {
-        let shape = TapeFlat(amount: peel.p)
+    /// Light along its top edge, a broad soft gleam across it and a thin hard one.
+    private func light(_ shape: TapeOutline) -> some View {
+        let along = CGFloat(seed % 5) * 0.05
         return ZStack {
-            // Where it presses on the paper. (Two soft edges instead of a blur: a page can have dozens of these.)
-            shape.fill(Color.black.opacity(0.07)).offset(x: 0.3, y: 0.9)
-            shape.fill(Color.black.opacity(0.05)).offset(x: 0.5, y: 1.9)
-            shape.fill(Color.white.opacity(0.42))
-            ZStack {
-                // Light along its top edge, a broad soft gleam across it and a thin hard one.
-                Rectangle().fill(LinearGradient(stops: [
-                    .init(color: Color.white.opacity(0.6), location: 0),
-                    .init(color: Color.white.opacity(0.14), location: 0.10),
-                    .init(color: Color.white.opacity(0.04), location: 0.45),
-                    .init(color: Color.black.opacity(0.012), location: 0.9),
-                    .init(color: Color.black.opacity(0.07), location: 1)
-                ], startPoint: .top, endPoint: .bottom))
-                TapeGleam(a: 0.18, b: 0.40).fill(LinearGradient(stops: [
-                    .init(color: Color.white.opacity(0), location: 0),
-                    .init(color: Color.white.opacity(0.34), location: 0.5),
-                    .init(color: Color.white.opacity(0), location: 1)
-                ], startPoint: UnitPoint(x: 0.08, y: 0), endPoint: UnitPoint(x: 0.34, y: 0.25)))
-                TapeGleam(a: 0.66, b: 0.70).fill(Color.white.opacity(0.22))
-                TapeStreaks(seed: seed).stroke(Color.white.opacity(0.2), lineWidth: 0.45)
-                if let over { step(at: over) }
-            }
-            .clipShape(shape)
-            shape.stroke(LinearGradient(colors: [Color.white.opacity(0.7), Color.white.opacity(0.15), Color.black.opacity(0.16)],
-                                        startPoint: .top, endPoint: .bottom), lineWidth: 0.55)
+            Rectangle().fill(LinearGradient(stops: [
+                .init(color: Color.white.opacity(0.6), location: 0),
+                .init(color: Color.white.opacity(0.14), location: 0.10),
+                .init(color: Color.white.opacity(0.04), location: 0.45),
+                .init(color: Color.black.opacity(0.012), location: 0.9),
+                .init(color: Color.black.opacity(0.07), location: 1)
+            ], startPoint: .top, endPoint: .bottom))
+            TapeGleam(a: 0.18 + along, b: 0.40 + along).fill(Color.white.opacity(0.2))
+            TapeGleam(a: 0.66 + along, b: 0.70 + along).fill(Color.white.opacity(0.22))
+            TapeStreaks(seed: seed).stroke(Color.white.opacity(0.2), lineWidth: 0.45)
+            step
         }
+        .clipShape(shape)
     }
 
     /// Where the tape goes over the paper's edge: a thin shadow in the gap, and light on the step.
-    private func step(at y: CGFloat) -> some View {
+    private var step: some View {
         VStack(spacing: 0) {
             Rectangle().fill(LinearGradient(colors: [Color.black.opacity(0), Color.black.opacity(0.17)], startPoint: .top, endPoint: .bottom))
                 .frame(height: 1.7)
             Rectangle().fill(LinearGradient(colors: [Color.white.opacity(0.5), Color.white.opacity(0)], startPoint: .top, endPoint: .bottom))
                 .frame(height: 1.8)
         }
-        .frame(width: TapePeel.size.width + 12)
-        .rotationEffect(.degrees(seed % 2 == 0 ? overTurn : -overTurn))
-        .offset(y: y - TapePeel.size.height / 2)
+        .frame(width: TapeSheet.size.width + 12)
+        .rotationEffect(.degrees(overTurn))
+        .offset(y: over - TapeSheet.size.height / 2)
     }
 
-    private func loose(_ peel: TapePeel) -> some View {
-        let shape = TapeFlap(amount: peel.p)
-        let width = TapePeel.size.width
-        let from = UnitPoint(x: (peel.fold - TapePeel.slant) / width, y: 0.5)
-        let to = UnitPoint(x: (peel.fold + max(peel.flap, 1)) / width, y: 0.5)
-        // The roll of the fold: about 9 points wide, however long the flap is.
-        let roll = min(0.45, 9 / max(peel.flap, 1))
+    /// The loose half: milkier (its sticky side isn't pressed on anything), bright along the bend, darker toward its end.
+    private func curled(_ shape: TapeOutline, _ sheet: TapeSheet, _ up: Double) -> some View {
+        let h = TapeSheet.size.height
+        let from = UnitPoint(x: 0.5, y: sheet.edge / h), to = UnitPoint(x: 0.5, y: min(sheet.edge - 0.5, sheet.top) / h)
         return ZStack {
-            shape.fill(Color.black.opacity(0.24)).blur(radius: 2.6).offset(x: 2 + 2 * peel.p, y: 4 + 3 * peel.p)
-            // The sticky side is milkier.
-            shape.fill(Color.white.opacity(0.82))
+            shape.fill(Color.white.opacity(0.36 * up))
             shape.fill(LinearGradient(stops: [
-                .init(color: Color.black.opacity(0.2), location: 0),
-                .init(color: Color.white.opacity(0.85), location: roll * 0.35),
-                .init(color: Color.white.opacity(0.1), location: roll),
-                .init(color: Color.black.opacity(0.05), location: min(0.98, roll + 0.25)),
-                .init(color: Color.white.opacity(0.3), location: 1)
+                .init(color: Color.black.opacity(0.17 * up), location: 0),
+                .init(color: Color.white.opacity(0.8 * up), location: 0.24),
+                .init(color: Color.white.opacity(0.1 * up), location: 0.52),
+                .init(color: Color.black.opacity(0.13 * up), location: 0.93),
+                .init(color: Color.white.opacity(0.45 * up), location: 1)
             ], startPoint: from, endPoint: to))
-            shape.stroke(Color.black.opacity(0.09), lineWidth: 0.5)
         }
+    }
+
+    /// Pulled tight: it goes pale along the pull, the way tape does just before it gives.
+    private func tight(_ shape: TapeOutline, _ strain: Double) -> some View {
+        shape.fill(LinearGradient(colors: [Color.white.opacity(0.1 * strain), Color.white.opacity(0.5 * strain), Color.white.opacity(0.1 * strain)],
+                                  startPoint: .leading, endPoint: .trailing))
     }
 }
 
@@ -242,44 +229,53 @@ struct TapeStrip: View, Animatable {
 
 /// How a note's tape sits: a little off the middle and never quite level, the same way each time for the same note.
 enum TapeSpot {
-    /// How far the tape is peeled while a note is in your hand.
-    static let held: CGFloat = 0.74
+    /// Its end lifts a little under your pointer, and comes all the way off the wall in your hand.
+    static let hover: CGFloat = 0.36
+    static let held: CGFloat = 1
+    /// How far you pull before the wall lets go.
+    static let reach: CGFloat = 12
 
     static func turn(_ seed: Int) -> Double { Double((seed / 7) % 9) - 4 }
     static func shift(_ seed: Int) -> CGFloat { CGFloat((seed / 11) % 9 - 4) * 3 }
+
+    /// It springs up as it comes off the wall, and wobbles.
+    static let free: Animation = .spring(response: 0.3, dampingFraction: 0.42)
 }
 
-/// The tape at the top of a note, half on the note and half on whatever it's stuck to. While the note is carried
-/// the loose end flutters with it.
+/// The tape at the top of a note, half on the note and half on whatever it's stuck to.
 struct NoteTape: View {
     let seed: Int
-    var amount: CGFloat
+    /// 0: pressed on. 1: off the wall, with the note.
+    var lift: CGFloat = 0
+    var pull: CGSize = .zero
     var flutter: CGFloat = 0
     var scale: CGFloat = 1
     /// How far the tape's middle is below the note's top edge.
     var drop: CGFloat = 1
 
     var body: some View {
-        TapeStrip(amount: amount, flutter: flutter, seed: seed,
-                  over: TapePeel.size.height / 2 - drop / max(scale, 0.1), overTurn: -TapeSpot.turn(seed))
+        TapeStrip(lift: lift, pull: pull, flutter: flutter, seed: seed,
+                  over: TapeSheet.size.height / 2 - drop / max(scale, 0.1), overTurn: -TapeSpot.turn(seed))
             .scaleEffect(scale)
             .rotationEffect(.degrees(TapeSpot.turn(seed)))
             // (It rides on the note when the note bends.)
             .ridesOnSheet()
-            .offset(x: TapeSpot.shift(seed) * scale, y: -TapePeel.size.height / 2 + drop)
+            .offset(x: TapeSpot.shift(seed) * scale, y: -TapeSheet.size.height / 2 + drop)
     }
 }
 
-/// A note's tape while it's carried: its loose end lifts and falls as the note swings.
-struct FlutteringTape: View {
+/// A note's tape on paper you can pick up: it clings while you start to pull, and flutters while you carry it.
+struct CarriedTape: View {
     @ObservedObject var carrier: PaperCarrier
     let seed: Int
-    let amount: CGFloat
+    let lift: CGFloat
     var scale: CGFloat = 1
     var drop: CGFloat = 1
 
     var body: some View {
-        let flutter: CGFloat = carrier.held ? CGFloat(max(-0.09, min(0.09, carrier.bend.lean * 0.014))) : 0
-        NoteTape(seed: seed, amount: amount, flutter: flutter, scale: scale, drop: drop)
+        let flutter: CGFloat = carrier.held ? CGFloat(max(-0.34, min(0.34, carrier.bend.lean * 0.034 + carrier.bend.curl * 0.012))) : 0
+        // The end that's still on the wall stays where it was, while the note moves away under it.
+        NoteTape(seed: seed, lift: lift, pull: CGSize(width: -carrier.cling.dx / scale, height: -carrier.cling.dy / scale),
+                 flutter: flutter, scale: scale, drop: drop)
     }
 }

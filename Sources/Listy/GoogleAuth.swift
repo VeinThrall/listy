@@ -25,12 +25,19 @@ final class GoogleAuth: ObservableObject {
 
     init(config: ConfigStore) {
         store = config
-        isConnected = Keychain.get(.googleRefreshToken) != nil
+        // (As it was last time. The sign-in itself is read a moment later: see `wake`.)
+        isConnected = !config.config.googleGrantedScopes.isEmpty
         grantedScopes = config.config.googleGrantedScopes
         email = config.config.googleEmail
     }
 
     var canWrite: Bool { grantedScopes.contains(Self.calendarEventsScope) }
+
+    /// Your sign-ins have been read.
+    func wake() {
+        let has = Keychain.get(.googleRefreshToken) != nil
+        if isConnected != has { isConnected = has }
+    }
 
     func neededScopes() -> [String] {
         let c = store.config
@@ -64,6 +71,7 @@ final class GoogleAuth: ObservableObject {
     }
 
     func connect() async throws {
+        await SignIns.shared.open()
         let clientID = store.config.googleClientID.trimmed
         guard !clientID.isEmpty, let secret = Keychain.get(.googleClientSecret) else {
             throw AppError.setup("Enter your Google OAuth client ID and client secret first.")
@@ -130,6 +138,7 @@ final class GoogleAuth: ObservableObject {
 
     func accessToken() async throws -> String {
         if let t = accessTokenValue, Date() < expiry { return t }
+        await SignIns.shared.open()
         guard let refresh = Keychain.get(.googleRefreshToken) else {
             throw AppError.setup("Connect your Google account in Settings → Google.")
         }
@@ -153,6 +162,7 @@ final class GoogleAuth: ObservableObject {
     }
 
     func disconnect() async {
+        await SignIns.shared.open()
         if let refresh = Keychain.get(.googleRefreshToken) {
             var r = URLRequest(url: URL(string: "https://oauth2.googleapis.com/revoke")!)
             r.httpMethod = "POST"

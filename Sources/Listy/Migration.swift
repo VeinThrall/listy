@@ -15,7 +15,7 @@ enum LegacyMigration {
         settings(defaults)
         let base = Storage.applicationSupport.deletingLastPathComponent()
         moveFolder(from: base.appendingPathComponent(oldFolderName, isDirectory: true), to: Storage.applicationSupport)
-        keychain()
+        // (Sign-ins follow once Listy is open: macOS may ask about them. See SignIns.)
         defaults.set(true, forKey: doneKey)
     }
 
@@ -52,13 +52,14 @@ enum LegacyMigration {
         return moved
     }
 
-    /// Sign-ins: copied from the old Keychain entry to Listy's. macOS may ask once to allow it.
-    static func keychain() {
-        for key in SecretKey.allCases where Keychain.hasSeparate(key, service: oldKeychainService) && Keychain.get(key) == nil {
-            if let v = Keychain.separate(key, service: oldKeychainService) {
-                Keychain.set(v, for: key)
-                Keychain.deleteSeparate(key, service: oldKeychainService)
-            }
+    /// Sign-ins: moved from the old Keychain entry to Listy's. macOS may ask once to allow it, so never on the main
+    /// thread. (Looking whether there are any never makes it ask.)
+    static func signIns(into vault: SecretVault) {
+        for key in SecretKey.allCases where vault.items.exists(oldKeychainService, key.rawValue) && vault.get(key.rawValue) == nil {
+            guard case .value(let d) = vault.items.read(oldKeychainService, key.rawValue),
+                  let s = String(data: d, encoding: .utf8), !s.isEmpty else { continue }
+            vault.set(s, for: key.rawValue)
+            vault.items.delete(oldKeychainService, key.rawValue)
         }
     }
 }

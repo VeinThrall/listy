@@ -220,11 +220,13 @@ struct RailView: View {
             }
         }
         .overlay(alignment: .bottomTrailing) {
-            // The order spike on the counter: done tickets go here, and at seven the lighter burns them.
+            // The rail's spike: done tickets go here, and at seven the lighter burns them. (Sticky notes burn by themselves.)
+            if view != .notes {
             SpikeView(slips: completions.spike, stripe: { Rail.slipStripe($0, engine: engine, list: list) }, onBurned: { completions.burnSpike() },
                       wait: reduceMotion ? 0 : SpikeFlight.lands)
                 .padding(.trailing, SpikeFlight.corner.width)
                 .padding(.bottom, SpikeFlight.corner.height)
+            }
         }
         .animation(.easeOut(duration: 0.2), value: toast)
         .animation(.easeInOut(duration: SpikeFlight.seconds), value: (shown + anytime).map(\.id))
@@ -307,7 +309,7 @@ struct RailView: View {
         } else {
             StickyWall(
                 groups: groups, stations: list, now: now, cal: cal,
-                onDone: { serve($0, cal: cal) },
+                onDone: { serve($0, cal: cal, spike: false) },
                 onOpen: { selection = $0 },
                 onFire: { completions.toggleFire($0) },
                 onHold: { g in
@@ -319,8 +321,7 @@ struct RailView: View {
                     completions.void(g)
                     show(RailToast(kind: .voided, key: g.taskKey, text: g.title))
                 },
-                horizontal: horizontal,
-                moves: moves
+                horizontal: horizontal
             )
         }
     }
@@ -373,10 +374,11 @@ struct RailView: View {
         return "Kitchen's clean. Nothing cooking."
     }
 
-    func serve(_ g: DeadlineGroup, cal: Calendar) {
+    /// Done: a ticket goes on the spike. (A sticky note has burned, so there's nothing to put there.)
+    func serve(_ g: DeadlineGroup, cal: Calendar, spike: Bool = true) {
         guard !completions.isDone(g) else { return }
         moves.back = nil
-        completions.toggle(g, cal: cal)
+        completions.toggle(g, cal: cal, spike: spike)
         show(RailToast(kind: .served, key: g.taskKey, text: g.title))
     }
 

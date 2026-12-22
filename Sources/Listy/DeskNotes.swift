@@ -84,10 +84,10 @@ enum TaskNotes {
         return t.allDay || !soon ? day : day + " " + fmt.time(t.due)
     }
 
-    /// Marks the note's task done. A sticky note's ticket goes on the spike; a burned ticket is already gone.
-    static func finish(_ t: ManualTask, look: TaskNoteLook, engine: SyncEngine, completions: CompletionStore, store: ConfigStore) -> String {
+    /// Marks the note's task done. (Its note has burned, so there's nothing for the spike.)
+    static func finish(_ t: ManualTask, engine: SyncEngine, completions: CompletionStore, store: ConfigStore) -> String {
         let g = group(for: t, engine: engine, completions: completions, config: store.config)
-        if !completions.isDone(g) { completions.toggle(g, cal: store.calendar, spike: look == .sticky) }
+        if !completions.isDone(g) { completions.toggle(g, cal: store.calendar, spike: false) }
         return g.taskKey
     }
 

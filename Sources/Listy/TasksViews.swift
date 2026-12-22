@@ -113,7 +113,7 @@ struct ChooserSketch: View {
 
 // MARK: - Tasks as sticky notes
 
-/// A wall of sticky notes: one per task, soonest first. Done takes a note's tape off, and it flies to the spike.
+/// A wall of sticky notes: one per task, soonest first. Done burns a note where it hangs.
 struct StickyWall: View {
     let groups: [DeadlineGroup]
     let stations: [StationDef]
@@ -125,47 +125,33 @@ struct StickyWall: View {
     let onHold: (DeadlineGroup) -> Void
     let onVoid: (DeadlineGroup) -> Void
     var horizontal = false
-    let moves: RailMoves
     @EnvironmentObject var completions: CompletionStore
     @EnvironmentObject var engine: SyncEngine
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         if horizontal {
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: Space.l) { cards }
                 .padding(.leading, Space.page)
-                // (So the last one can be scrolled clear of the spike.)
+                // (So the last one can be scrolled clear of the rail's spike.)
                 .padding(.trailing, Space.page + RailRows.spike)
                 .padding(.vertical, Space.m)
             }
         } else {
-            GeometryReader { geo in
-                ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: Self.column, maximum: 210), spacing: Space.l)], alignment: .leading, spacing: Space.l) { cards }
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: Self.column, maximum: 210), spacing: Space.l)], alignment: .leading, spacing: Space.l) { cards }
                     .padding(.horizontal, Space.page)
-                    // Clear of the spike, unless that would cost a whole column of notes.
-                    .padding(.trailing, Self.columns(geo.size.width - RailRows.spike) == Self.columns(geo.size.width) ? RailRows.spike : 0)
                     .padding(.top, Space.m)
-                    .padding(.bottom, SpikeView.size.height + Space.l)
-                }
+                    .padding(.bottom, 84)
             }
         }
     }
 
-    /// (On its way to the spike, a note passes in front of the ones after it.)
     var cards: some View {
-        ForEach(Array(groups.enumerated()), id: \.element.id) { i, g in
-            card(g).zIndex(Double(groups.count - i))
-        }
+        ForEach(groups) { g in card(g) }
     }
 
     static let column: CGFloat = 176
-
-    /// How many notes fit side by side.
-    static func columns(_ width: CGFloat) -> Int {
-        Int(((width - Space.page * 2 + Space.l) / (column + Space.l)).rounded(.down))
-    }
 
     func card(_ g: DeadlineGroup) -> some View {
         let mine = engine.manualTask(for: g)
@@ -177,8 +163,8 @@ struct StickyWall: View {
                               startText: mine.map { BoardText.join(title: $0.title, note: $0.note) } ?? (completions.note(g) ?? ""),
                               writeHint: mine != nil ? "First line is the title" : "Your note on this task",
                               onWrite: { text in write(text, on: g) })
-            // (In the strip under the rail there's little room to swing up.)
-            .transition(PaperMove(key: g.taskKey, moves: moves, completions: completions, hop: horizontal ? 8 : 54, calm: reduceMotion))
+            // (By the time it's gone there's nothing left of it to see.)
+            .transition(.opacity)
     }
 
     /// What you wrote on a note: your own task's title and note, or your note on a task from school.
@@ -217,10 +203,9 @@ struct StickyTaskCard: View {
     var onWrite: (String) -> Void = { _ in }
 
     @State private var hovering = false
-    /// Done: its tape is coming off, and it's about to fly to the spike.
-    @State private var leaving = false
-    /// How far its tape is peeled (all the way when it's done).
-    @State private var peel: CGFloat = 0
+    /// Done: it's burning (0 whole, 1 gone).
+    @State private var burn: CGFloat = 0
+    private var leaving: Bool { burn > 0 }
     @State private var editing = false
     @State private var text = ""
 
@@ -241,9 +226,10 @@ struct StickyTaskCard: View {
                    onSave: save, titleWhileWriting: !DeskPick.isMine(group), onDone: finish)
             .frame(width: 184, height: 176)
             .overlay(alignment: .top) {
-                // The tape's end lifts a little under your pointer, and comes off when it's done.
-                NoteTape(seed: seed, amount: max(peel, hovering && !editing ? 0.17 : 0), scale: 0.88)
+                // The tape's end lifts a little under your pointer.
+                NoteTape(seed: seed, lift: hovering && !editing ? TapeSpot.hover : 0, scale: 0.88)
             }
+            .modifier(BurnAway(progress: burn, seed: seed, slant: tilt < 0 ? -0.2 : 0.2))
             .scaleEffect(editing ? 1 : scale)
             .rotationEffect(.degrees(editing ? tilt * 0.3 : angle))
             .contentShape(Rectangle())
@@ -279,10 +265,13 @@ struct StickyTaskCard: View {
     func finish() {
         guard !leaving else { return }
         if editing { save() }
-        leaving = true
-        Sounds.play(.peel)
-        withAnimation(.easeIn(duration: 0.18)) { peel = 1 }
-        runAfter(0.16) { onDone() }
+        Sounds.play(.lighter)
+        burn = 0.001
+        runAfter(NoteFire.catches) {
+            Sounds.play(.burn)
+            withAnimation(.easeIn(duration: NoteFire.seconds)) { burn = 1 }
+        }
+        runAfter(NoteFire.all) { onDone() }
     }
 }
 

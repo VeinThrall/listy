@@ -45,7 +45,7 @@ struct TodayView: View {
             && engine.manualTasks.isEmpty && !engine.demo
     }
 
-    var needsSignIn: Bool { store.config.canvasEnabled && !session.isSignedIn && !engine.demo }
+    var needsSignIn: Bool { store.config.canvasEnabled && session.needsSignIn && !engine.demo }
 
     var greeting: String {
         let h = store.calendar.component(.hour, from: Date())

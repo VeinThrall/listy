@@ -146,8 +146,9 @@ final class AccessGate: ObservableObject {
     var hasEarlierCode: Bool { defaults.string(forKey: testerKey) == nil && Keychain.hasSeparate(.accessCode) }
 
     /// …reading it does, so that waits until you press the button.
-    func useEarlierCode() -> String? {
-        guard let text = Keychain.separate(.accessCode) else { return "macOS didn't share it. Paste your invite instead." }
+    func useEarlierCode() async -> String? {
+        let text = await Task.detached { Keychain.separate(.accessCode) }.value
+        guard let text else { return "macOS didn't share it. Paste your invite instead." }
         let problem = submit(text)
         if problem == nil { Keychain.deleteSeparate(.accessCode) }
         return problem
@@ -403,6 +404,8 @@ struct TesterSignIn: View {
     @State private var problem: String?
     /// An invite an earlier version kept on this Mac.
     @State private var hasEarlier = false
+    /// macOS is asking whether Listy may read it.
+    @State private var asking = false
 
     var body: some View {
         VStack(spacing: Space.l) {
@@ -484,14 +487,24 @@ struct TesterSignIn: View {
             .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || gate.busy)
             .keyboardShortcut(.defaultAction)
         if hasEarlier {
-            Button("Use the invite already on this Mac") {
-                problem = gate.useEarlierCode()
-                hasEarlier = gate.hasEarlierCode
-            }
+            if asking {
+                Label("Type your Mac's password, then press Always Allow", systemImage: "key.fill")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            } else {
+                Button("Use the invite already on this Mac") {
+                    asking = true
+                    Task {
+                        problem = await gate.useEarlierCode()
+                        hasEarlier = gate.hasEarlierCode
+                        asking = false
+                    }
+                }
                 .buttonStyle(.plain)
                 .font(.callout)
                 .foregroundStyle(Theme.ink)
                 .help("From an earlier version of Listy. macOS may ask for your Mac's password.")
+            }
         }
     }
 

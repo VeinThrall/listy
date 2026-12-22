@@ -754,9 +754,10 @@ struct DesktopNote: View {
     @EnvironmentObject var notes: NotesStore
     @EnvironmentObject var store: ConfigStore
     @State private var lifted = false
-    @State private var crumple = false
+    /// Done with: it burns away (0 whole, 1 gone).
+    @State private var burn: CGFloat = 0
     @State private var hovering = false
-    /// How far its tape is peeled.
+    /// Whether its tape is off the wall (it stays on the note).
     @State private var peel: CGFloat = 0
     /// Carries the note: it bends and swings from where you hold it.
     @State private var carrier = PaperCarrier(paper: CGSize(width: 260, height: 230), room: CGSize(width: NoteWindows.room, height: NoteWindows.room),
@@ -771,7 +772,7 @@ struct DesktopNote: View {
             NoteCard(note: note, live: true, peel: peel, carrier: carrier)
                 .overlay(alignment: .bottomTrailing) {
                     if note.content == .text {
-                        // Done with a note of your own: it crumples off the desktop (it stays in Listy's Sticky Notes).
+                        // Done with a note of your own: it burns off the desktop (it stays in Listy's Sticky Notes).
                         HandCheckButton(ink: note.style.ink, tickInk: Ink.red, size: 19,
                                         help: "Done with this note (it stays in Listy's Sticky Notes)", action: { finishText() })
                             .ridesOnSheet()
@@ -784,7 +785,7 @@ struct DesktopNote: View {
                 .shadow(color: .black.opacity(lifted ? 0.3 : 0), radius: lifted ? 10 : 0, x: 2, y: lifted ? 8 : 0)
                 .modifier(HeldNote(carrier: carrier, scale: lifted ? 1.03 : 1, bends: note.style.finish != .glass))
                 .rotationEffect(.degrees(note.style.tilt))
-                .modifier(Crumpled(progress: crumple ? 1 : 0, paper: Color(hex: note.style.paper), seed: PaperTone.seed(note.id)))
+                .modifier(BurnAway(progress: burn, seed: PaperTone.seed(note.id), slant: 0.2))
                 .contentShape(Rectangle())
                 .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hovering = h } }
                 // Press and drag anywhere on the note to move it. A click opens it in Listy to change it
@@ -810,7 +811,7 @@ struct DesktopNote: View {
         }
     }
 
-    /// The tape peels back when you start dragging, the note follows your pointer exactly and swings from it, and it's
+    /// The note comes away with its tape when you start dragging, follows your pointer exactly and swings from it, and it's
     /// taped up again where you let go.
     var move: some Gesture {
         DragGesture(minimumDistance: 2, coordinateSpace: .global)
@@ -823,27 +824,29 @@ struct DesktopNote: View {
     }
 
     func pickUp() {
-        guard let w = window?.window, !crumple else { return }
+        guard let w = window?.window, burn == 0 else { return }
         Demo.log("drag sticky note")
-        Sounds.play(.peel)
         w.orderFrontRegardless()
         carrier.fit(paper: NoteWindows.noteFrame(for: w.frame).size, room: CGSize(width: NoteWindows.room, height: NoteWindows.room))
         // (The paper is 14 points inside that frame, which leaves the rest for its shadow.)
         carrier.keep = 6
         carrier.tilt = notes.notes.first { $0.id == id }?.style.tilt ?? 0
-        carrier.grab(window: w, jolt: PaperCarrier.glue)
+        carrier.grab(window: w, jolt: PaperCarrier.glue) {
+            Sounds.play(.peel)
+            peel = TapeSpot.held
+        }
         withAnimation(.spring(response: 0.24, dampingFraction: 0.72)) { lifted = true }
-        withAnimation(.easeOut(duration: 0.24)) { peel = TapeSpot.held }
     }
 
     func putDown() {
         guard carrier.held else { return }
+        let cameOff = peel > 0.01
         carrier.letGo(hang: CGPoint(x: carrier.paper.width / 2, y: 16))
         Demo.log("dropped sticky note")
         if let w = window?.window { notes.setFrame(id, NoteWindows.noteFrame(for: w.frame)) }
         withAnimation(.spring(response: 0.26, dampingFraction: 0.7)) { lifted = false }
-        withAnimation(.easeInOut(duration: 0.2)) { peel = 0 }
-        runAfter(0.15) { if !carrier.held { Sounds.play(.stick) } }
+        withAnimation(.easeInOut(duration: 0.16)) { peel = 0 }
+        if cameOff { runAfter(0.13) { if !carrier.held { Sounds.play(.stick) } } }
     }
 
     /// Carries it around with a pretend hand, to look at it closely (sample data only).
@@ -894,14 +897,14 @@ struct DesktopNote: View {
     }
 
     func finishText() {
-        guard !crumple else { return }
-        Sounds.play(.peel)
-        withAnimation(.easeIn(duration: 0.16)) { peel = 1 }
-        runAfter(0.12) {
-            Sounds.play(.crumple)
-            withAnimation(.easeIn(duration: Crumpled.seconds)) { crumple = true }
+        guard burn == 0 else { return }
+        Sounds.play(.lighter)
+        burn = 0.001
+        runAfter(NoteFire.catches) {
+            Sounds.play(.burn)
+            withAnimation(.easeIn(duration: NoteFire.seconds)) { burn = 1 }
         }
-        runAfter(0.16 + Crumpled.seconds) {
+        runAfter(NoteFire.all) {
             notes.update(id) { $0.onDesktop = false }
             DeskUndo.shared.offer("Off the desktop", symbol: "eye.slash", label: "Hidden") { [notes, id] in notes.update(id) { $0.onDesktop = true } }
         }
@@ -940,7 +943,7 @@ struct NoteCard: View {
     let note: StickyNote
     /// On the desktop (true) or a preview in the gallery (false).
     var live = false
-    /// How far its tape is peeled, and what's carrying it (on the desktop, where it's tilted together with what's
+    /// Whether its tape is off the wall, and what's carrying it (on the desktop, where it's tilted together with what's
     /// carrying it).
     var peel: CGFloat = 0
     var carrier: PaperCarrier? = nil
@@ -993,9 +996,9 @@ struct NoteCard: View {
             if s.tape {
                 let seed = PaperTone.seed(note.id)
                 if let carrier {
-                    FlutteringTape(carrier: carrier, seed: seed, amount: peel, drop: 2)
+                    CarriedTape(carrier: carrier, seed: seed, lift: peel, drop: 2)
                 } else {
-                    NoteTape(seed: seed, amount: 0, drop: 2)
+                    NoteTape(seed: seed, drop: 2)
                 }
             }
         }

@@ -218,6 +218,8 @@ struct PaperSwing: Equatable {
 final class PaperCarrier: NSObject, ObservableObject {
     @Published private(set) var bend: PaperBend
     @Published private(set) var held = false
+    /// How far the note has been pulled while its tape still clings to the wall. Zero once it has let go.
+    @Published private(set) var cling: CGVector = .zero
 
     /// The paper, the room around it in its window, and how crooked it lies.
     private(set) var paper: CGSize
@@ -248,6 +250,8 @@ final class PaperCarrier: NSObject, ObservableObject {
     private var framesSeen = 0
     /// On its way by itself, with no hand under it.
     private var flying = false
+    /// Its tape is still on the wall: where you took hold, how hard the paper springs when it gives, and who to tell.
+    private var tape: (from: NSPoint, jolt: Double, free: @MainActor () -> Void)?
 
     /// `curl` 0 is stiff, like a ticket on the rail; receipts and sticky notes flex.
     init(paper: CGSize, room: CGSize, lean: Double = PaperSwing.receiptLean, curl: Double = PaperSwing.receiptCurl) {
@@ -283,21 +287,46 @@ final class PaperCarrier: NSObject, ObservableObject {
     }
 
     /// Picks the paper up where the pointer is, or by `grip` (tickets always hang from their clips). It jerks as it
-    /// comes free: `jolt` 1 is a receipt ripping, a sticky note's glue gives more gently.
-    func grab(window w: NSWindow, grip: CGPoint? = nil, jolt: Double = 0) {
+    /// comes free: `jolt` 1 is a receipt ripping, a sticky note's tape gives more gently. With `tape`, it's held up by
+    /// tape that clings until you've pulled a little way; then the tape comes along, and `tape` is told.
+    func grab(window w: NSWindow, grip: CGPoint? = nil, jolt: Double = 0, tape: (@MainActor () -> Void)? = nil) {
         let mouse = pointer()
         start = (mouse, w.frame.origin)
         window = w
         begin(grip: grip ?? paperPoint(CGPoint(x: mouse.x - w.frame.minX, y: w.frame.maxY - mouse.y)), mouse: mouse)
-        jerk(jolt)
+        hold(by: tape, jolt: jolt)
     }
 
     /// Picks up paper that isn't a window of its own (a note on Today's board): only the swing is worked out here.
-    func grab(grip: CGPoint, jolt: Double = 0) {
+    func grab(grip: CGPoint, jolt: Double = 0, tape: (@MainActor () -> Void)? = nil) {
         start = nil
         window = nil
         begin(grip: grip, mouse: pointer())
-        jerk(jolt)
+        hold(by: tape, jolt: jolt)
+    }
+
+    private func hold(by free: (@MainActor () -> Void)?, jolt: Double) {
+        guard let free else {
+            jerk(jolt)
+            return
+        }
+        tape = (lastMouse, jolt, free)
+        // With Reduce Motion on it's simply off.
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { comeFree() }
+    }
+
+    /// Whether the wall still has hold of the tape after pulling this far.
+    nonisolated static func clings(after pull: CGVector) -> Bool { hypot(pull.dx, pull.dy) < TapeSpot.reach }
+
+    /// The wall lets go of the tape, all at once, and the paper springs.
+    private func comeFree() {
+        guard let t = tape else { return }
+        tape = nil
+        jerk(t.jolt)
+        withAnimation(TapeSpot.free) {
+            cling = .zero
+            t.free()
+        }
     }
 
     private func jerk(_ jolt: Double) {
@@ -305,8 +334,8 @@ final class PaperCarrier: NSObject, ObservableObject {
         swing.jolt(lean: (bend.grip.x > paper.width / 2 ? 140 : -140) * jolt, curl: 170 * jolt)
     }
 
-    /// How hard a sticky note's glue holds on, against a receipt's rip.
-    static let glue: Double = 0.55
+    /// How hard a sticky note's tape holds on, against a receipt's rip.
+    static let glue: Double = 0.6
 
     private func begin(grip: CGPoint, mouse: NSPoint) {
         // With Reduce Motion on, paper follows your hand without swinging or bending.
@@ -347,6 +376,11 @@ final class PaperCarrier: NSObject, ObservableObject {
         moveWindow(to: pointer())
         held = false
         start = nil
+        if tape != nil {
+            // Never pulled hard enough: the tape is still on the wall.
+            tape = nil
+            withAnimation(.easeOut(duration: 0.12)) { cling = .zero }
+        }
         if spikes { SpikeAim.shared.set(false) }
         if let hang, !swing.isSettled {
             let now = bend.grip
@@ -393,6 +427,8 @@ final class PaperCarrier: NSObject, ObservableObject {
     func stop() {
         held = false
         start = nil
+        tape = nil
+        if cling != .zero { cling = .zero }
         swing.rest()
         if !bend.isFlat { bend = swing.bend }
         halt()
@@ -452,6 +488,10 @@ final class PaperCarrier: NSObject, ObservableObject {
         if held {
             moveWindow(to: mouse)
             if spikes && !flying { SpikeAim.shared.look(at: mouse) }
+            if let t = tape {
+                let pulled = CGVector(dx: mouse.x - t.from.x, dy: t.from.y - mouse.y)
+                if !Self.clings(after: pulled) { comeFree() } else if pulled != cling { cling = pulled }
+            }
             hand = CGVector(dx: (mouse.x - lastMouse.x) / CGFloat(dt), dy: -(mouse.y - lastMouse.y) / CGFloat(dt))
         }
         let still = mouse == lastMouse

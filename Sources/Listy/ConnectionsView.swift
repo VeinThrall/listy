@@ -127,12 +127,13 @@ struct SchoolCard: View {
             .font(.callout)
         }
         .card()
-        .onAppear {
+        .task {
+            await SignIns.shared.open()
             feed = Keychain.get(.canvasFeedURL) ?? ""
             token = Keychain.get(.canvasToken) ?? ""
         }
-        .onChange(of: feed) { _, v in Keychain.set(v.trimmed, for: .canvasFeedURL) }
-        .onChange(of: token) { _, v in Keychain.set(v.trimmed, for: .canvasToken) }
+        .onChange(of: feed) { _, v in if SignIns.shared.ready { Keychain.set(v.trimmed, for: .canvasFeedURL) } }
+        .onChange(of: token) { _, v in if SignIns.shared.ready { Keychain.set(v.trimmed, for: .canvasToken) } }
     }
 
     var statusText: String {
@@ -373,8 +374,11 @@ struct GoogleCard: View {
             }
         }
         .card()
-        .onAppear { secret = Keychain.get(.googleClientSecret) ?? "" }
-        .onChange(of: secret) { _, v in Keychain.set(v.trimmed, for: .googleClientSecret) }
+        .task {
+            await SignIns.shared.open()
+            secret = Keychain.get(.googleClientSecret) ?? ""
+        }
+        .onChange(of: secret) { _, v in if SignIns.shared.ready { Keychain.set(v.trimmed, for: .googleClientSecret) } }
     }
 
     var statusText: String {
@@ -384,9 +388,10 @@ struct GoogleCard: View {
     }
 
     func connect() {
-        Keychain.set(secret.trimmed, for: .googleClientSecret)
         message = "Finish signing in with your browser…"
         Task {
+            await SignIns.shared.open()
+            Keychain.set(secret.trimmed, for: .googleClientSecret)
             do {
                 try await google.connect()
                 message = "Connected."
