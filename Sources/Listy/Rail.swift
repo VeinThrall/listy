@@ -126,21 +126,22 @@ struct RailToast: Identifiable, Equatable {
     let key: String
     let text: String
 
+    /// What happened, for VoiceOver (the slip shows it as a symbol).
     var label: String {
         switch kind {
         case .served: return "Done"
         case .held: return "On hold"
-        case .voided: return "Removed"
+        case .voided: return "Taken off the rail"
         case .added: return "Added"
         }
     }
 
-    var color: Color {
+    var symbol: String {
         switch kind {
-        case .served: return Color(hex: 0x7BE0A8)
-        case .held: return Color(hex: 0xF2C14E)
-        case .voided: return Color(hex: 0xFF8A80)
-        case .added: return Color(hex: 0x9AD4FF)
+        case .served: return "checkmark"
+        case .held: return "pause.fill"
+        case .voided: return "eye.slash"
+        case .added: return "plus"
         }
     }
 }
@@ -199,7 +200,9 @@ struct RailView: View {
         .overlay(alignment: .bottomLeading) {
             VStack(alignment: .leading, spacing: Space.s) {
                 if let t = toast {
-                    ToastView(label: t.label, color: t.color, text: t.text) { undo(t) }
+                    UndoSlip(text: t.text, symbol: t.symbol, label: t.label) { undo(t) }
+                        .frame(maxWidth: 280, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
                 CounterBar(
@@ -263,18 +266,17 @@ struct RailView: View {
                 }
             } else {
                 GeometryReader { geo in
-                    let per = RailRows.perRail(width: geo.size.width)
-                    let gap = RailRows.gap(width: geo.size.width, per: per)
-                    let rows = RailRows.hung(due: shown, anytime: anytime, per: per)
+                    let fit = RailRows.fit(width: geo.size.width)
+                    let rows = RailRows.hung(due: shown, anytime: anytime, per: fit.per)
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: Space.xl) {
                             ForEach(rows) { row in
                                 VStack(alignment: .leading, spacing: 0) {
                                     SteelRail()
                                         .overlay(alignment: .leading) {
-                                            if let label = row.label { RailPlate(text: label).padding(.leading, 52) }
+                                            if let label = row.label { RailPlate(text: label).padding(.leading, 52).offset(y: -7) }
                                         }
-                                    HStack(alignment: .top, spacing: gap) {
+                                    HStack(alignment: .top, spacing: fit.gap) {
                                         ForEach(row.tickets) { g in
                                             ticket(g, list: list, now: now, cal: cal, fmt: fmt)
                                                 .transition(completions.isDone(g) ? Self.toSpike : .opacity)
@@ -572,16 +574,19 @@ struct RailRow: Identifiable {
 /// How many tickets hang on each rail of the Tasks page, and which. No views here, so it can be tested.
 enum RailRows {
     static let gap: CGFloat = Space.l
+    /// Room at the right for the spike, kept free whenever that doesn't cost a ticket on each rail.
+    static let spike: CGFloat = 158
 
-    static func perRail(width: CGFloat) -> Int {
-        max(1, Int(((width - Space.page * 2 + gap) / (TicketView.width + gap)).rounded(.down)))
-    }
-
-    /// The space left over goes between the tickets, up to a point, so a rail looks evenly hung.
-    static func gap(width: CGFloat, per: Int) -> CGFloat {
-        guard per > 1 else { return gap }
-        let spare = (width - Space.page * 2 - CGFloat(per) * TicketView.width) / CGFloat(per - 1)
-        return min(max(gap, spare), 56)
+    /// How many tickets hang on each rail at this width, and the space between them: what's left over is shared out,
+    /// up to a point, so a rail looks evenly hung.
+    static func fit(width: CGFloat) -> (per: Int, gap: CGFloat) {
+        let all = width - Space.page * 2
+        let per = max(1, Int(((all + gap) / (TicketView.width + gap)).rounded(.down)))
+        guard per > 1 else { return (1, gap) }
+        let tickets = CGFloat(per) * TicketView.width
+        let beside = all - spike
+        let room = beside >= tickets + CGFloat(per - 1) * gap ? beside : all
+        return (per, min(max(gap, (room - tickets) / CGFloat(per - 1)), 110))
     }
 
     /// Tasks with a date first, soonest first; the ones without start a rail of their own.
@@ -1020,36 +1025,6 @@ struct CounterBar: View {
             .help("\(n) \(label): see them")
             .accessibilityLabel("\(n) \(label)")
         }
-    }
-}
-
-struct ToastView: View {
-    var label: String = "ORDER UP!"
-    var color: Color = Color(hex: 0x7BE0A8)
-    let text: String
-    let undo: () -> Void
-    var body: some View {
-        HStack(spacing: Space.m) {
-            Image(systemName: "checkmark.circle.fill").font(.system(size: 13)).foregroundStyle(color)
-            Text(label).font(.system(size: 13, weight: .semibold))
-            Text(text).font(.callout).opacity(0.8).lineLimit(1)
-            Button(action: undo) {
-                Image(systemName: "arrow.uturn.backward")
-                    .font(.system(size: 12, weight: .bold))
-                    .frame(width: 28, height: 28)
-                    .background(Color.white.opacity(0.16), in: Circle())
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .help("Undo")
-            .accessibilityLabel("Undo")
-        }
-        .foregroundStyle(.white)
-        .padding(.leading, Space.l)
-        .padding(.trailing, Space.s)
-        .frame(height: 40)
-        .background(Color(hex: 0x1C1C1E).opacity(0.94), in: Capsule())
-        .shadow(color: .black.opacity(0.2), radius: 12, y: 6)
     }
 }
 

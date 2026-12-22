@@ -14,13 +14,11 @@ struct StickyFace: View {
     var dueUrgent: Bool = false
     var cooking: Bool = false
     var lifted: Bool = false
-    var hovering: Bool = false
     /// Typing in the note: the binding to type into, and what the first line means.
     var editing: Bool = false
     var text: Binding<String>? = nil
     var editHint: String = "First line is the title"
     var onSave: () -> Void = {}
-    var onEdit: (() -> Void)? = nil
     /// Smaller writing, for the small notes on Today's board.
     var compact: Bool = false
     /// While writing your note on a task from school, its title stays in view (you can't change it).
@@ -46,21 +44,6 @@ struct StickyFace: View {
             }
         }
         .background(PostItPaper(color: paper, lifted: lifted))
-        .overlay(alignment: .topTrailing) {
-            if let onEdit, hovering && !editing && !lifted {
-                Button(action: onEdit) {
-                    Image(systemName: "pencil")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Ink.pen.opacity(0.65))
-                        .frame(width: 22, height: 22)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .padding(5)
-                .help("Edit (or double-click the note)")
-                .transition(.opacity)
-            }
-        }
     }
 
     /// Short titles are written bigger, the way you'd fill a sticky note by hand.
@@ -144,12 +127,10 @@ struct ReceiptNoteFace: View {
     var countdown: String? = nil
     var countdownInk: Color = Ink.print
     var stamp: String? = nil
-    var hovering: Bool = false
     var editing: Bool = false
     var text: Binding<String>? = nil
     var editHint: String = "First line is the title"
     var onSave: () -> Void = {}
-    var onEdit: (() -> Void)? = nil
     let onDone: () -> Void
 
     var body: some View {
@@ -162,21 +143,6 @@ struct ReceiptNoteFace: View {
         }
         .background(ReceiptPaper(seed: seed))
         .overlay(alignment: .top) { RailBall().offset(y: -5) }
-        .overlay(alignment: .topTrailing) {
-            if let onEdit, hovering && !editing {
-                Button(action: onEdit) {
-                    Image(systemName: "pencil")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Ink.print.opacity(0.6))
-                        .frame(width: 22, height: 22)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .padding(.top, 8)
-                .padding(.trailing, 6)
-                .help("Edit (or double-click the ticket)")
-            }
-        }
     }
 
     var printed: some View {

@@ -166,21 +166,23 @@ extension ListyUnitTests {
 
         @Test func testAWiderWindowFitsMoreOnEachRail() {
             let one = Space.page * 2 + TicketView.width
-            #expect(RailRows.perRail(width: one) == 1)
-            #expect(RailRows.perRail(width: 100) == 1, "always at least one")
-            #expect(RailRows.perRail(width: one + RailRows.gap + TicketView.width) == 2)
+            #expect(RailRows.fit(width: one).per == 1)
+            #expect(RailRows.fit(width: 100).per == 1, "always at least one")
+            #expect(RailRows.fit(width: one + RailRows.gap + TicketView.width).per == 2)
             var last = 0
             for w in stride(from: 400, through: 3000, by: 50) {
-                let n = RailRows.perRail(width: CGFloat(w))
-                #expect(n >= last)
-                last = n
-                // Whatever the width, they fit with their gaps.
-                let gap = RailRows.gap(width: CGFloat(w), per: n)
-                #expect(gap >= RailRows.gap)
-                if n > 1 {
-                    let used = CGFloat(n) * TicketView.width + CGFloat(n - 1) * gap
-                    #expect(used <= CGFloat(w) - Space.page * 2 + 0.01)
-                }
+                let width = CGFloat(w)
+                let fit = RailRows.fit(width: width)
+                #expect(fit.per >= last)
+                last = fit.per
+                // Whatever the width, they fit with their gaps, and leave the spike alone when there's room to.
+                #expect(fit.gap >= RailRows.gap)
+                let tickets = CGFloat(fit.per) * TicketView.width
+                let used = tickets + CGFloat(fit.per - 1) * fit.gap
+                #expect(used <= width - Space.page * 2 + 0.01)
+                let least = tickets + CGFloat(fit.per - 1) * RailRows.gap
+                let beside = width - Space.page * 2 - RailRows.spike
+                if least <= beside { #expect(used <= beside + 0.01, "clear of the spike at \(w)") }
             }
         }
 

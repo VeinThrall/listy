@@ -729,7 +729,7 @@ struct DesktopNote: View {
         withAnimation(.easeIn(duration: 0.36).delay(0.1)) { crumple = true }
         runAfter(0.5) {
             notes.update(id) { $0.onDesktop = false }
-            DeskUndo.shared.offer("Note taken off the desktop") { [notes, id] in notes.update(id) { $0.onDesktop = true } }
+            DeskUndo.shared.offer("Off the desktop", symbol: "eye.slash", label: "Hidden") { [notes, id] in notes.update(id) { $0.onDesktop = true } }
         }
     }
 }
@@ -917,7 +917,7 @@ struct NoteCard: View {
         guard let c = AppModel.shared.completions, !c.isDone(g) else { return }
         c.toggle(g, cal: cal, spike: true)
         let key = g.taskKey
-        DeskUndo.shared.offer("Done: \(g.title)") { c.undo(key) }
+        DeskUndo.shared.offer(g.title) { c.undo(key) }
     }
 
     private var examsView: some View {

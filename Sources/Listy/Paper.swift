@@ -380,7 +380,7 @@ struct HandCheckButton: View {
                     .stroke(ink.opacity(hovering ? 0.95 : 0.6), style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
                 // The tick that's waiting to be drawn: faint, so you can see it's a check mark, and red when you point at it.
                 HandTick()
-                    .stroke((hovering ? tickInk : ink).opacity(ticked ? 0 : (hovering ? 0.55 : 0.26)),
+                    .stroke((hovering ? tickInk : ink).opacity(ticked ? 0 : (hovering ? 0.55 : 0.2)),
                             style: StrokeStyle(lineWidth: max(1.8, size * 0.12), lineCap: .round, lineJoin: .round))
                 HandTick()
                     .trim(from: 0, to: ticked ? 1 : 0)
