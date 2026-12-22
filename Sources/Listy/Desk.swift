@@ -931,7 +931,10 @@ struct DeskRailView: View {
             .scrollIndicators(.never)
             .onChange(of: target) { _, id in
                 guard let id else { return }
-                withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { proxy.scrollTo(id, anchor: .leading) }
+                // Where the first ticket hangs at the start, clear of the end cap.
+                let room = max(1, (window.window?.frame.width ?? RailStretch.length(tickets: 5)) - TicketView.width)
+                let spot = UnitPoint(x: RailStretch.ends / 2 / room, y: 0)
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { proxy.scrollTo(id, anchor: spot) }
             }
         }
         .padding(.top, -14)
@@ -1167,7 +1170,7 @@ final class DeskUndo {
     }
 }
 
-/// "Done: <task>  UNDO", torn off a receipt roll.
+/// "Done: <task> ↩", torn off a receipt roll.
 struct UndoSlip: View {
     let text: String
     let undo: @MainActor () -> Void
@@ -1179,9 +1182,10 @@ struct UndoSlip: View {
                 .foregroundStyle(Ink.print)
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Button("UNDO", action: undo)
+            Button(action: undo) { Image(systemName: "arrow.uturn.backward").font(.system(size: 12, weight: .bold)) }
                 .buttonStyle(PrintedButtonStyle(tint: Ink.red))
-                .help("Not done after all: bring it back")
+                .help("Undo: bring it back")
+                .accessibilityLabel("Undo")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)

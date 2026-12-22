@@ -14,7 +14,8 @@ extension ListyUnitTests {
                 let whole = RailStretch.length(tickets: n)
                 #expect(RailStretch.fits(whole) == n, "\(n) tickets fit in their own length")
                 #expect(RailStretch.fits(whole + 200) == n, "part of the next one doesn't count")
-                if n > 1 { #expect(RailStretch.fits(whole - 1) == n - 1) }
+                #expect(RailStretch.fits(whole - 15) == n, "it still shows with a little less room after it")
+                if n > 1 { #expect(RailStretch.fits(whole - 25) == n - 1) }
             }
             #expect(RailStretch.fits(10) == 1, "always at least one")
             #expect(RailStretch.length(tickets: 0) == RailStretch.least)

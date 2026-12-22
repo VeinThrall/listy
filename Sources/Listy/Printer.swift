@@ -1173,7 +1173,4 @@ final class PrinterWindows {
             NotificationCenter.default.post(name: .listyBurnReceipt, object: nil, userInfo: ["id": r.id])
         }
     }
-
-    var printerCount: Int { printer == nil ? 0 : 1 }
-    var looseCount: Int { loose.count }
 }
