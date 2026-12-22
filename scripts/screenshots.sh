@@ -136,36 +136,14 @@ SHOT_WAIT=10 shot "printer-spiked" screen $P --demo-print --demo-tear --demo-spi
 CROP="0 0 760 800" shot "printer-dark" screen $P --demo-appearance dark
 shot "printer-with-notes" screen $P --demo-desk --demo-desk-view both
 CROP="0 0 760 800" SHOT_WAIT=5 shot "printer-task" screen --demo-page today --demo-printer --demo-desk --demo-desk-only --demo-desk-count 2 --demo-finish
-# Burning, drawn by the app itself at fixed moments (a ticket, a spike slip, a receipt), then caught live on the
-# desktop: a receipt, a ticket on the rail and the stack on the spike (times counted from launch).
+# Burning, drawn by the app itself at fixed moments: a ticket, a spike slip, a note, a receipt.
 shot "burn-sheet" screen --demo-page today --demo-desk-only --demo-burn-sheet
-# Paper being carried: every pose inside its window's outline and the tape at each stage of its peel, then live.
+# Paper being carried: every pose inside its window's outline, and the tape at each stage of its peel.
 shot "paper-sheet" screen --demo-page today --demo-desk-only --demo-paper-sheet
 # Paper being scrunched up, stage by stage; and the menu bar's icon and panel, in Light and Dark Mode.
 shot "crumple-sheet" screen --demo-page today --demo-desk-only --demo-crumple-sheet
 SHOT_WAIT=5 shot "menu-bar" screen --demo-page today --demo-desk-only --demo-panel-sheet
-for w in 3.4 3.7 4.0 4.9 5.8; do
-    NOWAIT=1 SHOT_WAIT=$w shot "carry-receipt-$w" screen $P --demo-carry-receipt
-done
-for w in 2.6 2.9 3.2 4.2 5.0; do
-    NOWAIT=1 SHOT_WAIT=$w shot "carry-note-$w" screen --demo-page today --demo-desk --demo-desk-only --demo-desk-count 2 --demo-carry-note
-done
-# A note carried to the spike and let go, and one burned from its right-click menu.
-for w in 5.8 6.4 7.0 7.3 7.6; do
-    NOWAIT=1 SHOT_WAIT=$w shot "spike-note-$w" screen --demo-page today --demo-desk --demo-desk-only --demo-desk-count 2 --demo-spike-note
-done
-for w in 6.2 7.0 7.8; do
-    NOWAIT=1 SHOT_WAIT=$w shot "burn-note-$w" screen --demo-page today --demo-desk --demo-desk-only --demo-desk-count 2 --demo-finish --demo-burn-note
-done
-for w in 10.7 11.3 11.9 12.5; do
-    NOWAIT=1 CROP="220 60 640 760" SHOT_WAIT=$w shot "burn-receipt-$w" screen $P --demo-print --demo-tear --demo-burn-receipt
-done
-for w in 3.6 4.2 4.8 5.4; do
-    NOWAIT=1 CROP="240 480 560 560" SHOT_WAIT=$w shot "burn-rail-$w" screen --demo-page today --demo-desk --demo-desk-view rail --demo-desk-only --demo-finish
-done
-for w in 5.4 6.1 6.8 7.5; do
-    NOWAIT=1 CROP="1500 420 420 620" SHOT_WAIT=$w shot "burn-spike-$w" screen --demo-page today --demo-desk --demo-desk-only --demo-desk-count 2 --demo-spike 5 --demo-finish
-done
+# (Paper on the move is checked on a real Mac with the Demo menu, where each motion starts on command.)
 shot "today-tickets" window --demo-page today --demo-look ticket
 SHOT_WAIT=2.2 shot "today-ticket-burning" window --demo-page today --demo-look ticket --demo-finish
 SHOT_WAIT=3.0 shot "today-ticket-burning-2" window --demo-page today --demo-look ticket --demo-finish
