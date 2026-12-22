@@ -135,6 +135,9 @@ final class SyncEngine: ObservableObject {
 
     func refresh() async {
         if demo { return }
+        await SignIns.shared.open()
+        google.wake()
+        session.wake()
         if syncing {
             again = true
             return
@@ -754,6 +757,7 @@ final class SyncEngine: ObservableObject {
     }
 
     func testCanvas() async -> String {
+        await SignIns.shared.open()
         let cfg = store.config
         let now = Date()
         let r = await Self.fetchCanvas(cfg: cfg, token: Keychain.get(.canvasToken), feed: Keychain.get(.canvasFeedURL),

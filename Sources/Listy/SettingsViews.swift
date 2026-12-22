@@ -482,15 +482,14 @@ struct GoogleSettings: View {
             }
         }
         .formStyle(.grouped)
-        .onAppear {
+        .task {
+            await SignIns.shared.open()
             secret = Keychain.get(.googleClientSecret) ?? ""
             icsURL = Keychain.get(.googleICSURL) ?? ""
-            if google.isConnected && engine.googleCalendars.isEmpty {
-                Task { await engine.loadGoogleCalendars() }
-            }
+            if google.isConnected && engine.googleCalendars.isEmpty { await engine.loadGoogleCalendars() }
         }
-        .onChange(of: secret) { _, v in Keychain.set(v.trimmed, for: .googleClientSecret) }
-        .onChange(of: icsURL) { _, v in Keychain.set(v.trimmed, for: .googleICSURL) }
+        .onChange(of: secret) { _, v in if SignIns.shared.ready { Keychain.set(v.trimmed, for: .googleClientSecret) } }
+        .onChange(of: icsURL) { _, v in if SignIns.shared.ready { Keychain.set(v.trimmed, for: .googleICSURL) } }
     }
 
     var connectLabel: String {
@@ -499,9 +498,10 @@ struct GoogleSettings: View {
     }
 
     func connect() {
-        Keychain.set(secret.trimmed, for: .googleClientSecret)
         message = "Finish signing in with your browser…"
         Task {
+            await SignIns.shared.open()
+            Keychain.set(secret.trimmed, for: .googleClientSecret)
             do {
                 try await google.connect()
                 message = "Connected."

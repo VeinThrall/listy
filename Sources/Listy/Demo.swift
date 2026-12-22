@@ -54,11 +54,10 @@ enum Demo {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 NotificationCenter.default.post(name: .listyDemoWrite, object: nil)
             }
-            // Screenshots of Done: the first task note goes onto the spike (or burns, with --demo-burn-note).
+            // Screenshots of Done: the first sticky note burns, or the first ticket on the rail flies to the spike.
             if CommandLine.arguments.contains("--demo-finish") {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
-                NotificationCenter.default.post(name: .listyDemoFinish, object: nil,
-                                                userInfo: ["burn": CommandLine.arguments.contains("--demo-burn-note")])
+                NotificationCenter.default.post(name: .listyDemoFinish, object: nil)
                 // Checks of Undo: press Undo on the slip that comes up after Done, like a person would.
                 if CommandLine.arguments.contains("--demo-undo") {
                     try? await Task.sleep(nanoseconds: 3_000_000_000)
@@ -93,11 +92,6 @@ enum Demo {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 NotificationCenter.default.post(name: .listyDemoCarry, object: nil)
             }
-            // Pick the first sticky note up, carry it to the spike and let go.
-            if CommandLine.arguments.contains("--demo-spike-note") {
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
-                NotificationCenter.default.post(name: .listyDemoCarry, object: nil, userInfo: ["spike": true])
-            }
             if CommandLine.arguments.contains("--demo-stretch-rail") {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 NotificationCenter.default.post(name: .listyDemoStretch, object: nil)
@@ -128,12 +122,11 @@ enum Demo {
         c.overviewRange = .week
         c.notesOnDesktop = CommandLine.arguments.contains("--demo-notes")
         c.taskNotesOnDesktop = CommandLine.arguments.contains("--demo-desk")
-        if let l = argument("--demo-look"), let look = TaskNoteLook(rawValue: l) { c.taskNoteLook = look }
         if let v = argument("--demo-tasks-view"), let view = TasksView(rawValue: v) { c.tasksView = view }
         if let h = argument("--demo-hide-course") { c.hiddenCourses = [h] }
         if let v = argument("--demo-desk-view"), let view = TasksView(rawValue: v) { c.deskView = view }
         if let n = argument("--demo-desk-count").flatMap(Int.init) { c.deskNoteCount = n }
-        c.deskDoneSpike = CommandLine.arguments.contains("--demo-desk-spike")
+        if let l = argument("--demo-rail-look"), let look = RailLook(rawValue: l) { c.railLook = look }
         c.deskPrinter = CommandLine.arguments.contains("--demo-printer")
         if let a = argument("--demo-appearance"), let mode = AppearanceMode(rawValue: a) { c.appearance = mode }
         if let sch = argument("--demo-school"), let t = SchoolTheme(rawValue: sch) { c.school = t }

@@ -59,7 +59,7 @@ enum BurnFrames {
             ("burn-note", AnyView(row { p in
                 StickyFace(paper: PostIt.blue, header: "FDNACCT", title: "Quiz 4: Ratio Analysis", note: nil, due: "in 2 days", onDone: {})
                     .frame(width: DeskWindows.notePaper.width, height: DeskWindows.notePaper.height)
-                    .overlay(alignment: .top) { NoteTape(seed: 34, amount: 0) }
+                    .overlay(alignment: .top) { NoteTape(seed: 34) }
                     .modifier(BurnAway(progress: p, embers: true, seed: 34, slant: -0.3))
             })),
             ("burn-receipt", AnyView(row { p in
@@ -115,7 +115,7 @@ enum BurnFrames {
 
 /// For the release checks only: `--demo --demo-paper-sheet` shows a receipt and a sticky note held at several moments of
 /// being carried, each inside an outline of its real window (nothing may cross it), and a note's tape at each stage of
-/// its peel. `--demo-crumple-sheet` shows a note, a designed note and a receipt being scrunched up.
+/// coming off the wall. `--demo-crumple-sheet` shows a note, a designed note and a receipt being scrunched up.
 @MainActor
 enum PaperFrames {
     static func show() {
@@ -131,7 +131,10 @@ enum PaperFrames {
         (CGPoint(x: 0.5, y: 0.5), 0, 0), (CGPoint(x: 0.5, y: 0.06), 13, 17), (CGPoint(x: 0.5, y: 0.06), -13, -17),
         (CGPoint(x: 0.92, y: 0.5), 9, -17), (CGPoint(x: 0.2, y: 0.95), -13, 14),
     ]
-    static let peels: [CGFloat] = [0, 0.17, 0.4, TapeSpot.held, 0.94]
+    /// Pressed on; lifting under the pointer; pulled down, and sideways, while the wall holds on; and in your hand.
+    static let tapes: [(lift: CGFloat, pull: CGSize)] = [
+        (0, .zero), (TapeSpot.hover, .zero), (0, CGSize(width: -2, height: -10)), (0, CGSize(width: -9, height: -3)), (TapeSpot.held, .zero),
+    ]
     static let scrunches: [CGFloat] = [0, 0.12, 0.28, 0.48, 0.7, 0.88]
 
     private static let now = Date(timeIntervalSince1970: 1_796_847_300)
@@ -170,17 +173,17 @@ enum PaperFrames {
                     let bend = held(DeskWindows.notePaper, pose, lean: PaperSwing.noteLean, curl: PaperSwing.noteCurl, room: DeskWindows.noteRoom, keep: 20)
                     outlined(DeskWindows.noteRoom, bend: bend) {
                         note(i, lifted: !bend.isFlat, urgent: i == 1)
-                            .overlay(alignment: .top) { NoteTape(seed: 20 + i * 7, amount: bend.isFlat ? 0 : TapeSpot.held) }
+                            .overlay(alignment: .top) { NoteTape(seed: 20 + i * 7, lift: bend.isFlat ? 0 : TapeSpot.held, flutter: CGFloat(bend.lean) * 0.03) }
                             .coordinateSpace(.named(PaperBend.space))
                             .environment(\.sheetBend, bend)
                     }
                 }
             }
             HStack(alignment: .top, spacing: 60) {
-                ForEach(Array(peels.enumerated()), id: \.offset) { i, amount in
-                    note(i, lifted: amount > 0.3, urgent: i == 1)
-                        .overlay(alignment: .top) { NoteTape(seed: 20 + i * 7, amount: amount) }
-                        .rotationEffect(.degrees(amount > 0.3 ? 6 : -1.4), anchor: .topLeading)
+                ForEach(Array(tapes.enumerated()), id: \.offset) { i, tape in
+                    note(i, lifted: i > 1, urgent: i == 1)
+                        .overlay(alignment: .top) { NoteTape(seed: 20 + i * 7, lift: tape.lift, pull: tape.pull) }
+                        .rotationEffect(.degrees(i == 4 ? 6 : -1.4), anchor: .topLeading)
                 }
             }
             .padding(.leading, 60)

@@ -98,16 +98,13 @@ struct TodayBoard: View {
     @State private var finishedKey: String?
     @State private var finishedText = ""
 
-    var look: TaskNoteLook { store.config.taskNoteLook }
-
     var body: some View {
         let shown = notes
         VStack(alignment: .leading, spacing: Space.m) {
-            SectionHeading(title: look == .sticky ? "Sticky notes" : "Order tickets", symbol: look.symbol) {
+            SectionHeading(title: "Sticky notes", symbol: "note.text") {
                 if finishedKey != nil {
                     HStack(spacing: Space.s) {
-                        Image(systemName: look == .sticky ? "checkmark.circle.fill" : "flame.fill")
-                            .foregroundStyle(look == .sticky ? Theme.accent : Theme.soon)
+                        Image(systemName: "flame.fill").foregroundStyle(Theme.soon).accessibilityLabel("Done")
                         Text(finishedText).lineLimit(1).truncationMode(.middle)
                         IconButton(symbol: "arrow.uturn.backward", name: "Undo", size: 28, action: undoFinish)
                     }
@@ -145,20 +142,13 @@ struct TodayBoard: View {
         }
     }
 
-    /// Right-click the board: a new note, and how the notes look (sticky notes crumple when done; tickets burn).
-    @ViewBuilder var boardMenu: some View {
-        Button("New note", action: addNote)
-        Divider()
-        Picker("Look", selection: $store.config.taskNoteLook) {
-            ForEach(TaskNoteLook.allCases) { l in Text(l.title).tag(l) }
-        }
-        .pickerStyle(.inline)
-        .onChange(of: store.config.taskNoteLook) { _, _ in Sounds.play(.toggleOn) }
+    var boardMenu: some View {
+        Button(action: addNote) { Label("New note", systemImage: "plus") }
     }
 
     func note(_ t: ManualTask, board: CGSize) -> some View {
         BoardNoteView(
-            task: t, board: board, look: look, station: TaskNotes.station(for: t, config: store.config),
+            task: t, board: board, look: .sticky, station: TaskNotes.station(for: t, config: store.config),
             editing: editing == t.id, crumpling: crumpling.contains(t.id), burn: burning[t.id] ?? 0,
             dueText: TaskNotes.dueText(t, tz: store.timeZone), text: $text,
             onEdit: { begin(t) },
@@ -235,31 +225,21 @@ struct TodayBoard: View {
         engine.saveManual(task)
     }
 
-    /// Done: a sticky note crumples away and its ticket goes on the spike; an order ticket burns.
+    /// Done: the note burns away.
     func finish(_ t: ManualTask) {
         guard !crumpling.contains(t.id), burning[t.id] == nil else { return }
         if editing == t.id { commit() }
-        let how = look
-        let wait: Double
-        if how == .sticky {
-            Sounds.play(.crumple)
-            withAnimation(.easeIn(duration: Crumpled.seconds)) { _ = crumpling.insert(t.id) }
-            wait = Crumpled.seconds + 0.04
-        } else {
-            Sounds.play(.lighter)
-            burning[t.id] = 0.001
-            runAfter(0.3) {
-                Sounds.play(.burn)
-                withAnimation(.easeIn(duration: 1.7)) { burning[t.id] = 1 }
-            }
-            wait = 2.1
+        Sounds.play(.lighter)
+        burning[t.id] = 0.001
+        runAfter(NoteFire.catches) {
+            Sounds.play(.burn)
+            withAnimation(.easeIn(duration: NoteFire.seconds)) { burning[t.id] = 1 }
         }
-        runAfter(wait) {
-            let key = TaskNotes.finish(t, look: how, engine: engine, completions: completions, store: store)
-            crumpling.remove(t.id)
+        runAfter(NoteFire.all) {
+            let key = TaskNotes.finish(t, engine: engine, completions: completions, store: store)
             burning[t.id] = nil
             finishedKey = key
-            finishedText = how == .sticky ? "“\(t.title)” is on the spike" : "“\(t.title)” burned. Done!"
+            finishedText = t.title
             runAfter(6) { if finishedKey == key { finishedKey = nil } }
         }
     }
@@ -326,7 +306,7 @@ struct BoardNoteView: View {
     @State private var hovering = false
     @State private var pickingDue = false
     @State private var dueDraft = Date()
-    /// Bends and swings the note while it's carried, and how far its tape is peeled.
+    /// Bends and swings the note while it's carried, and whether its tape is off the board.
     @State private var carrier = PaperCarrier(paper: BoardLayout.note, room: CGSize(width: 110, height: 110), lean: PaperSwing.noteLean, curl: PaperSwing.noteCurl)
     @State private var peel: CGFloat = 0
     /// Whether the mouse is down on it. (It goes back to false even if the drag is cut short.)
@@ -354,7 +334,7 @@ struct BoardNoteView: View {
             // Sticky notes are taped up. (Order tickets hang from a rail ball instead.)
             if look == .sticky {
                 // (Its end lifts a little under your pointer.)
-                FlutteringTape(carrier: carrier, seed: seed, amount: hovering && !editing ? max(peel, 0.17) : peel, scale: 0.78)
+                CarriedTape(carrier: carrier, seed: seed, lift: hovering && !editing ? max(peel, TapeSpot.hover) : peel, scale: 0.78)
             }
         }
         .modifier(HeldSheet(carrier: carrier, scale: scale))
@@ -373,8 +353,8 @@ struct BoardNoteView: View {
         .position(x: center.x + drag.width, y: center.y + drag.height)
         .zIndex(layer)
         .transition(.scale(scale: 0.6).combined(with: .opacity))
-        // Done (or deleted): the tape comes off as the note crumples.
-        .onChange(of: crumpling) { _, on in withAnimation(.easeIn(duration: 0.16)) { peel = on ? 1 : 0 } }
+        // Deleted: it comes off the board with its tape, and is scrunched up.
+        .onChange(of: crumpling) { _, on in withAnimation(.easeOut(duration: 0.14)) { peel = on ? TapeSpot.held : 0 } }
     }
 
     @ViewBuilder var menu: some View {
@@ -419,20 +399,21 @@ struct BoardNoteView: View {
 
     // MARK: Moving
 
-    /// Press and drag: the tape peels back and the note lifts and swings from your pointer; let go and it's taped up
-    /// where it is.
+    /// Press and drag: the note comes away with its tape and swings from your pointer; let go and it's taped up where it
+    /// is.
     func moveGesture(center: CGPoint) -> some Gesture {
         DragGesture(minimumDistance: 3, coordinateSpace: .named(Self.space))
             .updating($dragging) { _, down, _ in down = true }
             .onChanged { v in
                 if !lifted {
-                    Sounds.play(.peel)
                     let size = BoardLayout.note
                     carrier.grab(grip: CGPoint(x: min(max(v.startLocation.x - center.x + size.width / 2, 0), size.width),
                                                y: min(max(v.startLocation.y - center.y + size.height / 2, 0), size.height)),
-                                 jolt: PaperCarrier.glue)
+                                 jolt: PaperCarrier.glue) {
+                        Sounds.play(.peel)
+                        peel = TapeSpot.held
+                    }
                     withAnimation(.spring(response: 0.24, dampingFraction: 0.72)) { lifted = true }
-                    withAnimation(.easeOut(duration: 0.24)) { peel = TapeSpot.held }
                 }
                 drag = v.translation
                 carrier.follow()
@@ -447,11 +428,13 @@ struct BoardNoteView: View {
     /// Stuck up again by its tape; the rest of it flaps until it's still.
     func putDown() {
         guard lifted else { return }
+        let cameOff = peel > 0.01
         drag = .zero
         carrier.letGo(hang: CGPoint(x: BoardLayout.note.width / 2, y: 2))
         withAnimation(.spring(response: 0.26, dampingFraction: 0.7)) { lifted = false }
-        withAnimation(.easeInOut(duration: 0.2)) { peel = 0 }
-        runAfter(0.15) {
+        withAnimation(.easeInOut(duration: 0.16)) { peel = 0 }
+        guard cameOff else { return }
+        runAfter(0.13) {
             guard !lifted else { return }
             Sounds.play(.stick)
             withAnimation(.easeOut(duration: 0.08)) { pressed = true }

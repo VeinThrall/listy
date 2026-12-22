@@ -172,6 +172,14 @@ struct BurnEdge: Shape {
 /// Burns a view away from the bottom up. `progress` goes from 0 (whole) to 1 (gone).
 /// `embers` adds smoke, sparks and ash (on a stack, one slip is enough); `seed` gives each paper its own edge;
 /// `slant` makes one side catch first.
+/// A done sticky note: the lighter clicks, catches, and the paper burns from the bottom up.
+enum NoteFire {
+    static let catches: Double = 0.3
+    static let seconds: Double = 1.7
+    /// Until there's nothing left of it.
+    static let all: Double = catches + seconds + 0.1
+}
+
 struct BurnAway: ViewModifier, Animatable {
     var progress: CGFloat
     var embers: Bool = true

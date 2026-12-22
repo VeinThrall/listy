@@ -28,9 +28,21 @@ final class CanvasSession: ObservableObject {
             state = .signedIn("Demo Student")
             return
         }
-        cookies = Keychain.get(.canvasSession)
-        state = cookies == nil ? .signedOut : .checking
+        // (The sign-in itself is read a moment later: see `wake`.)
+        state = .checking
     }
+
+    /// Your sign-ins have been read.
+    func wake() {
+        guard !demo, cookies == nil else { return }
+        cookies = Keychain.get(.canvasSession)
+        let now: State = cookies == nil ? .signedOut : .checking
+        if state != now { state = now }
+    }
+
+    /// Whether AnimoSpace needs you to sign in. (Not while the saved sign-in is still being checked, right after Listy
+    /// opens.)
+    var needsSignIn: Bool { state == .signedOut || state == .expired }
 
     var base: URL? {
         guard let u = URL(string: store.config.canvasBaseURL.trimmed), u.scheme == "https", u.host != nil else { return nil }
@@ -105,6 +117,7 @@ final class CanvasSession: ObservableObject {
         let header = mine.map { "\($0.name)=\($0.value)" }.joined(separator: "; ")
         let c = CanvasClient(base: base, auth: .session(cookies: header))
         guard let me = try? await c.getOne(Me.self, path: "api/v1/users/self") else { return false }
+        await SignIns.shared.open()
         cookies = header
         Keychain.set(header, for: .canvasSession)
         state = .signedIn(me.short_name ?? me.name ?? "you")
@@ -120,6 +133,7 @@ final class CanvasSession: ObservableObject {
 
     /// Removes your AnimoSpace sign-in from this Mac, including the sign-in window's cookies.
     func signOut() async {
+        await SignIns.shared.open()
         Keychain.set(nil, for: .canvasSession)
         cookies = nil
         state = .signedOut
