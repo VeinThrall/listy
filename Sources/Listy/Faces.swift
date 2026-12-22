@@ -108,7 +108,7 @@ extension StickyFace {
         HStack(alignment: .bottom, spacing: 6) {
             dueLine.padding(.bottom, 4)
             if cooking {
-                Image(systemName: "flame.fill")
+                Image(systemName: "frying.pan.fill")
                     .font(.system(size: 11))
                     .foregroundStyle(Ink.soon)
                     .help("Cooking")

@@ -1227,6 +1227,8 @@ final class PrinterWindows {
         let size = PrinterLayout.window
         let origin = DeskWindows.onScreen(DeskPlaces.shared.spot("printer"), size: size) ?? Self.printerOrigin()
         let p = panel(NSRect(origin: origin, size: size), title: "Listy receipt printer")
+        let seen = PrinterLayout.seen
+        p.room = NSEdgeInsets(top: size.height - seen.maxY, left: seen.minX, bottom: seen.minY, right: size.width - seen.maxX)
         let ref = WindowRef()
         ref.window = p
         p.contentView = DeskHosting(rootView: wrap(AnyView(DeskPrinterView(window: ref))))
@@ -1237,6 +1239,7 @@ final class PrinterWindows {
     private func make(_ r: TornReceipt, corner: CGPoint, tapeHeight: CGFloat? = nil, tilt: Double) -> Loose {
         let paper = Self.paperSize(of: r)
         let carrier = PaperCarrier(paper: paper, room: Self.room(for: paper))
+        carrier.spikes = true
         carrier.tilt = tilt
         carrier.willLie = r.restTilt
         // The shadow, and the little bit bigger it looks when it's lifted.
@@ -1307,7 +1310,6 @@ final class PrinterWindows {
             Demo.log("drag receipt")
         }
         l.carrier.follow()
-        SpikeAim.shared.look(at: l.carrier.pointer())
     }
 
     /// Let go: over the spike it goes on the spike; anywhere else it stays where it fell.
@@ -1315,7 +1317,6 @@ final class PrinterWindows {
         guard let l = loose[id], l.carrier.held, !leaving.contains(id) else { return }
         let mouse = l.carrier.pointer()
         l.carrier.letGo()
-        SpikeAim.shared.clear()
         if Demo.isOn { Demo.log(l.carrier.everCut ? "receipt cut off while carried" : "receipt carried whole") }
         if SpikeTrip.catches(mouse) {
             spikeLoose(id)
@@ -1343,12 +1344,14 @@ final class PrinterWindows {
             return
         }
         leaving.insert(id)
+        SpikeAim.shared.set(true)
         let trip = SpikeTrip.flight(hypot(to.x - p.frame.minX, to.y - p.frame.minY))
         // It tips flat as it arrives.
         runAfter(max(0, trip.seconds - Skewered.seconds + 0.04)) {
             NotificationCenter.default.post(name: .listySkewerReceipt, object: nil, userInfo: ["id": id])
         }
         l.carrier.fly(window: p, to: to, seconds: trip.seconds, arc: trip.arc) { [weak self] in
+            SpikeAim.shared.set(false)
             runAfter(0.08) {
                 l.carrier.stop()
                 p.orderOut(nil)

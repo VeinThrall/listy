@@ -33,6 +33,8 @@ enum Demo {
     @MainActor static func afterLaunch() {
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 1_500_000_000)
+            // `--demo-wait 8`: time to get ready before anything moves.
+            if let more = argument("--demo-wait").flatMap(Double.init) { try? await Task.sleep(nanoseconds: UInt64(max(0, min(60, more)) * 1_000_000_000)) }
             if CommandLine.arguments.contains("--demo-newtask") {
                 NotificationCenter.default.post(name: .animoNewTask, object: nil)
             }

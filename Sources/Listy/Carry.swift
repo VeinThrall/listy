@@ -229,6 +229,8 @@ final class PaperCarrier: NSObject, ObservableObject {
     var keep: CGFloat = 0
     /// Where the pointer is. (The demo's checks move a pretend one.)
     var pointer: @MainActor () -> NSPoint = { NSEvent.mouseLocation }
+    /// The spike gets ready when this is held over it (a task's note, a receipt).
+    var spikes = false
     /// Whether it ever swung past its window's edge, for the Mac checks. It never should.
     private(set) var everCut = false
 
@@ -244,6 +246,8 @@ final class PaperCarrier: NSObject, ObservableObject {
     private var link: CADisplayLink?
     private var timer: Timer?
     private var framesSeen = 0
+    /// On its way by itself, with no hand under it.
+    private var flying = false
 
     /// `curl` 0 is stiff, like a ticket on the rail; receipts and sticky notes flex.
     init(paper: CGSize, room: CGSize, lean: Double = PaperSwing.receiptLean, curl: Double = PaperSwing.receiptCurl) {
@@ -343,6 +347,7 @@ final class PaperCarrier: NSObject, ObservableObject {
         moveWindow(to: pointer())
         held = false
         start = nil
+        if spikes { SpikeAim.shared.set(false) }
         if let hang, !swing.isSettled {
             let now = bend.grip
             swing.regrip(hang)
@@ -358,6 +363,7 @@ final class PaperCarrier: NSObject, ObservableObject {
         let from = w.frame.origin
         let began = CACurrentMediaTime()
         let real = pointer
+        flying = true
         pointer = { Self.path(from: from, to: origin, arc: arc, part: (CACurrentMediaTime() - began) / seconds) }
         if held {
             start = (pointer(), from)
@@ -371,6 +377,7 @@ final class PaperCarrier: NSObject, ObservableObject {
             self?.held = false
             self?.start = nil
             self?.pointer = real
+            self?.flying = false
             done()
         }
     }
@@ -444,6 +451,7 @@ final class PaperCarrier: NSObject, ObservableObject {
         var hand = CGVector.zero
         if held {
             moveWindow(to: mouse)
+            if spikes && !flying { SpikeAim.shared.look(at: mouse) }
             hand = CGVector(dx: (mouse.x - lastMouse.x) / CGFloat(dt), dy: -(mouse.y - lastMouse.y) / CGFloat(dt))
         }
         let still = mouse == lastMouse

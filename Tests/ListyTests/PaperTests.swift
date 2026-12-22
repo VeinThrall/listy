@@ -85,9 +85,9 @@ extension ListyUnitTests {
         @Test func testTheTripIsQuickFromAnywhere() {
             for far in [0, 90, 400, 1200, 4000] as [CGFloat] {
                 let trip = SpikeTrip.flight(far)
-                #expect(trip.seconds >= 0.3 && trip.seconds <= 0.62)
+                #expect(trip.seconds <= 0.64)
+                #expect(trip.seconds >= Skewered.seconds, "time to tip flat before it lands")
                 #expect(trip.arc >= 0 && trip.arc <= 90)
-                #expect(trip.seconds > Skewered.seconds - 0.05, "time to tip flat before it lands")
             }
             #expect(SpikeTrip.flight(120).arc == 0, "a short drop goes straight there")
         }

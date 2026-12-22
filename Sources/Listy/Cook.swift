@@ -200,7 +200,7 @@ struct CookView: View {
                     .keyboardShortcut(.cancelAction)
                 Spacer()
                 if cookedToday > 0 {
-                    Label(Report.duration(cookedToday), systemImage: "flame.fill")
+                    Label(Report.duration(cookedToday), systemImage: "frying.pan.fill")
                         .font(.system(size: 13, weight: .semibold).monospacedDigit())
                         .foregroundStyle(orange)
                         .help("Focused today")

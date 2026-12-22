@@ -48,6 +48,37 @@ struct ListyCommands: Commands {
         CommandGroup(replacing: .help) {
             Link("Listy Guide", destination: About.guide)
         }
+        // Sample data only: starts each of the motions, to look at them closely.
+        if Demo.isOn {
+            CommandMenu("Demo") {
+                ForEach(DemoMotion.allCases, id: \.self) { m in Button(m.rawValue) { m.play() } }
+            }
+        }
+    }
+}
+
+/// What the Demo menu can show (only with `--demo`): a pretend hand does what yours would.
+@MainActor
+enum DemoMotion: String, CaseIterable {
+    case carryNote = "Carry a note"
+    case spikeNote = "Carry a note to the spike"
+    case burnNote = "Burn a note"
+    case print = "Print the receipt"
+    case carryReceipt = "Rip off the receipt and carry it"
+    case spikeReceipt = "Spike a receipt"
+    case stretchRail = "Stretch the rail"
+
+    func play() {
+        let post = NotificationCenter.default.post(name:object:userInfo:)
+        switch self {
+        case .carryNote: post(.listyDemoCarry, nil, nil)
+        case .spikeNote: post(.listyDemoCarry, nil, ["spike": true])
+        case .burnNote: post(.listyDemoFinish, nil, ["burn": true])
+        case .print: AppModel.shared.receipts?.printReceipt()
+        case .carryReceipt: PrinterWindows.shared?.demoCarry()
+        case .spikeReceipt: PrinterWindows.shared?.demoSpike()
+        case .stretchRail: post(.listyDemoStretch, nil, nil)
+        }
     }
 }
 
