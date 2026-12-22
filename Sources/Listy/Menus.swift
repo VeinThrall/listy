@@ -61,6 +61,7 @@ struct ListyCommands: Commands {
 @MainActor
 enum DemoMotion: String, CaseIterable {
     case carryNote = "Carry a note"
+    case carryDesigned = "Carry a note from the Sticky Notes page"
     case spikeNote = "Carry a note to the spike"
     case burnNote = "Burn a note"
     case print = "Print the receipt"
@@ -72,6 +73,9 @@ enum DemoMotion: String, CaseIterable {
         let post = NotificationCenter.default.post(name:object:userInfo:)
         switch self {
         case .carryNote: post(.listyDemoCarry, nil, nil)
+        case .carryDesigned:
+            AppModel.shared.store?.config.notesOnDesktop = true
+            runAfter(0.8) { post(.listyDemoCarryDesigned, nil, nil) }
         case .spikeNote: post(.listyDemoCarry, nil, ["spike": true])
         case .burnNote: post(.listyDemoFinish, nil, ["burn": true])
         case .print: AppModel.shared.receipts?.printReceipt()

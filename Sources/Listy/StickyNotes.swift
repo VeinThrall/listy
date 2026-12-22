@@ -804,6 +804,9 @@ struct DesktopNote: View {
                     Divider()
                     DeskSettingsMenu()
                 }
+                .onReceive(NotificationCenter.default.publisher(for: .listyDemoCarryDesigned)) { _ in
+                    if Demo.isOn, notes.notes.first(where: \.onDesktop)?.id == id { demoCarry() }
+                }
                 .padding(NoteWindows.room)
         }
     }
@@ -842,6 +845,16 @@ struct DesktopNote: View {
         withAnimation(.spring(response: 0.26, dampingFraction: 0.7)) { lifted = false }
         withAnimation(.easeInOut(duration: 0.2)) { peel = 0 }
         runAfter(0.15) { if !carrier.held { Sounds.play(.stick) } }
+    }
+
+    /// Carries it around with a pretend hand, to look at it closely (sample data only).
+    func demoCarry() {
+        guard let w = window?.window else { return }
+        let hand = DemoHand(start: NSPoint(x: w.frame.midX - 60, y: w.frame.midY + 70), mirrored: true)
+        carrier.pointer = { hand.now }
+        pickUp()
+        runAfter(DemoHand.seconds) { putDown() }
+        runAfter(DemoHand.seconds + 0.5) { carrier.pointer = { NSEvent.mouseLocation } }
     }
 
     /// The corner you drag to make the note bigger or smaller. It's clearer while the pointer is on the note.
