@@ -762,7 +762,7 @@ enum SelfTest {
     }
 
     /// The running app's own bundle: what macOS sees when it opens the app.
-    /// The alpha lock, with a throwaway key made just for this check (never the developer's real one).
+    /// Who may open Listy, with a throwaway key made just for this check (never the admin's real one).
     private static func testerCodes() {
         let key = Curve25519.Signing.PrivateKey()
         let other = Curve25519.Signing.PrivateKey()
@@ -783,7 +783,31 @@ enum SelfTest {
         check("A notice signed by someone else is refused", signed.flatMap { try? AccessCodes.readStatus($0, publicKey: other.publicKey) } == nil)
         same("Older releases sort first", AccessCodes.compare("1.2.0-alpha.1", "1.2.0-alpha.2"), .orderedAscending)
         same("A full release comes after its alphas", AccessCodes.compare("1.2.0", "1.2.0-alpha.9"), .orderedDescending)
-        same("The alpha badge reads ALPHA 1", AlphaBadge(release: "1.2.0-alpha.1").label, "ALPHA 1")
+        same("The beta badge reads BETA 1", ReleaseBadge(release: "1.2.0-beta.1").label, "BETA 1")
+        // The whole invite message can be pasted, not just the code.
+        let invite = AccessCodes.invite(name: "Juan Dela Cruz", code: text, release: "1.2.0-alpha.1", download: "https://example.com/listy")
+        same("Pasting the whole invite finds the code", AccessCodes.find(in: invite + "\n\nSee you!"), text)
+        check("An invite greets the tester by first name", invite.hasPrefix("Hi Juan!"))
+        // The admin's own way in is separate, and works on one Mac only.
+        let pass = AccessCodes.AdminPass(name: "Admin", mac: "this-mac")
+        if let made = try? AccessCodes.make(pass, key: key) {
+            check("An admin pass reads back", (try? AccessCodes.readAdmin(made, publicKey: key.publicKey)) == pass)
+            check("An admin pass isn't a tester's invite", (try? AccessCodes.read(made, publicKey: key.publicKey)) == nil)
+            check("A tester's invite isn't an admin pass", (try? AccessCodes.readAdmin(text, publicKey: key.publicKey)) == nil)
+            same("An admin pass works on its own Mac", AccessCodes.problem(with: pass, mac: "this-mac", status: nil), nil)
+            same("…and on no other", AccessCodes.problem(with: pass, mac: "another-mac", status: nil), .wrongMac)
+        } else {
+            check("An admin pass can be made", false)
+        }
+        check("This Mac has a fingerprint, and it isn't its hardware id", (AccessCodes.thisMac ?? "").count == 22)
+        // Sign-ins are kept together in one Keychain item (a pretend Keychain here).
+        let items = KeychainStore.memory(["canvasSession": "cookies", "googleRefreshToken": "token"])
+        let vault = SecretVault(service: Keychain.service, items: items)
+        check("Sign-ins kept separately by earlier builds are brought together", vault.get("canvasSession") == "cookies" && vault.get("googleRefreshToken") == "token"
+              && !items.exists(Keychain.service, "canvasSession") && items.exists(Keychain.service, SecretVault.account))
+        vault.set(nil, for: "canvasSession")
+        check("Signing out removes one and keeps the rest", vault.get("canvasSession") == nil
+              && SecretVault(service: Keychain.service, items: items).get("googleRefreshToken") == "token")
         let info = Bundle.main.infoDictionary ?? [:]
         if let rel = info["ListyRelease"] as? String {
             check("This build names its release (\(rel))", !rel.isEmpty)

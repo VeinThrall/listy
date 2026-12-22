@@ -54,10 +54,10 @@ enum LegacyMigration {
 
     /// Sign-ins: copied from the old Keychain entry to Listy's. macOS may ask once to allow it.
     static func keychain() {
-        for key in SecretKey.allCases where Keychain.get(key) == nil {
-            if let v = Keychain.get(key, service: oldKeychainService) {
+        for key in SecretKey.allCases where Keychain.hasSeparate(key, service: oldKeychainService) && Keychain.get(key) == nil {
+            if let v = Keychain.separate(key, service: oldKeychainService) {
                 Keychain.set(v, for: key)
-                Keychain.delete(key, service: oldKeychainService)
+                Keychain.deleteSeparate(key, service: oldKeychainService)
             }
         }
     }

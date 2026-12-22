@@ -9,4 +9,6 @@ If macOS says it can't check the app for malicious software:
    (On macOS 15 Sequoia: try to open it once, then go to System Settings →
    Privacy & Security, scroll down and click "Open Anyway".)
 
-The setup quiz starts the first time you open it.
+3. Copy the whole invite message you were sent, then press Paste in Listy.
+
+Setting up takes two short screens the first time you open it.

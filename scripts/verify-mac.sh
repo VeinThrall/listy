@@ -102,10 +102,10 @@ eq "Bundle type" "$(plist "$INFO" CFBundlePackageType)" "APPL"
 eq "Version" "$(plist "$INFO" CFBundleShortVersionString)" "$VERSION"
 t "Build number is set" test -n "$(plist "$INFO" CFBundleVersion)"
 eq "Info.plist format version" "$(plist "$INFO" CFBundleInfoDictionaryVersion)" "6.0"
-# Tester codes: the release this is, and the developer's public key (when the project has one).
-eq "Alpha release name" "$(plist "$INFO" ListyRelease)" "$(/usr/libexec/PlistBuddy -c 'Print :ListyRelease' Support/Info.plist 2>/dev/null)"
+# Invites: the release this is, and the admin's public key (when the project has one).
+eq "Beta release name" "$(plist "$INFO" ListyRelease)" "$(/usr/libexec/PlistBuddy -c 'Print :ListyRelease' Support/Info.plist 2>/dev/null)"
 if [ -s Support/access-public-key.txt ]; then
-    eq "The app carries the developer's public key, so it can check tester codes" "$(plist "$INFO" ListyAccessKey)" "$(tr -d ' \n\r' < Support/access-public-key.txt)"
+    eq "The app carries the admin's public key, so it can check invites" "$(plist "$INFO" ListyAccessKey)" "$(tr -d ' \n\r' < Support/access-public-key.txt)"
 fi
 eq "Minimum macOS" "$(plist "$INFO" LSMinimumSystemVersion)" "14.0"
 eq "Icon file named" "$(plist "$INFO" CFBundleIconFile)" "AppIcon"

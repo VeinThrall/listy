@@ -165,7 +165,11 @@ shot "today-up" window --demo-page today --demo-school up
 shot "orders-up" window --demo-page orders --demo-school up
 shot "today-up-dark" window --demo-page today --demo-school up --demo-appearance dark
 shot "desktop-notes" screen --demo-page notes --demo-notes
+# The first run: signing in (a tester's invite, the admin's Touch ID), then the two setup screens.
+shot "sign-in" window --demo-page today --demo-sign-in tester
+shot "sign-in-admin" window --demo-page today --demo-sign-in admin
 shot "onboarding" screen --demo-page today --demo-onboarding
+shot "onboarding-2" screen --demo-page today --demo-onboarding choices
 shot "notes-exams" window --demo-page notes --demo-note 1
 shot "new-task" screen --demo-page orders --demo-newtask
 shot "cook" window --demo-page today --demo-cook
@@ -175,4 +179,16 @@ shot "settings-privacy" screen --demo-page today --demo-settings privacy
 shot "details" screen --demo-page orders --demo-details
 shot "list-completed" screen --demo-page orders --demo-list completed
 shot "list-missing" screen --demo-page orders --demo-list missing
+# Listy Admin, with sample testers and a throwaway key.
+ADMIN="$(dirname "$APP")/Listy Admin.app"
+if [ -d "$ADMIN" ]; then
+    for look in locked open; do
+        if [ "$look" = "locked" ]; then open -n "$ADMIN" --args --demo --demo-locked; else open -n "$ADMIN" --args --demo; fi
+        sleep 5
+        screencapture -x "$OUT/admin-$look.png"
+        emit "admin-$look" 1400
+        pkill -x ListyAdmin >/dev/null 2>&1; sleep 1
+        echo "shot admin-$look"
+    done
+fi
 exit 0

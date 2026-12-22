@@ -388,6 +388,15 @@ final class NoteWindows {
             .sink { [weak self] _ in self?.rescue() }
     }
 
+    /// Puts every note away (someone signed out).
+    func stop() {
+        watch = nil
+        screens = nil
+        for (_, p) in panels { p.orderOut(nil) }
+        panels = [:]
+        placements = [:]
+    }
+
     /// Whether enough of a window's rectangle is on one of the screens to see and grab it.
     static func visible(_ rect: NSRect) -> Bool {
         NSScreen.screens.contains { $0.visibleFrame.intersects(rect.insetBy(dx: rect.width * 0.3, dy: rect.height * 0.3)) }

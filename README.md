@@ -1,6 +1,6 @@
 # Listy for Mac
 
-> **Alpha 1 (1.2.0-alpha.1), for invited testers only.** Listy is proprietary: see [LICENSE](LICENSE). It opens only with a tester code from the developer, and each update needs a new code (see [Alpha testing and tester codes](#alpha-testing-and-tester-codes)).
+> **Beta 1 (1.2.0-beta.1), for invited testers only.** Listy is proprietary: see [LICENSE](LICENSE). Testers open it with the invite they were sent, and each update comes with a new one. The admin signs in separately, with Touch ID (see [Beta testers and the admin](#beta-testers-and-the-admin)).
 
 Everything you have to do for school, in one calm place. Listy is a native macOS app that brings together AnimoSpace (Canvas), your calendars, and (if you like) Gmail and Google Classroom. It keeps everything on your Mac.
 
@@ -279,7 +279,7 @@ Pick **Tasks** in the sidebar (the checklist). It works like a restaurant kitche
 Task notes are quick to-dos you can see at a glance. Each one is a task too, so it also hangs on the Tasks rail (with a pin mark).
 
 - **Pick the look** (on Today, the **Sticky | Ticket** switch above the notes; also in the menu bar panel and **Settings → General → Task notes**):
-  - **Sticky notes**: soft paper with tape. **Done** crumples the note away and its ticket goes on the spike.
+  - **Sticky notes**: soft paper held up with clear tape. Pick one up and the tape peels back and the note swings from your hand; let go and it's taped up again. **Done** pulls the tape off, crumples the note, and its ticket goes on the spike.
   - **Order tickets**: kitchen tickets in their station's color. **Done** burns the ticket away, with a flame and embers.
 - **On your desktop**: the same notes also sit on your Mac's desktop, behind your windows (switch it with the window button next to the look, or in the menu bar panel). Drag them anywhere: the note peels off and lifts while you hold it, and sticks where you let go. Listy remembers where each one is.
 - **+ Note** (on Today), **New note** (menu bar panel) or right-click a note → **New note** adds one. Type a title on the first line and anything else under it, then click away (or press ⌘Return).
@@ -388,30 +388,33 @@ Siri phrases and the widget's done buttons need the **Xcode build** (see above).
 - **iCloud Drive**: `iCloud Drive/Listy`, synced through your own Apple account, like any file in iCloud Drive. Switching moves your files for you.
 - **Exam Prep downloads** go to `Documents/Listy Prep` (or `iCloud Drive/Listy/Prep packs`).
 - AnimoSpace announcements and file lists are kept **in memory only**. Only the prep files you choose to download are saved.
-- Sign-ins, tokens, the client secret and feed links are stored in the **Keychain**.
+- Sign-ins, tokens, the client secret and feed links are stored together in one **Keychain** item. After an update, macOS may ask once for your Mac's password so the new version can read it: press **Always Allow**.
 
 **What leaves your Mac**: only requests to AnimoSpace (`dlsu.instructure.com` or your school's address), Google's APIs if you connect them, and your Mac's own Calendar database. No analytics, no tracking, no crash reporting. Nothing is ever uploaded to GitHub or anywhere else. The GitHub project holds only the app's code. Its `.gitignore` blocks data files, and a check fails the build if one is ever added.
 
-**The alpha's update check**: about every six hours, the alpha downloads one small signed file, `status.json`, from this project's GitHub releases. It says which version is the newest, which versions may still open, and which tester codes were switched off. Listy sends nothing about you or your tasks; like any download, GitHub sees your IP address. Your tester code is kept in the Keychain.
+**The beta's update check**: about every six hours, the beta downloads one small signed file, `status.json`, from this project's GitHub releases. It says which version is the newest, which versions may still open, and which invites were switched off. Listy sends nothing about you or your tasks; like any download, GitHub sees your IP address.
 
 **Start fresh**: **Settings → Privacy → Delete all my data from this Mac…** removes your tasks, ticks, steps, sticky notes and every sign-in the app saved. Disconnecting Google also revokes the app's access on Google's side.
 
-## Alpha testing and tester codes
+## Beta testers and the admin
 
-Listy is in alpha, for invited testers only.
+Listy is in beta, for invited testers only. There are two separate ways in.
 
-**For testers**
-- Open Listy and paste the tester code you were given (it starts with `LISTY1-`). You only paste it once per version; it works every time you open that version.
-- **Each update needs a new code.** The code for one version doesn't open another. When an update is out, the developer may stop older versions from opening: Listy then shows **Please update Listy** with a download button. Install the update and ask for its code.
-- Listy checks for that notice at least every 3 days, so it needs the internet now and then. Offline for longer, it asks you to connect.
-- Your code is personal. Please don't share it, the app or screenshots of unreleased features.
+**Testers**
+- Copy the whole message you were sent and press **Paste** in Listy. That's it: Listy finds the invite in the message. You do it once for each version.
+- **Each update comes with a new invite.** When an update is out, older versions may stop opening: Listy then shows **There's a new Listy** with a download button. Install it and ask for its invite.
+- Listy checks for updates at least every 3 days, so it needs the internet now and then. Offline for longer, it asks you to connect.
+- Your invite is personal. Please don't share it, the app or screenshots of unreleased features.
+- To see who's signed in, or to sign out, click the **BETA** badge at the top of the sidebar.
 
-**For the developer (VeinThrall)**
-- **Listy Codes** (built with private draft releases as `Listy-Codes.zip`) makes the codes. Its signing key is made on your Mac and kept in your Keychain; back it up with **Back up key…** and keep that file somewhere safe and private. The app only contains the matching public key (`Support/access-public-key.txt`), which can check codes but can't make them.
-- For each tester: type their name, pick when it expires (or never) and **Make code**. Send it to them privately. **Switch off** stops a code at the next check.
-- For each update: bump `ListyRelease` in `Support/Info.plist` (for example `1.2.0-alpha.2`), build, and make new codes for that release. Then **Update notice → Save status.json** with the newest and the oldest allowed version (Listy Codes saves its files in **Documents → Project Listy**), and upload that file to the `access` release on GitHub. Testers on older versions are asked to update.
+**The admin (VeinThrall)**
+- **Listy Admin** (built with private draft releases as `Listy-Admin.zip`; it used to be called Listy Codes) opens with Touch ID or your Mac's password, and locks itself when your screen locks. Keep it on your own Mac.
+- **Open Listy as admin** signs you in to Listy. You never need an invite: your pass opens every version, works offline, and is signed for your Mac only, so a copy of it is useless anywhere else. After that, **Admin sign-in** at the bottom of Listy's first screen (Touch ID again) lets you back in.
+- **Invite a tester**: type their name and press **Make invite**. The message, with the download link, three steps and their invite, is copied for you to paste to them. The switch beside a name turns an invite off.
+- Your signing key is made on your Mac and kept in its Keychain. Use **Back up…** and keep that file somewhere private. Listy only contains the matching public half (`Support/access-public-key.txt`), which can check invites but can't make them.
+- For each update: bump `ListyRelease` in `Support/Info.plist` (for example `1.2.0-beta.2`), take out `ListyAlsoOpensWith`, build, and make new invites. Then **Save update notice** with the newest and the oldest version that may open (it's saved in **Documents → Project Listy**), put it in `access/status.json` and run **Publish access notice**.
 
-**What this protects, honestly**: codes can't be forged without your private key, a code only opens its own version, and old versions can be stopped. No app on someone else's computer can be made impossible to copy or crack; this raises the bar a lot, it doesn't make it impossible. The bigger protection is the code itself: while this GitHub repository is public, anyone can read and download the source. Make the repository private to keep the code to yourself (GitHub's free Macs for private repositories have a monthly limit).
+**What this protects, honestly**: invites can't be forged without your private key, an invite only opens its own version and can never pass for the admin's, and old versions can be stopped. No app on someone else's computer can be made impossible to copy or crack; this raises the bar a lot, it doesn't make it impossible. The bigger protection is the code itself: while this GitHub repository is public, anyone can read and download the source. Make the repository private to keep the code to yourself (GitHub's free Macs for private repositories have a monthly limit).
 
 ## Known limits
 
@@ -450,10 +453,16 @@ Sources/Listy/
   Theme.swift          colors, spacing, cards, buttons: the one look used everywhere
   TodayView.swift      Today page and Quick add bar
   Board.swift          task notes on Today (notes that are tasks)
-  DeskNotes.swift      task notes on the desktop: sticky or ticket look, moving, burning
+  Desk.swift           your tasks on the desktop: sticky notes, the rail, the spike, Undo
+  Carry.swift          paper in your hand: how it bends and swings, once per screen refresh
+  Tape.swift           the tape on sticky notes and its peel
+  Printer.swift, Receipt.swift  the receipt printer, and receipts torn off it
+  Burn.swift           burning paper
+  DeskNotes.swift      what a task note looks like, and typing on it
   Rail.swift           Tasks: ticket rail, stations, counter
   Spike.swift          the order spike, the lighter and the kitchen pass
-  Access.swift         the alpha lock: tester code screen and update check
+  Access.swift         signing in: a tester's invite, or the admin's Touch ID; the update check
+  Vault.swift          sign-ins and keys, together in one Keychain item
   CalendarViews.swift  week and month grids
   PrepView.swift       Exam Prep page
   Prep.swift           gathers news, coverage, files and recordings; Download all
@@ -467,7 +476,7 @@ Sources/Listy/
   Kitchen.swift        shared lists (open, today, exams, no due date) for every screen
   Cook.swift           focus timer
   Reports.swift        daily and weekly shift reports
-  Onboarding.swift     first-launch setup
+  Onboarding.swift     first-launch setup: two screens
   SettingsViews.swift  Settings (General, Notifications, Stations, Accounts, Privacy, Advanced)
   SyncEngine.swift     refresh, grouping, two-way sync
   Classroom.swift, Gmail.swift, GoogleAuth.swift, GoogleCalendar.swift, AppleCalendar.swift, ICS.swift
@@ -475,8 +484,8 @@ Sources/Listy/
   Background.swift, Siri.swift, Sounds.swift, Appearance.swift, DetailViews.swift, WidgetSnapshot.swift
   Demo.swift           sample data for --demo (a throwaway folder; reads no accounts)
   SelfTest.swift       the built-in --self-test
-Sources/ListyAccess/      tester codes and the signed update notice (shared by Listy and Listy Codes)
-Sources/ListyCodes/       Listy Codes: the developer's tool that makes tester codes
+Sources/ListyAccess/      invites, the admin's pass and the signed update notice (shared by Listy and Listy Admin)
+Sources/ListyAdmin/       Listy Admin: makes invites and signs the admin in (for the admin's own Mac)
 Widget/ListyWidget.swift  desktop and Notification Center widget
 Support/                  Info.plists, entitlements, privacy manifest, icon, and the 20 interface sounds (Sounds/, made by scripts/make-sounds.py)
 Tests/ListyTests/ swift test
