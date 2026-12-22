@@ -1,72 +1,91 @@
 import SwiftUI
 import AppKit
 
-/// The first time Listy opens: two screens. Connect your school and calendars, then a few choices that already have
-/// an answer, so you can just press Start. Everything here can be changed later in Settings.
+/// The first time Listy opens: connect your school, pick a look, and two things to know. Nothing here is required: the
+/// arrow always goes on, ✕ skips the rest, and all of it can be changed later.
 struct OnboardingView: View {
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var session: CanvasSession
     @EnvironmentObject var apple: AppleCalendarService
+    @ObservedObject private var peek = Peek.shared
 
     enum Step: Int, CaseIterable {
-        case connect, choices
+        case connect, look, ready
+
+        /// For screenshots: `--demo-onboarding ready`. (The pictures used to be called "choices".)
+        static func shot(_ name: String) -> Step? {
+            switch name {
+            case "connect": return .connect
+            case "look", "choices": return .look
+            case "ready": return .ready
+            default: return nil
+            }
+        }
+
+        /// The one before (-1) or after (1), if there is one.
+        func next(_ by: Int) -> Step? {
+            let i = rawValue + by
+            return Step.allCases.indices.contains(i) ? Step.allCases[i] : nil
+        }
+
+        var title: String {
+            switch self {
+            case .connect: return "Welcome to Listy"
+            case .look: return "How would you like your tasks?"
+            case .ready: return "Two things to know"
+            }
+        }
     }
 
     @State private var step: Step = .connect
-    @State private var desk: DeskChoice = .notes
-    @State private var horizon: OverviewRange = .twoWeeks
-    @State private var reportDay: ReportDay = .sunday
-    @State private var dailyReport = true
-    @State private var termStart = Calendar.current.date(byAdding: .day, value: -30, to: Date()) ?? Date()
-    @State private var termEnd = Calendar.current.date(byAdding: .day, value: 75, to: Date()) ?? Date()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ScrollView {
-                Group {
-                    switch step {
-                    case .connect: connectStep
-                    case .choices: choicesStep
-                    }
+        VStack(spacing: 0) {
+            top
+            Group {
+                switch step {
+                case .connect: connect
+                case .look: LookPicker().padding(.horizontal, Space.xxl)
+                case .ready: ready
                 }
-                .padding(.horizontal, Space.xxl)
-                .padding(.top, Space.xxl)
-                .padding(.bottom, Space.l)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
             }
-            .scrollBounceBehavior(.basedOnSize)
-            Divider()
-            footer
-                .padding(.horizontal, Space.xxl)
-                .padding(.vertical, Space.l)
+            .transition(.opacity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            bottom
         }
-        .frame(width: 700, height: 600)
+        .frame(width: 700, height: 580)
+        .environment(\.railLook, store.config.railLook)
         .interactiveDismissDisabled()
         // (Its own sign-in sheet: the main window can't open a second sheet while this one is up.)
         .sheet(isPresented: $session.showingSignIn) {
             CanvasSignInSheet().environmentObject(session)
         }
         .onAppear {
-            // Taking the setup again starts from what you have now.
-            let c = store.config
-            desk = c.deskChoice == .off && !c.deskAsked ? .notes : c.deskChoice
-            horizon = c.overviewRange
-            reportDay = c.reportDay
-            dailyReport = c.dailyReport
-            if let d = c.termStart { termStart = d }
-            if let d = c.termEnd { termEnd = d }
-            if Demo.argument("--demo-onboarding") == "choices" { step = .choices }
+            if let shot = Demo.argument("--demo-onboarding").flatMap(Step.shot) { step = shot }
         }
     }
 
-    var footer: some View {
-        HStack(spacing: Space.m) {
-            if step == .choices {
-                Button("Back") { withAnimation(.easeOut(duration: 0.18)) { step = .connect } }
-                    .buttonStyle(PillButtonStyle())
+    // MARK: Around every step
+
+    private var top: some View {
+        HStack(alignment: .center, spacing: Space.l) {
+            Text(step.title)
+                .font(.system(size: 26, weight: .bold))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            if step != .ready {
+                IconButton(symbol: "xmark", name: "Skip the setup", action: finish)
+                    .keyboardShortcut(.cancelAction)
             }
-            Spacer()
+        }
+        .frame(minHeight: 36)
+        .padding(EdgeInsets(top: Space.xxl, leading: Space.xxl, bottom: Space.xl, trailing: Space.xxl))
+    }
+
+    private var bottom: some View {
+        ZStack {
             HStack(spacing: 6) {
                 ForEach(Step.allCases, id: \.self) { s in
                     Capsule()
@@ -76,42 +95,48 @@ struct OnboardingView: View {
             }
             .accessibilityElement()
             .accessibilityLabel("Step \(step.rawValue + 1) of \(Step.allCases.count)")
-            Spacer()
-            Button(step == .connect ? (connected ? "Continue" : "Skip for now") : "Start using Listy") { next() }
-                .buttonStyle(PillButtonStyle(prominent: step == .choices || connected))
-                .keyboardShortcut(.defaultAction)
+            HStack {
+                if step != .connect {
+                    IconButton(symbol: "chevron.left", name: "Back", size: 40, action: back)
+                }
+                Spacer()
+                IconButton(symbol: step == .ready ? "checkmark" : "arrow.right", name: forward,
+                           prominent: step != .connect || connected, size: 40, action: next)
+                    .keyboardShortcut(.defaultAction)
+            }
         }
+        .padding(.horizontal, Space.xxl)
+        .padding(.vertical, Space.xl)
     }
 
-    var connected: Bool { session.isSignedIn || (store.config.canvasEnabled && store.config.canvasMode != .signIn) || apple.hasAccess }
-
-    func next() {
+    /// What the arrow does, when you point at it.
+    private var forward: String {
         switch step {
-        case .connect:
-            withAnimation(.easeOut(duration: 0.18)) { step = .choices }
-        case .choices:
-            finish()
+        case .connect: return connected ? "Next" : "Skip for now"
+        case .look: return "Next"
+        case .ready: return "Start"
         }
     }
 
-    func finish() {
-        var c = store.config
-        c.overviewRange = horizon
-        switch horizon {
-        case .week: c.daysAhead = 14
-        case .twoWeeks: c.daysAhead = 21
-        case .term:
-            c.termStart = termStart
-            c.termEnd = termEnd
-            let days = Calendar.current.dateComponents([.day], from: Date(), to: termEnd).day ?? 90
-            c.daysAhead = min(180, max(21, days + 1))
+    private func back() {
+        guard let before = step.next(-1) else { return }
+        withAnimation(.easeOut(duration: 0.18)) { step = before }
+    }
+
+    private func next() {
+        // The look that's picked when you go on is yours, on the Tasks page and on the desktop.
+        if step == .look { LookQuestion.answer(&store.config) }
+        guard let after = step.next(1) else {
+            finish()
+            return
         }
-        c.reportDay = reportDay
-        c.dailyReport = dailyReport
-        c.deskChoice = desk
-        // Nothing left to ask: the Tasks page starts as the rail, with a switch at its top.
-        c.deskAsked = true
-        c.tasksViewAsked = true
+        withAnimation(.easeOut(duration: 0.18)) { step = after }
+    }
+
+    private func finish() {
+        var c = store.config
+        // (Skipped before the pictures: Listy doesn't ask again. If you'd picked a look before, it stays.)
+        if !c.lookAsked { LookQuestion.answer(&c) }
         c.onboardingDone = true
         store.config = c
         Sounds.play(.serve)
@@ -120,207 +145,232 @@ struct OnboardingView: View {
 
     // MARK: Connect
 
-    var connectStep: some View {
-        VStack(alignment: .leading, spacing: Space.xl) {
-            VStack(alignment: .leading, spacing: Space.xs) {
-                Text("Welcome to Listy").font(.system(size: 28, weight: .bold))
-                Text("Connect your school and calendars. Listy only reads them, and everything stays on this Mac.")
-                    .font(.title3)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            VStack(spacing: 0) {
-                row("graduationcap.fill", "AnimoSpace", "Assignments, quizzes, announcements and files") {
-                    if session.isSignedIn || (store.config.canvasEnabled && store.config.canvasMode != .signIn) {
-                        ready
-                    } else {
-                        Button("Sign in") { session.showingSignIn = true }
-                            .buttonStyle(PillButtonStyle(prominent: true))
-                    }
+    private var schoolReady: Bool { session.isSignedIn || (store.config.canvasEnabled && store.config.canvasMode != .signIn) }
+    private var calendarsReady: Bool { apple.hasAccess && store.config.appleEnabled }
+    private var connected: Bool { schoolReady || calendarsReady }
+
+    private var connect: some View {
+        VStack(spacing: Space.xl) {
+            SetupRail {
+                source("graduationcap.fill", "AnimoSpace", "Assignments, quizzes, files", seed: 4, done: schoolReady) {
+                    Button(session.state == .expired ? "Sign in again" : "Sign in") { session.showingSignIn = true }
+                        .buttonStyle(PillButtonStyle(prominent: true))
                 }
-                Divider().padding(.leading, 60)
-                row("calendar", "Calendars", "iCloud, Google and Outlook events on your Mac") {
-                    if apple.hasAccess {
-                        ready
-                    } else if apple.status == .denied || apple.status == .restricted {
-                        Button("Open System Settings") { AppleCalendarService.openPrivacySettings() }
-                            .buttonStyle(PillButtonStyle())
-                            .help("Turn on Listy under Privacy & Security, Calendars")
-                    } else {
-                        Button("Allow") {
-                            Task {
-                                await apple.requestAccess()
-                                if apple.hasAccess { store.config.appleEnabled = true }
-                            }
-                        }
-                        .buttonStyle(PillButtonStyle(prominent: session.isSignedIn))
-                    }
-                }
+                source("calendar", "Calendars", "iCloud, Google, Outlook", seed: 23, done: calendarsReady) { allow }
             }
-            .background(Theme.fill, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
-            Text("Gmail and Google Classroom can be added any time from Connections.")
+            Label("Listy only reads these. Everything stays on this Mac.", systemImage: "lock.shield")
                 .font(.callout)
-                .foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: Space.s) {
-                Text("School colors").font(.cardTitle)
-                SchoolPicker()
-            }
+                .foregroundStyle(Theme.quiet)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    var ready: some View {
-        Label("Connected", systemImage: "checkmark.circle.fill")
-            .font(.callout.weight(.medium))
-            .foregroundStyle(Theme.ink)
+    @ViewBuilder private var allow: some View {
+        if apple.status == .denied || apple.status == .restricted {
+            Button("Open System Settings") { AppleCalendarService.openPrivacySettings() }
+                .buttonStyle(PillButtonStyle())
+                .help("Turn on Listy under Privacy & Security, Calendars")
+        } else {
+            Button("Allow") {
+                Task {
+                    await apple.requestAccess()
+                    if apple.hasAccess { store.config.appleEnabled = true }
+                }
+            }
+            .buttonStyle(PillButtonStyle(prominent: schoolReady))
+        }
     }
 
-    func row<Action: View>(_ symbol: String, _ title: String, _ detail: String, @ViewBuilder action: () -> Action) -> some View {
-        HStack(spacing: Space.m) {
+    /// One thing to connect, on a ticket: its symbol, its name and one button. Once it's connected, it's ticked.
+    private func source<Action: View>(_ symbol: String, _ name: String, _ what: String, seed: Int, done: Bool,
+                                      @ViewBuilder action: () -> Action) -> some View {
+        let button = action()
+        return SetupTicket(seed: seed) {
             Image(systemName: symbol)
-                .font(.system(size: 15, weight: .medium))
+                .font(.system(size: 42))
                 .foregroundStyle(Theme.ink)
-                .frame(width: 36, height: 36)
-                .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
+                .frame(height: 74)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.system(size: 14, weight: .semibold))
-                Text(detail).font(.callout).foregroundStyle(.secondary)
+            VStack(spacing: 3) {
+                Text(name).font(.receipt(16, weight: .bold))
+                Text(what).font(.receipt(10.5)).opacity(0.65)
             }
-            Spacer(minLength: Space.m)
-            action()
-        }
-        .padding(.horizontal, Space.m)
-        .padding(.vertical, Space.m)
-    }
-
-    // MARK: Choices
-
-    var choicesStep: some View {
-        VStack(alignment: .leading, spacing: Space.xl) {
-            VStack(alignment: .leading, spacing: Space.xs) {
-                Text("Make it yours").font(.system(size: 28, weight: .bold))
-                Text("Change any of this later in Settings.")
-                    .font(.title3)
-                    .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            DashedRule()
+            ZStack {
+                if done { ConnectedTick() } else { button }
             }
-            VStack(alignment: .leading, spacing: Space.s) {
-                Text("On your desktop").font(.cardTitle)
-                HStack(spacing: Space.m) {
-                    ForEach([DeskChoice.notes, .rail, .both, .off]) { c in
-                        Button { desk = c } label: { DeskChoiceTile(choice: c, chosen: desk == c) }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(c.title)
-                            .accessibilityHint(c.detail)
-                            .accessibilityAddTraits(desk == c ? .isSelected : [])
-                    }
-                }
-                Text(desk.detail).font(.callout).foregroundStyle(.secondary)
-            }
-            VStack(spacing: 0) {
-                choice("Plan ahead", "Counts what's done, to do and missed") {
-                    Picker("Plan ahead", selection: $horizon) {
-                        Text("Week").tag(OverviewRange.week)
-                        Text("2 weeks").tag(OverviewRange.twoWeeks)
-                        Text("Term").tag(OverviewRange.term)
-                    }
-                }
-                if horizon == .term {
-                    HStack(spacing: Space.l) {
-                        DatePicker("Starts", selection: $termStart, displayedComponents: .date)
-                        DatePicker("Ends", selection: $termEnd, in: termStart..., displayedComponents: .date)
-                        Spacer(minLength: 0)
-                    }
-                    .environment(\.timeZone, store.timeZone)
-                    .padding(.horizontal, Space.m)
-                    .padding(.bottom, Space.m)
-                }
-                Divider().padding(.leading, Space.m)
-                choice("Weekly report", reportDay.looksAhead ? "Monday morning: the week ahead" : reportDay.title + ": how your week went") {
-                    Picker("Weekly report", selection: $reportDay) {
-                        ForEach(ReportDay.allCases) { d in Text(d.short).tag(d) }
-                    }
-                }
-                Divider().padding(.leading, Space.m)
-                HStack {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Daily report").font(.system(size: 13, weight: .medium))
-                        Text("Every evening at 8: what you finished, and what's due tomorrow").font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Toggle("Daily report", isOn: $dailyReport)
-                        .toggleStyle(.switch)
-                        .labelsHidden()
-                        .tint(Theme.accent)
-                }
-                .padding(Space.m)
-            }
-            .background(Theme.fill, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
+            .frame(minHeight: 40)
         }
     }
 
-    func choice<Control: View>(_ title: String, _ detail: String, @ViewBuilder control: () -> Control) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.system(size: 13, weight: .medium))
-                Text(detail).font(.caption).foregroundStyle(.secondary)
+    // MARK: Two things to know
+
+    private var ready: some View {
+        SetupRail {
+            SetupTicket(seed: 8) {
+                if peek.shortcut == .off {
+                    Image(systemName: "sidebar.right").font(.system(size: 42)).foregroundStyle(Theme.ink).frame(height: 74)
+                    lesson("The tab at the screen's edge brings your tasks in front")
+                } else {
+                    HStack(spacing: 6) {
+                        ForEach(peek.shortcut.caps) { KeyCap(cap: $0) }
+                    }
+                    .frame(height: 74)
+                    .accessibilityElement()
+                    .accessibilityLabel(peek.shortcut.caps.map(\.spoken).joined(separator: ", "))
+                    lesson("Your tasks, in front of everything")
+                }
             }
-            Spacer()
-            control()
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
+            SetupTicket(seed: 31) {
+                MenuBarPicture().frame(height: 74)
+                lesson("Always up here, in the menu bar")
+            }
         }
-        .padding(Space.m)
+    }
+
+    private func lesson(_ words: String) -> some View {
+        Text(words)
+            .font(.receipt(12.5, weight: .semibold))
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, minHeight: 36, alignment: .top)
     }
 }
 
-/// One way your desktop can look: a small drawing and its name.
-struct DeskChoiceTile: View {
-    let choice: DeskChoice
-    let chosen: Bool
+// MARK: - Its rail
+
+/// The setup's own piece of rail, with a ticket for each thing on it.
+private struct SetupRail<Tickets: View>: View {
+    @ViewBuilder let hanging: () -> Tickets
 
     var body: some View {
-        VStack(spacing: Space.s) {
-            Group {
-                switch choice {
-                case .off: Image(systemName: "eye.slash").font(.system(size: 22)).foregroundStyle(.tertiary)
-                case .notes: ChooserSketch(view: .notes)
-                case .rail: ChooserSketch(view: .rail)
-                case .both: ChooserSketch(view: .both)
-                }
-            }
-            .frame(height: 92)
-            .frame(maxWidth: .infinity)
-            .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
-            Text(choice.title)
-                .font(.system(size: 13, weight: chosen ? .semibold : .medium))
-                .foregroundStyle(chosen ? Theme.ink : Color.primary)
+        VStack(spacing: 0) {
+            RailBar(inset: Space.xl).frame(height: 24)
+            HStack(alignment: .top, spacing: Space.xxl) { hanging() }
+                // (Their clips sit in the rail's groove.)
+                .padding(.top, -14)
         }
-        .padding(Space.s)
-        .frame(maxWidth: .infinity)
-        .background(Color.primary.opacity(chosen ? 0.05 : 0), in: RoundedRectangle(cornerRadius: Radius.m + Space.s, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Radius.m + Space.s, style: .continuous)
-            .strokeBorder(chosen ? Theme.accent : Theme.hairline, lineWidth: chosen ? 2 : 1))
+    }
+}
+
+private struct SetupTicket<Content: View>: View {
+    let seed: Int
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(spacing: 0) {
+            RailClip().zIndex(1)
+            VStack(spacing: Space.m) { content() }
+                .padding(EdgeInsets(top: Space.xl, leading: Space.l, bottom: Space.xl, trailing: Space.l))
+                .frame(width: 250)
+                .foregroundStyle(Ink.print)
+                .background(ReceiptPaper(seed: seed))
+                // Paper is white in Dark Mode too, and so are the colors on it.
+                .environment(\.colorScheme, .light)
+                .padding(.top, -6)
+        }
+    }
+}
+
+/// Connected: ticked in red pen, like everything that's done.
+private struct ConnectedTick: View {
+    @State private var drawn = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            HandBox().stroke(Ink.print.opacity(0.7), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+            HandTick()
+                .trim(from: 0, to: drawn || reduceMotion ? 1 : 0)
+                .stroke(Ink.red, style: StrokeStyle(lineWidth: 3.6, lineCap: .round, lineJoin: .round))
+        }
+        .frame(width: 28, height: 28)
         .contentShape(Rectangle())
+        .onAppear { withAnimation(.easeOut(duration: 0.3)) { drawn = true } }
+        .help("Connected")
+        .accessibilityElement()
+        .accessibilityLabel("Connected")
     }
 }
 
-// MARK: - Pieces
+// MARK: - Its pictures
 
-struct Instructions: View {
-    let items: [String]
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ForEach(Array(items.enumerated()), id: \.offset) { i, item in
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("\(i + 1).").font(.body.monospacedDigit().weight(.semibold)).foregroundStyle(Theme.ink)
-                    Text(item).fixedSize(horizontal: false, vertical: true)
-                }
-            }
+extension PeekKey {
+    /// One key of a Mac's keyboard: the sign on it, and the word.
+    struct Cap: Identifiable {
+        let sign: String
+        let word: String
+        var id: String { sign + word }
+        var spoken: String { word.isEmpty ? sign : word }
+
+        static let control = Cap(sign: "\u{2303}", word: "control")
+        static let option = Cap(sign: "\u{2325}", word: "option")
+        static let shift = Cap(sign: "\u{21E7}", word: "shift")
+        static let space = Cap(sign: "", word: "space")
+    }
+
+    /// The keys to press together.
+    var caps: [Cap] {
+        switch self {
+        case .space: return [.control, .option, .space]
+        case .letter: return [.control, .option, Cap(sign: "L", word: "")]
+        case .shiftSpace: return [.shift, .option, .space]
+        case .off: return []
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .controlBackgroundColor))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+/// A key, printed the way it is on a Mac: its sign at the top right, its word at the bottom left.
+private struct KeyCap: View {
+    let cap: PeekKey.Cap
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        ZStack {
+            Text(cap.sign)
+                .font(.system(size: 13, weight: .medium))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: cap.word.isEmpty ? .center : .topTrailing)
+            Text(cap.word)
+                .font(.system(size: 9, weight: .medium))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: cap.sign.isEmpty ? .center : .bottomLeading)
+        }
+        .padding(6)
+        .frame(width: cap.sign.isEmpty ? 84 : 48, height: 46)
+        .foregroundStyle(Color(hex: 0x2A2D31))
+        .background(shape.fill(LinearGradient(colors: [Color.white, Color(hex: 0xECEEF1)], startPoint: .top, endPoint: .bottom)))
+        .overlay(shape.strokeBorder(Color.black.opacity(0.16), lineWidth: 0.8))
+        .shadow(color: Color.black.opacity(0.24), radius: 0.5, y: 1.6)
+    }
+}
+
+/// The end of the menu bar, with your pointer on Listy's ticket.
+private struct MenuBarPicture: View {
+    var body: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 4) {
+                Image(nsImage: MenuBarIcon.image)
+                Text("3").font(.system(size: 13, weight: .medium))
+            }
+            .padding(.horizontal, 7)
+            .frame(height: 24)
+            .background(Theme.accent.opacity(0.2), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .overlay(alignment: .bottomTrailing) {
+                Image(systemName: "cursorarrow")
+                    .font(.system(size: 17, weight: .medium))
+                    .shadow(color: Color.white, radius: 1)
+                    .offset(x: 6, y: 15)
+            }
+            Image(systemName: "wifi")
+            Image(systemName: "magnifyingglass")
+            Text("9:41").monospacedDigit()
+        }
+        .font(.system(size: 12.5, weight: .medium))
+        .foregroundStyle(Color(hex: 0x2A2D31))
+        .padding(.horizontal, 10)
+        .frame(height: 32)
+        .background(Color(hex: 0xE6EAEE), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.black.opacity(0.1), lineWidth: 0.8))
+        .accessibilityHidden(true)
     }
 }

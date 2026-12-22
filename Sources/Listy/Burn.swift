@@ -184,7 +184,7 @@ extension EnvironmentValues {
 /// A done sticky note: the lighter clicks, catches, and the paper burns from the bottom up.
 enum NoteFire {
     static let catches: Double = 0.3
-    static let seconds: Double = 1.7
+    static let seconds: Double = 1.7 * Demo.slow
     /// Until there's nothing left of it.
     static let all: Double = catches + seconds + 0.1
 }

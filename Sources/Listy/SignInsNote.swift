@@ -4,6 +4,7 @@ import SwiftUI
 /// pressed Deny: what that means, and how to be asked again. Everything else on the page works meanwhile.
 struct SignInsNote: View {
     @ObservedObject private var signIns = SignIns.shared
+    @EnvironmentObject private var engine: SyncEngine
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -16,7 +17,12 @@ struct SignInsNote: View {
                 }
             case .refused:
                 strip("lock.fill", "Listy can't read your sign-ins", "New school tasks wait until it can.") {
-                    IconButton(symbol: "arrow.clockwise", name: "Ask again", prominent: true, size: 28) { Task { await signIns.askAgain() } }
+                    IconButton(symbol: "arrow.clockwise", name: "Ask again", prominent: true, size: 28) {
+                        Task {
+                            await signIns.askAgain()
+                            await engine.refresh()
+                        }
+                    }
                 }
             case .closed, .open:
                 EmptyView()

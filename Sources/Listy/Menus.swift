@@ -3,8 +3,8 @@ import AppKit
 
 // The menus at the top of the screen, and the About window.
 
-/// Every page and every everyday action, each with its keys: File makes new things, Go opens pages, and Kitchen has the
-/// focus timer, the spike and what's on your desktop.
+/// Every page and every everyday action, each with its symbol and its keys: File makes new things, Go opens pages, and
+/// Kitchen has the timer, the spike and your paper on the desktop.
 struct ListyCommands: Commands {
     /// Nothing here works until someone's signed in.
     @ObservedObject var gate: AccessGate
@@ -13,40 +13,41 @@ struct ListyCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .appInfo) {
-            Button("About Listy") { About.show() }
+            Button { About.show() } label: { MenuLabel("About Listy", "info.circle") }
         }
         CommandGroup(replacing: .newItem) {
-            Button("New Task") { AppModel.shared.newTask() }
+            Button { AppModel.shared.newTask() } label: { MenuLabel("New Task", "plus") }
                 .keyboardShortcut("n")
                 .disabled(!gate.isOpen)
-            Button("New Note on Your Desktop") { AppModel.shared.newNote() }
+            Button { AppModel.shared.newNote() } label: { MenuLabel("New Note on Your Desktop", "note.text.badge.plus") }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
                 .disabled(!gate.isOpen)
             Divider()
-            Button("Refresh") { AppModel.shared.refresh() }
+            Button { AppModel.shared.refresh() } label: { MenuLabel("Refresh", "arrow.clockwise") }
                 .keyboardShortcut("r")
                 .disabled(!gate.isOpen)
         }
-        SidebarCommands()
         CommandMenu("Go") {
-            ForEach(Array(Page.allCases.enumerated()), id: \.element) { i, page in
-                Button(page.title) { AppModel.shared.show(page) }
-                    .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))
-            }
-            .disabled(!gate.isOpen)
+            ForEach(Page.everyday) { p in GoItem(page: p) }
+                .disabled(!gate.isOpen)
+            Divider()
+            GoItem(page: .connections)
+                .disabled(!gate.isOpen)
         }
         CommandMenu("Kitchen") {
-            Button("Focus Timer") { AppModel.shared.openTimer() }
+            Button { AppModel.shared.openTimer() } label: { MenuLabel("Focus Timer", "timer") }
                 .keyboardShortcut("k")
                 .disabled(!gate.isOpen)
             BurnCommand(completions: completions)
                 .disabled(!gate.isOpen)
             Divider()
-            Menu("On Your Desktop") { DeskMenuItems().environmentObject(store) }
+            PeekCommand()
+                .disabled(!gate.isOpen)
+            Menu { DeskMenuItems().environmentObject(store) } label: { MenuLabel("On Your Desktop", "menubar.dock.rectangle") }
                 .disabled(!gate.isOpen)
         }
         CommandGroup(replacing: .help) {
-            Link("Listy Guide", destination: About.guide)
+            Link(destination: About.guide) { MenuLabel("Listy Guide", "book") }
         }
         // Sample data only: starts each of the motions, to look at them closely.
         if Demo.isOn {
@@ -57,13 +58,51 @@ struct ListyCommands: Commands {
     }
 }
 
+/// A menu item's words with its symbol in front.
+private struct MenuLabel: View {
+    let title: String
+    let symbol: String
+
+    init(_ title: String, _ symbol: String) {
+        self.title = title
+        self.symbol = symbol
+    }
+
+    var body: some View { Label(title, systemImage: symbol).labelStyle(.titleAndIcon) }
+}
+
+/// Opens a page: the same symbol and the same keys as on the rail of symbols in the window.
+private struct GoItem: View {
+    let page: Page
+
+    var body: some View {
+        Button { AppModel.shared.show(page) } label: { MenuLabel(page.title, page.symbol) }
+            .keyboardShortcut(KeyEquivalent(Character("\(page.number)")))
+    }
+}
+
+/// Brings your notes and rail in front of everything, and puts them back. Its keys work in every app, so they're only
+/// written here. (A view of its own, so only this follows it.)
+private struct PeekCommand: View {
+    @ObservedObject private var peek = Peek.shared
+
+    var body: some View {
+        Button { Peek.shared.toggle() } label: {
+            MenuLabel(peek.up ? "Put Your Paper Back" : "Peek at Your Paper" + keys, peek.up ? "rectangle.stack.badge.minus" : "rectangle.stack")
+        }
+    }
+
+    /// " (⌃⌥Space)", or nothing when no keys do it.
+    private var keys: String { peek.shortcut == .off ? "" : " (" + peek.shortcut.title + ")" }
+}
+
 /// What the Demo menu can show (only with `--demo`): a pretend hand does what yours would.
 @MainActor
 enum DemoMotion: String, CaseIterable {
     case carryNote = "Carry a note"
     case carryDesigned = "Carry a note from the Sticky Notes page"
-    case spikeNote = "Carry a note to the spike"
-    case burnNote = "Burn a note"
+    case finish = "Done: burn a note, or spike a ticket"
+    case newTicket = "Drop a blank ticket on the rail"
     case print = "Print the receipt"
     case carryReceipt = "Rip off the receipt and carry it"
     case spikeReceipt = "Spike a receipt"
@@ -76,8 +115,8 @@ enum DemoMotion: String, CaseIterable {
         case .carryDesigned:
             AppModel.shared.store?.config.notesOnDesktop = true
             runAfter(0.8) { post(.listyDemoCarryDesigned, nil, nil) }
-        case .spikeNote: post(.listyDemoCarry, nil, ["spike": true])
-        case .burnNote: post(.listyDemoFinish, nil, ["burn": true])
+        case .finish: post(.listyDemoFinish, nil, nil)
+        case .newTicket: post(.listyNewTicket, nil, nil)
         case .print: AppModel.shared.receipts?.printReceipt()
         case .carryReceipt: PrinterWindows.shared?.demoCarry()
         case .spikeReceipt: PrinterWindows.shared?.demoSpike()
@@ -91,7 +130,7 @@ private struct BurnCommand: View {
     @ObservedObject var completions: CompletionStore
 
     var body: some View {
-        Button("Burn the Done Tickets") { AppModel.shared.burnSpike() }
+        Button { AppModel.shared.burnSpike() } label: { MenuLabel("Burn the Done Tickets", "flame") }
             .disabled(completions.spike.isEmpty)
     }
 }

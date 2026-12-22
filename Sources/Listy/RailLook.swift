@@ -108,7 +108,7 @@ private struct WoodGrain: Shape {
     }
 }
 
-/// The chef's board: a maple plank with a copper rod along its foot, where the hooks hang.
+/// The chef's board: a maple plank with a copper rod along it, where the hooks hang.
 private struct BoardBar: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 4.5, style: .continuous)
@@ -127,11 +127,13 @@ private struct BoardBar: View {
             .compositingGroup()
             .shadow(color: Color.black.opacity(0.3), radius: 2.5, y: 2.5)
             .padding(.bottom, 3)
+            // The rod runs under the loops of the hooks.
             Capsule().fill(SteelTone.down(ChefTone.copper))
                 .frame(height: 5)
                 .overlay(Capsule().strokeBorder(Color(hex: 0x5E2D12).opacity(0.35), lineWidth: 0.4))
-                .shadow(color: Color.black.opacity(0.35), radius: 1.2, y: 1.2)
+                .shadow(color: Color.black.opacity(0.4), radius: 1.4, y: 2)
                 .padding(.horizontal, 5)
+                .padding(.bottom, 10.5)
         }
     }
 }
@@ -203,7 +205,8 @@ struct RailBar: View {
                 .padding(.horizontal, 6)
             }
         }
-        .frame(height: SteelRail.height)
+        // (As tall as the steel one, with its plates or without, so tickets hang at the same height.)
+        .frame(height: brackets ? SteelRail.plate : SteelRail.height)
         .padding(.horizontal, inset)
         .accessibilityHidden(true)
     }

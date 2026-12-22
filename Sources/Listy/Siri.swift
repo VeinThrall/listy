@@ -4,7 +4,7 @@ import SwiftUI
 
 // MARK: - Shared app state for Siri, Shortcuts and notification taps
 
-/// Lets App Intents reach the running app's data. Filled in when the app starts.
+/// Lets App Intents, the notices, the menu bar and your paper reach the running app. Filled in when the app starts.
 @MainActor
 final class AppModel {
     static let shared = AppModel()
@@ -15,15 +15,45 @@ final class AppModel {
     weak var notes: NotesStore?
     weak var receipts: ReceiptStore?
     weak var gate: AccessGate?
-    /// Opens (or brings back) the main window. Set by a view that can open windows.
+    /// Opens (or brings back) the main window, and Settings. Set by a view that can open windows.
     var openMain: (() -> Void)?
+    var openSettings: (() -> Void)?
     /// Keeps Exam Prep's automatic downloads listening for new AnimoSpace reads.
     var autoPrepWatch: AnyCancellable?
 
+    // MARK: Listy's windows
+
     /// Opens the main window, or brings it back, as it was.
     func open() {
-        openMain?()
+        QuietStart.shared.end()
+        guard let openMain else {
+            NSApp.activate()
+            return
+        }
+        DockIcon.shared.windowComing()
+        openMain()
         NSApp.activate()
+        // (The Dock icon takes a moment to arrive, and the window can lose the keyboard to it.)
+        runAfter(0.2) {
+            guard let w = OwnWindows.shared.main, w.isVisible, !OwnWindows.shared.mainIsKey else { return }
+            NSApp.activate()
+            w.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    /// Opens Settings in front of everything, from anywhere.
+    func settings() {
+        guard let openSettings else { return }
+        DockIcon.shared.windowComing()
+        NSApp.activate()
+        // (Without its Dock icon an app's Settings open behind the other windows, so that comes first.)
+        runAfter(0.1) {
+            openSettings()
+            runAfter(0.1) {
+                NSApp.activate()
+                OwnWindows.shared.settings?.makeKeyAndOrderFront(nil)
+            }
+        }
     }
 
     /// Shows a page in the main window, opening the window if it was closed. The timer's page gives way to it (the timer
@@ -34,18 +64,35 @@ final class AppModel {
         open()
     }
 
-    /// Opens the timer on a ticket: the pan, on the desktop's rail.
-    func focus(on g: DeadlineGroup) {
-        // (The page first, because the timer gives way to it.)
-        show(.orders)
-        cook?.open(for: g)
+    /// Exam Prep, on one exam's pack.
+    func showPrep(_ key: String?) {
+        if let key { (Demo.isOn ? Demo.defaults : UserDefaults.standard).set(key, forKey: "prepSelection") }
+        show(.prep)
+    }
+
+    /// Opens Sticky Notes with one note picked, ready to customize.
+    func showNote(_ id: String) {
+        notes?.selected = id
+        show(.notes)
+    }
+
+    // MARK: One task, from wherever you are
+
+    /// The task with this key, as it is now.
+    func task(_ key: String) -> DeadlineGroup? {
+        guard let engine, let completions else { return nil }
+        return TaskFind.group(key, in: engine.groups + engine.anytime) { !completions.isDone($0) }
     }
 
     /// A task whose details should open once the main window is up (it may still be opening).
     var pendingTask: String?
 
-    /// Opens a task's details (from a note or ticket on the desktop).
+    /// Opens a task: its card, right where you are. In Listy's own window its details open instead.
     func showTask(_ key: String) {
+        guard OwnWindows.shared.mainIsKey else {
+            TaskCard.shared.open(key)
+            return
+        }
         pendingTask = key
         show(.orders)
         // A window that was already open hears this; one that's just opening picks the task up when it appears.
@@ -54,24 +101,90 @@ final class AppModel {
         }
     }
 
+    /// Starts the focus timer on a task, right where you are: its card or its ticket counts down. (If it was going for
+    /// something else, those minutes are kept first.) In Listy's own window the timer's page opens on it.
+    func focus(on g: DeadlineGroup) {
+        guard let cook else { return }
+        let inWindow = OwnWindows.shared.mainIsKey
+        // You're working on it now.
+        if let completions, !completions.isFired(g), !completions.isDone(g) { completions.toggleFire(g) }
+        cook.begin(key: g.taskKey, title: g.title)
+        if inWindow { cook.showing = true }
+    }
+
+    /// The timer on what's cooking, or on nothing in particular.
+    func startTimer() {
+        guard let cook, let engine, let completions else { return }
+        if let g = (engine.groups + engine.anytime).first(where: { completions.isFired($0) && !completions.isDone($0) }) {
+            focus(on: g)
+        } else {
+            cook.begin(key: nil, title: nil)
+        }
+    }
+
+    /// Whether there's a rail somewhere: then a done task goes on its spike. (With sticky notes only, it just goes.)
+    var hasRail: Bool { store?.config.hasRail ?? true }
+
+    /// Done, with a slip by the pointer to take it back.
+    func finish(_ g: DeadlineGroup) {
+        guard let completions, let store, !completions.isDone(g) else { return }
+        let key = g.taskKey
+        // (The timer on it stops first, so its minutes print on the receipt.)
+        if let cook, cook.ticketKey == key { cook.putAway() }
+        completions.toggle(g, cal: store.calendar, spike: hasRail)
+        DeskUndo.shared.offer(g.title) { [weak completions] in completions?.undo(key) }
+    }
+
+    /// Out of the way until tomorrow morning.
+    func putOff(_ g: DeadlineGroup) {
+        guard let completions, let store, let morning = Rail.holdOptions(for: g, cal: store.calendar).first?.date else { return }
+        completions.hold(g, until: morning)
+        offerBack(g, .tomorrow)
+    }
+
+    /// Off your list. (It's your school's task, so it can't be deleted.)
+    func notForMe(_ g: DeadlineGroup) {
+        completions?.void(g)
+        offerBack(g, .notForMe)
+    }
+
+    private func offerBack(_ g: DeadlineGroup, _ tool: TaskTool) {
+        let key = g.taskKey
+        DeskUndo.shared.offer(g.title, symbol: tool.symbol, label: tool.name) { [weak completions] in completions?.release(key) }
+    }
+
+    /// Deletes a task of your own, with all its dates if it repeats.
+    func delete(_ g: DeadlineGroup) {
+        guard let engine, let t = engine.manualTask(for: g) else { return }
+        if let cook, cook.ticketKey == g.taskKey { cook.putAway() }
+        engine.deleteManual(id: t.id)
+        Sounds.play(.crumple)
+        DeskUndo.shared.offer(t.title, symbol: TaskTool.trash.symbol, label: "Deleted") { [weak engine] in engine?.saveManual(t) }
+    }
+
     // MARK: From the menus and the Dock
 
     /// Asked for a new task while the main window was still opening: it opens the form once it's up.
     var wantsNewTask = false
 
+    /// A new task: a line to type it on, in front of whatever you're doing. In Listy's own window, its form.
     func newTask() {
-        wantsNewTask = true
-        open()
-        // A window that was already open hears this.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { NotificationCenter.default.post(name: .animoNewTask, object: nil) }
+        guard OwnWindows.shared.mainIsKey else {
+            Peek.shared.raise(typing: true)
+            return
+        }
+        NotificationCenter.default.post(name: .animoNewTask, object: nil)
     }
 
     func newNote() {
-        guard let engine, let store else { return }
+        guard OwnWindows.shared.mainIsKey, let engine, let store else {
+            Peek.shared.raise(typing: true)
+            return
+        }
         DeskActions.newNote(engine: engine, store: store, near: nil)
     }
 
-    /// The focus timer, on the task that's cooking.
+    /// The timer's own page, on the task that's cooking.
     func openTimer() {
         guard let cook, let engine, let completions else { return }
         open()
@@ -88,12 +201,6 @@ final class AppModel {
         let here = DeskWindows.spikeWindow?.isVisible == true
         if !here { show(.orders) }
         runAfter(here ? 0 : 0.7) { NotificationCenter.default.post(name: .listyBurnSpike, object: nil) }
-    }
-
-    /// Opens Sticky Notes with one note picked, ready to customize.
-    func showNote(_ id: String) {
-        notes?.selected = id
-        show(.notes)
     }
 }
 
@@ -112,20 +219,10 @@ struct AddTaskIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         guard let engine = AppModel.shared.engine, let store = AppModel.shared.store else { throw notReady() }
-        let cal = store.calendar
-        let courses = Array(Set(engine.groups.compactMap { $0.course })).sorted()
-        let p = QuickAdd.parse(text, now: Date(), cal: cal, stations: Stations.list(store.config), courses: courses)
-        var t = ManualTask(due: p.due)
-        t.title = p.title.isEmpty ? text : p.title
-        t.course = p.course
-        t.stationID = p.stationID
-        if let name = p.stationName { t.kind = name }
-        t.repeatRule = p.repeatRule
-        engine.saveManual(t)
-        NotificationCenter.default.post(name: .animoTaskAdded, object: nil, userInfo: ["title": t.title, "id": t.id])
-        let fmt = Fmt(tz: store.timeZone)
-        let repeats = t.repeatRule.map { ", repeating " + $0.label.lowercased() } ?? ""
-        let message = "Added \(t.title), due \(fmt.string(t.due, "EEEE, MMM d 'at' h:mm a"))\(repeats)."
+        guard let t = NewTask.add(text, engine: engine, store: store) else { throw AppError.other("Say what you need to do, and when.") }
+        let due: String = t.isUndated ? "with no due date" : "due " + Fmt(tz: store.timeZone).string(t.due, "EEEE, MMM d 'at' h:mm a")
+        let repeats: String = t.repeatRule.map { ", repeating " + $0.label.lowercased() } ?? ""
+        let message: String = "Added \(t.title), \(due)\(repeats)."
         return .result(dialog: "\(message)")
     }
 }
@@ -170,31 +267,28 @@ struct ServeNextIntent: AppIntent {
         guard let g = open.first(where: { completions.isFired($0) }) ?? open.first(where: { $0.due(cal: cal) >= Date() }) ?? open.first else {
             return .result(dialog: "Nothing's cooking: no tasks on the rail.")
         }
-        completions.toggle(g, cal: cal)
-        return .result(dialog: "\("Done: “\(g.title)”. It's on the spike.")")
+        let spiked = AppModel.shared.hasRail
+        if let cook = AppModel.shared.cook, cook.ticketKey == g.taskKey { cook.putAway() }
+        completions.toggle(g, cal: cal, spike: spiked)
+        let message: String = "Done: “\(g.title)”." + (spiked ? " It's on the spike." : "")
+        return .result(dialog: "\(message)")
     }
 }
 
 struct GetCookingIntent: AppIntent {
     static let title: LocalizedStringResource = "Start the focus timer"
     static let description = IntentDescription("Starts the focus timer for the ticket you're working on.")
-    static let openAppWhenRun: Bool = true
+    static let openAppWhenRun: Bool = false
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        guard let engine = AppModel.shared.engine, let store = AppModel.shared.store,
-              let completions = AppModel.shared.completions, let cook = AppModel.shared.cook else { throw notReady() }
-        let cal = store.calendar
-        let open = Rail.tickets(groups: engine.groups, completions: completions, config: store.config, cal: cal)
-        let g = open.first(where: { completions.isFired($0) })
-        if cook.isIdle {
-            cook.open(for: g)
-            cook.start()
-        } else {
-            cook.showing = true
-        }
-        let what = cook.ticketTitle.map { " on “\($0)”" } ?? ""
-        return .result(dialog: "\("Focusing\(what) for \(cook.minutes) minutes. I'll ring when time's up.")")
+        guard let cook = AppModel.shared.cook, AppModel.shared.engine != nil else { throw notReady() }
+        // (One that's going, or paused, goes on.)
+        if cook.started { cook.start() } else { AppModel.shared.startTimer() }
+        let what: String = cook.ticketTitle.map { " on “\($0)”" } ?? ""
+        let minutes: Int = max(1, Int((Double(cook.left) / 60).rounded()))
+        let message: String = "Focusing\(what) for \(minutes) minutes. I'll ring when time's up."
+        return .result(dialog: "\(message)")
     }
 }
 

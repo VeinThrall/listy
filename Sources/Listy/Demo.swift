@@ -13,6 +13,9 @@ enum Demo {
         return args[i + 1]
     }
 
+    /// Slow motion, for looking closely at how things move (`--demo-slow 8`): 1 is as fast as always.
+    static let slow: Double = isOn ? max(1, min(20, argument("--demo-slow").flatMap(Double.init) ?? 1)) : 1
+
     static let defaults: UserDefaults = UserDefaults(suiteName: "local.listy.demo") ?? .standard
 
     /// Screenshot helpers: open the New Task sheet or Settings a moment after the window appears.

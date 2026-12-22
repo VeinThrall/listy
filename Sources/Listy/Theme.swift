@@ -53,7 +53,7 @@ enum SchoolTheme: String, Codable, CaseIterable, Identifiable {
     /// The second school color: DLSU gold, or UP forest green.
     var secondHex: (UInt32, UInt32) {
         switch self {
-        case .dlsu: return (0xA8862B, 0xD9B95E)
+        case .dlsu: return (0x7D6215, 0xD9B95E)
         case .up: return (0x014421, 0x5FAE80)
         }
     }
@@ -94,15 +94,21 @@ enum Theme {
     /// Your school's second color: DLSU gold or UP forest green.
     static var second: Color { .adaptive(school.secondHex) }
 
-    // Status colors, the same for every school, chosen to sit calmly next to green and maroon.
+    // Status colors, the same for every school, chosen to sit calmly next to green and maroon. Each is dark enough (or in
+    // Dark Mode, light enough) for small words on a card, on the page and on a wash of itself: at least 4.5 to 1.
     /// Late or missed.
-    static let late = Color.adaptive(0xC8402D, 0xFF7A63)
+    static let late = Color.adaptive(0xB5341F, 0xFF7A63)
     /// Due within a day.
-    static let soon = Color.adaptive(0xC0651A, 0xF2A250)
+    static let soon = Color.adaptive(0x9C4D0E, 0xF2A250)
     /// Due within three days; also "held".
-    static let gold = Color.adaptive(0xA8862B, 0xD9B95E)
+    static let gold = Color.adaptive(0x7D6215, 0xD9B95E)
     /// "To do" counts.
-    static let blue = Color.adaptive(0x3A6EA5, 0x86AEE3)
+    static let blue = Color.adaptive(0x35669A, 0x86AEE3)
+    /// Red and amber with white words on them.
+    static let lateFill = Color.adaptive(0xC23A28, 0xC8402D)
+    static let soonFill = Color.adaptive(0xAD5711, 0xB45A12)
+    /// Small print. (macOS's own secondary grey is too light for it in Light Mode.)
+    static let quiet = Color.adaptive(0x5F6368, 0xA6A8AD)
 
     // Older names, kept so every screen reads the same palette.
     static var green: Color { accent }
@@ -150,6 +156,7 @@ enum Space {
     static let page: CGFloat = 32
 }
 
+/// One scale for every rounded corner: small things on rows, rows on cards, cards on the page.
 enum Radius {
     static let s: CGFloat = 6
     static let m: CGFloat = 10
@@ -178,15 +185,18 @@ struct CardStyle: ViewModifier {
         return content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .topLeading)
-            .background(fill, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
+            .background(store.cardFill, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radius.l, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.75))
             .shadow(color: .black.opacity(light ? 0.035 : 0), radius: 1, y: 1)
             .shadow(color: .black.opacity(light ? 0.045 : 0), radius: 14, y: 6)
     }
+}
 
-    var fill: AnyShapeStyle {
-        if store.config.backgroundID != "none" { return AnyShapeStyle(.regularMaterial) }
-        switch store.config.appearance {
+extension ConfigStore {
+    /// What cards are made of: plain, near-black in Black mode, or frosted glass over a background of your own.
+    var cardFill: AnyShapeStyle {
+        if config.backgroundID != "none" { return AnyShapeStyle(.regularMaterial) }
+        switch config.appearance {
         case .light, .dark: return AnyShapeStyle(Theme.card)
         case .black: return AnyShapeStyle(Color(white: 0.075))
         }
@@ -195,6 +205,23 @@ struct CardStyle: ViewModifier {
 
 extension View {
     func card(padding: CGFloat = Space.l) -> some View { modifier(CardStyle(padding: padding)) }
+    /// For words that sit straight on the page: over a color or picture of your own they get a frosted plate, so you can
+    /// always read them.
+    func readable() -> some View { modifier(ReadablePlate()) }
+}
+
+private struct ReadablePlate: ViewModifier {
+    @EnvironmentObject var store: ConfigStore
+
+    func body(content: Content) -> some View {
+        let plain: Bool = store.config.backgroundID == "none"
+        return content
+            .padding(.horizontal, plain ? 0 : Space.m)
+            .padding(.vertical, plain ? 0 : Space.s)
+            .background {
+                if !plain { RoundedRectangle(cornerRadius: Radius.m, style: .continuous).fill(.regularMaterial) }
+            }
+    }
 }
 
 /// Small grey heading above a group, with an optional symbol and something on the right.
@@ -206,9 +233,12 @@ struct SectionHeading<Trailing: View>: View {
     var body: some View {
         HStack(spacing: Space.s) {
             if let symbol {
-                Image(systemName: symbol).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+                Image(systemName: symbol)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.quiet)
+                    .accessibilityHidden(true)
             }
-            Text(title).font(.cardTitle)
+            Text(title).font(.cardTitle).lineLimit(1).accessibilityAddTraits(.isHeader)
             Spacer(minLength: Space.s)
             trailing()
         }
@@ -232,9 +262,9 @@ struct PageHeader<Trailing: View>: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.l) {
             VStack(alignment: .leading, spacing: Space.xs) {
-                Text(title).font(.pageTitle)
+                Text(title).font(.pageTitle).lineLimit(2).accessibilityAddTraits(.isHeader)
                 if let subtitle {
-                    Text(subtitle).font(.callout).foregroundStyle(.secondary)
+                    Text(subtitle).font(.callout).foregroundStyle(Theme.quiet)
                 }
             }
             Spacer(minLength: Space.l)
@@ -251,28 +281,31 @@ extension PageHeader where Trailing == EmptyView {
     }
 }
 
-/// A friendly empty state: symbol, one line, one sentence, and maybe a button.
+/// A friendly empty state: a symbol, one line, maybe one more, and at most one thing to do about it.
 struct EmptyState: View {
     let symbol: String
     let title: String
-    let message: String
+    var message: String = ""
     var actionTitle: String?
     var action: (() -> Void)?
 
     var body: some View {
         VStack(spacing: Space.s) {
             Image(systemName: symbol)
-                .font(.system(size: 26, weight: .medium))
-                .foregroundStyle(Theme.ink.opacity(0.85))
+                .font(.system(size: 24, weight: .medium))
+                .foregroundStyle(Theme.ink)
                 .frame(width: 52, height: 52)
-                .background(Theme.mint, in: Circle())
-            Text(title).font(.cardTitle)
-            Text(message)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: 360)
+                .background(Theme.accentSoft, in: Circle())
+                .accessibilityHidden(true)
+            Text(title).font(.cardTitle).multilineTextAlignment(.center)
+            if !message.isEmpty {
+                Text(message)
+                    .font(.callout)
+                    .foregroundStyle(Theme.quiet)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: 360)
+            }
             if let actionTitle, let action {
                 Button(actionTitle, action: action)
                     .buttonStyle(PillButtonStyle(prominent: true))
@@ -284,10 +317,23 @@ struct EmptyState: View {
     }
 }
 
+/// Something's on its way: a small spinner and what it is.
+struct WaitingLine: View {
+    let text: String
+
+    var body: some View {
+        HStack(spacing: Space.s) {
+            ProgressView().controlSize(.small)
+            Text(text).font(.callout).foregroundStyle(Theme.quiet)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// A small tinted capsule: course codes, counts, statuses.
 struct Chip: View {
     let text: String
-    var color: Color = .secondary
+    var color: Color = Theme.quiet
     var symbol: String?
 
     var body: some View {
@@ -295,13 +341,15 @@ struct Chip: View {
             if let symbol { Image(systemName: symbol).font(.system(size: 9, weight: .bold)) }
             Text(text).lineLimit(1)
         }
-        .font(.system(size: 11, weight: .medium))
+        .font(.system(size: 11, weight: .medium).monospacedDigit())
         .foregroundStyle(color)
         .padding(.horizontal, 7)
-        .frame(height: 20)
+        .frame(minHeight: 20)
         .background(color.opacity(0.11), in: Capsule())
     }
 }
+
+// MARK: - Buttons
 
 /// Rounded capsule buttons. Prominent ones are filled with your school color; the rest are quiet grey.
 struct PillButtonStyle: ButtonStyle {
@@ -310,30 +358,51 @@ struct PillButtonStyle: ButtonStyle {
     var tint: Color?
 
     func makeBody(configuration: Configuration) -> some View {
-        let color = tint ?? (prominent ? Theme.accent : Color.primary)
-        return configuration.label
+        PillFace(configuration: configuration, prominent: prominent, tint: tint)
+    }
+}
+
+private struct PillFace: View {
+    let configuration: ButtonStyleConfiguration
+    let prominent: Bool
+    let tint: Color?
+    @State private var hovering = false
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let color: Color = tint ?? (prominent ? Theme.accent : Color.primary)
+        let lit: Bool = hovering && enabled
+        let wash: Color = tint == nil ? Color.primary.opacity(lit ? 0.1 : 0.055) : color.opacity(lit ? 0.18 : 0.11)
+        let pressed: Bool = configuration.isPressed
+        configuration.label
             .font(.system(size: 13, weight: prominent ? .semibold : .medium))
             .foregroundStyle(prominent ? Color.white : color)
             .padding(.horizontal, Space.m + 2)
             .frame(minHeight: 30)
-            .background(prominent ? color : (tint == nil ? Theme.fill : color.opacity(0.11)), in: Capsule())
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .opacity(configuration.isPressed ? 0.85 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .background(prominent ? color : wash, in: Capsule())
+            .brightness(prominent && lit ? 0.05 : 0)
+            .scaleEffect(pressed && !reduceMotion ? 0.96 : 1)
+            .opacity(enabled ? (pressed ? 0.85 : 1) : 0.4)
+            .animation(.easeOut(duration: 0.12), value: pressed)
+            .animation(.easeOut(duration: 0.12), value: lit)
             .contentShape(Capsule())
+            .contentShape(.focusEffect, Capsule())
+            .onHover { hovering = $0 }
     }
 }
 
-/// A round button that's just an icon. Its name shows when you point at it, and VoiceOver reads it.
+/// A round button that's just an icon. Its name shows the moment you point at it, and VoiceOver reads it.
 struct IconButton: View {
     let symbol: String
     let name: String
+    /// The keys that do the same ("⌘R"), shown after its name.
+    var keys: String?
     var prominent = false
     /// A color for a special button. Leave it out for the usual look.
     var tint: Color?
     var size: CGFloat = 32
     let action: () -> Void
-    @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
@@ -341,16 +410,14 @@ struct IconButton: View {
                 .font(.system(size: size * 0.42, weight: .semibold))
                 .frame(width: size, height: size)
         }
-        .buttonStyle(RoundIconStyle(prominent: prominent, tint: tint, hovering: hovering))
-        .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
-        .help(name)
-        .accessibilityLabel(name)
+        .buttonStyle(RoundIconStyle(prominent: prominent, tint: tint))
+        .instantName(name, keys: keys)
     }
 }
 
 /// The round buttons at the top right of every sheet: ✓ keeps what you did, ✕ closes it.
 struct SheetButtons: View {
-    /// What ✓ does, for VoiceOver and the tooltip.
+    /// What ✓ does, for VoiceOver and its label.
     var save = "Save"
     var canSave = true
     let onSave: () -> Void
@@ -360,13 +427,12 @@ struct SheetButtons: View {
     var body: some View {
         HStack(spacing: Space.s) {
             if let onClose {
-                IconButton(symbol: "xmark", name: "Cancel", action: onClose)
+                IconButton(symbol: "xmark", name: "Cancel", keys: "esc", action: onClose)
                     .keyboardShortcut(.cancelAction)
             }
-            IconButton(symbol: "checkmark", name: save, prominent: true, action: onSave)
+            IconButton(symbol: "checkmark", name: save, keys: "↩", prominent: true, action: onSave)
                 .keyboardShortcut(.defaultAction)
                 .disabled(!canSave)
-                .opacity(canSave ? 1 : 0.4)
         }
         .fixedSize()
     }
@@ -375,20 +441,404 @@ struct SheetButtons: View {
 struct RoundIconStyle: ButtonStyle {
     var prominent = false
     var tint: Color?
+    /// Lit up as if you were pointing at it.
     var hovering = false
 
     func makeBody(configuration: Configuration) -> some View {
-        let color: Color = tint ?? (prominent ? Theme.accent : Color.primary)
-        return configuration.label
-            .foregroundStyle(prominent ? Color.white : color)
-            .background(prominent ? color : color.opacity(hovering ? 0.12 : 0.06), in: Circle())
-            .brightness(prominent && hovering ? 0.05 : 0)
-            .scaleEffect(configuration.isPressed ? 0.94 : 1)
-            .opacity(configuration.isPressed ? 0.85 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-            .contentShape(Circle())
+        RoundIconFace(configuration: configuration, prominent: prominent, tint: tint, lit: hovering)
     }
 }
+
+private struct RoundIconFace: View {
+    let configuration: ButtonStyleConfiguration
+    let prominent: Bool
+    let tint: Color?
+    let lit: Bool
+    @State private var hovering = false
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let color: Color = tint ?? (prominent ? Theme.accent : Color.primary)
+        let on: Bool = (hovering || lit) && enabled
+        let pressed: Bool = configuration.isPressed
+        configuration.label
+            .foregroundStyle(prominent ? Color.white : color)
+            .background(prominent ? color : color.opacity(on ? 0.14 : 0.065), in: Circle())
+            .brightness(prominent && on ? 0.06 : 0)
+            .scaleEffect(pressed && !reduceMotion ? 0.96 : 1)
+            .opacity(enabled ? (pressed ? 0.82 : 1) : 0.38)
+            .animation(.easeOut(duration: 0.12), value: pressed)
+            .animation(.easeOut(duration: 0.12), value: on)
+            // (A little room around it counts too, so it's easy to hit.)
+            .contentShape(Circle().inset(by: -4))
+            .contentShape(.focusEffect, Circle())
+            .onHover { hovering = $0 }
+    }
+}
+
+/// A row or a tile you can click: a soft wash under the pointer, and it gives a little when you press it.
+struct RowStyle: ButtonStyle {
+    var radius: CGFloat = Radius.m
+    /// Whether it washes over when you point at it. (A tile that lights up by itself doesn't need it.)
+    var wash = true
+
+    func makeBody(configuration: Configuration) -> some View {
+        RowFace(configuration: configuration, radius: radius, wash: wash)
+    }
+}
+
+private struct RowFace: View {
+    let configuration: ButtonStyleConfiguration
+    let radius: CGFloat
+    let wash: Bool
+    @State private var hovering = false
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let lit: Bool = hovering && enabled && wash
+        configuration.label
+            .background(lit ? Theme.fill : Color.clear, in: shape)
+            .opacity(configuration.isPressed ? 0.75 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .animation(.easeOut(duration: 0.12), value: lit)
+            .contentShape(shape)
+            .contentShape(.focusEffect, shape)
+            .onHover { hovering = $0 }
+    }
+}
+
+/// The small number on a symbol: amber for what's due today, red for what's late. Nothing at all for zero.
+struct CountBadge: View {
+    let count: Int
+    var late = false
+
+    var body: some View {
+        if count > 0 {
+            Text(count > 99 ? "99+" : "\(count)")
+                .font(.system(size: 10, weight: .bold, design: .rounded).monospacedDigit())
+                .foregroundStyle(Color.white)
+                .padding(.horizontal, 4)
+                .frame(minWidth: 16, minHeight: 16)
+                .background(late ? Theme.lateFill : Theme.soonFill, in: Capsule())
+                .fixedSize()
+                // (The button it sits on says it.)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+/// A row of little pictures to pick one from. The one you've picked is named beside the title; the others say their name
+/// when you point at them.
+struct PictureChoice<Choice: Hashable, Drawing: View>: View {
+    let title: String
+    let choices: [Choice]
+    @Binding var selection: Choice
+    let name: (Choice) -> String
+    @ViewBuilder let drawing: (Choice) -> Drawing
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            HStack(spacing: Space.s) {
+                Text(title).font(.system(size: 13, weight: .semibold))
+                Spacer(minLength: Space.s)
+                Text(name(selection)).font(.system(size: 12)).foregroundStyle(Theme.quiet).lineLimit(1)
+            }
+            HStack(spacing: Space.xs + 2) {
+                ForEach(choices, id: \.self) { c in one(c) }
+            }
+        }
+    }
+
+    private func one(_ c: Choice) -> some View {
+        let on: Bool = selection == c
+        let shape = RoundedRectangle(cornerRadius: Radius.s, style: .continuous)
+        return Button { selection = c } label: {
+            drawing(c)
+                .foregroundStyle(on ? Theme.ink : Color.primary)
+                .frame(maxWidth: .infinity, minHeight: 32)
+                .background(on ? Theme.accentSoft : Theme.fill, in: shape)
+                .overlay(shape.strokeBorder(on ? Theme.ink : Color.clear, lineWidth: 1.5))
+        }
+        .buttonStyle(RowStyle(radius: Radius.s))
+        .instantName(name(c))
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+// MARK: - Names of symbols
+
+/// Which side of a control its name comes up on.
+enum NameSide: CaseIterable {
+    case below, above, right, left
+
+    var other: NameSide {
+        switch self {
+        case .below: return .above
+        case .above: return .below
+        case .right: return .left
+        case .left: return .right
+        }
+    }
+}
+
+extension View {
+    /// Says what a symbol does the moment you point at it, on a small dark label that no edge cuts off, and to VoiceOver.
+    /// Use it instead of `.help` and `.accessibilityLabel` (with `.help` too, two labels would come up).
+    func instantName(_ name: String, keys: String? = nil, side: NameSide = .below, wait: Double = 0.1) -> some View {
+        modifier(InstantName(words: NameTag.Words(name: name, keys: keys), side: side, wait: wait))
+    }
+}
+
+/// Where a name goes. No windows here, so it can be tested.
+enum NamePlace {
+    /// Between the control and its name.
+    static let gap: CGFloat = 6
+
+    /// The bottom-left corner of a label this big (screen points, y going up): on the side asked for, on the other side
+    /// when there's no room for it there, and always whole on the screen.
+    static func corner(_ size: NSSize, beside r: NSRect, side: NameSide, screen: NSRect) -> NSPoint {
+        let first = spot(size, beside: r, side: side)
+        let p = fits(first, size, side: side, screen: screen) ? first : spot(size, beside: r, side: side.other)
+        return NSPoint(x: max(screen.minX, min(p.x, screen.maxX - size.width)),
+                       y: max(screen.minY, min(p.y, screen.maxY - size.height)))
+    }
+
+    private static func spot(_ size: NSSize, beside r: NSRect, side: NameSide) -> NSPoint {
+        switch side {
+        case .below: return NSPoint(x: r.midX - size.width / 2, y: r.minY - gap - size.height)
+        case .above: return NSPoint(x: r.midX - size.width / 2, y: r.maxY + gap)
+        case .right: return NSPoint(x: r.maxX + gap, y: r.midY - size.height / 2)
+        case .left: return NSPoint(x: r.minX - gap - size.width, y: r.midY - size.height / 2)
+        }
+    }
+
+    /// Whether there's room for it on that side. (Along the other direction it can always be moved over.)
+    private static func fits(_ p: NSPoint, _ size: NSSize, side: NameSide, screen: NSRect) -> Bool {
+        switch side {
+        case .below: return p.y >= screen.minY
+        case .above: return p.y + size.height <= screen.maxY
+        case .right: return p.x + size.width <= screen.maxX
+        case .left: return p.x >= screen.minX
+        }
+    }
+}
+
+/// A control's place on the screen, looked up when its name comes up.
+final class ScreenSpot {
+    weak var view: NSView?
+}
+
+/// The label itself. There's one for the whole app, in a small window of its own.
+@MainActor
+final class NameTag {
+    static let shared = NameTag()
+
+    struct Words: Equatable {
+        var name: String
+        var keys: String?
+    }
+
+    private var panel: NSPanel?
+    /// The control you're pointing at.
+    private var owner: UUID?
+    private var turn = 0
+    private var closedAt = Date.distantPast
+    private var monitor: Any?
+
+    /// Room around the label for its shadow.
+    static let air: CGFloat = 8
+
+    /// You're pointing at a control. Its name comes up after a moment, or straight away if you've just read another one.
+    func point(_ id: UUID, at spot: ScreenSpot, words: Words, side: NameSide, wait: Double) {
+        guard !words.name.isEmpty else { return }
+        owner = id
+        turn += 1
+        let mine = turn
+        let reading: Bool = panel?.isVisible == true || Date().timeIntervalSince(closedAt) < 0.35
+        runAfter(reading ? 0 : wait) { [weak self] in
+            guard let self, self.turn == mine else { return }
+            self.show(words, at: spot, side: side)
+        }
+    }
+
+    func leave(_ id: UUID) {
+        guard owner == id else { return }
+        close()
+    }
+
+    func close() {
+        turn += 1
+        owner = nil
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        guard let panel, panel.isVisible else { return }
+        panel.orderOut(nil)
+        closedAt = Date()
+    }
+
+    private func show(_ words: Words, at spot: ScreenSpot, side: NameSide) {
+        guard let view = spot.view, let window = view.window, window.isVisible else { return }
+        let control = window.convertToScreen(view.convert(view.bounds, to: nil))
+        let on = NSScreen.screens.first { $0.frame.intersects(control) } ?? window.screen
+        guard let screen = on?.visibleFrame, screen.width > 1 else { return }
+        let label = NSHostingView(rootView: NameLabel(words: words))
+        let all = label.fittingSize
+        let size = NSSize(width: max(1, all.width - Self.air * 2), height: max(1, all.height - Self.air * 2))
+        let corner = NamePlace.corner(size, beside: control, side: side, screen: screen)
+        let p = panel ?? make()
+        panel = p
+        p.contentView = label
+        p.setFrame(NSRect(x: corner.x - Self.air, y: corner.y - Self.air, width: all.width, height: all.height), display: true)
+        p.orderFrontRegardless()
+        watch()
+        // (In case nothing tells us you've left: its window closed under the pointer, say.)
+        let mine = turn
+        runAfter(6) { [weak self] in
+            if let self, self.turn == mine { self.close() }
+        }
+    }
+
+    /// A click, a key or scrolling puts it away.
+    private func watch() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .scrollWheel, .keyDown]) { event in
+            MainActor.assumeIsolated { NameTag.shared.close() }
+            return event
+        }
+    }
+
+    private func make() -> NSPanel {
+        let p = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        p.isOpaque = false
+        p.backgroundColor = .clear
+        p.hasShadow = false
+        p.hidesOnDeactivate = false
+        p.isReleasedWhenClosed = false
+        p.animationBehavior = .none
+        p.collectionBehavior = [.canJoinAllSpaces, .ignoresCycle, .fullScreenAuxiliary]
+        p.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.helpWindow)))
+        // (It isn't paper: there's nothing on it to click, and one that caught the mouse would blink.)
+        p.ignoresMouseEvents = true
+        return p
+    }
+}
+
+private struct NameLabel: View {
+    let words: NameTag.Words
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Radius.s, style: .continuous)
+        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+            Text(words.name)
+            if let keys = words.keys { Text(keys).foregroundStyle(Color.white.opacity(0.68)) }
+        }
+        .font(.system(size: 12, weight: .medium))
+        .foregroundStyle(Color.white)
+        .fixedSize()
+        .padding(.horizontal, Space.s)
+        .padding(.vertical, 5)
+        .background(Color(hex: 0x26282C), in: shape)
+        .overlay(shape.strokeBorder(Color.white.opacity(0.16), lineWidth: 0.5))
+        .shadow(color: Color.black.opacity(0.25), radius: 4, y: 2)
+        .padding(NameTag.air)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct InstantName: ViewModifier {
+    let words: NameTag.Words
+    let side: NameSide
+    let wait: Double
+    @State private var id = UUID()
+    @State private var spot = ScreenSpot()
+
+    func body(content: Content) -> some View {
+        content
+            .background(SpotMarker(spot: spot))
+            .onHover { inside in
+                if inside {
+                    NameTag.shared.point(id, at: spot, words: words, side: side, wait: wait)
+                } else {
+                    NameTag.shared.leave(id)
+                }
+            }
+            .onDisappear { NameTag.shared.leave(id) }
+            // (`--demo-point "Calendar"`: that name comes up by itself, for a picture of it.)
+            .onAppear {
+                guard Demo.isOn, Demo.argument("--demo-point") == words.name else { return }
+                runAfter(2) { NameTag.shared.point(id, at: spot, words: words, side: side, wait: 0) }
+            }
+            .accessibilityLabel(words.name)
+    }
+}
+
+/// Nothing to see: it sits behind a control and knows where it is. The mouse goes straight through it.
+private struct SpotMarker: NSViewRepresentable {
+    let spot: ScreenSpot
+
+    final class Marker: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    func makeNSView(context: Context) -> NSView {
+        let v = Marker()
+        spot.view = v
+        return v
+    }
+
+    func updateNSView(_ view: NSView, context: Context) { spot.view = view }
+}
+
+// MARK: - Taking it back
+
+/// Something that was just done, and how to take it back.
+struct UndoOffer: Identifiable, Equatable {
+    let id = UUID()
+    let text: String
+    var symbol = "checkmark"
+    /// What the symbol means, for VoiceOver.
+    var label = "Done"
+    let undo: @MainActor () -> Void
+
+    static func == (a: UndoOffer, b: UndoOffer) -> Bool { a.id == b.id }
+}
+
+extension View {
+    /// A paper slip at the bottom of the page for a few seconds after something's done, with an arrow to take it back.
+    func undoSlip(_ offer: Binding<UndoOffer?>) -> some View { modifier(UndoTray(offer: offer)) }
+}
+
+private struct UndoTray: ViewModifier {
+    @Binding var offer: UndoOffer?
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .bottomLeading) {
+                if let o = offer {
+                    UndoSlip(text: o.text, symbol: o.symbol, label: o.label) {
+                        offer = nil
+                        o.undo()
+                    }
+                    .frame(maxWidth: 300, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, Space.xl)
+                    .padding(.bottom, Space.l)
+                    .id(o.id)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .animation(.easeOut(duration: 0.2), value: offer)
+            .task(id: offer?.id) {
+                guard let id = offer?.id else { return }
+                try? await Task.sleep(nanoseconds: 6_000_000_000)
+                if !Task.isCancelled, offer?.id == id { offer = nil }
+            }
+    }
+}
+
+// MARK: - How long until
 
 /// "in 3 days", "in 5 hours", "2 days late".
 enum Countdown {
@@ -413,7 +863,7 @@ enum Countdown {
         if h < 0 { return Theme.red }
         if h <= 24 { return Theme.orange }
         if h <= 72 { return Theme.gold }
-        return .secondary
+        return Theme.quiet
     }
 }
 
@@ -422,11 +872,11 @@ enum Countdown {
 extension SourceKind {
     var color: Color {
         switch self {
-        case .canvas: return .adaptive(0xB5553A, 0xE38A6E)
-        case .classroom: return .adaptive(0x2E7F76, 0x6CC3B8)
+        case .canvas: return .adaptive(0xA34A30, 0xE38A6E)
+        case .classroom: return .adaptive(0x26716A, 0x6CC3B8)
         case .gmail: return .adaptive(0x8A4C86, 0xC58CC1)
-        case .google: return .adaptive(0x3D6AA8, 0x86AEE3)
-        case .apple: return .adaptive(0x6E7178, 0xA4A7AD)
+        case .google: return .adaptive(0x3563A0, 0x86AEE3)
+        case .apple: return .adaptive(0x5F6269, 0xA4A7AD)
         case .manual: return Theme.ink
         }
     }

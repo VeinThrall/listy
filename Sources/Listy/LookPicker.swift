@@ -1,0 +1,551 @@
+import SwiftUI
+
+// How your tasks look, picked by picture: a rail, sticky notes or both, which rail, and whether they're on the desktop too.
+// It's one choice for the Tasks page and the desktop. The same picker is in Settings, in the setup, in the question asked
+// once, and (smaller) behind the button at the top of the Tasks page.
+
+// MARK: - One choice
+
+extension Config {
+    /// How your tasks hang, on the Tasks page and on the desktop together.
+    var paper: TasksView {
+        get { tasksView }
+        set {
+            tasksView = newValue
+            deskView = newValue
+        }
+    }
+
+    /// Whether they're on the desktop too. Put there, they look the way they do on the Tasks page.
+    var paperOnDesktop: Bool {
+        get { taskNotesOnDesktop }
+        set {
+            taskNotesOnDesktop = newValue
+            if newValue { deskView = tasksView }
+        }
+    }
+
+    /// The desktop's menu: how your tasks look there, or off. Picking a look there changes the Tasks page with it.
+    var deskPaper: DeskChoice {
+        get { deskChoice }
+        set {
+            deskChoice = newValue
+            if newValue != .off { tasksView = deskView }
+        }
+    }
+
+    /// Whether there's a rail anywhere, so its look matters and done tickets have a spike to go to.
+    var hasRail: Bool { paper != .notes || (taskNotesOnDesktop && deskView != .notes) }
+
+    /// Whether you've been asked how your tasks should look. (It used to be two questions; an answer to either counts.)
+    var lookAsked: Bool {
+        get { tasksViewAsked || deskAsked }
+        set {
+            tasksViewAsked = newValue
+            deskAsked = newValue
+        }
+    }
+}
+
+extension TasksView {
+    /// Its name where there's little room.
+    var short: String { self == .both ? "Both" : title }
+
+    /// What it does, for when you point at it.
+    var tip: String {
+        switch self {
+        case .rail: return "Every task is a ticket. Done ones go on the spike."
+        case .notes: return "Every task is a sticky note. Done ones burn."
+        case .both: return "School tasks are tickets, your own are sticky notes."
+        }
+    }
+}
+
+// MARK: - The picker
+
+/// Two short rows of pictures you simply click, and a switch for the desktop. A click applies at once.
+struct LookPicker: View {
+    enum Size { case full, compact }
+
+    var size: Size = .full
+    @EnvironmentObject var store: ConfigStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var compact: Bool { size == .compact }
+
+    var body: some View {
+        let rail = store.config.hasRail
+        VStack(alignment: .leading, spacing: compact ? Space.m : Space.l) {
+            systems
+            if rail { looks.transition(slide) }
+            DeskSwitch()
+        }
+        .animation(.easeOut(duration: 0.2), value: rail)
+    }
+
+    /// The rails slide out from under the first row.
+    private var slide: AnyTransition {
+        reduceMotion ? .opacity : .offset(y: -14).combined(with: .opacity)
+    }
+
+    private var systems: some View {
+        row("How your tasks look") {
+            ForEach(TasksView.allCases) { v in
+                LookCard(name: v.short, symbol: v.symbol, tip: v.tip, chosen: store.config.paper == v, height: compact ? 66 : 112,
+                         compact: compact, action: { pick { $0.paper = v } }) {
+                    SystemPicture(system: v)
+                }
+            }
+        }
+        .environment(\.railLook, store.config.railLook)
+    }
+
+    private var looks: some View {
+        row("The rail's look") {
+            ForEach(RailLook.allCases) { l in
+                LookCard(name: l.title, tip: l.title, chosen: store.config.railLook == l, height: compact ? 56 : 92,
+                         compact: compact, action: { pick { $0.railLook = l } }) {
+                    RailPicture()
+                }
+                .environment(\.railLook, l)
+            }
+        }
+    }
+
+    private func row<Cards: View>(_ name: String, @ViewBuilder _ cards: () -> Cards) -> some View {
+        HStack(alignment: .top, spacing: compact ? Space.s : Space.m) { cards() }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(name)
+    }
+
+    private func pick(_ change: (inout Config) -> Void) {
+        Sounds.play(.toggleOn)
+        change(&store.config)
+    }
+}
+
+/// Whether your tasks sit on the desktop too.
+private struct DeskSwitch: View {
+    @EnvironmentObject var store: ConfigStore
+
+    var body: some View {
+        Toggle(isOn: $store.config.paperOnDesktop) {
+            Label("On the desktop", systemImage: "menubar.dock.rectangle")
+                .font(.system(size: 13, weight: .medium))
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .toggleStyle(.switch)
+        .controlSize(.small)
+        .tint(Theme.accent)
+        .help("Your tasks sit on the desktop too, behind your windows")
+        .onChange(of: store.config.taskNotesOnDesktop) { _, on in Sounds.play(on ? .toggleOn : .toggleOff) }
+    }
+}
+
+// MARK: - A card
+
+/// One look to pick: its picture with its name under it. The one you have wears a ring and a check mark; the others lift a
+/// little under your pointer.
+private struct LookCard<Art: View>: View {
+    let name: String
+    var symbol: String? = nil
+    let tip: String
+    let chosen: Bool
+    let height: CGFloat
+    let compact: Bool
+    let action: () -> Void
+    @ViewBuilder let art: () -> Art
+    @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: compact ? 5 : Space.s) {
+                tile
+                label
+            }
+            .contentShape(Rectangle())
+            .contentShape(.focusEffect, RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { h in withAnimation(.easeOut(duration: 0.14)) { hovering = h } }
+        .animation(.easeOut(duration: 0.15), value: chosen)
+        .help(tip)
+        .accessibilityLabel(name)
+        .accessibilityHint(tip)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+
+    private var tile: some View {
+        let shape = RoundedRectangle(cornerRadius: compact ? Radius.m : Radius.m + 2, style: .continuous)
+        let lifted = hovering && !chosen
+        return shape.fill(Theme.page)
+            // The same wall the rail hangs on, on the Tasks page. (Its own rounded corners are out of sight.)
+            .overlay(KitchenPass().padding(.horizontal, -Space.l - Space.m).padding(.vertical, -Space.m))
+            .overlay { art() }
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(Color.primary.opacity(lifted ? 0.22 : 0.1), lineWidth: 0.8))
+            .overlay { if chosen { ring } }
+            .overlay(alignment: .topTrailing) { if chosen { check } }
+            .frame(height: height)
+            .frame(maxWidth: .infinity)
+            .shadow(color: Color.black.opacity(lifted ? 0.18 : 0), radius: 7, y: 4)
+            .offset(y: lifted && !reduceMotion ? -2 : 0)
+    }
+
+    private var ring: some View {
+        RoundedRectangle(cornerRadius: (compact ? Radius.m : Radius.m + 2) + 1.5, style: .continuous)
+            .strokeBorder(Theme.accent, lineWidth: compact ? 2 : 2.5)
+            .padding(-1.5)
+    }
+
+    private var check: some View {
+        Image(systemName: "checkmark.circle.fill")
+            .symbolRenderingMode(.palette)
+            .foregroundStyle(Color.white, Theme.accent)
+            .font(.system(size: compact ? 15 : 18, weight: .semibold))
+            .padding(1.5)
+            .background(Theme.card, in: Circle())
+            .offset(x: 6, y: -6)
+            .transition(pop)
+    }
+
+    private var pop: AnyTransition { reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity) }
+
+    /// (A long name goes onto a second line instead of being cut.)
+    private var label: some View {
+        HStack(spacing: 5) {
+            if let symbol { Image(systemName: symbol).font(.system(size: compact ? 10.5 : 12, weight: .medium)) }
+            Text(name)
+        }
+        .font(.system(size: compact ? 11.5 : 13, weight: chosen ? .semibold : .medium))
+        .foregroundStyle(chosen ? Theme.ink : Color.primary)
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity)
+    }
+}
+
+// MARK: - The pictures
+
+/// A drawing made at one size, shown as big as there's room for.
+private struct Miniature<Drawing: View>: View {
+    let size: CGSize
+    @ViewBuilder let drawing: () -> Drawing
+
+    var body: some View {
+        GeometryReader { geo in
+            // (Never nothing: while a window opens there's no room yet, and a drawing with no size at all has no places.)
+            let fit = max(0.1, min(geo.size.width / size.width, geo.size.height / size.height))
+            drawing()
+                .frame(width: size.width, height: size.height)
+                .scaleEffect(fit)
+                .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Each system, made of the real thing: tickets on a rail beside the spike, two notes with one catching fire, or tickets
+/// with a note.
+private struct SystemPicture: View {
+    let system: TasksView
+
+    var body: some View {
+        Miniature(size: CGSize(width: 250, height: 140)) {
+            switch system {
+            case .rail:
+                rail { MiniSpike().position(x: 213, y: 89) }
+            case .notes:
+                ZStack {
+                    MiniNote(side: 94, color: PostIt.canary, seed: 3, turn: -4).position(x: 73, y: 74)
+                    MiniNote(side: 94, color: PostIt.pink, seed: 60, turn: 3.5, burning: true).position(x: 177, y: 73)
+                }
+            case .both:
+                rail { MiniNote(side: 74, color: PostIt.canary, seed: 40, turn: 4).position(x: 205, y: 92) }
+            }
+        }
+    }
+
+    /// Two tickets on the rail, and what goes with them.
+    private func rail<Beside: View>(@ViewBuilder beside: () -> Beside) -> some View {
+        ZStack {
+            RailBar(inset: 4).frame(width: 250, height: 24).position(x: 125, y: 21)
+            HungTicket(x: 59, rail: 21, size: CGSize(width: 70, height: 92), station: 0xFAF8F3, seed: 11)
+            HungTicket(x: 141, rail: 21, size: CGSize(width: 70, height: 76), station: 0xDDE7F4, seed: 29, lines: 1)
+            beside()
+        }
+    }
+}
+
+/// A real piece of a rail, with a ticket on it.
+private struct RailPicture: View {
+    var body: some View {
+        Miniature(size: CGSize(width: 210, height: 112)) {
+            ZStack {
+                RailBar(inset: 5).frame(width: 210, height: 24).position(x: 105, y: 26)
+                HungTicket(x: 105, rail: 26, size: CGSize(width: 92, height: 74), station: 0xFAF8F3, seed: 17, lines: 1)
+            }
+        }
+    }
+}
+
+/// A ticket on its clip, `x` along the rail. (Its clip sits in the rail's groove, just below the rail's middle.)
+private struct HungTicket: View {
+    let x: CGFloat
+    let rail: CGFloat
+    let size: CGSize
+    let station: UInt32
+    let seed: Int
+    var lines = 2
+
+    var body: some View {
+        ZStack {
+            MiniTicket(size: size, station: station, seed: seed, lines: lines).position(x: x, y: rail + 4 + size.height / 2)
+            RailClip().position(x: x, y: rail + 4)
+        }
+    }
+}
+
+/// A ticket with its printing boiled down to lines: its station, when it's due, the task, and the box to tick.
+private struct MiniTicket: View {
+    let size: CGSize
+    /// The station's color, for the highlighter.
+    let station: UInt32
+    let seed: Int
+    let lines: Int
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5.5) {
+            HStack(spacing: 0) {
+                mark(size.width * 0.34, 3.4, Ink.print.opacity(0.8))
+                    .padding(3)
+                    .background(HighlighterShape().fill(Color(hex: StationColor.marker(station))))
+                Spacer(minLength: 0)
+                mark(size.width * 0.18, 3.4, Ink.red.opacity(0.75))
+            }
+            DashedRule()
+            ForEach(0..<lines, id: \.self) { i in
+                mark((size.width - 16) * (i == 0 ? 0.92 : 0.58), 5, Ink.print.opacity(i == 0 ? 0.82 : 0.3))
+            }
+            Spacer(minLength: 0)
+            box
+        }
+        .padding(EdgeInsets(top: 11, leading: 8, bottom: 11, trailing: 8))
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
+        .background(ReceiptPaper(seed: seed))
+    }
+
+    private func mark(_ width: CGFloat, _ height: CGFloat, _ color: Color) -> some View {
+        Capsule().fill(color).frame(width: width, height: height)
+    }
+
+    private var box: some View {
+        ZStack {
+            HandBox().stroke(Ink.print.opacity(0.6), style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
+            HandTick().stroke(Ink.print.opacity(0.28), style: StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
+        }
+        .frame(width: 12, height: 12)
+    }
+}
+
+/// The spike with two done tickets on it.
+private struct MiniSpike: View {
+    @Environment(\.railLook) private var look
+    /// Where the rod stands.
+    private static let x: CGFloat = 36
+
+    var body: some View {
+        ZStack {
+            Group {
+                if look == .kitchen { SpikeBase() } else { ChefSpikeBase(look: look) }
+            }
+            .scaleEffect(0.62)
+            .position(x: Self.x, y: 84)
+            rod(to: 82)
+            slip(seed: 5, station: 0xF6DDE0, turn: -6).position(x: Self.x, y: 64)
+            slip(seed: 9, station: 0xDDEEDF, turn: 5).position(x: Self.x, y: 56)
+            // In front of them down to its hole in the top one, so they look pierced.
+            rod(to: 48)
+        }
+        .frame(width: 72, height: 98)
+    }
+
+    /// The rod, from its point down to `y`.
+    private func rod(to y: CGFloat) -> some View {
+        ChefSpikeRod().frame(height: y - 4).position(x: Self.x, y: 4 + (y - 4) / 2)
+    }
+
+    private func slip(seed: Int, station: UInt32, turn: Double) -> some View {
+        let paper = ReceiptShape(seed: seed, tooth: 3)
+        return paper.fill(Color.white)
+            .overlay(paper.fill(RollCurl.shade))
+            .overlay(alignment: .topLeading) {
+                Capsule().fill(Ink.print.opacity(0.75)).frame(width: 20, height: 3)
+                    .padding(2.5)
+                    .background(HighlighterShape().fill(Color(hex: StationColor.marker(station))))
+                    .padding(EdgeInsets(top: 13, leading: 6, bottom: 0, trailing: 0))
+            }
+            .frame(width: 54, height: 30)
+            .shadow(color: Color.black.opacity(0.22), radius: 1.6, y: 1.2)
+            .rotationEffect(.degrees(turn))
+    }
+}
+
+/// A sticky note with a couple of lines written on it, held up by its tape.
+private struct MiniNote: View {
+    let side: CGFloat
+    let color: UInt32
+    let seed: Int
+    let turn: Double
+    /// Done: a corner has caught fire.
+    var burning = false
+
+    var body: some View {
+        paper
+            .overlay(alignment: .top) { NoteTape(seed: seed, scale: side / 150) }
+            .rotationEffect(.degrees(turn))
+    }
+
+    @ViewBuilder private var paper: some View {
+        if burning { sheet.modifier(CornerFire(side: side)) } else { sheet }
+    }
+
+    private var sheet: some View {
+        PostItPaper(color: color)
+            .overlay(alignment: .topLeading) { words }
+            .frame(width: side, height: side)
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: side * 0.07) {
+            Capsule().fill(Ink.pen.opacity(0.72)).frame(width: side * 0.6, height: side * 0.058)
+            Capsule().fill(Ink.pen.opacity(0.34)).frame(width: side * 0.42, height: side * 0.058)
+        }
+        .padding(.leading, side * 0.14)
+        .padding(.top, side * 0.3)
+    }
+}
+
+// MARK: - A corner on fire
+
+/// A note just as it catches, held still: the corner is gone up to a ragged, glowing edge, with flames along it.
+private struct CornerFire: ViewModifier {
+    let side: CGFloat
+    /// Where along the edge each flame stands, how tall it is, and how much it leans.
+    private static let flames: [(at: Int, tall: CGFloat, lean: CGFloat)] = [(4, 20, -0.07), (10, 30, 0.05), (16, 24, 0.12), (20, 15, 0.04)]
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                // The paper browns, chars and glows, the way it does when a whole note burns.
+                ZStack {
+                    BurntEdge().stroke(Color(hex: 0x8A5A2B).opacity(0.5), lineWidth: 20).blur(radius: 8)
+                    BurntEdge().stroke(Color(hex: 0x1B120C), lineWidth: 8).blur(radius: 0.7)
+                    BurntEdge().stroke(Color(hex: 0xFF8A24), lineWidth: 3.2)
+                    BurntEdge().stroke(Color(hex: 0xFFE7A3), lineWidth: 1.2)
+                }
+                .compositingGroup()
+                .blendMode(.sourceAtop)
+            }
+            .compositingGroup()
+            .mask(BurntEdge(sheet: true))
+            .overlay { fire }
+    }
+
+    private var fire: some View {
+        let edge = BurntEdge.points(CGRect(x: 0, y: 0, width: side, height: side))
+        return ZStack {
+            ForEach(0..<Self.flames.count, id: \.self) { i in
+                let f = Self.flames[i]
+                FlameSprite(width: f.tall * 0.54, height: f.tall, lean: f.lean)
+                    .position(x: edge[f.at].x + 1, y: edge[f.at].y + 3 - f.tall / 2)
+            }
+        }
+    }
+}
+
+/// How far a fire has come from a note's bottom right corner: the ragged line itself, or (`sheet`) all it hasn't reached.
+private struct BurntEdge: Shape {
+    var sheet = false
+    private static let steps = 22
+
+    /// Points along it, from the bottom side to the right side.
+    static func points(_ r: CGRect) -> [CGPoint] {
+        (0...steps).map { i -> CGPoint in
+            let t = CGFloat(i) / CGFloat(steps)
+            let a = Double.pi * (1 + Double(t) * 0.5)
+            let far: CGFloat = 30 + 4.2 * BurnNoise.edge(t, 0.6, seed: 5)
+            return CGPoint(x: r.maxX + far * CGFloat(cos(a)), y: r.maxY + far * CGFloat(sin(a)))
+        }
+    }
+
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        let edge = Self.points(r)
+        guard sheet, let first = edge.first, let last = edge.last else {
+            p.addLines(edge)
+            return p
+        }
+        // (Well past the note's sides, so its shadow stays.)
+        let out: CGFloat = 40
+        p.move(to: CGPoint(x: r.minX - out, y: r.minY - out))
+        p.addLine(to: CGPoint(x: r.maxX + out, y: r.minY - out))
+        p.addLine(to: CGPoint(x: r.maxX + out, y: last.y))
+        for q in edge.reversed() { p.addLine(to: q) }
+        p.addLine(to: CGPoint(x: first.x, y: r.maxY + out))
+        p.addLine(to: CGPoint(x: r.minX - out, y: r.maxY + out))
+        p.closeSubpath()
+        return p
+    }
+}
+
+// MARK: - Asked once
+
+/// The one question about looks: after the setup of an earlier version, or after an update, if you were never asked.
+enum LookQuestion {
+    /// For screenshots: sample data is only asked with one of these.
+    private static let shots = ["--demo-look-picker", "--demo-ask-desk", "--demo-ask-view"]
+
+    /// Whether to ask it now. Once you've answered (this one, or either of the two there used to be), it never comes back.
+    static func due(_ config: Config, demo: Bool) -> Bool {
+        guard !config.lookAsked else { return false }
+        return !demo || shots.contains { CommandLine.arguments.contains($0) }
+    }
+
+    /// The look that's picked when you press the check mark is yours, on the Tasks page and on the desktop.
+    static func answer(_ config: inout Config) {
+        let picked = config.paper
+        config.paper = picked
+        config.lookAsked = true
+    }
+}
+
+/// The question itself: the picker, and a check mark when you like what you see.
+struct DeskChooserSheet: View {
+    let done: () -> Void
+    @EnvironmentObject var store: ConfigStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.xl) {
+            HStack(spacing: Space.l) {
+                Text("How would you like your tasks?")
+                    .font(.title2.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                SheetButtons(save: "Done", onSave: finish)
+            }
+            LookPicker()
+        }
+        .padding(Space.xl)
+        .frame(width: 680)
+        .onExitCommand(perform: finish)
+    }
+
+    private func finish() {
+        LookQuestion.answer(&store.config)
+        Sounds.play(.serve)
+        done()
+    }
+}

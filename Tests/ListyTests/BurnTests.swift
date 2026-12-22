@@ -4,7 +4,7 @@ import SwiftUI
 @testable import Listy
 
 extension ListyUnitTests {
-    /// Burning paper: the edge climbs from the bottom, ragged and different for every ticket, and leaves nothing behind.
+    /// Burning paper: the edge climbs from the bottom, ragged and different for every note, and leaves nothing behind.
     @MainActor
     struct BurnTests {
         let ticket = CGRect(x: 0, y: 0, width: 220, height: 228)
@@ -79,6 +79,14 @@ extension ListyUnitTests {
             #expect(BurnBand(progress: 0.5, seed: 9, from: 5, to: 5).path(in: ticket).isEmpty)
             #expect(!BurnEdge(progress: 0.5, seed: 9).path(in: ticket).isEmpty)
             #expect(BurnEdge(progress: 1, seed: 9).path(in: ticket).isEmpty)
+        }
+
+        /// A done note catches, burns and is gone, and only then leaves your lists. None of it keeps you waiting.
+        @Test func testADoneNoteIsGoneInTwoSeconds() {
+            #expect(NoteFire.catches > 0)
+            #expect(NoteFire.all >= NoteFire.catches + NoteFire.seconds, "all of it has burned by then")
+            #expect(NoteFire.all < 2.5)
+            #expect(!EnvironmentValues().onFire, "paper isn't on fire until it is")
         }
 
         @Test func testPrintingOpensAcrossAndFeedingOpensDown() {

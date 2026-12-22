@@ -136,6 +136,8 @@ private struct CrossSlot: Shape {
 /// The steel rail tickets hang from: a brushed face, a groove along the bottom where the balls run, and a lip.
 struct SteelRail: View {
     static let height: CGFloat = 16
+    /// How tall it is with the plates that hold it up.
+    static let plate: CGFloat = 24
     var inset: CGFloat = Space.l
     /// The plates that hold it to the wall. (The desktop rail has end caps you can pull instead.)
     var brackets = true
@@ -145,9 +147,9 @@ struct SteelRail: View {
             bar
             if brackets {
                 HStack {
-                    SteelPlate(size: CGSize(width: 18, height: 24), turns: (18, 64))
+                    SteelPlate(size: CGSize(width: 18, height: Self.plate), turns: (18, 64))
                     Spacer()
-                    SteelPlate(size: CGSize(width: 18, height: 24), turns: (41, 7))
+                    SteelPlate(size: CGSize(width: 18, height: Self.plate), turns: (41, 7))
                 }
             }
         }

@@ -52,12 +52,17 @@ extension ListyUnitTests {
             #expect(!c.taskNotesOnDesktop)
         }
 
+        /// Settings saved by an earlier Listy, with what Done did on the desktop's rail still in them.
         @Test func testOldSettingsLoadWithDesktopDefaults() throws {
-            let c = try JSONDecoder().decode(Config.self, from: Data("{\"taskNotesOnDesktop\":true}".utf8))
+            let old = Data("{\"taskNotesOnDesktop\":true,\"deskNoteCount\":5,\"deskDoneSpike\":true}".utf8)
+            let c = try JSONDecoder().decode(Config.self, from: old)
             #expect(c.deskChoice == .notes)
             #expect(!c.deskAsked)
-            #expect(c.deskNoteCount == 8)
-            #expect(!c.deskDoneSpike)
+            #expect(c.deskNoteCount == 5)
+            #expect(c.railLook == .kitchen, "the rail looks the way it did")
+            #expect(c.peekKey == .space)
+            #expect(c.peekTab)
+            #expect(!c.loginItemSet, "open at login is set up once, after the update too")
         }
 
         @Test func testDesktopSettingsSaveAndLoad() throws {
@@ -65,12 +70,40 @@ extension ListyUnitTests {
             c.deskChoice = .rail
             c.deskAsked = true
             c.deskNoteCount = 0
-            c.deskDoneSpike = true
-            let back = try JSONDecoder().decode(Config.self, from: JSONEncoder().encode(c))
+            c.railLook = .whites
+            c.peekKey = .shiftSpace
+            c.peekTab = false
+            c.loginItemSet = true
+            let data = try JSONEncoder().encode(c)
+            let back = try JSONDecoder().decode(Config.self, from: data)
+            #expect(back == c)
             #expect(back.deskChoice == .rail)
-            #expect(back.deskAsked)
-            #expect(back.deskNoteCount == 0)
-            #expect(back.deskDoneSpike)
+            #expect(back.railLook == .whites)
+            #expect(back.peekKey == .shiftSpace)
+            #expect(!back.peekTab)
+            #expect(back.loginItemSet)
+            let text = String(decoding: data, as: UTF8.self)
+            #expect(!text.contains("deskDoneSpike"), "a setting that's gone isn't saved again")
+        }
+
+        /// What's saved is these words, so they can never change; and one from a newer Listy never costs you the rest.
+        @Test func testSavedLooksAndKeysKeepTheirNames() throws {
+            let looks = RailLook.allCases.map { $0.rawValue }, keys = PeekKey.allCases.map { $0.rawValue }
+            #expect(looks == ["kitchen", "board", "whites"])
+            #expect(keys == ["space", "letter", "shiftSpace", "off"])
+            for key in PeekKey.allCases {
+                var c = Config()
+                c.peekKey = key
+                let back = try JSONDecoder().decode(Config.self, from: JSONEncoder().encode(c))
+                #expect(back.peekKey == key)
+            }
+            let newer = Data("{\"railLook\":\"marble\",\"peekKey\":\"f5\",\"peekTab\":\"left\",\"loginItemSet\":7,\"deskNoteCount\":3}".utf8)
+            let c = try JSONDecoder().decode(Config.self, from: newer)
+            #expect(c.railLook == .kitchen)
+            #expect(c.peekKey == .space)
+            #expect(c.peekTab)
+            #expect(!c.loginItemSet)
+            #expect(c.deskNoteCount == 3)
         }
 
         // MARK: Which tasks go where
