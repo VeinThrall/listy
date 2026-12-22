@@ -1,31 +1,60 @@
 import SwiftUI
 import AppKit
-import EventKit
+@preconcurrency import UserNotifications
 
 struct SettingsView: View {
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var store: ConfigStore
     @AppStorage("settingsTab") private var tab = "general"
 
-    static let tabs = ["general", "desktop", "notifications", "stations", "privacy", "advanced"]
+    static let tabs = ["general", "look", "notifications", "stations", "privacy"]
 
-    /// The tab you had open last time, if there still is one.
+    /// The tab you had open last time. (Two of them moved: the desktop is part of the look, and the rest is in General.)
+    static func tab(for saved: String) -> String {
+        let moved = ["desktop": "look", "advanced": "general"]
+        let now = moved[saved] ?? saved
+        return tabs.contains(now) ? now : tabs[0]
+    }
+
     private var shown: Binding<String> {
-        Binding(get: { Self.tabs.contains(tab) ? tab : Self.tabs[0] }, set: { tab = $0 })
+        Binding(get: { Self.tab(for: tab) }, set: { tab = $0 })
     }
 
     var body: some View {
         TabView(selection: shown) {
             GeneralSettings().tabItem { Label("General", systemImage: "gearshape") }.tag("general")
-            DesktopSettings().tabItem { Label("Desktop", systemImage: "menubar.dock.rectangle") }.tag("desktop")
+            LookSettings().tabItem { Label("Look", systemImage: "paintbrush") }.tag("look")
             NotificationSettings().tabItem { Label("Reminders", systemImage: "bell.badge") }.tag("notifications")
             StationSettings().tabItem { Label("Stations", systemImage: "tag") }.tag("stations")
             PrivacySettings().tabItem { Label("Privacy", systemImage: "lock.shield") }.tag("privacy")
-            AdvancedSettings().tabItem { Label("Advanced", systemImage: "slider.horizontal.3") }.tag("advanced")
         }
-        .frame(width: 640, height: 600)
+        .frame(width: 640, height: 620)
         .preferredColorScheme(store.config.appearance.scheme)
         .onDisappear { Task { await engine.refresh() } }
+    }
+}
+
+// MARK: - Rows
+
+/// The start of a settings row: its symbol, and what it is in a word or two.
+struct SettingLabel: View {
+    let text: String
+    let symbol: String
+
+    init(_ text: String, _ symbol: String) {
+        self.text = text
+        self.symbol = symbol
+    }
+
+    var body: some View {
+        Label {
+            Text(text)
+        } icon: {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Theme.ink)
+                .frame(width: 20)
+        }
     }
 }
 
@@ -41,7 +70,7 @@ struct HelpText: View {
     var body: some View {
         Text(text)
             .font(.caption)
-            .foregroundStyle(tint ?? Color.secondary)
+            .foregroundStyle(tint ?? Theme.quiet)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -50,96 +79,180 @@ struct HelpText: View {
 
 struct GeneralSettings: View {
     @EnvironmentObject var store: ConfigStore
+    @EnvironmentObject var engine: SyncEngine
 
     var body: some View {
         Form {
-            Section("Colors") {
-                SchoolPicker()
-                AppearancePicker()
-            }
-            Section("Background") {
-                BackgroundPicker()
-            }
-            Section("Sounds") {
-                Toggle("Play sounds", isOn: $store.config.soundEffects)
-                if store.config.soundEffects {
-                    HStack(spacing: Space.s) {
-                        Image(systemName: "speaker.fill").foregroundStyle(.secondary)
-                        Slider(value: $store.config.soundVolume, in: 0.1...1, onEditingChanged: { editing in
-                            if !editing { Sounds.play(.serve) }
-                        })
-                        .accessibilityLabel("Volume")
-                        Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
-                    }
-                }
-            }
+            PeekSection()
             BackgroundSettingsSection()
+            Section { sounds }
+            TimeSection()
+            Section {
+                Button {
+                    store.config.onboardingDone = false
+                    AppModel.shared.open()
+                } label: { SettingLabel("Show the setup again", "arrow.counterclockwise") }
+            }
         }
         .formStyle(.grouped)
+        .environment(\.timeZone, store.timeZone)
+        .onChange(of: store.config.refreshMinutes) { _, _ in engine.scheduleTimer() }
+    }
+
+    /// On or off, and how loud, in one row.
+    private var sounds: some View {
+        LabeledContent {
+            HStack(spacing: Space.m) {
+                if store.config.soundEffects {
+                    Slider(value: $store.config.soundVolume, in: 0.1...1, onEditingChanged: { editing in
+                        if !editing { Sounds.play(.serve) }
+                    })
+                    .controlSize(.small)
+                    .frame(width: 140)
+                    .help("Volume")
+                    .accessibilityLabel("Volume")
+                }
+                Toggle("Sounds", isOn: $store.config.soundEffects)
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .labelsHidden()
+            }
+        } label: { SettingLabel("Sounds", store.config.soundEffects ? "speaker.wave.2" : "speaker.slash") }
     }
 }
 
-// MARK: - Desktop
+/// The two ways to bring your tasks in front of everything: a shortcut, and a paper tab at the edge of the screen.
+private struct PeekSection: View {
+    @EnvironmentObject var store: ConfigStore
+    @ObservedObject private var peek = Peek.shared
+    /// When macOS already uses the keys you picked.
+    @State private var taken: String?
 
-/// What sits on your Mac's desktop, behind your windows.
-struct DesktopSettings: View {
+    var body: some View {
+        Section("Your tasks, in front of everything") {
+            Picker(selection: $store.config.peekKey) {
+                ForEach(PeekKey.allCases) { k in Text(k.title).tag(k) }
+            } label: { SettingLabel("Shortcut", "keyboard") }
+            // (A moment later: the keys you've just picked are still being tried.)
+            .task(id: store.config.peekKey.rawValue + " " + peek.shortcut.rawValue) {
+                try? await Task.sleep(nanoseconds: 400_000_000)
+                taken = store.config.peekKey.instead(peek.shortcut)
+            }
+            if let taken { HelpText(taken, tint: Theme.gold) }
+            Toggle(isOn: $store.config.peekTab) { SettingLabel("Tab at the edge of the screen", "sidebar.right") }
+        }
+    }
+}
+
+extension PeekKey {
+    /// What to say when the keys that work aren't the ones you picked. Nothing, when they are.
+    func instead(_ working: PeekKey) -> String? {
+        guard self != .off, working != self else { return nil }
+        let why = "Something else on this Mac uses \(title)."
+        return working == .off ? why + " Pick another one." : why + " Use \(working.title) instead."
+    }
+}
+
+/// Your time zone, how far ahead Listy looks, your term, and how often it reads your sources.
+private struct TimeSection: View {
+    @EnvironmentObject var store: ConfigStore
+
+    var body: some View {
+        Section("Time") {
+            Picker(selection: $store.config.timeZoneID) {
+                ForEach(near, id: \.self) { Text($0).tag($0) }
+                Divider()
+                ForEach(far, id: \.self) { Text($0).tag($0) }
+            } label: { SettingLabel("Time zone", "globe") }
+            Stepper(value: $store.config.daysAhead, in: 7...180, step: 7) {
+                SettingLabel("Look ahead \(store.config.daysAhead) days", "calendar")
+            }
+            term
+            Stepper(value: $store.config.refreshMinutes, in: 5...240, step: 5) {
+                SettingLabel("Refresh every \(store.config.refreshMinutes) minutes", "arrow.clockwise")
+            }
+        }
+    }
+
+    /// Yours, Manila's and this Mac's come first.
+    private var near: [String] {
+        var out: [String] = []
+        for id in [store.config.timeZoneID, "Asia/Manila", TimeZone.current.identifier] where !out.contains(id) { out.append(id) }
+        return out
+    }
+
+    private var far: [String] {
+        let first = near
+        return TimeZone.knownTimeZoneIdentifiers.filter { !first.contains($0) }
+    }
+
+    private var term: some View {
+        LabeledContent {
+            HStack(spacing: Space.s) {
+                DatePicker("Term starts", selection: termStart, displayedComponents: .date)
+                Image(systemName: "arrow.right").foregroundStyle(.tertiary).accessibilityHidden(true)
+                DatePicker("Term ends", selection: termEnd, in: termEndRange, displayedComponents: .date)
+            }
+            .labelsHidden()
+            .fixedSize()
+        } label: { SettingLabel("Term", "graduationcap") }
+        .help("What “This term” counts on Today")
+    }
+
+    private var termEndRange: PartialRangeFrom<Date> {
+        let start: Date = store.config.termStart ?? Date.distantPast
+        return start...
+    }
+
+    private var termStart: Binding<Date> {
+        Binding(get: { store.config.termStart ?? Calendar.current.date(byAdding: .day, value: -30, to: Date()) ?? Date() },
+                set: { store.config.termStart = $0 })
+    }
+
+    private var termEnd: Binding<Date> {
+        Binding(get: { store.config.termEnd ?? Calendar.current.date(byAdding: .day, value: 75, to: Date()) ?? Date() },
+                set: { store.config.termEnd = $0 })
+    }
+}
+
+// MARK: - Look
+
+/// How your tasks look and what sits on your Mac's desktop, then Listy's colors.
+struct LookSettings: View {
     @EnvironmentObject var store: ConfigStore
 
     var body: some View {
         Form {
-            Section("Your tasks") {
-                HStack(spacing: Space.s) {
-                    ForEach(DeskChoice.allCases) { c in choice(c) }
-                }
-                if store.config.deskChoice == .notes {
-                    Picker("School tasks shown", selection: $store.config.deskNoteCount) {
-                        Text("Next 4").tag(4)
-                        Text("Next 8").tag(8)
-                        Text("Next 12").tag(12)
-                        Text("All").tag(0)
-                    }
-                }
+            Section {
+                LookPicker().padding(.vertical, Space.s)
+                if store.config.taskNotesOnDesktop && store.config.deskView == .notes { count }
             }
-            Section("Also there") {
-                Toggle(isOn: $store.config.deskPrinter) {
-                    Label("Receipt printer", systemImage: "printer")
-                }
-                Toggle(isOn: $store.config.notesOnDesktop) {
-                    Label("My sticky notes", systemImage: "note.text")
-                }
+            Section("Also on the desktop") {
+                Toggle(isOn: $store.config.deskPrinter) { SettingLabel("Receipt printer", "printer") }
+                Toggle(isOn: $store.config.notesOnDesktop) { SettingLabel("My sticky notes", "note.text") }
+            }
+            Section("Colors") {
+                LabeledContent { SchoolPicker() } label: { SettingLabel("School", "building.columns") }
+                LabeledContent { AppearancePicker() } label: { SettingLabel("Appearance", "circle.lefthalf.filled") }
+                LabeledContent { BackgroundPicker() } label: { SettingLabel("Background", "photo") }
             }
         }
         .formStyle(.grouped)
     }
 
-    /// One way your tasks can look there, as a card with its picture.
-    func choice(_ c: DeskChoice) -> some View {
-        let on = store.config.deskChoice == c
-        return Button {
-            store.config.deskChoice = c
-            Sounds.play(.toggleOn)
-        } label: {
-            VStack(spacing: Space.s) {
-                Image(systemName: c.symbol)
-                    .font(.system(size: 20, weight: .medium))
-                    .frame(height: 26)
-                Text(c.title).font(.system(size: 12, weight: on ? .semibold : .regular)).lineLimit(1)
-            }
-            .foregroundStyle(on ? Theme.ink : Color.primary)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, Space.m)
-            .background(on ? Theme.accentSoft : Theme.fill, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Radius.m, style: .continuous).strokeBorder(on ? Theme.accent : Color.clear, lineWidth: 1.5))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(c.detail)
-        .accessibilityLabel(c.title + ". " + c.detail)
-        .accessibilityAddTraits(on ? .isSelected : [])
+    /// Only for sticky notes: a rail holds every task anyway.
+    private var count: some View {
+        Picker(selection: $store.config.deskNoteCount) {
+            Text("4").tag(4)
+            Text("8").tag(8)
+            Text("12").tag(12)
+            Text("All").tag(0)
+        } label: { SettingLabel("School tasks on the desktop", "number") }
+        .pickerStyle(.segmented)
     }
 }
 
-// MARK: - Notifications
+// MARK: - Reminders
 
 struct NotificationSettings: View {
     @EnvironmentObject var store: ConfigStore
@@ -148,41 +261,38 @@ struct NotificationSettings: View {
 
     var body: some View {
         Form {
-            Section("Deadlines") {
-                Picker("Remind me", selection: $store.config.reminderLead) {
-                    ForEach(ReminderLead.allCases) { r in Text(r.label).tag(r) }
-                }
-                if notAllowed {
-                    HelpText("Notifications are off for Listy. Turn them on in System Settings → Notifications.", tint: Theme.gold)
+            if notAllowed {
+                Section {
+                    LabeledContent {
+                        Button("Open System Settings", action: openSystemSettings)
+                    } label: { SettingLabel("Notifications are off for Listy", "bell.slash") }
                 }
             }
+            Section("Deadlines") {
+                Picker(selection: $store.config.reminderLead) {
+                    ForEach(ReminderLead.allCases) { r in Text(r.label).tag(r) }
+                } label: { SettingLabel("Remind me", "bell") }
+            }
             Section("Quizzes and exams") {
-                Picker("Start reviewing", selection: $store.config.examHeadsUpDays) {
-                    Text("Off").tag(0)
-                    Text("1 day before").tag(1)
-                    Text("2 days before").tag(2)
-                    Text("3 days before").tag(3)
-                    Text("5 days before").tag(5)
-                    Text("1 week before").tag(7)
-                }
+                review
                 if store.config.examHeadsUpDays > 0 {
-                    DatePicker("At", selection: minuteBinding(\.examHeadsUpMinute), displayedComponents: .hourAndMinute)
-                    Toggle("Download my review files that day", isOn: $store.config.autoPrep)
+                    Toggle(isOn: $store.config.autoPrep) { SettingLabel("Download my review files that day", "arrow.down.circle") }
                 }
             }
             Section("Reports") {
-                Toggle("Daily", isOn: $store.config.dailyReport)
-                if store.config.dailyReport {
-                    DatePicker("At", selection: minuteBinding(\.dailyReportMinute), displayedComponents: .hourAndMinute)
-                }
-                Picker("Weekly", selection: $store.config.reportDay) {
+                daily
+                Picker(selection: $store.config.reportDay) {
                     ForEach(ReportDay.allCases) { d in Text(d.title).tag(d) }
-                }
+                } label: { SettingLabel("Weekly", "calendar") }
                 .help(store.config.reportDay.blurb)
             }
         }
         .formStyle(.grouped)
         .environment(\.timeZone, store.timeZone)
+        .task {
+            let now = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+            notAllowed = now == .denied
+        }
         .onChange(of: store.config.reminderLead) { _, lead in
             Task {
                 if lead != .off {
@@ -192,6 +302,48 @@ struct NotificationSettings: View {
                 engine.publish()
             }
         }
+    }
+
+    /// How many days before, and at what time, in one row.
+    private var review: some View {
+        LabeledContent {
+            HStack(spacing: Space.s) {
+                Picker("Start reviewing", selection: $store.config.examHeadsUpDays) {
+                    Text("Off").tag(0)
+                    Text("1 day before").tag(1)
+                    Text("2 days before").tag(2)
+                    Text("3 days before").tag(3)
+                    Text("5 days before").tag(5)
+                    Text("1 week before").tag(7)
+                }
+                if store.config.examHeadsUpDays > 0 {
+                    DatePicker("Start reviewing at", selection: minuteBinding(\.examHeadsUpMinute), displayedComponents: .hourAndMinute)
+                }
+            }
+            .labelsHidden()
+            .fixedSize()
+        } label: { SettingLabel("Start reviewing", "book") }
+    }
+
+    private var daily: some View {
+        LabeledContent {
+            HStack(spacing: Space.m) {
+                if store.config.dailyReport {
+                    DatePicker("Daily report at", selection: minuteBinding(\.dailyReportMinute), displayedComponents: .hourAndMinute)
+                }
+                Toggle("Daily report", isOn: $store.config.dailyReport)
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+            }
+            .labelsHidden()
+            .fixedSize()
+        } label: { SettingLabel("Daily", "moon.stars") }
+        .help("What you finished today, and what's due tomorrow")
+    }
+
+    private func openSystemSettings() {
+        guard let u = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") else { return }
+        NSWorkspace.shared.open(u)
     }
 
     /// Edits a "minutes after midnight" setting with a time picker, in your chosen time zone.
@@ -219,6 +371,7 @@ struct PrivacySettings: View {
     @EnvironmentObject var completions: CompletionStore
     @EnvironmentObject var notes: NotesStore
     @EnvironmentObject var session: CanvasSession
+    @EnvironmentObject var google: GoogleAuth
     @EnvironmentObject var library: LibraryStore
     @State private var problem: String?
     @State private var confirmDelete = false
@@ -230,35 +383,26 @@ struct PrivacySettings: View {
                 AccessCard(gate: gate)
             }
             Section("Your data") {
-                Picker("Keep my tasks and notes in", selection: locationBinding) {
-                    ForEach(DataLocation.allCases) { l in
-                        Text(l.title).tag(l)
-                    }
-                }
-                .help(store.config.dataLocation.blurb)
+                Picker(selection: locationBinding) {
+                    ForEach(DataLocation.allCases) { l in Text(l.title).tag(l) }
+                } label: { SettingLabel("Keep my tasks and notes in", "externaldrive") }
+                HelpText(store.config.dataLocation.blurb)
                 if !Storage.iCloudAvailable {
-                    HelpText("Turn on iCloud Drive in System Settings first.", tint: Theme.gold)
+                    HelpText("To use iCloud Drive, turn it on in System Settings first.", tint: Theme.gold)
                 }
                 if let problem { HelpText(problem, tint: Theme.red) }
-                LabeledContent("Files") {
+                LabeledContent {
                     HStack(spacing: Space.s) {
                         IconButton(symbol: "folder", name: "Show my data in Finder", size: 28) { Storage.reveal(Storage.folder) }
                         IconButton(symbol: "graduationcap", name: "Show my Exam Prep downloads in Finder", size: 28) { Storage.reveal(Storage.prepFolder) }
                     }
-                }
+                } label: { SettingLabel("Files", "doc") }
             }
-            Section("What leaves this Mac") {
-                VStack(alignment: .leading, spacing: Space.s) {
-                    bullet("Nothing about you is uploaded. Listy has no server.")
-                    bullet("It reads AnimoSpace, your Mac's Calendar, and Google if you connect it.")
-                    bullet("It downloads a small update notice from GitHub about every six hours.")
-                    bullet("Your sign-ins stay in this Mac's Keychain.")
-                }
-                .padding(.vertical, Space.xs)
-            }
+            Section("What leaves this Mac") { promises }
             Section("Start fresh") {
-                Toggle("Exam Prep downloads too", isOn: $deleteDownloads)
-                Button("Delete all my data from this Mac…", role: .destructive) { confirmDelete = true }
+                Toggle(isOn: $deleteDownloads) { SettingLabel("Exam Prep downloads too", "graduationcap") }
+                Button(role: .destructive) { confirmDelete = true } label: { Label("Delete all my data from this Mac…", systemImage: "trash") }
+                    .foregroundStyle(Theme.late)
             }
         }
         .formStyle(.grouped)
@@ -266,18 +410,36 @@ struct PrivacySettings: View {
             Button("Delete everything", role: .destructive) { deleteEverything() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This can't be undone. Your school, Google and Calendar accounts stay as they are.")
+            Text("Your tasks, notes, receipts and sign-ins go, in iCloud Drive too. This can't be undone. Your school, Google and Calendar accounts stay as they are.")
         }
     }
 
-    func bullet(_ s: String) -> some View {
+    // MARK: What leaves this Mac
+
+    private var promises: some View {
+        VStack(alignment: .leading, spacing: Space.s) {
+            promise("icloud.slash", "Nothing about you is uploaded. Listy has no server.")
+            promise("eye", "It reads AnimoSpace, your Mac's Calendar, and Google if you connect it.")
+            if store.config.googleWriteEnabled || store.config.appleWriteEnabled {
+                promise("calendar.badge.plus", "It adds events to your own calendars, because you let it.")
+            }
+            promise("arrow.down.circle", "It downloads a small update notice from GitHub about every six hours.")
+            promise("key", "Your sign-ins stay in this Mac's Keychain.")
+        }
+        .padding(.vertical, Space.xs)
+    }
+
+    private func promise(_ symbol: String, _ s: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-            Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.ink)
+            Image(systemName: symbol).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.ink).frame(width: 20)
             Text(s).font(.callout).fixedSize(horizontal: false, vertical: true)
         }
+        .accessibilityElement(children: .combine)
     }
 
-    var locationBinding: Binding<DataLocation> {
+    // MARK: Where it's kept
+
+    private var locationBinding: Binding<DataLocation> {
         Binding(
             get: { store.config.dataLocation },
             set: { new in
@@ -301,266 +463,94 @@ struct PrivacySettings: View {
         )
     }
 
-    func deleteEverything() {
+    // MARK: Deleting it
+
+    /// Your files go at once. Then every sign-in, whether or not macOS lets Listy read it. With the sources off nothing is
+    /// read again, and what was read before is forgotten too.
+    private func deleteEverything() {
         Storage.deleteAllData(includingPrep: deleteDownloads)
-        for key in [SecretKey.canvasToken, .canvasFeedURL, .googleClientSecret, .googleRefreshToken, .googleICSURL, .canvasSession] {
-            Keychain.set(nil, for: key)
+        // (With sample data, what's outside its own folder is yours.)
+        if !Demo.isOn {
+            for key in ["firedTasks", "deskPlaces"] { UserDefaults.standard.removeObject(forKey: key) }
         }
-        Task {
-            await session.signOut()
-            library.clear()
-        }
+        store.config = Self.withoutSources(store.config)
         completions.reload()
         notes.notes = StickyNote.starters
+        AppModel.shared.receipts?.reload()
         engine.reloadManual()
-    }
-}
-
-// MARK: - Advanced
-
-struct AdvancedSettings: View {
-    @EnvironmentObject var store: ConfigStore
-    @EnvironmentObject var engine: SyncEngine
-    @State private var showGoogle = false
-
-    var body: some View {
-        Form {
-            Section("Time") {
-                Picker("Time zone", selection: $store.config.timeZoneID) {
-                    ForEach(TimeZone.knownTimeZoneIdentifiers, id: \.self) { Text($0).tag($0) }
-                }
-                Stepper("Look ahead \(store.config.daysAhead) days", value: $store.config.daysAhead, in: 7...120, step: 7)
-                Stepper("Keep the past \(store.config.daysBack) days", value: $store.config.daysBack, in: 0...60, step: 7)
-                DatePicker("Term starts", selection: termStart, displayedComponents: .date)
-                DatePicker("Term ends", selection: termEnd, in: termEndRange, displayedComponents: .date)
-            }
-            Section("Sync") {
-                Stepper("Refresh every \(store.config.refreshMinutes) minutes", value: $store.config.refreshMinutes, in: 5...240, step: 5)
-                if store.config.gmailEnabled {
-                    Stepper("Read up to \(store.config.gmailMax) matching emails", value: $store.config.gmailMax, in: 10...100, step: 10)
-                    TextField("Gmail search", text: $store.config.gmailQuery, axis: .vertical)
-                        .lineLimit(2...4)
-                }
-                LabeledContent("Google Calendar, directly") {
-                    Button("Options…") { showGoogle = true }
-                        .help("Not needed if your Google account is in System Settings → Internet Accounts")
-                }
-            }
-            Section {
-                Button("Show the setup again") { store.config.onboardingDone = false }
-            }
-        }
-        .formStyle(.grouped)
-        .environment(\.timeZone, store.timeZone)
-        .onChange(of: store.config.refreshMinutes) { _, _ in engine.scheduleTimer() }
-        .sheet(isPresented: $showGoogle) {
-            VStack(spacing: 0) {
-                HStack {
-                    Spacer()
-                    IconButton(symbol: "xmark", name: "Close", size: 28) { showGoogle = false }
-                        .keyboardShortcut(.cancelAction)
-                }
-                .padding([.top, .horizontal], Space.m)
-                GoogleSettings()
-            }
-            .frame(width: 620, height: 620)
-        }
-    }
-
-    var termEndRange: PartialRangeFrom<Date> {
-        let start: Date = store.config.termStart ?? Date.distantPast
-        return start...
-    }
-
-    var termStart: Binding<Date> {
-        Binding(get: { store.config.termStart ?? Calendar.current.date(byAdding: .day, value: -30, to: Date()) ?? Date() },
-                set: { store.config.termStart = $0 })
-    }
-
-    var termEnd: Binding<Date> {
-        Binding(get: { store.config.termEnd ?? Calendar.current.date(byAdding: .day, value: 75, to: Date()) ?? Date() },
-                set: { store.config.termEnd = $0 })
-    }
-}
-
-// MARK: - Google
-
-struct GoogleSettings: View {
-    @EnvironmentObject var store: ConfigStore
-    @EnvironmentObject var engine: SyncEngine
-    @EnvironmentObject var google: GoogleAuth
-    @State private var secret = ""
-    @State private var icsURL = ""
-    @State private var message: String?
-
-    var body: some View {
-        Form {
-            Section("Your Google OAuth client") {
-                TextField("Client ID", text: $store.config.googleClientID)
-                SecureField("Client secret", text: $secret)
-                Link("Open Google Cloud Console", destination: URL(string: "https://console.cloud.google.com/apis/credentials")!)
-                HelpText("Create a Google Cloud project, turn on the Gmail, Google Classroom and Google Calendar APIs (whichever you use), set up the consent screen with yourself as a test user, then create an OAuth client of type “Desktop app”. The README walks through each step.")
-            }
-
-            Section("What to use") {
-                Toggle("Gmail deadlines (read-only)", isOn: $store.config.gmailEnabled)
-                if store.config.gmailEnabled {
-                    TextField("Gmail search", text: $store.config.gmailQuery, axis: .vertical)
-                        .lineLimit(2...4)
-                    HelpText("Gmail search syntax. Emails are only read.")
-                }
-                Toggle("Google Classroom classwork (read-only)", isOn: $store.config.classroomEnabled)
-                if store.config.classroomEnabled {
-                    HelpText("Classwork from your active classes, with what you've turned in.")
-                }
-                Toggle("Google Calendar", isOn: $store.config.googleCalendarEnabled)
-                if store.config.googleCalendarEnabled && !store.config.googleICSFallback {
-                    Toggle("Two-way sync: let this app create, edit and delete events", isOn: $store.config.googleWriteEnabled)
-                }
-            }
-
-            Section("Account") {
-                HStack {
-                    if google.isConnected {
-                        Label(google.email ?? "Connected", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.ink)
-                    } else {
-                        Text("Not connected").foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if google.isConnected {
-                        Button("Disconnect") {
-                            Task {
-                                await google.disconnect()
-                                await engine.refresh()
-                            }
-                        }
-                    }
-                    Button(connectLabel) { connect() }
-                        .disabled(google.busy)
-                }
-                if google.needsReconnect {
-                    HelpText("Your choices above need different Google permissions. Reconnect to apply them.", tint: Theme.gold)
-                }
-                if let message { Text(message).font(.caption) }
-            }
-
-            if google.isConnected && store.config.googleCalendarEnabled && !store.config.googleICSFallback {
-                Section("Calendars to show") {
-                    if engine.googleCalendars.isEmpty {
-                        Button("Load my calendars") { Task { await engine.loadGoogleCalendars() } }
-                    }
-                    ForEach(engine.googleCalendars) { c in
-                        Toggle(c.name, isOn: calendarBinding(c.id))
-                    }
-                    HelpText("None ticked shows your main calendar.")
-                }
-                if store.config.googleWriteEnabled && google.canWrite {
-                    Section("Copy Canvas deadlines into Google Calendar") {
-                        Picker("Copy into", selection: $store.config.googleMirrorCalendarID) {
-                            Text("Don't copy").tag(String?.none)
-                            ForEach(engine.googleCalendars.filter { $0.isWritable }) { c in
-                                Text(c.name).tag(Optional(c.id))
-                            }
-                        }
-                        HelpText("Tip: first make a separate calendar such as “Listy” in Google Calendar and pick it here. Only events this app created (tagged in the event) are ever updated or removed.")
-                    }
-                }
-            }
-
-            Section("If your school blocks this app") {
-                Toggle("Read Google Calendar from its secret iCal address instead", isOn: $store.config.googleICSFallback)
-                if store.config.googleICSFallback {
-                    SecureField("Secret address in iCal format", text: $icsURL)
-                    HelpText("Google Calendar on the web → Settings → pick your calendar → Integrate calendar → Secret address in iCal format. This is read-only and doesn't expand repeating events. Gmail still needs the OAuth client.")
-                }
-            }
-        }
-        .formStyle(.grouped)
-        .task {
-            await SignIns.shared.open()
-            secret = Keychain.get(.googleClientSecret) ?? ""
-            icsURL = Keychain.get(.googleICSURL) ?? ""
-            if google.isConnected && engine.googleCalendars.isEmpty { await engine.loadGoogleCalendars() }
-        }
-        .onChange(of: secret) { _, v in if SignIns.shared.ready { Keychain.set(v.trimmed, for: .googleClientSecret) } }
-        .onChange(of: icsURL) { _, v in if SignIns.shared.ready { Keychain.set(v.trimmed, for: .googleICSURL) } }
-    }
-
-    var connectLabel: String {
-        if !google.isConnected { return "Connect Google account" }
-        return google.needsReconnect ? "Reconnect to update access" : "Reconnect"
-    }
-
-    func connect() {
-        message = "Finish signing in with your browser…"
+        guard !Demo.isOn else { return }
         Task {
-            await SignIns.shared.open()
-            Keychain.set(secret.trimmed, for: .googleClientSecret)
-            do {
-                try await google.connect()
-                message = "Connected."
-                await engine.loadGoogleCalendars()
-                await engine.refresh()
-            } catch {
-                message = error.localizedDescription
-            }
+            await SignIns.shared.eraseAll()
+            await google.disconnect()
+            await session.signOut()
+            library.clear()
+            await engine.refresh()
         }
     }
 
-    func calendarBinding(_ id: String) -> Binding<Bool> {
-        Binding(
-            get: { store.config.googleCalendarIDs.contains(id) },
-            set: { on in
-                if on {
-                    if !store.config.googleCalendarIDs.contains(id) { store.config.googleCalendarIDs.append(id) }
-                } else {
-                    store.config.googleCalendarIDs.removeAll { $0 == id }
-                }
-            }
-        )
+    /// The same settings with nothing connected, and no names of your courses or calendars.
+    static func withoutSources(_ old: Config) -> Config {
+        let fresh = Config()
+        var c = old
+        c.canvasEnabled = false
+        c.canvasMode = fresh.canvasMode
+        c.gmailEnabled = false
+        c.classroomEnabled = false
+        c.googleCalendarEnabled = false
+        c.googleWriteEnabled = false
+        c.googleICSFallback = false
+        c.googleClientID = ""
+        c.googleEmail = nil
+        c.googleGrantedScopes = []
+        c.googleCalendarIDs = []
+        c.googleMirrorCalendarID = nil
+        c.appleEnabled = false
+        c.appleWriteEnabled = false
+        c.appleCalendarIDs = []
+        c.appleMirrorCalendarID = nil
+        c.hiddenCourses = []
+        c.knownCourses = []
+        return c
     }
 }
 
+// MARK: - School colors
 
 /// Your school's colors: shown as swatches, picked with one click.
 struct SchoolPicker: View {
     @EnvironmentObject var store: ConfigStore
 
     var body: some View {
-        HStack(spacing: Space.m) {
-            ForEach(SchoolTheme.allCases) { t in
-                let on = store.config.school == t
-                Button {
-                    store.config.school = t
-                    Sounds.play(.toggleOn)
-                } label: {
-                    HStack(spacing: Space.m) {
-                        HStack(spacing: -7) {
-                            ForEach(t.swatches, id: \.self) { hex in
-                                Circle().fill(Color(hex: hex)).frame(width: 22, height: 22)
-                                    .overlay(Circle().strokeBorder(Color.white.opacity(0.9), lineWidth: 1.5))
-                            }
-                        }
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(t.title).font(.system(size: 13, weight: .semibold))
-                            Text(t.detail).font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: 0)
-                        Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                            .font(.system(size: 16))
-                            .foregroundStyle(on ? Color(hex: t.swatches[0]) : Color.secondary.opacity(0.5))
-                    }
-                    .padding(Space.m)
-                    .frame(maxWidth: .infinity)
-                    .background(Theme.fill, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: Radius.m, style: .continuous)
-                        .strokeBorder(on ? Color(hex: t.swatches[0]) : Color.clear, lineWidth: 1.5))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(t.title + " colors")
-                .accessibilityAddTraits(on ? .isSelected : [])
-            }
+        HStack(spacing: Space.s) {
+            ForEach(SchoolTheme.allCases) { t in chip(t) }
         }
+    }
+
+    private func chip(_ t: SchoolTheme) -> some View {
+        let on = store.config.school == t
+        return Button {
+            store.config.school = t
+            Sounds.play(.toggleOn)
+        } label: {
+            HStack(spacing: Space.s) {
+                HStack(spacing: -6) {
+                    ForEach(t.swatches, id: \.self) { hex in
+                        Circle().fill(Color(hex: hex)).frame(width: 18, height: 18)
+                            .overlay(Circle().strokeBorder(Color.white.opacity(0.9), lineWidth: 1.2))
+                    }
+                }
+                Text(t.title).font(.system(size: 13, weight: on ? .semibold : .regular))
+                if on { Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.ink) }
+            }
+            .padding(.horizontal, Space.m)
+            .frame(height: 34)
+            .background(on ? Theme.accentSoft : Theme.fill, in: Capsule())
+            .overlay(Capsule().strokeBorder(on ? Theme.accent : Color.clear, lineWidth: 1.5))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help(t.detail)
+        .accessibilityLabel(t.title + " colors")
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }

@@ -5,7 +5,7 @@ import Testing
 // The desktop's rail with more than one rail: how many fit, where they sit, and which ticket hangs where.
 extension ListyUnitTests {
     @MainActor
-    struct RailRowsTests {
+    struct DeskRailsTests {
         let screen = NSRect(x: 0, y: 25, width: 1440, height: 875)
 
         @Test func testATallScreenHoldsMoreRailsButNeverMoreThanFour() {

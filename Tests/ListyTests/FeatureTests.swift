@@ -373,7 +373,7 @@ extension ListyUnitTests {
             }
         }
 
-        /// The pan on a desktop ticket opens the timer, and the timer's page gives way to any page you open after it.
+        /// The timer's page fills the window until you open another page. (The timer itself goes on.)
         @Test func testTheTimersPageGivesWayToTheNextPage() {
             _ = NSApplication.shared
             let timer = CookTimer()
@@ -383,13 +383,14 @@ extension ListyUnitTests {
                 AppModel.shared.cook = before
                 UserDefaults.standard.removeObject(forKey: "page")
             }
-            AppModel.shared.focus(on: DeadlineGroup(entries: [SourceEntry(id: "pan", source: .manual, title: "Case study", start: Date())]))
-            #expect(timer.showing, "the pan opens the timer")
+            timer.open(for: DeadlineGroup(entries: [SourceEntry(id: "pan", source: .manual, title: "Case study", start: Date())]))
+            #expect(timer.showing)
             #expect(timer.ticketTitle == "Case study")
             AppModel.shared.open()
             #expect(timer.showing, "bringing the window back leaves it as it was")
             AppModel.shared.show(.calendar)
             #expect(!timer.showing, "another page")
+            #expect(timer.ticketTitle == "Case study")
         }
 
         @Test func testTheMenuBarIconIsATemplateWithATick() {

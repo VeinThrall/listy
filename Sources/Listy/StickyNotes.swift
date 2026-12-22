@@ -384,16 +384,60 @@ final class NotePanel: NSPanel {
     }
 
     /// Every panel there is. (Notes go up while Listy is still opening, before the app can be asked for its windows.)
-    private static let all = NSHashTable<NotePanel>.weakObjects()
+    static var all: [NotePanel] { made.allObjects }
+    private static let made = NSHashTable<NotePanel>.weakObjects()
 
     override init(contentRect: NSRect, styleMask style: NSWindow.StyleMask, backing: NSWindow.BackingStoreType, defer flag: Bool) {
         super.init(contentRect: contentRect, styleMask: style, backing: backing, defer: flag)
-        Self.all.add(self)
+        // The names of its symbols come up while another app is in front too, which is nearly always.
+        allowsToolTipsWhenApplicationIsInactive = true
+        // Hiding Listy (⌘H) puts its window away, not your desktop's paper.
+        canHide = false
+        Self.made.add(self)
     }
+
+    // MARK: In front of everything, and back
+
+    /// The level it was given. While Peek is up it's in front of everything instead, and it comes back to this after.
+    private var own = NSWindow.Level.normal
+    /// Whether Peek is what's holding it up.
+    private var lifted: Bool { Peek.shared.up && own.rawValue < Peek.front.rawValue }
+
+    override var level: NSWindow.Level {
+        get { super.level }
+        set {
+            // (While Peek is up, "on the desktop" and "in front of everything" are the same level.)
+            own = newValue == Peek.front ? NoteWindows.behind : newValue
+            super.level = lifted ? Peek.front : own
+        }
+    }
+
+    /// Peek went up or down: to the front of everything, or back where it belongs.
+    func follow() {
+        super.level = lifted ? Peek.front : own
+        // (Over a full-screen app too, and beside whatever Stage Manager has out.)
+        if Peek.shared.up {
+            collectionBehavior.insert(.canJoinAllApplications)
+        } else {
+            collectionBehavior.remove(.canJoinAllApplications)
+        }
+        if isVisible { self.orderFrontRegardless() }
+    }
+
+    /// Esc puts everything back, once you've finished writing.
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, event.keyCode == 53, lifted, !(firstResponder is NSText) {
+            Peek.shared.drop()
+        } else {
+            super.sendEvent(event)
+        }
+    }
+
+    // MARK: Free spots
 
     /// Where Listy's paper already is on your desktop, so a new note starts on a free spot.
     static func taken(except skip: NSWindow? = nil) -> [NSRect] {
-        all.allObjects.filter { $0.isVisible && $0 !== skip }.map(\.paper)
+        all.filter { $0.isVisible && $0 !== skip }.map(\.paper)
     }
 
     /// Whether paper here would cover some that's already up. (Notes put up by hand overlap a little at the edges.)
@@ -464,9 +508,12 @@ final class NoteWindows {
         }
     }
 
-    /// Where paper on the desktop sits: above the desktop icons, below every app's windows.
+    /// Where paper on the desktop sits: above the desktop icons, below every app's windows. While Peek is up it's in front
+    /// of them all, and so is a note made meanwhile.
+    static var desktopLevel: NSWindow.Level { Peek.shared.up ? Peek.front : behind }
+
     /// `--desk-level N` (N layers above the icons) is for trying other levels while testing.
-    static let desktopLevel: NSWindow.Level = {
+    static let behind: NSWindow.Level = {
         let icons = Int(CGWindowLevelForKey(.desktopIconWindow))
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--desk-level"), i + 1 < args.count, let n = Int(args[i + 1]) {

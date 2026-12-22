@@ -22,6 +22,8 @@ final class CookTimer: ObservableObject {
     private var endAt: Date?
     private var ticker: Timer?
     weak var completions: CompletionStore?
+    /// What time it is. (The tests move it along by hand.)
+    var now: () -> Date = { Date() }
 
     init(minutes: Int = 50) {
         let m = max(1, min(240, minutes))
@@ -47,6 +49,17 @@ final class CookTimer: ObservableObject {
         ticketTitle = title
     }
 
+    /// Starts on a task straight away, wherever you pressed it (nil: on nothing in particular). A timer that's going for
+    /// something else makes way: its minutes are kept first.
+    func begin(key: String?, title: String?) {
+        if ticketKey != key || !started {
+            putAway()
+            pick(key: key, title: title)
+        }
+        // (On this task already, it goes on if it was paused.)
+        start()
+    }
+
     func setLength(_ m: Int) {
         guard !running else { return }
         minutes = max(1, min(240, m))
@@ -59,7 +72,7 @@ final class CookTimer: ObservableObject {
         guard !running, left > 0 else { return }
         finished = false
         running = true
-        endAt = Date().addingTimeInterval(Double(left))
+        endAt = now().addingTimeInterval(Double(left))
         Sounds.play(.timerStart)
         scheduleEndNotice()
         startTicking()
@@ -76,8 +89,15 @@ final class CookTimer: ObservableObject {
 
     /// Stops early and logs the minutes cooked so far.
     func stop() {
+        putAway()
+        Sounds.play(.undo)
+    }
+
+    /// Keeps the minutes so far, and sets the clock back to where it starts.
+    func putAway() {
         if running { tick() }
-        let cooked = (total - left) / 60
+        // (When the time ran out they were kept already.)
+        let cooked = finished ? 0 : (total - left) / 60
         if cooked > 0 { completions?.logCooked(key: ticketKey, minutes: cooked) }
         running = false
         finished = false
@@ -86,7 +106,6 @@ final class CookTimer: ObservableObject {
         cancelEndNotice()
         total = minutes * 60
         left = total
-        Sounds.play(.undo)
     }
 
     func addMinutes(_ m: Int) {
@@ -96,8 +115,9 @@ final class CookTimer: ObservableObject {
         if running { scheduleEndNotice() }
     }
 
-    /// Another short round after time's up.
+    /// Another short round after time's up. (Or instead of what's left of this one.)
     func again(_ m: Int) {
+        if started { putAway() }
         total = m * 60
         left = total
         finished = false
@@ -115,9 +135,9 @@ final class CookTimer: ObservableObject {
     /// Once a second, just as the clock changes.
     private func startTicking() {
         stopTicking()
-        let left = endAt?.timeIntervalSinceNow ?? 0
+        let left: TimeInterval = endAt.map { $0.timeIntervalSince(now()) } ?? 0
         let t = Timer(fire: Date().addingTimeInterval(Self.untilNextSecond(left)), interval: 1, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.tick() }
+            MainActor.assumeIsolated { self?.tick() }
         }
         t.tolerance = 0.03
         RunLoop.main.add(t, forMode: .common)
@@ -136,7 +156,7 @@ final class CookTimer: ObservableObject {
 
     private func tick() {
         guard running, let e = endAt else { return }
-        let remaining = max(0, Int(ceil(e.timeIntervalSinceNow)))
+        let remaining = max(0, Int(ceil(e.timeIntervalSince(now()))))
         if remaining != left { left = remaining }
         if remaining == 0 { finish() }
     }
@@ -150,30 +170,97 @@ final class CookTimer: ObservableObject {
         Sounds.play(.timerDone)
     }
 
-    // A notification in case the window is closed or another app is in front.
-    private static let noticeID = "cook-end"
-
+    // A notice for when the time is up, because you're nearly always in another app then.
     private func scheduleEndNotice() {
-        guard let e = endAt else { return }
+        guard let e = endAt, let center = Notice.center else { return }
         let content = UNMutableNotificationContent()
         content.title = "Time's up"
         let lead: String = ticketTitle.map { "“\($0)”: " } ?? ""
         content.body = lead + "\(total / 60) minutes of focus. Mark it done, or take another round."
         content.sound = .default
-        content.userInfo = ["tab": "cook"]
-        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, e.timeIntervalSinceNow), repeats: false)
-        let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: [Self.noticeID])
-        center.add(UNNotificationRequest(identifier: Self.noticeID, content: content, trigger: trigger))
+        // Its buttons: Done (when it's for a task), and ten minutes more.
+        content.categoryIdentifier = ticketKey == nil ? Notice.round : Notice.taskRound
+        var info: [String: String] = ["tab": "cook"]
+        if let ticketKey { info["task"] = ticketKey }
+        content.userInfo = info
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, e.timeIntervalSince(now())), repeats: false)
+        center.removePendingNotificationRequests(withIdentifiers: [Notice.timeUp])
+        center.add(UNNotificationRequest(identifier: Notice.timeUp, content: content, trigger: trigger))
     }
 
     private func cancelEndNotice() {
-        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [Self.noticeID])
+        Notice.center?.removePendingNotificationRequests(withIdentifiers: [Notice.timeUp])
     }
 
     static func clock(_ seconds: Int) -> String {
         let h = seconds / 3600, m = (seconds % 3600) / 60, s = seconds % 60
         return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%02d:%02d", m, s)
+    }
+}
+
+/// The timer where you are: how long is left, pause, five minutes more, stop. It's on a task's card, in its details and on
+/// the menu bar's ticket, and there's nothing of it while no timer is going.
+struct TimerStrip: View {
+    @ObservedObject var cook: CookTimer
+    /// Only the timer on this task. Nil: whichever is going, with the name of its task.
+    var key: String? = nil
+    @Environment(\.onPaper) private var onPaper
+
+    /// Whether there's a timer to show for this task (or for any, with nil).
+    nonisolated static func shows(_ key: String?, ticket: String?, going: Bool) -> Bool {
+        going && (key == nil || key == ticket)
+    }
+
+    var body: some View {
+        if Self.shows(key, ticket: cook.ticketKey, going: cook.started || cook.finished) {
+            VStack(alignment: .leading, spacing: 9) {
+                if onPaper { DashedRule() }
+                HStack(spacing: onPaper ? 7 : Space.s) {
+                    clock
+                    Spacer(minLength: 0)
+                    knobs
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Focus timer")
+        }
+    }
+
+    private var tint: Color { onPaper ? Ink.soon : Theme.soon }
+
+    private var clock: some View {
+        HStack(spacing: 7) {
+            Image(systemName: cook.finished ? "bell.fill" : (cook.running ? "timer" : "pause.fill"))
+                .font(.system(size: 13, weight: .semibold))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(cook.finished ? "Time's up" : CookTimer.clock(cook.left))
+                    .font(onPaper ? .receipt(17, weight: .bold) : .system(size: 18, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize()
+                if key == nil, let title = cook.ticketTitle {
+                    Text(title)
+                        .font(onPaper ? .receipt(9.5) : .caption)
+                        .foregroundStyle(onPaper ? Ink.print.opacity(0.65) : Theme.quiet)
+                        .lineLimit(1)
+                }
+            }
+        }
+        .foregroundStyle(tint)
+    }
+
+    @ViewBuilder private var knobs: some View {
+        if cook.finished {
+            ToolButton(text: "+10", name: "10 more minutes") { cook.again(10) }
+            ToolButton(symbol: "xmark", name: "Put the timer away") { cook.reset() }
+        } else {
+            ToolButton(symbol: cook.running ? "pause.fill" : "play.fill", name: cook.running ? "Pause" : "Go on", tint: tint) {
+                if cook.running { cook.pause() } else { cook.start() }
+            }
+            ToolButton(text: "+5", name: "5 more minutes") { cook.addMinutes(5) }
+            ToolButton(symbol: "stop.fill", name: "Stop, and keep the minutes so far") { cook.stop() }
+        }
     }
 }
 
@@ -334,7 +421,7 @@ struct CookView: View {
         if cook.finished {
             if let key = cook.ticketKey, let g = engine.groups.first(where: { $0.taskKey == key }), !completions.isDone(g) {
                 CookButton(symbol: "checkmark", name: "Done", primary: true) {
-                    completions.toggle(g, cal: store.calendar)
+                    completions.toggle(g, cal: store.calendar, spike: AppModel.shared.hasRail)
                     cook.reset()
                     cook.showing = false
                 }
@@ -387,8 +474,7 @@ struct CookButton: View {
         }
         .buttonStyle(.plain)
         .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
-        .help(name)
-        .accessibilityLabel(name)
+        .named(name)
     }
 }
 

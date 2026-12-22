@@ -136,6 +136,38 @@ enum StationColor {
         return hex(r + m, g + m, b + m)
     }
 
+    /// What to call a color: the ones Listy offers by their own names, any other by its hue.
+    static func name(_ hex: UInt32) -> String {
+        if let known = names[hex] { return known }
+        let (r, g, b) = rgb(hex)
+        let (h, _, l) = hsl(hex)
+        if max(r, g, b) - min(r, g, b) < 0.06 { return l > 0.93 ? "White" : (l > 0.25 ? "Grey" : "Black") }
+        let plain: String
+        switch h {
+        case ..<15: plain = l > 0.75 ? "Pink" : "Red"
+        case ..<42: plain = "Orange"
+        case ..<68: plain = "Yellow"
+        case ..<166: plain = "Green"
+        case ..<196: plain = "Teal"
+        case ..<250: plain = "Blue"
+        case ..<292: plain = "Purple"
+        case ..<346: plain = "Pink"
+        default: plain = l > 0.75 ? "Pink" : "Red"
+        }
+        return l < 0.3 ? "Dark " + plain.lowercased() : plain
+    }
+
+    private static let names: [UInt32: String] = [
+        // Notes.
+        0xFFF1B8: "Yellow", 0xF9DCE1: "Pink", 0xDCE8F7: "Blue", 0xDCEFD9: "Green", 0xE7E1F7: "Lilac", 0xFBE1CC: "Orange",
+        0xFAF8F3: "White", 0xD5EEE6: "Mint", 0x2C3038: "Charcoal", 0x1F3A2E: "Pine", 0x00703C: "La Salle green", 0x7B1113: "UP maroon",
+        // Tickets.
+        0xF6DDE0: "Pink", 0xF7E1CF: "Peach", 0xF8EDCF: "Cream", 0xDDEEDF: "Green", 0xD7ECE7: "Mint", 0xDDE7F4: "Blue", 0xE9E5F2: "Lilac",
+        0xF1E0EC: "Rose", 0xE8E4DC: "Sand", 0xD5D9DE: "Silver", 0x3A4750: "Slate",
+        // Ink.
+        0x2A2722: "Black", 0x5B5346: "Brown", 0x1F3A5F: "Navy", 0xFFFFFF: "White"
+    ]
+
     static func from(_ color: Color) -> UInt32? {
         guard let c = NSColor(color).usingColorSpace(.sRGB) else { return nil }
         return hex(Double(c.redComponent), Double(c.greenComponent), Double(c.blueComponent))
@@ -148,6 +180,7 @@ struct StationSettings: View {
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var engine: SyncEngine
     @State private var confirmReset = false
+    @State private var undo: UndoOffer?
 
     var body: some View {
         let list = Stations.list(store.config)
@@ -157,31 +190,32 @@ struct StationSettings: View {
                     StationRow(station: binding(for: st.id), isFirst: st.id == list.first?.id, isLastMovable: st.id == list.dropLast().last?.id,
                                move: { move(st.id, by: $0) }, delete: { delete(st.id) })
                 }
-                Button {
-                    var s = store.config.stations
-                    let used = Set(s.map(\.color))
-                    let color = StationDef.swatches.first { !used.contains($0) } ?? StationDef.swatches[0]
-                    let idx = s.firstIndex { $0.catchAll } ?? s.count
-                    s.insert(StationDef(name: "New station", color: color), at: idx)
-                    store.config.stations = s
-                } label: {
-                    Label("Add station", systemImage: "plus")
-                }
             } footer: {
-                HStack {
+                HStack(spacing: Space.s) {
                     HelpText("A ticket goes to the first station its words match.")
                     Spacer()
                     IconButton(symbol: "arrow.counterclockwise", name: "Restore the default stations", size: 28) { confirmReset = true }
+                    IconButton(symbol: "plus", name: "Add a station", prominent: true, size: 28, action: add)
                 }
             }
         }
         .formStyle(.grouped)
+        .undoSlip($undo)
         .confirmationDialog("Restore the default stations?", isPresented: $confirmReset) {
             Button("Restore defaults", role: .destructive) { store.config.stations = StationDef.defaults }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Your own stations and colors will be replaced with Exam, Quiz, Assignment, Discussion, Deadline and Other.")
         }
+    }
+
+    private func add() {
+        var s = store.config.stations
+        let used = Set(s.map(\.color))
+        let color = StationDef.swatches.first { !used.contains($0) } ?? StationDef.swatches[0]
+        let idx = s.firstIndex { $0.catchAll } ?? s.count
+        s.insert(StationDef(name: "New station", color: color), at: idx)
+        store.config.stations = s
     }
 
     func binding(for id: String) -> Binding<StationDef> {
@@ -217,8 +251,13 @@ struct StationSettings: View {
         store.config.stations = s + store.config.stations.filter { $0.catchAll }
     }
 
+    /// Gone, with a few seconds to take it back.
     func delete(_ id: String) {
-        store.config.stations.removeAll { $0.id == id && !$0.catchAll }
+        guard let i = store.config.stations.firstIndex(where: { $0.id == id && !$0.catchAll }) else { return }
+        let gone = store.config.stations.remove(at: i)
+        undo = UndoOffer(text: gone.name, symbol: "trash", label: "Deleted", undo: {
+            store.config.stations.insert(gone, at: min(i, store.config.stations.count))
+        })
     }
 }
 
@@ -231,32 +270,17 @@ struct StationRow: View {
     @State private var picking = false
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Button { picking.toggle() } label: {
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(station.paper)
-                    .overlay(alignment: .top) { Rectangle().fill(station.ink).frame(height: 4) }
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.primary.opacity(0.2)))
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                    .frame(width: 34, height: 40)
-            }
-            .buttonStyle(.plain)
-            .help("Change color")
-            .accessibilityLabel("Color for \(station.name)")
-            .popover(isPresented: $picking, arrowEdge: .bottom) { ColorChooser(color: $station.color, name: station.name.isEmpty ? "Station" : station.name) }
-
-            VStack(alignment: .leading, spacing: 4) {
+        HStack(alignment: .center, spacing: Space.m) {
+            swatch
+            VStack(alignment: .leading, spacing: Space.xs) {
                 TextField("Name", text: $station.name, prompt: Text("Name"))
                     .font(.body.weight(.semibold))
                 if station.catchAll {
-                    Text("Everything else").font(.callout).foregroundStyle(.secondary)
+                    Text("Everything else").font(.callout).foregroundStyle(Theme.quiet)
                 } else {
-                    TextField("Words", text: Binding(
-                        get: { station.keywords.joined(separator: ", ") },
-                        set: { station.keywords = $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } }
-                    ), prompt: Text("Words that send tasks here"))
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                    TextField("Words", text: words, prompt: Text("Words that send tasks here"))
+                        .font(.callout)
+                        .foregroundStyle(Theme.quiet)
                 }
             }
             .labelsHidden()
@@ -264,35 +288,43 @@ struct StationRow: View {
             .multilineTextAlignment(.leading)
 
             if !station.catchAll {
-                HStack(spacing: 0) {
-                    Button { move(-1) } label: { tool("chevron.up") }
+                HStack(spacing: Space.xs) {
+                    IconButton(symbol: "chevron.up", name: "Move up", size: 26) { move(-1) }
                         .disabled(isFirst)
-                        .help("Move up")
-                        .accessibilityLabel("Move \(station.name) up")
-                    Button { move(1) } label: { tool("chevron.down") }
+                    IconButton(symbol: "chevron.down", name: "Move down", size: 26) { move(1) }
                         .disabled(isLastMovable)
-                        .help("Move down")
-                        .accessibilityLabel("Move \(station.name) down")
-                    Button(role: .destructive, action: delete) { tool("trash") }
-                        .help("Delete station")
-                        .accessibilityLabel("Delete \(station.name)")
+                    IconButton(symbol: "trash", name: "Delete", tint: Theme.late, size: 26, action: delete)
                 }
-                .buttonStyle(.borderless)
-                .padding(.top, 6)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(station.name)
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, Space.xs)
     }
 
-    /// A small symbol with room around it to click.
-    func tool(_ symbol: String) -> some View {
-        Image(systemName: symbol)
-            .frame(width: 28, height: 28)
-            .contentShape(Rectangle())
+    /// Its paper, with the band across the top. Click it for another color.
+    private var swatch: some View {
+        let shape = RoundedRectangle(cornerRadius: Radius.s, style: .continuous)
+        return Button { picking.toggle() } label: {
+            shape
+                .fill(station.paper)
+                .overlay(alignment: .top) { Rectangle().fill(station.ink).frame(height: 4) }
+                .overlay(shape.strokeBorder(Color.primary.opacity(0.2)))
+                .clipShape(shape)
+                .frame(width: 34, height: 40)
+        }
+        .buttonStyle(RowStyle(radius: Radius.s, wash: false))
+        .instantName("Color: " + StationColor.name(station.color))
+        .popover(isPresented: $picking, arrowEdge: .bottom) { ColorChooser(color: $station.color, name: station.name.isEmpty ? "Station" : station.name) }
+    }
+
+    private var words: Binding<String> {
+        Binding(get: { station.keywords.joined(separator: ", ") },
+                set: { station.keywords = $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } })
     }
 }
 
-/// Swatches, plus hue and shade sliders and a hex field for any other color, with a live preview.
+/// Swatches, plus hue and shade sliders and a hex field for any other color, and a small ticket that shows it.
 struct ColorChooser: View {
     @Binding var color: UInt32
     var name: String = "Station"
@@ -305,106 +337,103 @@ struct ColorChooser: View {
     @State private var showCustom = false
 
     var body: some View {
-        HStack(alignment: .top, spacing: 20) {
-            VStack(alignment: .leading, spacing: 14) {
-                SectionLabel("Colors")
+        HStack(alignment: .top, spacing: Space.l + Space.xs) {
+            VStack(alignment: .leading, spacing: Space.m) {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(30), spacing: 10), count: 7), spacing: 10) {
-                    ForEach(StationDef.swatches, id: \.self) { hex in
-                        let on = color == hex
-                        Button { set(hex) } label: {
-                            Circle()
-                                .fill(Color(hex: hex))
-                                .overlay(Circle().stroke(Color.primary.opacity(0.16)))
-                                .overlay {
-                                    Image(systemName: "checkmark")
-                                        .font(.system(size: 12, weight: .heavy))
-                                        .foregroundStyle(StationColor.isDark(hex) ? Color.white : Color(red: 0.15, green: 0.14, blue: 0.12))
-                                        .opacity(on ? 1 : 0)
-                                }
-                                .padding(3)
-                                .overlay(Circle().stroke(on ? Theme.green : Color.clear, lineWidth: 2))
-                                .frame(width: 30, height: 30)
-                                .contentShape(Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .help(String(format: "#%06X", hex))
-                        .accessibilityLabel(String(format: "Color #%06X", hex))
-                        .accessibilityAddTraits(on ? .isSelected : [])
-                    }
+                    ForEach(StationDef.swatches, id: \.self) { hex in swatch(hex) }
                     customButton
                 }
-
                 if showCustom {
-                Divider()
-                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 12) {
-                    GridRow {
-                        Text("Hue").font(.caption)
-                        GradientSlider(value: hueBinding, colors: hueColors, knob: Color(hex: color))
-                            .accessibilityLabel("Hue")
-                    }
-                    GridRow {
-                        Text("Shade").font(.caption)
-                        GradientSlider(value: shadeBinding, colors: shadeColors, knob: Color(hex: color))
-                            .accessibilityLabel("Shade, from deep to pale")
-                    }
-                    GridRow {
-                        Text("Hex").font(.caption)
-                        HStack(spacing: 8) {
-                            HStack(spacing: 3) {
-                                Text("#").foregroundStyle(.secondary)
-                                TextField("RRGGBB", text: $hexText)
-                                    .textFieldStyle(.plain)
-                                    .frame(width: 64)
-                                    .onSubmit(commitHex)
-                                    .onChange(of: hexText) { _, _ in commitHex() }
-                            }
-                            .font(.system(.callout, design: .monospaced))
-                            .padding(.horizontal, 8)
-                            .frame(height: 26)
-                            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
-                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(hexBad ? Theme.red : Color.primary.opacity(0.2)))
-                            if hexBad { Text("Use 6 digits, 0–9 and A–F").font(.caption2).foregroundStyle(Theme.red) }
-                        }
-                    }
-                }
+                    Divider()
+                    custom
                 }
             }
             .frame(width: 290)
-
-            Divider()
-
-            VStack(alignment: .leading, spacing: 10) {
-                SectionLabel("Preview")
-                let st = StationDef(name: name, color: color)
-                HStack(spacing: 6) {
-                    Circle().fill(st.ink).frame(width: 7, height: 7)
-                    Text(name).lineLimit(1)
-                }
-                .font(.system(size: 12, weight: .medium))
-                .padding(.horizontal, 10)
-                .frame(height: 24)
-                .foregroundStyle(st.text)
-                .background(st.paper, in: Capsule())
-                .overlay(Capsule().stroke(st.ink))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(name.uppercased()).font(.system(size: 9, weight: .semibold)).tracking(0.7).opacity(0.55).lineLimit(1)
-                    Text("Sample task").font(.system(size: 12, weight: .semibold))
-                    Text("Tue Dec 15").font(.system(size: 10)).opacity(0.6)
-                }
-                .padding(EdgeInsets(top: 12, leading: 10, bottom: 16, trailing: 10))
-                .frame(width: 140, alignment: .leading)
-                .foregroundStyle(st.text)
-                .background(st.paper, in: TicketShape(tooth: 4))
-                .overlay(alignment: .top) { Rectangle().fill(st.ink).frame(height: 3) }
-                .shadow(color: .black.opacity(0.1), radius: 4, y: 2)
-            }
-            .frame(width: 150)
+            preview.frame(width: 140)
         }
-        .padding(16)
+        .padding(Space.l)
         .onAppear {
             load(color)
             showCustom = !StationDef.swatches.contains(color)
         }
+    }
+
+    private func swatch(_ hex: UInt32) -> some View {
+        let on: Bool = color == hex
+        return Button { set(hex) } label: {
+            Circle()
+                .fill(Color(hex: hex))
+                .overlay(Circle().strokeBorder(Color.primary.opacity(0.18)))
+                .overlay {
+                    if on {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 12, weight: .heavy))
+                            .foregroundStyle(StationColor.isDark(hex) ? Color.white : Color(hex: 0x26241F))
+                    }
+                }
+                .padding(3)
+                .overlay(Circle().strokeBorder(on ? Theme.ink : Color.clear, lineWidth: 2))
+                .frame(width: 30, height: 30)
+        }
+        .buttonStyle(RowStyle(radius: 15, wash: false))
+        .instantName(StationColor.name(hex))
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    /// Any other color: its hue, how deep it is, and its code.
+    private var custom: some View {
+        Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: Space.m) {
+            GridRow {
+                Text("Hue").font(.caption)
+                GradientSlider(value: hueBinding, colors: hueColors, knob: Color(hex: color))
+                    .accessibilityLabel("Hue")
+            }
+            GridRow {
+                Text("Shade").font(.caption)
+                GradientSlider(value: shadeBinding, colors: shadeColors, knob: Color(hex: color))
+                    .accessibilityLabel("Shade, from deep to pale")
+            }
+            GridRow {
+                Text("Hex").font(.caption)
+                hexField
+            }
+        }
+    }
+
+    private var hexField: some View {
+        HStack(spacing: Space.s) {
+            HStack(spacing: 3) {
+                Text("#").foregroundStyle(Theme.quiet)
+                TextField("RRGGBB", text: $hexText)
+                    .textFieldStyle(.plain)
+                    .frame(width: 64)
+                    .onSubmit(commitHex)
+                    .onChange(of: hexText) { _, _ in commitHex() }
+            }
+            .font(.system(.callout, design: .monospaced))
+            .padding(.horizontal, Space.s)
+            .frame(height: 26)
+            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Radius.s, style: .continuous).strokeBorder(hexBad ? Theme.late : Color.primary.opacity(0.2)))
+            if hexBad { Text("6 digits, 0–9 and A–F").font(.caption2).foregroundStyle(Theme.late) }
+        }
+    }
+
+    /// A ticket in this color.
+    private var preview: some View {
+        let st = StationDef(name: name, color: color)
+        return VStack(alignment: .leading, spacing: Space.xs) {
+            Text(name.uppercased()).font(.system(size: 9.5, weight: .semibold)).tracking(0.7).opacity(0.7).lineLimit(1)
+            Text("Sample task").font(.system(size: 12, weight: .semibold))
+            Text("Tue Dec 15").font(.system(size: 10)).opacity(0.7)
+        }
+        .padding(EdgeInsets(top: 12, leading: 10, bottom: 16, trailing: 10))
+        .frame(width: 140, alignment: .leading)
+        .foregroundStyle(st.text)
+        .background(st.paper, in: TicketShape(tooth: 4))
+        .overlay(alignment: .top) { Rectangle().fill(st.ink).frame(height: 3) }
+        .shadow(color: .black.opacity(0.12), radius: 4, y: 2)
+        .accessibilityHidden(true)
     }
 
     /// One extra circle after the swatches. It opens the hue, shade and hex controls,
@@ -418,18 +447,16 @@ struct ColorChooser: View {
                 } else {
                     Circle().fill(AngularGradient(colors: Self.rainbow.map { Color(hex: $0) }, center: .center))
                 }
-                Circle().stroke(Color.primary.opacity(0.16))
+                Circle().strokeBorder(Color.primary.opacity(0.18))
                 Circle().fill(Color.white).frame(width: 16, height: 16).shadow(color: .black.opacity(0.25), radius: 1, y: 1)
                 Image(systemName: "plus").font(.system(size: 9, weight: .heavy)).foregroundStyle(Color(hex: 0x10231A))
             }
             .padding(3)
-            .overlay(Circle().stroke(isCustom ? Theme.green : Color.clear, lineWidth: 2))
+            .overlay(Circle().strokeBorder(isCustom ? Theme.ink : Color.clear, lineWidth: 2))
             .frame(width: 30, height: 30)
-            .contentShape(Circle())
         }
-        .buttonStyle(.plain)
-        .help("Custom color")
-        .accessibilityLabel("Custom color")
+        .buttonStyle(RowStyle(radius: 15, wash: false))
+        .instantName("Any color")
         .accessibilityAddTraits(isCustom ? .isSelected : [])
     }
 
@@ -500,14 +527,6 @@ struct ColorChooser: View {
     func hsl(_ h: Double, _ s: Double, _ l: Double) -> Color { Color(hex: StationColor.fromHSL(h.truncatingRemainder(dividingBy: 360), s, l)) }
 }
 
-private struct SectionLabel: View {
-    let text: String
-    init(_ text: String) { self.text = text }
-    var body: some View {
-        Text(text.uppercased()).font(.caption2.weight(.bold)).tracking(0.6).foregroundStyle(.secondary)
-    }
-}
-
 /// A slider drawn on a color gradient, with a round knob showing the current color.
 struct GradientSlider: View {
     @Binding var value: Double   // 0...1
@@ -521,11 +540,11 @@ struct GradientSlider: View {
             ZStack(alignment: .leading) {
                 Capsule()
                     .fill(LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing))
-                    .overlay(Capsule().stroke(Color.primary.opacity(0.14)))
+                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.14)))
                     .frame(height: 14)
                 Circle()
                     .fill(knob)
-                    .overlay(Circle().stroke(Color.white, lineWidth: 3))
+                    .overlay(Circle().strokeBorder(Color.white, lineWidth: 3))
                     .shadow(color: .black.opacity(0.3), radius: 2, y: 1)
                     .frame(width: k, height: k)
                     .offset(x: x)

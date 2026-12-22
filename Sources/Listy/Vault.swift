@@ -266,7 +266,11 @@ final class SecretVault: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         items.delete(service, Self.account)
-        for key in SecretKey.allCases { items.delete(service, key.rawValue) }
+        for key in SecretKey.allCases {
+            items.delete(service, key.rawValue)
+            // (And any it had under its old name.)
+            items.delete(LegacyMigration.oldKeychainService, key.rawValue)
+        }
         values = [:]
         refused = false
     }

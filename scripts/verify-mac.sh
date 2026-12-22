@@ -195,22 +195,34 @@ import Foundation
 // Desktop notes, the desktop rail and the desktop spike are borderless windows above the desktop picture: count the
 // app's windows that aren't on the normal window layer and are at least note-sized (the menu bar icon is much shorter).
 // With an argument, counts one kind, told apart by size: "notes" (tasks on the desktop, 404 x 412 with the room they
-// swing in), "printers" (the receipt printer, 520 x 690), "rails" (wider than 600), "spikes" (about 200 wide) and
-// "receipts" (torn-off receipts, and Sticky Notes: anything in between). DeskTests keeps the exact sizes honest.
+// swing in), "printers" (the receipt printer, 520 x 690), "rails" (wider than 600; "tall" ones hold two rails or more),
+// "spikes" (about 200 wide) and "receipts" (torn-off receipts, and Sticky Notes: anything in between). With the shortcut
+// everything comes in front: "front" counts the paper that did, "bars" the quick bar (680 x 500). "tabs" is the paper tab
+// at the screen's edge (250 x 114). DeskTests keeps the exact sizes honest.
 let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-var notes = 0, rails = 0, spikes = 0, slips = 0, printers = 0, receipts = 0
+let screen = CGDisplayBounds(CGMainDisplayID())
+var notes = 0, rails = 0, tall = 0, spikes = 0, slips = 0, printers = 0, receipts = 0, bars = 0, tabs = 0, front = 0
 for w in list {
     let owner = w[kCGWindowOwnerName as String] as? String ?? ""
     guard owner == "Listy",
           (w[kCGWindowLayer as String] as? Int ?? 0) != 0,
           let b = w[kCGWindowBounds as String] as? [String: Any],
           let width = b["Width"] as? Double, let height = b["Height"] as? Double else { continue }
+    let inFront = (w[kCGWindowLayer as String] as? Int ?? 0) > 20
     // The Undo slip after Done: about 236 x 70.
     if height >= 50, height < 110, width >= 200, width <= 300 { slips += 1; continue }
+    if abs(width - 250) < 1, abs(height - 114) < 1 { tabs += 1; continue }
     guard width >= 150, height >= 120 else { continue }
+    // (What dims everything else while the paper's in front.)
+    if width >= screen.width, height >= screen.height { continue }
+    if abs(width - 680) < 1, abs(height - 500) < 1 { bars += 1; continue }
+    if inFront { front += 1 }
     if abs(width - 404) < 1, abs(height - 412) < 1 { notes += 1 }
     else if abs(width - 520) < 1, abs(height - 690) < 1 { printers += 1 }
-    else if width > 600 { rails += 1 }
+    else if width > 600 {
+        rails += 1
+        if height > 700 { tall += 1 }
+    }
     else if width > 240 { receipts += 1 }
     else { spikes += 1 }
 }
@@ -221,6 +233,10 @@ case "spikes": print(spikes)
 case "slips": print(slips)
 case "printers": print(printers)
 case "receipts": print(receipts)
+case "tall": print(tall)
+case "front": print(front)
+case "bars": print(bars)
+case "tabs": print(tabs)
 default: print(notes + rails + spikes)
 }
 SWIFT
@@ -241,6 +257,14 @@ printer_now() { echo "$("$NOTECOUNT" printers) printer, $("$NOTECOUNT" receipts)
 events_have() { grep -q "$1" "$EVENTS" 2>/dev/null; }
 events_count() { local n; n="$(grep -c "$1" "$EVENTS" 2>/dev/null)"; echo "${n:-0}"; }
 stickies_are() { [ "$("$NOTECOUNT" receipts 2>/dev/null || echo x)" = "$1" ]; }
+# there_are KIND NUMBER — any other kind of the app's windows.
+there_are() { [ "$("$NOTECOUNT" "$1" 2>/dev/null || echo x)" = "$2" ]; }
+# look_for SECONDS command… — like wait_for, but looks five times a second, for something that's soon over.
+look_for() {
+    local n=$(($1 * 5)); shift
+    for _ in $(seq 1 "$n"); do "$@" && return 0; sleep 0.2; done
+    return 1
+}
 data_before="$(ls -A "$HOME/Library/Application Support/Listy" 2>/dev/null | sort | tr '\n' ' ')"
 before_crashes="$(crash_reports)"
 for page in today orders calendar prep notes report connections; do
@@ -272,9 +296,10 @@ sleep 10
 t "Spike: a spike that's already full burns as soon as the page opens" grep -q "spike burned" "$EVENTS"
 t "Spike: quits cleanly (2)" stop_app
 # Your tasks on the desktop. The demo has 4 tasks of your own; --demo-desk-count 2 adds the next 2 school tasks.
+# Sticky notes burn when they're done. The spike belongs to the rail, so with notes only there isn't one.
 rm -f "$EVENTS"
 open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-only --demo-desk-count 2
-t "Desktop, sticky notes: 6 notes and the spike appear (4 of yours + 2 from school)" wait_for 30 desk_is 6 0 1
+t "Desktop, sticky notes: 6 notes appear (4 of yours + 2 from school), and no spike" wait_for 30 desk_is 6 0 0
 log "     desktop now: $(desk_now)"
 sleep 2
 snap "desk-sticky-notes"
@@ -283,48 +308,57 @@ open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-only --d
 t "Desktop, sticky notes: the app starts (Done comes 2.5 seconds in)" wait_for 30 app_running
 t "Desktop, sticky notes: after Done, an Undo slip comes up" wait_for 15 undo_slips_are 1
 t "Desktop, sticky notes: the Undo slip goes away by itself" wait_for 15 undo_slips_are 0
-t "Desktop, sticky notes: Done marks the task done" grep -q "desk note done" "$EVENTS"
+t "Desktop, sticky notes: Done burns the note" events_have "desk note burned"
 # Only the next 2 school tasks are notes here, so the next one takes the free spot: still 6 notes.
-t "Desktop, sticky notes: the next school task takes the free spot (6 notes and the spike)" desk_is 6 0 1
+t "Desktop, sticky notes: the next school task takes the free spot (6 notes)" desk_is 6 0 0
 t "Desktop, sticky notes: quits cleanly (2)" stop_app
 rm -f "$EVENTS"
 open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-view both --demo-desk-only --demo-finish
 t "Desktop, rail + notes, Done: the app starts (Done on your first note comes 2.5 seconds in)" wait_for 30 app_running
-t "Desktop, rail + notes, Done: your note crumples onto the spike (3 of your 4 notes left)" wait_for 20 desk_is 3 1 1
-t "Desktop, rail + notes, Done: the task is marked done" grep -q "desk note done" "$EVENTS"
+t "Desktop, rail + notes, Done: your note burns away (3 of your 4 notes left)" wait_for 20 desk_is 3 1 1
+t "Desktop, rail + notes, Done: it burned, and nothing went on the spike" events_have "desk note burned"
 t "Desktop, rail + notes, Done: quits cleanly" stop_app
 rm -f "$EVENTS"
 open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-view both --demo-desk-only --demo-finish --demo-undo
-t "Desktop, Undo: the app starts (Done, then Undo 3 seconds later)" wait_for 30 app_running
-t "Desktop, Undo: Done takes your note away (3 left)" wait_for 20 desk_is 3 1 1
+t "Desktop, Undo: the app starts (Done, then Undo a few seconds later)" wait_for 30 app_running
+t "Desktop, Undo: Done takes your note away (3 left)" look_for 20 desk_is 3 1 1
 t "Desktop, Undo: Undo brings it back (4 again)" wait_for 20 desk_is 4 1 1
-t "Desktop, Undo: Undo was pressed" grep -q "undo pressed" "$EVENTS"
+t "Desktop, Undo: Undo was pressed" events_have "undo pressed"
 t "Desktop, Undo: quits cleanly" stop_app
-open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-only --demo-desk-count 2 --demo-look ticket
-t "Desktop with Today's board as tickets: tasks on the desktop are still sticky notes (6 notes + spike, no loose tickets)" wait_for 30 desk_is 6 0 1
-t "Desktop with Today's board as tickets: quits cleanly" stop_app
+rm -f "$EVENTS"
 open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-only --demo-desk-count 2 --demo-write
 t "Desktop, sticky notes: the app starts (a click on the first note comes 2.5 seconds in)" wait_for 30 app_running
-sleep 6
-t "Desktop, sticky notes: clicking a note opens it for writing" grep -q "desk note writing" "$EVENTS"
+t "Desktop, sticky notes: clicking a note opens it for writing" wait_for 15 events_have "desk note writing"
+sleep 1
 snap "desk-note-writing"
 t "Desktop, sticky notes: quits cleanly (3)" stop_app
+rm -f "$EVENTS"
 open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-view rail --demo-desk-only --demo-finish
-t "Desktop, rail: the rail appears (no notes, no spike)" wait_for 30 desk_is 0 1 0
+t "Desktop, rail: the rail appears with its spike (no notes)" wait_for 30 desk_is 0 1 1
 log "     desktop now: $(desk_now)"
-sleep 6
-t "Desktop, rail: Done burns the first ticket" grep -q "desk ticket burned" "$EVENTS"
+t "Desktop, rail: Done sends the first ticket onto the spike" wait_for 20 events_have "desk ticket spiked"
+t "Desktop, rail: an Undo slip comes up" wait_for 10 undo_slips_are 1
+sleep 1
 snap "desk-rail"
+t "Desktop, rail: the rail and the spike are still there" desk_is 0 1 1
 t "Desktop, rail: quits cleanly" stop_app
+rm -f "$EVENTS"
 open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-view rail --demo-desk-only --demo-write
-t "Desktop, rail: the rail appears" wait_for 30 desk_is 0 1 0
-sleep 5
-t "Desktop, rail: clicking a ticket opens it for writing" grep -q "ticket writing" "$EVENTS"
+t "Desktop, rail: the rail appears" wait_for 30 desk_is 0 1 1
+t "Desktop, rail: clicking a ticket opens it for writing" wait_for 15 events_have "ticket writing"
+sleep 1
 snap "desk-rail-writing"
 t "Desktop, rail: quits cleanly (2)" stop_app
-open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-view rail --demo-desk-spike --demo-desk-only
-t "Desktop, rail that spikes: the rail and the spike appear" wait_for 30 desk_is 0 1 1
-t "Desktop, rail that spikes: quits cleanly" stop_app
+# Two rails, one under the other, in the two chef's looks. (They share one window.)
+for look in board whites; do
+    open -n "$DEST" --args --demo --demo-page orders --demo-desk --demo-desk-view rail --demo-rails 2 --demo-rail-look "$look"
+    t "Rail look '$look': two rails on the desktop, one under the other" wait_for 30 there_are tall 1
+    t "Rail look '$look': with the spike" desk_is 0 1 1
+    sleep 2
+    snap "rail-look-$look"
+    t "Rail look '$look': still running" app_running
+    t "Rail look '$look': quits cleanly" stop_app
+done
 open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-view both --demo-desk-only
 t "Desktop, rail + notes: the rail, your 4 tasks as notes, and the spike" wait_for 30 desk_is 4 1 1
 log "     desktop now: $(desk_now)"
@@ -336,7 +370,19 @@ t "Desktop off: the app starts" wait_for 30 window_shown
 sleep 3
 t "Desktop off: nothing on the desktop" desk_is 0 0 0
 t "Desktop off: no receipt printer either" printer_is 0 0 0
+t "Desktop off: the paper tab is at the screen's edge" there_are tabs 1
 t "Desktop off: quits cleanly" stop_app
+# The shortcut (the demo presses it by itself): every note, the rail and the spike come in front, with the quick bar.
+rm -f "$EVENTS"
+open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-view both --demo-desk-only --demo-peek
+t "Everything in front: it comes up" wait_for 30 events_have "peek up"
+t "Everything in front: the quick bar is there" wait_for 10 there_are bars 1
+t "Everything in front: so are your 4 notes, the rail and the spike" wait_for 10 there_are front 6
+log "     in front now: $("$NOTECOUNT" front), and the desktop has $(desk_now)"
+sleep 1
+snap "peek"
+t "Everything in front: still running" app_running
+t "Everything in front: quits cleanly" stop_app
 # The receipt printer: today's receipt with four lines, PRINT for the totals, rip it off, spike it.
 rm -f "$EVENTS"
 open -n "$DEST" --args --demo --demo-page today --demo-printer --demo-receipt --demo-desk-only
@@ -368,7 +414,6 @@ sleep 2
 snap "printer-spiked"
 t "Receipt printer, spike it: quits cleanly" stop_app
 rm -f "$EVENTS"
-rm -f "$EVENTS"
 open -n "$DEST" --args --demo --demo-page today --demo-printer --demo-receipt --demo-desk-only --demo-print --demo-tear --demo-burn-receipt
 t "Receipt printer, burn it: the app starts" wait_for 30 app_running
 t "Receipt printer, burn it: the receipt comes off first" wait_for 20 events_have "receipt torn"
@@ -378,12 +423,12 @@ t "Receipt printer, burn it: it burns away" wait_for 20 events_have "receipt bur
 t "Receipt printer, burn it: nothing left on the desktop (0 receipts)" wait_for 10 printer_is 1 0 1
 t "Receipt printer, burn it: still running after the fire" app_running
 t "Receipt printer, burn it: quits cleanly" stop_app
-# The spike on the desktop: six done tickets (five, and the sample task already done), Done on a note makes seven,
+# The spike on the desktop: six done tickets (five, and the sample task already done), Done on the rail makes seven,
 # and the lighter burns the stack.
 rm -f "$EVENTS"
-open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-only --demo-desk-count 2 --demo-spike 5 --demo-finish
+open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-view rail --demo-desk-only --demo-spike 5 --demo-finish
 t "Desktop spike burn: the app starts" wait_for 30 app_running
-t "Desktop spike burn: Done on a note makes seven" wait_for 20 events_have "desk note done"
+t "Desktop spike burn: Done on the rail makes seven" wait_for 20 events_have "desk ticket spiked"
 sleep 3
 snap "desk-spike-burning"
 t "Desktop spike burn: the lighter burns all seven" wait_for 20 events_have "spike burned 7"
@@ -391,9 +436,9 @@ t "Desktop spike burn: still running after the fire" app_running
 t "Desktop spike burn: quits cleanly" stop_app
 rm -f "$EVENTS"
 open -n "$DEST" --args --demo --demo-page today --demo-printer --demo-desk --demo-desk-only --demo-desk-count 2 --demo-finish
-t "Receipt printer + notes: the printer and the spike" wait_for 30 printer_is 1 0 1
+t "Receipt printer + notes: the printer, and a spike for its receipts" wait_for 30 printer_is 1 0 1
 t "Receipt printer + notes: 6 notes" wait_for 10 desk_is 6 0 1
-t "Receipt printer + notes: Done on a note marks the task done" wait_for 20 events_have "desk note done"
+t "Receipt printer + notes: Done burns a note" wait_for 20 events_have "desk note burned"
 t "Receipt printer + notes: the task you finished prints on the receipt by itself" wait_for 10 events_have "receipt task printed"
 eq "Receipt printer + notes: it prints once" "$(events_count "receipt task printed")" "1"
 sleep 2

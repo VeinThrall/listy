@@ -26,7 +26,6 @@ struct DeskRailView: View {
     @EnvironmentObject var completions: CompletionStore
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var kitchen: Kitchen
-    @EnvironmentObject var cook: CookTimer
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// How many rails hang under each other.
@@ -69,7 +68,11 @@ struct DeskRailView: View {
             if engine.demo, let w = window.window { puller.demo(window: w, carrier: carrier) }
         }
         .animation(.easeInOut(duration: 0.3), value: tickets.map(\.id))
-        .onAppear { arrivals.known = Set(tickets.map(\.id)) }
+        .onAppear {
+            arrivals.known = Set(tickets.map(\.id))
+            // (Fewer fit on this screen than on the one you hung them on.)
+            rows = min(rows, RailStretch.most(on: screen))
+        }
         // A ticket that arrives (or comes back with Undo) prints, with the printer's sound.
         .onChange(of: tickets.map(\.id)) { old, new in
             if !Set(new).subtracting(old).isEmpty { Sounds.play(.printLine) }
@@ -109,7 +112,7 @@ struct DeskRailView: View {
         }
         // In front of the tickets, so the whole of an end can be caught.
         .overlay(alignment: .top) { ends(tickets, first: row == 0, last: last) }
-        .overlay(alignment: .topTrailing) { if last { cord.padding(.top, 33).padding(.trailing, 3) } }
+        .overlay(alignment: .topTrailing) { if last && most > 1 { cord.padding(.top, 33).padding(.trailing, 3) } }
         .background { if !last { ties } }
     }
 
@@ -218,8 +221,9 @@ struct DeskRailView: View {
                 LazyHStack(alignment: .top, spacing: RailStretch.gap) {
                     ForEach(tickets) { g in hanging(g, shared).fadesAtTheEnd() }
                 }
-                // (Room at the ends for the first and last tickets to swing.)
+                // (Room at the ends for the first and last tickets to swing, and at the top for the hooks.)
                 .padding(.horizontal, RailStretch.ends / 2)
+                .padding(.top, Self.hooks)
                 .padding(.bottom, 34)
             }
             // No scroll bar hanging under the tickets: slide with the knobs, a trackpad or Shift-scroll.
@@ -232,11 +236,13 @@ struct DeskRailView: View {
                 withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { proxy.scrollTo(id, anchor: spot) }
             }
         }
-        .padding(.top, Self.up)
+        .padding(.top, Self.up - Self.hooks)
     }
 
     /// How far the tickets come up onto the rail.
     private static let up: CGFloat = -19
+    /// How far a hook reaches above its ticket.
+    private static let hooks: CGFloat = 10
 
     /// What every ticket needs, worked out once for all of them.
     @MainActor
@@ -335,11 +341,14 @@ struct DeskRailView: View {
         return NSRect(x: w.frame.minX + f.minX, y: w.frame.maxY - f.maxY, width: f.width, height: f.height)
     }
 
-    /// The same ticket off its clip, for the little window it flies in.
+    /// The same ticket off its clip and ticked, for the little window it flies in.
     private func flying(_ g: DeadlineGroup) -> AnyView {
-        AnyView(ticket(g, Shared(store), hung: false)
-            .environmentObject(cook)
-            .environment(\.railLook, store.config.railLook))
+        let paper = ticket(g, Shared(store), hung: false)
+            .environment(\.onFire, true)
+            .environment(\.railLook, store.config.railLook)
+        // (Its timer, if it has one, is drawn by a part of the ticket that needs the clock.)
+        guard let cook = AppModel.shared.cook else { return AnyView(EmptyView()) }
+        return AnyView(paper.environmentObject(cook))
     }
 
     // MARK: A new one
@@ -355,6 +364,8 @@ struct DeskRailView: View {
     }
 
     private func write() {
+        // With sticky notes on the desktop too, a task of your own is one of those.
+        guard store.config.deskView == .rail else { return DeskActions.newNote(engine: engine, store: store, near: nil) }
         guard !writing else { return }
         Sounds.play(.printLine)
         window.window?.orderFrontRegardless()
@@ -406,7 +417,12 @@ struct DeskRailView: View {
         (w as? NotePanel)?.room.bottom = RailStretch.below(rows: to)
         DeskPlaces.shared.setRail(frame, rows: to)
         Demo.log("rails: \(to)")
-        if more { move(w, to: frame) } else { runAfter(0.36) { if rows == to { move(w, to: frame) } } }
+        if more {
+            move(w, to: frame)
+        } else {
+            // (You may have moved it meanwhile.)
+            runAfter(0.36) { if rows == to { move(w, to: RailStretch.stacked(w.frame, rows: to, screen: screen)) } }
+        }
     }
 
     /// Up a little, if the last rail wouldn't show.
@@ -489,12 +505,13 @@ enum TicketTrip {
         p.room = NSEdgeInsets(top: room.height, left: room.width, bottom: room.height, right: room.width)
         let carrier = PaperCarrier(paper: spot.size, room: room, lean: 9, curl: 0)
         let trip = SpikeTrip.flight(hypot(to.x - frame.minX, to.y - frame.minY))
-        let tips = max(0, trip.seconds - Skewered.seconds + 0.04)
+        let seconds = trip.seconds * Demo.slow
+        let tips = max(0, seconds - Skewered.seconds * Demo.slow + 0.04)
         p.contentView = DeskHosting(rootView: FlyingTicket(ticket: ticket, size: spot.size, room: room, carrier: carrier, tips: tips))
         p.orderFrontRegardless()
         flying[key] = p
         SpikeAim.shared.set(true)
-        carrier.fly(window: p, to: to, seconds: trip.seconds, arc: trip.arc) {
+        carrier.fly(window: p, to: to, seconds: seconds, arc: trip.arc) {
             SpikeAim.shared.set(false)
             runAfter(0.08) {
                 carrier.stop()
@@ -527,7 +544,7 @@ private struct FlyingTicket: View {
             .allowsHitTesting(false)
             .accessibilityHidden(true)
             .onAppear {
-                runAfter(tips) { withAnimation(.easeIn(duration: Skewered.seconds)) { down = true } }
+                runAfter(tips) { withAnimation(.easeIn(duration: Skewered.seconds * Demo.slow)) { down = true } }
             }
     }
 }

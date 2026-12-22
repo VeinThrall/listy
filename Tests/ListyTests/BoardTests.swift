@@ -3,7 +3,7 @@ import Testing
 @testable import Listy
 
 extension ListyUnitTests {
-    /// The sticky board on Today and the order spike on the Tasks page.
+    /// The sticky board on Today, whose notes burn when they're done, and the spike done tickets go on.
     @MainActor
     struct BoardTests {
         let board = CGSize(width: 900, height: 300)
@@ -142,10 +142,10 @@ extension ListyUnitTests {
             #expect(back == t)
         }
 
-        @MainActor
-        @Test func testBurnedTicketsAreDoneButNotOnTheSpike() throws {
+        /// Runs with a data folder of its own, thrown away afterwards.
+        func withFolder(_ body: () throws -> Void) throws {
             let fm = FileManager.default
-            let dir = fm.temporaryDirectory.appendingPathComponent("listy-burn-\(UUID().uuidString)")
+            let dir = fm.temporaryDirectory.appendingPathComponent("listy-board-\(UUID().uuidString)")
             try fm.createDirectory(at: dir, withIntermediateDirectories: true)
             let before = Storage.demoFolder
             Storage.demoFolder = dir
@@ -153,29 +153,68 @@ extension ListyUnitTests {
                 Storage.demoFolder = before
                 try? fm.removeItem(at: dir)
             }
-            let store = CompletionStore(demo: true)
-            let g = DeadlineGroup(entries: [SourceEntry(id: "burn-me", source: .manual, title: "Order ticket", start: Date())])
-            store.toggle(g, cal: Calendar(identifier: .gregorian), spike: false)
-            #expect(store.isDone(g))
-            #expect(store.spike.isEmpty, "a burned ticket doesn't go on the spike")
-            #expect(CompletionStore(demo: true).isDone(key: "burn-me") == true, "saved")
-            store.undo("burn-me")
-            #expect(!store.isDone(g))
+            try body()
+        }
+
+        @Test func testABurnedNoteIsDoneButNotOnTheSpike() throws {
+            try withFolder {
+                let store = CompletionStore(demo: true)
+                let g = DeadlineGroup(entries: [SourceEntry(id: "burn-me", source: .manual, title: "Sticky note", start: Date())])
+                store.toggle(g, cal: Calendar(identifier: .gregorian), spike: false)
+                #expect(store.isDone(g))
+                #expect(store.spike.isEmpty, "a burned note leaves nothing for the spike")
+                #expect(store.extras.burned == 1)
+                #expect(CompletionStore(demo: true).isDone(key: "burn-me"), "saved")
+                store.undo("burn-me")
+                #expect(!store.isDone(g))
+            }
+        }
+
+        /// Done, the two ways there are: a sticky note burns, and a ticket goes on the rail's spike.
+        @Test func testNotesBurnAndTicketsGoOnTheSpike() throws {
+            try withFolder {
+                var c = Config()
+                c.soundEffects = false
+                let settings = ConfigStore(demo: true, initial: c)
+                defer { Sounds.enabled = true }
+                let engine = SyncEngine(config: settings, google: GoogleAuth(config: settings), apple: AppleCalendarService(),
+                                        session: CanvasSession(store: settings, demo: true), library: LibraryStore(), demo: true)
+                let done = CompletionStore(demo: true)
+                var note = ManualTask(due: Date().addingTimeInterval(86_400))
+                note.title = "Buy index cards"
+                note.board = BoardSpot(x: 0.3, y: 0.3, paper: BoardLayout.papers[0], tilt: 1)
+                var ticket = ManualTask(due: Date().addingTimeInterval(2 * 86_400))
+                ticket.title = "Case study"
+                engine.loadDemoBoard([note, ticket])
+                func onTheBoard() -> [String] { TaskNotes.open(engine: engine, completions: done).map { $0.id } }
+                #expect(onTheBoard() == [note.id])
+
+                let key = TaskNotes.finish(note, engine: engine, completions: done, store: settings)
+                #expect(key == note.id)
+                #expect(done.isDone(key: key))
+                #expect(done.spike.isEmpty)
+                #expect(onTheBoard().isEmpty)
+
+                let hanging = engine.groups.first { $0.title == "Case study" }
+                let g = try #require(hanging)
+                done.toggle(g, cal: settings.calendar)
+                let slips = done.spike.map { $0.title }
+                #expect(slips == ["Case study"])
+
+                // Undo brings the note back, and leaves the spike alone.
+                done.undo(key)
+                #expect(onTheBoard() == [note.id])
+                #expect(done.spike.count == 1)
+            }
         }
 
         // MARK: The spike
 
-        @MainActor
         @Test func testDoneTicketsGoOnTheSpikeAndBurnAtSeven() throws {
-            let fm = FileManager.default
-            let dir = fm.temporaryDirectory.appendingPathComponent("listy-spike-\(UUID().uuidString)")
-            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
-            let before = Storage.demoFolder
-            Storage.demoFolder = dir
-            defer {
-                Storage.demoFolder = before
-                try? fm.removeItem(at: dir)
-            }
+            try withFolder { fillTheSpike() }
+        }
+
+        func fillTheSpike() {
             let cal = Calendar(identifier: .gregorian)
             let store = CompletionStore(demo: true)
             let groups = (0..<7).map { i in

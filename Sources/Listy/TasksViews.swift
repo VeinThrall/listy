@@ -2,112 +2,26 @@ import SwiftUI
 
 // MARK: - Rail, sticky notes, or both
 
-/// The switch at the top of the Tasks page: a rail, sticky notes, or both.
+/// The button at the top of the Tasks page: it shows how your tasks look now, and opens the pictures to pick another.
 struct TasksViewPicker: View {
     @EnvironmentObject var store: ConfigStore
+    @State private var open = false
 
     var body: some View {
-        Picker("View", selection: $store.config.tasksView) {
-            ForEach(TasksView.allCases) { v in
-                Image(systemName: v.symbol)
-                    .accessibilityLabel(v.title)
-                    .help(v.title)
-                    .tag(v)
+        let now = store.config.paper
+        Button { open.toggle() } label: { Label("How your tasks look", systemImage: now.symbol) }
+            .help("Change how your tasks look")
+            .accessibilityValue(now.short)
+            .popover(isPresented: $open, arrowEdge: .bottom) {
+                LookPicker(size: .compact)
+                    .padding(Space.l)
+                    .frame(width: 360)
+                    .environmentObject(store)
             }
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .fixedSize()
-        .help("Show your tasks as a rail of tickets, sticky notes, or both")
-        .onChange(of: store.config.tasksView) { _, _ in Sounds.play(.toggleOn) }
-    }
-}
-
-/// Asked the first time you open Tasks: how should your tasks look?
-struct TasksViewChooser: View {
-    @EnvironmentObject var store: ConfigStore
-    @State private var pointed: TasksView?
-
-    var body: some View {
-        VStack(spacing: Space.l) {
-            Text("How should your tasks look?").font(.title2.weight(.semibold))
-            HStack(spacing: Space.m) {
-                ForEach(TasksView.allCases) { v in
-                    Button {
-                        Sounds.play(.serve)
-                        store.config.tasksView = v
-                        store.config.tasksViewAsked = true
-                    } label: { card(v) }
-                        .buttonStyle(.plain)
-                        .onHover { h in withAnimation(.easeOut(duration: 0.12)) { pointed = h ? v : nil } }
-                }
+            .onAppear {
+                // Screenshots of the small picker.
+                if Demo.isOn, CommandLine.arguments.contains("--demo-look-popover") { runAfter(1.2) { open = true } }
             }
-        }
-        .padding(Space.xl)
-        .frame(maxWidth: 720)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
-        .shadow(color: Color.black.opacity(0.18), radius: 30, y: 12)
-        .padding(Space.page)
-    }
-
-    func card(_ v: TasksView) -> some View {
-        let chosen = pointed == v
-        return VStack(alignment: .leading, spacing: Space.s) {
-            ChooserSketch(view: v)
-                .frame(height: 96)
-                .frame(maxWidth: .infinity)
-                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
-            Label(v.title, systemImage: v.symbol).font(.headline)
-            Text(v.detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(Space.m)
-        .frame(width: 200, alignment: .topLeading)
-        .frame(minHeight: 200, alignment: .topLeading)
-        .background(Color.primary.opacity(chosen ? 0.06 : 0.02), in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Radius.m, style: .continuous)
-            .strokeBorder(chosen ? Theme.accent : Theme.hairline, lineWidth: chosen ? 2 : 1))
-        .contentShape(Rectangle())
-        .accessibilityAddTraits(chosen ? .isSelected : [])
-    }
-}
-
-/// A tiny drawing of each choice.
-struct ChooserSketch: View {
-    let view: TasksView
-
-    var body: some View {
-        switch view {
-        case .rail: rail
-        case .notes: notes
-        case .both: VStack(spacing: 6) { rail.frame(height: 44); notes.frame(height: 40) }
-        }
-    }
-
-    var rail: some View {
-        VStack(spacing: 4) {
-            Capsule().fill(Color.gray.opacity(0.5)).frame(height: 3)
-            HStack(alignment: .top, spacing: 6) {
-                ForEach(0..<4, id: \.self) { i in
-                    TicketShape(tooth: 3)
-                        .fill(Color(hex: [0xDCEFD9, 0xF9DCE1, 0xDCE8F7, 0xFBE1CC][i]))
-                        .frame(width: 26, height: i % 2 == 0 ? 40 : 32)
-                }
-            }
-        }
-        .padding(8)
-    }
-
-    var notes: some View {
-        HStack(spacing: 8) {
-            ForEach(0..<4, id: \.self) { i in
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(Color(hex: BoardLayout.papers[i]))
-                    .frame(width: 28, height: 26)
-                    .rotationEffect(.degrees(BoardLayout.tilts[i] * 2))
-                    .shadow(color: Color.black.opacity(0.12), radius: 1, y: 1)
-            }
-        }
-        .padding(8)
     }
 }
 

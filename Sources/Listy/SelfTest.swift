@@ -483,8 +483,28 @@ enum SelfTest {
         check("New installs sign in to AnimoSpace (no links to paste)", c.canvasMode == .signIn)
     }
 
-    /// School colors, settings for sounds and colors, and the newer sticky note options.
-    /// The sticky board on Today and the order spike on the Tasks page.
+    /// Every picture named anywhere in the app, so one this Mac doesn't have can't show up as a blank space. (The list is
+    /// put together from the sources, and the checks before each release compare the two.)
+    private static let pictures = """
+        arrow.clockwise arrow.counterclockwise arrow.down.circle.fill arrow.down.to.line arrow.forward.circle
+        arrow.left.and.right arrow.left.arrow.right arrow.right arrow.triangle.2.circlepath arrow.up.right arrow.up.right.square
+        arrow.uturn.backward bell.badge book calendar calendar.badge.clock calendar.badge.plus chart.bar.xaxis chart.pie
+        checklist checkmark checkmark.circle checkmark.circle.fill checkmark.seal checkmark.square.fill chevron.down
+        chevron.left chevron.right chevron.up circle.dashed circle.lefthalf.filled cursorarrow doc.on.doc doc.richtext doc.text
+        ellipsis envelope envelope.fill exclamationmark.arrow.circlepath exclamationmark.circle.fill exclamationmark.triangle
+        eye eye.fill eye.slash flame flame.fill folder frying.pan frying.pan.fill gearshape graduationcap graduationcap.fill
+        hand.raised.fill hand.thumbsup infinity info.circle key.fill line.3.horizontal.decrease.circle
+        line.3.horizontal.decrease.circle.fill link list.bullet.rectangle list.clipboard lock.fill lock.open lock.shield
+        lock.slash macwindow magnifyingglass megaphone menubar.dock.rectangle minus moon.zzz note.text note.text.badge.plus
+        paintbrush paintpalette pause pause.circle pause.circle.fill pause.fill pencil person.badge.key person.badge.key.fill
+        person.crop.circle person.crop.circle.fill pin.fill pin.slash play.circle.fill play.fill play.rectangle plus plus.circle
+        plus.square.on.square power printer rectangle.on.rectangle rectangle.split.1x2 rectangle.stack.badge.minus
+        rectangle.stack.badge.plus repeat scissors scope sidebar.right slider.horizontal.3 speaker.fill speaker.wave.3.fill
+        square.and.pencil square.stack.3d.up stop.fill studentdesk sun.max tag text.aligncenter text.alignleft ticket timer
+        touchid trash tray wifi xmark xmark.circle
+        """
+
+    /// The sticky board on Today, the desktop, and the rail with its spike.
     private static func kitchenBoard() {
         let size = CGSize(width: 800, height: BoardLayout.height)
         var taken: [BoardSpot] = []
@@ -505,11 +525,11 @@ enum SelfTest {
         let x = try? JSONDecoder().decode(TicketExtras.self, from: Data("{}".utf8))
         check("Ticket files from before the spike still load", x?.spike.isEmpty == true && x?.burned == 0 && x?.notes.isEmpty == true)
         same("The spike burns at seven", CompletionStore.spikeHolds, 7)
-        // Every icon the sidebar and notes use exists on this Mac (a missing one would show as a blank space).
-        let symbols = Page.allCases.map(\.symbol) + TaskNoteLook.allCases.map(\.symbol) + NoteContent.allCases.map(\.symbol)
-            + ["checklist", "menubar.dock.rectangle", "scope", "tag", "person.crop.circle", "flame.fill", "frying.pan", "frying.pan.fill", "pin.fill"]
-        let missingSymbols = symbols.filter { NSImage(systemSymbolName: $0, accessibilityDescription: nil) == nil }
-        check("Every sidebar and note icon exists", missingSymbols.isEmpty, "missing: \(missingSymbols)")
+        let named: [String] = pictures.split { $0.isWhitespace }.map { String($0) }
+        let ours: [String] = Page.allCases.map(\.symbol) + TaskNoteLook.allCases.map(\.symbol) + NoteContent.allCases.map(\.symbol)
+        let symbols = Set(named + ours)
+        let missingSymbols = symbols.filter { NSImage(systemSymbolName: $0, accessibilityDescription: nil) == nil }.sorted()
+        check("Every picture the app uses is on this Mac (\(symbols.count))", missingSymbols.isEmpty, "missing: \(missingSymbols)")
         same("The Tasks page has a checklist icon", Page.orders.symbol, "checklist")
         // Courses you hide leave the lists; your own tasks stay.
         var a1 = SourceEntry(id: "c1", source: .canvas, title: "Quiz", start: Date())
@@ -563,6 +583,20 @@ enum SelfTest {
         same("Rail + notes: school tasks are on the rail", DeskPick.rail(school + own, config: desk).count, 5)
         check("Handwriting for the notes is on this Mac", NSFont(name: "Noteworthy-Bold", size: 14) != nil && NSFont(name: "Noteworthy-Light", size: 14) != nil)
         check("Desktop settings from before this update load", oldConfig?.deskView == .notes && oldConfig?.deskAsked == false && oldConfig?.deskNoteCount == 8)
+        // (What Done did on the desktop's rail used to be a setting.)
+        let older = try? JSONDecoder().decode(Config.self, from: Data("{\"deskDoneSpike\":true,\"deskNoteCount\":4}".utf8))
+        check("Settings from before the rail's looks load, and it still looks the way it did", older?.deskNoteCount == 4 && older?.railLook == .kitchen)
+        check("…and the shortcut, the tab and open at login start on", older?.peekKey == .space && older?.peekTab == true && older?.loginItemSet == false)
+        // The desktop's rail: one to four of them, and every ticket on exactly one.
+        same("Desktop rail: the last one takes what doesn't fit on the others", RailStretch.hung(Array(1...9), rows: 2, per: 4), [[1, 2, 3, 4], [5, 6, 7, 8, 9]])
+        let tall: [CGFloat] = [480, 875, 2160]
+        let most = tall.map { RailStretch.most(on: NSRect(x: 0, y: 0, width: 1440, height: $0)) }
+        same("Desktop rail: a taller screen holds more of them, up to four", most, [1, 3, 4])
+        // The chef's looks are exactly as big as the steel rail, so whatever hangs from them hangs in the same place.
+        let heights: [CGFloat] = RailLook.allCases.map { look in
+            NSHostingView(rootView: RailBar().frame(width: 400).environment(\.railLook, look)).fittingSize.height
+        }
+        check("The rail is just as high in every look", Set(heights).count == 1, "\(heights)")
         let flame = Flame().path(in: CGRect(x: 0, y: 0, width: 18, height: 34))
         check("The lighter's flame draws", !flame.isEmpty && flame.boundingRect.height > 30)
     }
@@ -671,7 +705,7 @@ enum SelfTest {
         return true
     }
 
-    /// Burning paper (tickets, spike slips, receipts) and paper printing.
+    /// Burning paper (sticky notes, the spike's slips, receipts) and paper printing.
     private static func burning() {
         let ticket = CGRect(x: 0, y: 0, width: 220, height: 228)
         let slip = CGRect(x: 0, y: 0, width: 122, height: 66)
@@ -696,7 +730,7 @@ enum SelfTest {
         }
         check("Burning: the fire climbs from the bottom", zip(means, means.dropFirst()).allSatisfy { $0 > $1 })
         let a = edge(0.5, 1, 0, ticket), b = edge(0.5, 2, 0, ticket)
-        check("Burning: each ticket burns along its own ragged edge", a != b && (a.max() ?? 0) - (a.min() ?? 0) > 6)
+        check("Burning: each paper burns along its own ragged edge", a != b && (a.max() ?? 0) - (a.min() ?? 0) > 6)
         let late = BurnFront(progress: 0.85, seed: 5).path(in: ticket)
         check("Burning: what's left shrinks from the bottom", BurnFront(progress: 0.1, seed: 5).path(in: ticket).contains(CGPoint(x: 110, y: 5))
               && !late.contains(CGPoint(x: 110, y: 223)) && BurnFront(progress: 1, seed: 5).path(in: ticket).isEmpty)
@@ -707,10 +741,12 @@ enum SelfTest {
               abs(RevealShape(progress: 0.5, across: true).path(in: line).boundingRect.maxX - 50) < 0.01
               && abs(RevealShape(progress: 0.25, across: false).path(in: line).boundingRect.maxY - 5) < 0.01
               && RevealShape(progress: 1).path(in: line).boundingRect.contains(line.insetBy(dx: -40, dy: -40)))
+        check("Burning: a done note is gone in about two seconds", NoteFire.all >= NoteFire.catches + NoteFire.seconds && NoteFire.all < 2.5)
         let flame = FlameSprite(width: 10, height: 20)
         check("Burning: the flames draw", flame.width == 10 && !Flame().path(in: CGRect(x: 0, y: 0, width: 10, height: 20)).isEmpty)
     }
 
+    /// School colors, settings for sounds and colors, and the newer sticky note options.
     private static func looks() {
         check("New installs use De La Salle colors", Config().school == .dlsu)
         check("Sounds start on, at a comfortable volume", Config().soundEffects && Config().soundVolume > 0.3 && Config().soundVolume < 0.9)
@@ -761,7 +797,6 @@ enum SelfTest {
         check("Old settings fill in, Listy's own settings win", (m["config"] as? String) == "new" && (m["page"] as? String) == "orders")
     }
 
-    /// The running app's own bundle: what macOS sees when it opens the app.
     /// Who may open Listy, with a throwaway key made just for this check (never the admin's real one).
     private static func testerCodes() {
         let key = Curve25519.Signing.PrivateKey()
@@ -808,6 +843,8 @@ enum SelfTest {
         vault.set(nil, for: "canvasSession")
         check("Signing out removes one and keeps the rest", vault.get("canvasSession") == nil
               && SecretVault(service: Keychain.service, items: items).get("googleRefreshToken") == "token")
+        vault.erase()
+        check("Delete everything deletes every sign-in", vault.get("googleRefreshToken") == nil && !items.exists(Keychain.service, SecretVault.account))
         let info = Bundle.main.infoDictionary ?? [:]
         if let rel = info["ListyRelease"] as? String {
             check("This build names its release (\(rel))", !rel.isEmpty)
@@ -820,6 +857,7 @@ enum SelfTest {
         }
     }
 
+    /// The running app's own bundle: what macOS sees when it opens the app.
     private static func bundle() {
         let b = Bundle.main
         same("Bundle identifier", b.bundleIdentifier, "local.listy.app")

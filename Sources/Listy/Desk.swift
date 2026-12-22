@@ -500,7 +500,7 @@ final class DeskWindows {
     private func openRail() {
         let p = panel(Self.savedRail(), title: "Listy rail")
         // (Most tickets are about this long; the rest of its window is room for longer ones, and to swing.)
-        p.room.bottom = RailStretch.below(rows: DeskPlaces.shared.railRows)
+        p.room.bottom = RailStretch.below(rows: min(DeskPlaces.shared.railRows, RailStretch.most(on: p.screen?.visibleFrame ?? Self.screen)))
         let ref = WindowRef()
         ref.window = p
         p.contentView = DeskHosting(rootView: wrap(AnyView(DeskRailView(window: ref))))
@@ -958,7 +958,8 @@ final class DeskUndo {
         p.hidesOnDeactivate = false
         p.isReleasedWhenClosed = false
         p.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
-        p.level = NoteWindows.desktopLevel
+        // (Above other windows: you may have ticked something off on a card, or on paper that's in front.)
+        p.level = TaskCard.level
         p.title = "Listy: Undo"
         p.contentView = DeskHosting(rootView: UndoSlip(text: text, symbol: symbol, label: label, undo: { [weak self] in
             undo()
