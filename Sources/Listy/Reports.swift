@@ -66,7 +66,8 @@ enum Report {
 
         var summary: String {
             let ticketWord: String = served.count == 1 ? "ticket" : "tickets"
-            var s: String = "You finished \(served.count) \(ticketWord) and focused for \(Report.duration(cookedMinutes)) today."
+            var s: String = "You finished \(served.count) \(ticketWord) today"
+            s += cookedMinutes > 0 ? " and focused for \(Report.duration(cookedMinutes))." : "."
             var bits: [String] = []
             if !stillDue.isEmpty { bits.append("\(stillDue.count) still due later today") }
             if !slipped.isEmpty {
@@ -233,12 +234,11 @@ enum Report {
             perDay[day, default: 0] += 1
         }
         let best = perDay.max { a, b in a.value < b.value }
-        var bestText: String = "Nothing done yet this week."
+        var notes: [Note] = []
         if let b = best {
             let word: String = b.value == 1 ? "ticket" : "tickets"
-            bestText = "\(fmt.string(b.key, "EEEE")): you finished \(b.value) \(word)."
+            notes.append(Note(label: "Best day", text: "\(fmt.string(b.key, "EEEE")): you finished \(b.value) \(word).", color: green))
         }
-        var notes: [Note] = [Note(label: "Best day", text: bestText, color: green)]
         if !missed.isEmpty {
             let word: String = missed.count == 1 ? "ticket" : "tickets"
             let tip: String = "\(missed.count) \(word) slipped. Try firing tickets two days before they're due so they don't sneak up."
@@ -291,7 +291,6 @@ struct ReportView: View {
 
         ScrollView {
             VStack(alignment: .leading, spacing: Space.xl) {
-                PageHeader("Report")
                 dailyCard(daily, stations: stations, fmt: fmt, cal: cal)
                 weeklyCard(weekly, mode: mode, stations: stations, fmt: fmt)
             }
@@ -308,15 +307,14 @@ struct ReportView: View {
                 Spacer()
                 Text(fmt.string(daily.date, "EEEE, MMM d")).font(.caption).foregroundStyle(.secondary)
             }
-            Text(daily.summary).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 tile("Done", "\(daily.served.count)", Theme.accent, small: true)
-                tile("Due today", "\(daily.stillDue.count)", Theme.second, small: true)
-                tile("Missed", "\(daily.missedCount)", Theme.late, small: true)
-                tile("Focused", Report.duration(daily.cookedMinutes), Theme.soon, small: true)
+                tile("Still due", "\(daily.stillDue.count)", Theme.second, small: true)
+                if daily.missedCount > 0 { tile("Missed", "\(daily.missedCount)", Theme.late, small: true) }
+                if daily.cookedMinutes > 0 { tile("Focused", Report.duration(daily.cookedMinutes), Theme.soon, small: true) }
             }
             section("Today") {
-                ForEach(daily.served) { g in line(g, stations, meta: "Done", bad: false, struck: true, fmt: fmt) }
+                ForEach(daily.served) { g in line(g, stations, meta: "", bad: false, struck: true, fmt: fmt) }
                 ForEach(daily.stillDue + daily.slipped) { g in
                     line(g, stations, meta: g.allDay ? "Today" : fmt.time(g.start), bad: g.due(cal: cal) < Date(), struck: false, fmt: fmt)
                 }
@@ -324,40 +322,37 @@ struct ReportView: View {
                     Text("Nothing due today.").foregroundStyle(.secondary)
                 }
             }
-            section("Tomorrow") {
-                ForEach(daily.tomorrow.prefix(4)) { g in line(g, stations, meta: g.allDay ? "All day" : fmt.time(g.start), bad: false, struck: false, fmt: fmt) }
-                if daily.tomorrow.isEmpty { Text("Nothing due tomorrow.").foregroundStyle(.secondary) }
+            if !daily.tomorrow.isEmpty {
+                section("Tomorrow") {
+                    ForEach(daily.tomorrow.prefix(4)) { g in line(g, stations, meta: g.allDay ? "All day" : fmt.time(g.start), bad: false, struck: false, fmt: fmt) }
+                }
             }
-            Label(store.config.dailyReport ? "Daily at \(clock(store.config.dailyReportMinute))" : "Daily notification off",
-                  systemImage: store.config.dailyReport ? "bell" : "bell.slash")
-                .font(.caption).foregroundStyle(.secondary)
         }
         .card(padding: Space.xl)
-
     }
 
     func weeklyCard(_ weekly: Report.Weekly, mode: ReportDay, stations: [StationDef], fmt: Fmt) -> some View {
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center, spacing: Space.l) {
-                Text("This week").font(.system(size: 17, weight: .semibold))
-                    .fixedSize()
+                Text(weekly.heading).font(.system(size: 17, weight: .semibold))
+                    .lineLimit(1)
                     .layoutPriority(1)
+                    .help(weekly.caption)
                 Spacer(minLength: Space.l)
                 Picker("Report day", selection: Binding(get: { peek ?? store.config.reportDay }, set: { peek = $0 })) {
                     ForEach(ReportDay.allCases) { d in
-                        Text(dayLabel(d)).tag(d)
+                        Text(d.short).tag(d)
                     }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(width: 260)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(weekly.heading).font(.headline)
-                Text(weekly.caption).font(.callout).foregroundStyle(.secondary)
+                .fixedSize()
+                .help("See your week as each day's report tells it")
             }
             HStack(spacing: 10) {
-                ForEach(weekly.tiles) { t in tile(t.label, t.value, t.color, small: false) }
+                ForEach(weekly.tiles.filter { !["0", "0m", "—"].contains($0.value) || $0.label == "Done" }) { t in
+                    tile(t.label, t.value, t.color, small: false)
+                }
             }
             HStack(alignment: .top, spacing: 18) {
                 section(weekly.barsTitle) {
@@ -387,22 +382,8 @@ struct ReportView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(n.color.opacity(0.09), in: RoundedRectangle(cornerRadius: 8))
             }
-            Label("\(mode.short) at \(mode.hour == 7 ? "7:00 AM" : "7:00 PM")", systemImage: "bell")
-                .font(.caption).foregroundStyle(.secondary)
         }
         .card(padding: Space.xl)
-    }
-
-    func dayLabel(_ d: ReportDay) -> String {
-        d == store.config.reportDay ? d.short + " ★" : d.short
-    }
-
-    func clock(_ minute: Int) -> String {
-        let h: Int = minute / 60
-        let m: Int = minute % 60
-        let h12: Int = h % 12 == 0 ? 12 : h % 12
-        let ampm: String = h < 12 ? "AM" : "PM"
-        return String(format: "%d:%02d %@", h12, m, ampm)
     }
 
     func tile(_ label: String, _ value: String, _ color: Color, small: Bool) -> some View {

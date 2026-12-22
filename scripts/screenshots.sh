@@ -121,6 +121,8 @@ SHOT_WAIT=8.5 shot "spike-serve-after" window --demo-page orders --demo-serve 3
 shot "desk-sticky" screen --demo-page today --demo-desk --demo-desk-only
 shot "desk-rail" screen --demo-page today --demo-desk --demo-desk-view rail --demo-desk-only
 shot "desk-both" screen --demo-page today --demo-desk --demo-desk-view both --demo-desk-only
+# Both ends of the desktop rail pulled out to the edges of the screen.
+SHOT_WAIT=5 shot "desk-rail-long" screen --demo-page today --demo-desk --demo-desk-view rail --demo-desk-only --demo-stretch-rail
 shot "desk-both-dark" screen --demo-page today --demo-desk --demo-desk-view both --demo-desk-only --demo-appearance dark
 SHOT_WAIT=4 shot "desk-note-writing" screen --demo-page today --demo-desk --demo-desk-only --demo-write
 SHOT_WAIT=4 shot "desk-rail-writing" screen --demo-page today --demo-desk --demo-desk-view rail --demo-desk-only --demo-write
@@ -174,6 +176,10 @@ shot "notes-exams" window --demo-page notes --demo-note 1
 shot "new-task" screen --demo-page orders --demo-newtask
 shot "cook" window --demo-page today --demo-cook
 shot "settings-general" screen --demo-page today --demo-settings general
+shot "settings-desktop" screen --demo-page today --demo-settings desktop
+shot "settings-reminders" screen --demo-page today --demo-settings notifications
+shot "settings-stations" screen --demo-page today --demo-settings stations
+shot "settings-advanced" screen --demo-page today --demo-settings advanced
 shot "notes-finishes" screen --demo-page notes --demo-notes --demo-finishes
 shot "settings-privacy" screen --demo-page today --demo-settings privacy
 shot "details" screen --demo-page orders --demo-details

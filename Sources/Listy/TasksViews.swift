@@ -2,14 +2,17 @@ import SwiftUI
 
 // MARK: - Rail, sticky notes, or both
 
-/// The switch at the top of the Tasks page.
+/// The switch at the top of the Tasks page: a rail, sticky notes, or both.
 struct TasksViewPicker: View {
     @EnvironmentObject var store: ConfigStore
 
     var body: some View {
         Picker("View", selection: $store.config.tasksView) {
             ForEach(TasksView.allCases) { v in
-                Label(v.title, systemImage: v.symbol).tag(v)
+                Image(systemName: v.symbol)
+                    .accessibilityLabel(v.title)
+                    .help(v.title)
+                    .tag(v)
             }
         }
         .pickerStyle(.segmented)
@@ -23,40 +26,32 @@ struct TasksViewPicker: View {
 /// Asked the first time you open Tasks: how should your tasks look?
 struct TasksViewChooser: View {
     @EnvironmentObject var store: ConfigStore
-    @State private var pick: TasksView = .rail
+    @State private var pointed: TasksView?
 
     var body: some View {
         VStack(spacing: Space.l) {
-            VStack(spacing: Space.xs) {
-                Text("How should your tasks look?").font(.title2.weight(.semibold))
-                Text("You can switch any time with the buttons at the top of this page.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
+            Text("How should your tasks look?").font(.title2.weight(.semibold))
             HStack(spacing: Space.m) {
                 ForEach(TasksView.allCases) { v in
-                    Button { pick = v } label: { card(v) }
+                    Button {
+                        Sounds.play(.serve)
+                        store.config.tasksView = v
+                        store.config.tasksViewAsked = true
+                    } label: { card(v) }
                         .buttonStyle(.plain)
+                        .onHover { h in withAnimation(.easeOut(duration: 0.12)) { pointed = h ? v : nil } }
                 }
             }
-            Button("Use \(pick.title)") {
-                Sounds.play(.serve)
-                store.config.tasksView = pick
-                store.config.tasksViewAsked = true
-            }
-            .buttonStyle(PillButtonStyle(prominent: true))
-            .keyboardShortcut(.defaultAction)
         }
         .padding(Space.xl)
         .frame(maxWidth: 720)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
         .shadow(color: Color.black.opacity(0.18), radius: 30, y: 12)
         .padding(Space.page)
-        .onAppear { pick = store.config.tasksView }
     }
 
     func card(_ v: TasksView) -> some View {
-        let chosen = pick == v
+        let chosen = pointed == v
         return VStack(alignment: .leading, spacing: Space.s) {
             ChooserSketch(view: v)
                 .frame(height: 96)
@@ -233,13 +228,13 @@ struct StickyTaskCard: View {
             .gesture(TapGesture().onEnded { begin() }, including: editing ? .subviews : .all)
             .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hovering = h } }
             .contextMenu {
-                Button("Done") { finish() }
-                Button("Edit") { begin() }
-                Button("Details") { onOpen() }
-                Button(fired ? "Stop cooking" : "Start cooking") { onFire() }
+                Button { finish() } label: { Label("Done", systemImage: "checkmark") }
+                Button { begin() } label: { Label("Edit", systemImage: "pencil") }
+                Button { onFire() } label: { Label(fired ? "Stop cooking" : "Start cooking", systemImage: "flame") }
+                Button { onHold() } label: { Label("Hold until tomorrow", systemImage: "pause") }
+                Button { onOpen() } label: { Label("Details", systemImage: "info.circle") }
                 Divider()
-                Button("Hold until tomorrow") { onHold() }
-                Button("Void (not for me)") { onVoid() }
+                Button { onVoid() } label: { Label("Not for me", systemImage: "eye.slash") }
             }
             .padding(.top, 14)
             .accessibilityElement(children: .contain)
@@ -334,10 +329,10 @@ struct CoursesMenu: View {
                 }
             }
         } label: {
-            Label(hidden.isEmpty ? "Courses" : "Courses (\(hidden.count) hidden)", systemImage: "books.vertical")
+            Label("Courses", systemImage: hidden.isEmpty ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
         }
         .fixedSize()
-        .help("Choose which courses' tasks show up")
+        .help(hidden.isEmpty ? "Choose which courses show" : "\(hidden.count) of your courses hidden")
     }
 }
 
@@ -349,32 +344,24 @@ struct CourseAskSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
-            VStack(alignment: .leading, spacing: Space.xs) {
-                Label("Which courses should Listy show?", systemImage: "books.vertical")
+            HStack(alignment: .top) {
+                Text("Which courses should Listy show?")
                     .font(.title3.weight(.semibold))
-                Text("Listy found these in AnimoSpace and your other accounts. Untick any you don't want on your list. You can change this any time in Tasks → Courses.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                SheetButtons(save: "Done", onSave: {
+                    var known = Set(store.config.knownCourses)
+                    for c in courses { known.insert(c.name) }
+                    store.config.knownCourses = known.sorted()
+                    done()
+                })
             }
             ScrollView {
                 CourseToggles(only: courses)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxHeight: 320)
-            HStack {
-                Spacer()
-                Button("Done") {
-                    var known = Set(store.config.knownCourses)
-                    for c in courses { known.insert(c.name) }
-                    store.config.knownCourses = known.sorted()
-                    done()
-                }
-                .buttonStyle(PillButtonStyle(prominent: true))
-                .keyboardShortcut(.defaultAction)
-            }
         }
         .padding(Space.xl)
-        .frame(width: 460)
+        .frame(width: 420)
     }
 }

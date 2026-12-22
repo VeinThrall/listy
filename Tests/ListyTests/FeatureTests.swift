@@ -249,7 +249,6 @@ extension ListyUnitTests {
             // 20, plus the receipt printer's line, totals and tear.
             #expect(SoundEffect.allCases.count == 23)
             #expect(Set(SoundEffect.allCases.map(\.rawValue)).count == 23)
-            #expect(Set(SoundEffect.allCases.map(\.label)).count == 23)
         }
 
         @Test func testSoundFilesExistInTheProject() {

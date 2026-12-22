@@ -91,18 +91,10 @@ struct StickyFace: View {
                     .padding(.top, 1)
             }
             Spacer(minLength: 0)
-            // A real Done button on every note. When the due time and "Done" don't fit side by side,
-            // the due time goes on its own line above.
-            ViewThatFits(in: .horizontal) {
-                bottomRow(labelled: true)
-                VStack(alignment: .leading, spacing: 0) {
-                    dueLine
-                    bottomRow(labelled: true, showDue: false)
-                }
-            }
+            bottomRow
         }
         // (The writing starts just below the tape.)
-        .padding(EdgeInsets(top: compact ? 14 : 17, leading: 13, bottom: 7, trailing: 7))
+        .padding(EdgeInsets(top: compact ? 14 : 17, leading: 13, bottom: 5, trailing: 5))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
@@ -125,9 +117,10 @@ extension StickyFace {
         }
     }
 
-    func bottomRow(labelled: Bool, showDue: Bool = true) -> some View {
+    /// When it's due, and the check mark for done.
+    var bottomRow: some View {
         HStack(alignment: .bottom, spacing: 6) {
-            if showDue { dueLine }
+            dueLine.padding(.bottom, 4)
             if cooking {
                 Image(systemName: "flame.fill")
                     .font(.system(size: 11))
@@ -135,8 +128,7 @@ extension StickyFace {
                     .help("Cooking")
             }
             Spacer(minLength: 2)
-            HandCheckButton(ink: Ink.pen, tickInk: Ink.red, size: compact ? 16 : 19, label: labelled ? "Done" : nil,
-                            labelFont: .hand(compact ? 13 : 15, bold: true), help: "Done", action: onDone)
+            HandCheckButton(ink: Ink.pen, tickInk: Ink.red, size: compact ? 19 : 23, help: "Done", action: onDone)
         }
     }
 }
@@ -230,9 +222,8 @@ struct ReceiptNoteFace: View {
                 .padding(.vertical, -2)
             }
             DashedRule()
-            HandCheckButton(ink: Ink.print, tickInk: Ink.red, size: 16, label: "DONE", labelFont: .receipt(11.5, weight: .bold),
-                            help: "Done: the ticket burns", action: onDone)
-                .padding(.leading, -4)
+            HandCheckButton(ink: Ink.print, tickInk: Ink.red, size: 19, help: "Done", action: onDone)
+                .padding(EdgeInsets(top: -4, leading: -6, bottom: -6, trailing: 0))
         }
         .padding(EdgeInsets(top: 13, leading: 12, bottom: 12, trailing: 12))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

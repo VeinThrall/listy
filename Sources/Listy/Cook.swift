@@ -167,13 +167,12 @@ final class CookTimer: ObservableObject {
     }
 }
 
-/// The page Get cooking opens: just the timer.
+/// The page Get cooking opens: just the timer, the ticket on the stove, and round buttons.
 struct CookView: View {
     @EnvironmentObject var cook: CookTimer
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var completions: CompletionStore
-    @State private var customText = ""
     @State private var picking = false
 
     private let cream = Color(hex: 0xFBEFDF)
@@ -187,40 +186,29 @@ struct CookView: View {
 
         VStack(spacing: 0) {
             HStack {
-                Button { cook.showing = false } label: {
-                    Label("Back", systemImage: "chevron.left")
-                        .font(.system(size: 13, weight: .medium))
-                        .padding(.horizontal, 14)
-                        .frame(height: 32)
-                        .overlay(Capsule().stroke(cream.opacity(0.3)))
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .keyboardShortcut(.cancelAction)
+                CookButton(symbol: "chevron.left", name: cook.running ? "Back. The timer keeps running." : "Back", size: 36) { cook.showing = false }
+                    .keyboardShortcut(.cancelAction)
                 Spacer()
-                Text("Focused today: " + Report.duration(cookedToday))
-                    .font(.system(size: 12, weight: .medium))
-                    .tracking(1.6)
-                    .opacity(0.6)
+                if cookedToday > 0 {
+                    Label(Report.duration(cookedToday), systemImage: "flame.fill")
+                        .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(orange)
+                        .help("Focused today")
+                        .accessibilityLabel("Focused today: " + Report.duration(cookedToday))
+                }
             }
             .padding(.horizontal, 20)
             .padding(.top, 16)
 
             Spacer(minLength: 10)
 
-            Text(heading)
-                .font(.system(size: (17) * 0.8, weight: .semibold))
-                .tracking(2)
-                .foregroundStyle(orange)
-
             Button { picking.toggle() } label: {
                 currentSlip(open: open)
             }
             .buttonStyle(.plain)
             .disabled(cook.running)
-            .padding(.top, 10)
             .help(cook.running ? "Pause the timer to change the ticket" : "Change ticket")
-            .accessibilityLabel("Ticket: " + (cook.ticketTitle ?? "Nothing in particular"))
+            .accessibilityLabel("Ticket: " + (cook.ticketTitle ?? "None"))
             .popover(isPresented: $picking, arrowEdge: .bottom) {
                 TicketPicker(open: open, selected: cook.ticketKey) { g in
                     cook.pick(key: g?.taskKey, title: g?.title)
@@ -242,33 +230,30 @@ struct CookView: View {
                     Text(CookTimer.clock(cook.isIdle ? cook.total : cook.left))
                         .font(.system(size: 84, weight: .light, design: .rounded).monospacedDigit())
                         .accessibilityLabel("Time left")
-                    Text(stateLine)
-                        .font(.system(size: (18) * 0.8, weight: .semibold))
-                        .tracking(1.5)
-                        .opacity(0.7)
+                    if let stateLine {
+                        Text(stateLine)
+                            .font(.system(size: 14, weight: .semibold))
+                            .tracking(1.5)
+                            .foregroundStyle(cook.finished ? Color(hex: 0x7BE0A8) : orange)
+                    }
                 }
             }
             .frame(width: 320, height: 320)
-            .padding(.top, 20)
+            .padding(.top, 26)
 
             if cook.isIdle { lengthControls.padding(.top, 24) }
 
-            HStack(spacing: 12) { actions(open: open) }
-                .padding(.top, 22)
+            HStack(spacing: 18) { actions }
+                .padding(.top, 26)
 
-            Text(hint)
-                .font(.caption)
-                .opacity(0.55)
-                .padding(.top, 16)
-
-            Spacer(minLength: 10)
+            Spacer(minLength: 20)
         }
         .foregroundStyle(cream)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(RadialGradient(colors: [Color(hex: 0x2B1E14), Color(hex: 0x15100C)], center: UnitPoint(x: 0.5, y: 0.3), startRadius: 0, endRadius: 700)
             .ignoresSafeArea())
-        .onAppear { customText = "\(cook.minutes)" }
-        .onChange(of: cook.minutes) { _, m in customText = "\(m)" }
+        // The timer starts at the length you used last.
+        .onChange(of: cook.minutes) { _, m in if store.config.cookMinutes != m { store.config.cookMinutes = m } }
     }
 
     /// The ticket you're cooking, drawn as a paper slip. Click it to pick another.
@@ -280,13 +265,10 @@ struct CookView: View {
                 TicketSlip(group: g, station: Rail.station(g, stations), steps: completions.steps(g),
                            cooked: completions.cookedMinutes(g.taskKey), cal: store.calendar, big: true)
             } else {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("NO TASK").font(.system(size: 11, weight: .semibold)).tracking(1.2).opacity(0.6)
-                    Text("Just focus").font(.system(size: 18, weight: .semibold))
-                    Text("Pick a task to log your time to it").font(.system(size: 12)).opacity(0.65)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .foregroundStyle(cream)
+                Text("Pick a ticket")
+                    .font(.system(size: 17, weight: .semibold))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .foregroundStyle(cream)
             }
             if !cook.running {
                 Image(systemName: "chevron.down")
@@ -300,7 +282,7 @@ struct CookView: View {
         .padding(.leading, 16)
         .padding(.trailing, 12)
         .padding(.vertical, 11)
-        .frame(width: 440)
+        .frame(width: g == nil ? 220 : 440)
         .background(g.map { Rail.station($0, stations).paper } ?? Color(hex: 0x2E231A))
         .overlay(alignment: .top) { Rectangle().fill(g.map { Rail.station($0, stations).ink } ?? orange).frame(height: 5) }
         .clipShape(RoundedRectangle(cornerRadius: 2))
@@ -309,109 +291,94 @@ struct CookView: View {
         .contentShape(Rectangle())
     }
 
-    var heading: String {
-        if cook.finished { return "TIME’S UP" }
-        return cook.started ? "FOCUSING" : "FOCUS"
+    /// Only when the clock alone doesn't say it.
+    var stateLine: String? {
+        if cook.finished { return "ORDER UP" }
+        return cook.started && !cook.running ? "PAUSED" : nil
     }
 
-    var stateLine: String {
-        if cook.finished { return "DONE" }
-        if cook.running { return "FOCUSING" }
-        if cook.started { return "PAUSED" }
-        return "\(cook.minutes) MINUTES"
-    }
-
-    var hint: String {
-        if cook.finished { return "Logged to today's report." }
-        if cook.running { return "Keeps running in the background." }
-        if cook.started { return "Reset logs the minutes so far." }
-        return ""
-    }
-
+    /// Less, three usual lengths, more.
     var lengthControls: some View {
         HStack(spacing: 10) {
+            CookButton(symbol: "minus", name: "5 minutes less", size: 32) { cook.setLength(cook.minutes - 5) }
             ForEach([25, 50, 90], id: \.self) { m in
+                let on = cook.minutes == m
                 Button { cook.setLength(m) } label: {
-                    Text("\(m) min")
-                        .font(.system(size: 13, weight: .semibold))
-                        .padding(.horizontal, 16)
-                        .frame(height: 32)
-                        .foregroundStyle(cook.minutes == m ? Color(hex: 0x2A1A00) : cream)
-                        .background(cook.minutes == m ? cream : Color.clear, in: Capsule())
-                        .overlay(Capsule().stroke(cream.opacity(cook.minutes == m ? 1 : 0.35)))
+                    Text("\(m)")
+                        .font(.system(size: 14, weight: .semibold).monospacedDigit())
+                        .frame(width: 48, height: 32)
+                        .foregroundStyle(on ? Color(hex: 0x2A1A00) : cream)
+                        .background(on ? cream : cream.opacity(0.08), in: Capsule())
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .accessibilityAddTraits(cook.minutes == m ? .isSelected : [])
+                .help("\(m) minutes")
+                .accessibilityLabel("\(m) minutes")
+                .accessibilityAddTraits(on ? .isSelected : [])
             }
-            Rectangle().fill(cream.opacity(0.25)).frame(width: 1, height: 24).padding(.horizontal, 4)
-            Button { cook.setLength(cook.minutes - 5) } label: { Image(systemName: "minus") }
-                .buttonStyle(.plain)
-                .frame(width: 32, height: 32)
-                .overlay(Circle().stroke(cream.opacity(0.3)))
-                .accessibilityLabel("5 minutes less")
-            HStack(spacing: 4) {
-                TextField("50", text: $customText)
-                    .textFieldStyle(.plain)
-                    .multilineTextAlignment(.center)
-                    .font(.system(size: 18, weight: .medium, design: .rounded).monospacedDigit())
-                    .frame(width: 52, height: 32)
-                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(cream.opacity(0.3)))
-                    .onSubmit { if let m = Int(customText) { cook.setLength(m) } else { customText = "\(cook.minutes)" } }
-                    .accessibilityLabel("Minutes")
-                Text("min").font(.system(size: 13, weight: .medium))
-            }
-            Button { cook.setLength(cook.minutes + 5) } label: { Image(systemName: "plus") }
-                .buttonStyle(.plain)
-                .frame(width: 32, height: 32)
-                .overlay(Circle().stroke(cream.opacity(0.3)))
-                .accessibilityLabel("5 minutes more")
+            CookButton(symbol: "plus", name: "5 minutes more", size: 32) { cook.setLength(cook.minutes + 5) }
         }
     }
 
-    @ViewBuilder
-    func actions(open: [DeadlineGroup]) -> some View {
+    @ViewBuilder var actions: some View {
         if cook.finished {
             if let key = cook.ticketKey, let g = engine.groups.first(where: { $0.taskKey == key }), !completions.isDone(g) {
-                bigButton("Done", primary: true) {
+                CookButton(symbol: "checkmark", name: "Done", primary: true) {
                     completions.toggle(g, cal: store.calendar)
                     cook.reset()
                     cook.showing = false
                 }
             }
-            bigButton("10 more min", primary: cook.ticketKey == nil) { cook.again(10) }
-            bigButton("Back", primary: false) {
+            CookButton(text: "+10", name: "10 more minutes", size: 48) { cook.again(10) }
+            CookButton(symbol: "xmark", name: "Close", size: 48) {
                 cook.reset()
                 cook.showing = false
             }
         } else if cook.running {
-            bigButton("Pause", primary: true) { cook.pause() }
-            bigButton("+5 min", primary: false) { cook.addMinutes(5) }
-            bigButton("Stop", primary: false) { cook.stop() }
+            CookButton(text: "+5", name: "5 more minutes", size: 48) { cook.addMinutes(5) }
+            CookButton(symbol: "pause.fill", name: "Pause", primary: true) { cook.pause() }
+            CookButton(symbol: "stop.fill", name: "Stop, and log the minutes so far", size: 48) { cook.stop() }
         } else if cook.started {
-            bigButton("Resume", primary: true) { cook.start() }
-            bigButton("Reset", primary: false) { cook.stop() }
+            CookButton(symbol: "play.fill", name: "Resume", primary: true) { cook.start() }
+            CookButton(symbol: "stop.fill", name: "Stop, and log the minutes so far", size: 48) { cook.stop() }
         } else {
-            bigButton("Start", primary: true) {
-                if let m = Int(customText), m != cook.minutes { cook.setLength(m) }
-                cook.start()
-            }
+            CookButton(symbol: "play.fill", name: "Start", primary: true) { cook.start() }
         }
     }
+}
 
-    func bigButton(_ title: String, primary: Bool, action: @escaping () -> Void) -> some View {
+/// A round knob on the timer's page. Its name shows when you point at it.
+struct CookButton: View {
+    var symbol: String?
+    var text: String?
+    let name: String
+    var primary = false
+    var size: CGFloat = 68
+    let action: () -> Void
+    @State private var hovering = false
+
+    private let cream = Color(hex: 0xFBEFDF)
+    private let orange = Color(hex: 0xF29F05)
+
+    var body: some View {
         Button(action: action) {
-            Text(title)
-                .font(.system(size: 15, weight: .semibold))
-                .frame(minWidth: 120)
-                .padding(.horizontal, 20)
-                .frame(height: 42)
-                .foregroundStyle(primary ? Color(hex: 0x2A1A00) : cream)
-                .background(primary ? orange : cream.opacity(0.1), in: Capsule())
-                .contentShape(Capsule())
+            Group {
+                if let symbol {
+                    Image(systemName: symbol).font(.system(size: size * 0.36, weight: .bold))
+                } else {
+                    Text(text ?? "").font(.system(size: size * 0.32, weight: .bold, design: .rounded))
+                }
+            }
+            .frame(width: size, height: size)
+            .foregroundStyle(primary ? Color(hex: 0x2A1A00) : cream)
+            .background(primary ? orange : cream.opacity(hovering ? 0.18 : 0.1), in: Circle())
+            .brightness(primary && hovering ? 0.05 : 0)
+            .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
+        .help(name)
+        .accessibilityLabel(name)
     }
 }
 
@@ -489,10 +456,7 @@ struct TicketPicker: View {
                             .foregroundStyle(orange)
                             .frame(width: 30, height: 30)
                             .background(orange.opacity(0.18), in: Circle())
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("Nothing in particular").font(.callout.bold())
-                            Text("Just focus. The time still counts toward today's report.").font(.caption).opacity(0.6)
-                        }
+                        Text("No ticket, just focus").font(.callout.bold())
                         Spacer()
                         if selected == nil { Image(systemName: "checkmark").foregroundStyle(orange).font(.body.bold()) }
                     }
@@ -504,7 +468,7 @@ struct TicketPicker: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(cream)
 
-                group("STARTED", orange, onFire, stations, cal)
+                group("COOKING", orange, onFire, stations, cal)
                 group("UP NEXT", cream.opacity(0.7), upNext, stations, cal)
                 group("MISSED", Color(hex: 0xFF8A80), missed, stations, cal)
             }

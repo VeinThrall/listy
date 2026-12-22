@@ -721,7 +721,6 @@ enum SelfTest {
         check("A volume out of range is brought back to 100%", c?.soundVolume == 1)
         let odd = try? JSONDecoder().decode(Config.self, from: Data("{\"school\":\"ateneo\"}".utf8))
         check("An unknown school falls back to De La Salle", odd?.school == .dlsu)
-        same("Every sound has its own name", Set(SoundEffect.allCases.map(\.label)).count, SoundEffect.allCases.count)
         let old = try? JSONDecoder().decode(NoteStyle.self, from: Data("{\"paper\":16773560}".utf8))
         check("Older notes get the new options' defaults", old?.finish == .paper && old?.maxItems == 6 && old?.details == true
               && old?.align == .leading && old?.bullet == .dot && old?.inkColor == nil && old?.sticker == "")

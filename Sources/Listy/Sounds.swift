@@ -39,35 +39,6 @@ enum SoundEffect: String, CaseIterable {
     case printLine, printTotals
     /// A receipt ripped off the printer.
     case tear
-
-    /// The name shown in Settings when you try the sounds.
-    var label: String {
-        switch self {
-        case .tap: return "Tap"
-        case .toggleOn: return "Switch on"
-        case .toggleOff: return "Switch off"
-        case .add: return "New task"
-        case .fire: return "Start a task"
-        case .serve: return "Done"
-        case .undo: return "Undo"
-        case .hold: return "Hold"
-        case .void: return "Remove"
-        case .note: return "New note"
-        case .timerStart: return "Timer start"
-        case .timerDone: return "Timer done"
-        case .allDone: return "All done for today"
-        case .error: return "Couldn't do that"
-        case .spike: return "On the spike"
-        case .peel: return "Note lifted"
-        case .stick: return "Note stuck down"
-        case .crumple: return "Note finished"
-        case .lighter: return "Lighter"
-        case .burn: return "Tickets burning"
-        case .printLine: return "Receipt line"
-        case .printTotals: return "Receipt printing"
-        case .tear: return "Receipt torn off"
-        }
-    }
 }
 
 @MainActor

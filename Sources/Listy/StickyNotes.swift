@@ -616,12 +616,10 @@ struct DesktopNote: View {
                 .overlay(alignment: .bottomTrailing) {
                     if note.content == .text {
                         // Done with a note of your own: it crumples off the desktop (it stays in Listy's Sticky Notes).
-                        HandCheckButton(ink: note.style.ink, tickInk: Ink.red, size: 15, label: "Done",
-                                        labelFont: .hand(13, bold: true),
-                                        help: "Done with this note: takes it off the desktop (it stays in Sticky Notes in Listy)",
-                                        action: { finishText() })
-                            .padding(.trailing, 22)
-                            .padding(.bottom, 18)
+                        HandCheckButton(ink: note.style.ink, tickInk: Ink.red, size: 19,
+                                        help: "Done with this note (it stays in Listy's Sticky Notes)", action: { finishText() })
+                            .padding(.trailing, 30)
+                            .padding(.bottom, 16)
                     }
                 }
                 .overlay(alignment: .bottomTrailing) { resizeCorner(note) }
@@ -639,13 +637,14 @@ struct DesktopNote: View {
                     if note.content != .text { AppModel.shared.showNote(id) }
                 }))
                 .contextMenu {
-                    Button("Customize this note…") { AppModel.shared.showNote(id) }
-                    Button(note.style.placement == .desktop ? "Keep on top of windows" : "Put back on the desktop") {
-                        notes.update(id) { $0.style.placement = $0.style.placement == .desktop ? .onTop : .desktop }
-                    }
+                    Button { AppModel.shared.showNote(id) } label: { Label("Change its look", systemImage: "paintpalette") }
+                    Toggle("Keep on top of windows", isOn: Binding(
+                        get: { note.style.placement != .desktop },
+                        set: { on in notes.update(id) { $0.style.placement = on ? .onTop : .desktop } }
+                    ))
+                    Button { notes.update(id) { $0.onDesktop = false } } label: { Label("Hide", systemImage: "eye.slash") }
                     Divider()
-                    Button("Hide this note") { notes.update(id) { $0.onDesktop = false } }
-                    Button("Hide all notes") { store.config.notesOnDesktop = false }
+                    DeskSettingsMenu()
                 }
                 .padding(NoteWindows.room)
         }
@@ -886,7 +885,7 @@ struct NoteCard: View {
                     if live {
                         // On the desktop each task has a box to tick: Done, and it goes on the spike.
                         HandCheckButton(ink: s.ink, tickInk: Ink.red, size: size * 1.05, help: "Done: \(g.title)", action: { finish(g) })
-                            .padding(-4)
+                            .padding(-6)
                             .alignmentGuide(.firstTextBaseline) { d in d.height * 0.78 }
                     } else if s.align == .leading {
                         bulletMark

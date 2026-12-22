@@ -131,6 +131,14 @@ final class DeskPlaces {
         UserDefaults.standard.set(data, forKey: key)
     }
 
+    /// The rail's place, and how long you've pulled it.
+    func setRail(_ frame: NSRect) {
+        load()
+        spots["rail"] = DeskSpot(x: Double(frame.minX), y: Double(frame.minY))
+        spots["rail:size"] = DeskSpot(x: Double(frame.width), y: Double(frame.height))
+        save()
+    }
+
     /// A place is its window's bottom-left corner. Windows that grew (version 2: more room around a note for it to
     /// swing in, and a taller printer) are moved by as much, so everything stays exactly where you left it.
     static func upgraded(_ old: [String: DeskSpot]) -> [String: DeskSpot] {
@@ -295,9 +303,13 @@ final class DeskWindows {
             p.setFrameOrigin(freeOrigin(ignoring: key))
             DeskPlaces.shared.set("note:" + key, DeskSpot(x: Double(p.frame.minX), y: Double(p.frame.minY)))
         }
-        if let r = rail, Self.onScreen(DeskSpot(x: Double(r.frame.minX), y: Double(r.frame.minY)), size: r.frame.size) == nil {
-            r.setFrameOrigin(Self.railFrame().origin)
-            DeskPlaces.shared.set("rail", DeskSpot(x: Double(r.frame.minX), y: Double(r.frame.minY)))
+        if let r = rail {
+            let lost = Self.onScreen(DeskSpot(x: Double(r.frame.minX), y: Double(r.frame.minY)), size: r.frame.size) == nil
+            let to = lost ? Self.railFrame() : RailStretch.within(r.frame, screen: r.screen?.visibleFrame ?? Self.screen)
+            if to != r.frame {
+                r.setFrame(to, display: true)
+                DeskPlaces.shared.setRail(to)
+            }
         }
         if let sp = spike, Self.onScreen(DeskSpot(x: Double(sp.frame.minX), y: Double(sp.frame.minY)), size: sp.frame.size) == nil {
             sp.setFrameOrigin(Self.spikeOrigin())
@@ -372,13 +384,26 @@ final class DeskWindows {
         let row = CGFloat(slot / perRow)
         let jx = CGFloat((index * 37) % 31) - 15
         let jy = CGFloat((index * 53) % 23) - 11
-        return NSPoint(x: s.maxX + 18 - margin - (col + 1) * w + jx - pile * 24, y: s.maxY + 24 - margin - (row + 1) * h + jy - pile * 20)
+        return NSPoint(x: s.maxX + 18 - margin - (col + 1) * w + jx - pile * 24, y: s.maxY + 10 - margin - (row + 1) * h + jy - pile * 20)
     }
 
+    /// Where the rail goes the first time: along the bottom, as many whole tickets as sit comfortably (three to five).
     static func railFrame() -> NSRect {
         let s = screen
-        let width = max(700, min(s.width - 260, 1180))
-        return NSRect(x: s.minX + max(10, (s.width - width) / 2 - 80), y: s.minY + 8, width: width, height: railHeight)
+        let room = max(RailStretch.length(tickets: 3), min(s.width - 260, RailStretch.length(tickets: 5)))
+        let width = min(s.width, RailStretch.length(tickets: RailStretch.fits(room)))
+        return NSRect(x: s.minX + max(0, (s.width - width) / 2 - 80), y: s.minY + 8, width: width, height: railHeight)
+    }
+
+    /// The rail as you left it (its place, and how long you'd pulled it), or its usual place.
+    static func savedRail() -> NSRect {
+        let usual = railFrame()
+        var size = usual.size
+        if let kept = DeskPlaces.shared.spot("rail:size") { size.width = max(RailStretch.least, CGFloat(kept.x)) }
+        guard let origin = onScreen(DeskPlaces.shared.spot("rail"), size: size) else { return usual }
+        let frame = NSRect(origin: origin, size: size)
+        let on = NSScreen.screens.map(\.visibleFrame).first { $0.intersects(frame) } ?? screen
+        return RailStretch.within(frame, screen: on)
     }
 
     static func spikeOrigin() -> NSPoint {
@@ -439,9 +464,7 @@ final class DeskWindows {
     }
 
     private func openRail() {
-        let def = Self.railFrame()
-        let origin = Self.onScreen(DeskPlaces.shared.spot("rail"), size: def.size) ?? def.origin
-        let p = panel(NSRect(origin: origin, size: def.size), title: "Listy rail")
+        let p = panel(Self.savedRail(), title: "Listy rail")
         let ref = WindowRef()
         ref.window = p
         p.contentView = DeskHosting(rootView: wrap(AnyView(DeskRailView(window: ref))))
@@ -725,21 +748,22 @@ struct DeskNoteView: View {
         let cal = store.calendar
         let now = Date()
         let fmt = Fmt(tz: store.timeZone)
-        Button("Done (crumple onto the spike)") { finish(g) }
-        Button("Details") { AppModel.shared.showTask(g.taskKey) }
-        Button(mine != nil ? "Edit" : (completions.note(g) == nil ? "Write a note" : "Edit your note")) { begin(g) }
-        Button(completions.fired[g.taskKey] == nil ? "Start cooking" : "Stop cooking") { completions.toggleFire(g) }
-        Menu("Hold until") {
+        Button { finish(g) } label: { Label("Done", systemImage: "checkmark") }
+        Button { begin(g) } label: { Label(mine != nil ? "Edit" : "Write on it", systemImage: "pencil") }
+        Button { completions.toggleFire(g) } label: {
+            Label(completions.fired[g.taskKey] == nil ? "Start cooking" : "Stop cooking", systemImage: "flame")
+        }
+        Menu {
             ForEach(Rail.holdOptions(for: g, cal: cal, now: now), id: \.self) { o in
                 Button(o.label + " · " + fmt.string(o.date, "EEE MMM d")) { completions.hold(g, until: o.date) }
             }
-        }
+        } label: { Label("Hold until", systemImage: "pause") }
         if let t = mine {
-            Button(t.isUndated ? "Remind me…" : "Change reminder…") {
+            Button {
                 dueDraft = t.isUndated ? Date().addingTimeInterval(3600) : t.due
                 pickingDue = true
-            }
-            Menu("Color") {
+            } label: { Label("Due…", systemImage: "calendar") }
+            Menu {
                 ForEach(BoardLayout.papers, id: \.self) { c in
                     Button(BoardLayout.paperName(c)) {
                         var s = t.board ?? BoardLayout.free(among: engine.manualTasks.compactMap(\.board), seed: engine.manualTasks.count)
@@ -747,43 +771,38 @@ struct DeskNoteView: View {
                         engine.setBoardSpot(t.id, s)
                     }
                 }
-            }
+            } label: { Label("Color", systemImage: "paintpalette") }
         }
+        Button { AppModel.shared.showTask(g.taskKey) } label: { Label("Details", systemImage: "info.circle") }
         Divider()
+        Button { DeskActions.newNote(engine: engine, store: store, near: window.window) } label: { Label("New note", systemImage: "plus") }
         DeskSettingsMenu()
         Divider()
-        Button("New note") { DeskActions.newNote(engine: engine, store: store, near: window.window) }
-        Button("Open Listy") { AppModel.shared.show(.orders) }
         if let t = mine {
             // (By the task's own id: a repeating task's notes carry the date in theirs.)
-            Button("Delete this task", role: .destructive) { engine.deleteManual(id: t.id) }
+            Button(role: .destructive) { engine.deleteManual(id: t.id) } label: { Label("Delete", systemImage: "trash") }
         } else {
-            Button("Not for me (take it off)") { completions.void(g) }
+            Button { completions.void(g) } label: { Label("Not for me", systemImage: "eye.slash") }
         }
     }
 
     var duePicker: some View {
-        VStack(alignment: .leading, spacing: Space.m) {
-            Text("Remind me").font(.headline)
+        HStack(spacing: Space.s) {
             DatePicker("Due", selection: $dueDraft, displayedComponents: [.date, .hourAndMinute])
                 .datePickerStyle(.field)
-            HStack {
-                Spacer()
-                Button("Cancel") { pickingDue = false }
-                Button("Save") {
-                    if let g = group, var t = engine.manualTask(for: g) {
-                        t.noDueDate = false
-                        t.allDay = false
-                        t.due = dueDraft
-                        engine.saveManual(t)
-                    }
-                    pickingDue = false
+                .labelsHidden()
+            IconButton(symbol: "checkmark", name: "Save", prominent: true, size: 28) {
+                if let g = group, var t = engine.manualTask(for: g) {
+                    t.noDueDate = false
+                    t.allDay = false
+                    t.due = dueDraft
+                    engine.saveManual(t)
                 }
-                .keyboardShortcut(.defaultAction)
+                pickingDue = false
             }
+            .keyboardShortcut(.defaultAction)
         }
-        .padding(Space.l)
-        .frame(width: 260)
+        .padding(Space.m)
     }
 }
 
@@ -801,104 +820,22 @@ struct DeskRailView: View {
     @State private var target: String?
     /// Moves the rail and swings the hanging tickets, like paper on a moving line. (Only the swing redraws while
     /// you move it; the tickets themselves don't.)
-    @State private var carrier = PaperCarrier(paper: CGSize(width: 230, height: 300), room: CGSize(width: 200, height: 200), lean: 4.6, curl: 0)
+    @State private var carrier = PaperCarrier(paper: CGSize(width: TicketView.width, height: 300), room: CGSize(width: 200, height: 200), lean: 4.6, curl: 0)
+    /// How many whole tickets show at the length you've pulled it to.
+    @State private var fits = 4
 
     var body: some View {
         let tickets = DeskWindows.railGroups(kitchen: kitchen, config: store.config)
-        let now = Date()
-        let cal = store.calendar
-        let fmt = Fmt(tz: store.timeZone)
-        let list = Stations.list(store.config)
         VStack(spacing: 0) {
-            ZStack {
-                SteelRail(inset: 4)
-                    .padding(.vertical, 6)
-                    // A grip plate in the middle of the bar: hold it (or anywhere on the bar) and drag to move the rail.
-                    .overlay(RailGrip())
-                    .background(Color.black.opacity(0.01))
-                    .contentShape(Rectangle())
-                    .gesture(
-                        DragGesture(minimumDistance: 2, coordinateSpace: .global)
-                            .onChanged { _ in
-                                if !carrier.held, let w = window.window {
-                                    // Tickets hang from their clips, at the top.
-                                    carrier.grab(window: w, grip: CGPoint(x: 115, y: 0))
-                                    Demo.log("drag rail")
-                                }
-                                carrier.follow()
-                            }
-                            .onEnded { _ in
-                                // Let go: the tickets swing back and settle.
-                                carrier.letGo()
-                                WindowDrag(window: window, place: "rail").ended()
-                                Sounds.play(.stick)
-                            }
-                    )
-                    .help("Drag the rail to move it")
-                    .contextMenu {
-                        DeskSettingsMenu()
-                        Divider()
-                        Button("New task…") { DeskActions.newNote(engine: engine, store: store, near: nil) }
-                        Button("Open Listy") { AppModel.shared.show(.orders) }
-                    }
-                if tickets.count > 3 {
-                    // Slide the tickets along the rail, like pushing them down the line by hand.
-                    HStack {
-                        RailKnob(symbol: "chevron.left", help: "Slide the tickets right") { slide(-1, tickets) }
-                        Spacer(minLength: 0)
-                        RailKnob(symbol: "chevron.right", help: "Slide the tickets left") { slide(1, tickets) }
-                    }
-                    .padding(.horizontal, 14)
-                }
-            }
-            if tickets.isEmpty {
-                VStack(spacing: 4) {
-                    Text("KITCHEN'S CLEAN")
-                        .font(.receipt(12, weight: .bold))
-                    Text("Nothing cooking.")
-                        .font(.hand(15))
-                        .foregroundStyle(Ink.blue)
-                }
-                .foregroundStyle(Ink.print)
-                .padding(.horizontal, 22)
-                .padding(.vertical, 16)
-                .background(ReceiptPaper(seed: 7))
-                .padding(.top, -4)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, 40)
-            } else {
-                ScrollViewReader { proxy in
-                    ScrollView(.horizontal) {
-                        LazyHStack(alignment: .top, spacing: 16) {
-                            ForEach(tickets) { g in
-                                let seed = PaperTone.seed(g.taskKey)
-                                ticket(g, list: list, now: now, cal: cal, fmt: fmt)
-                                    .modifier(BurnAway(progress: burning[g.taskKey] ?? 0, embers: true, seed: seed))
-                                    // Each ticket hangs from its clip and swings a little differently.
-                                    .modifier(HeldTurn(carrier: carrier, share: 0.75 + Double(seed % 50) / 100, anchor: .top))
-                                    // A new ticket prints onto the rail.
-                                    .transition(.feedIn)
-                                    .id(g.id)
-                            }
-                        }
-                        // (Room at the ends for the first and last tickets to swing.)
-                        .padding(.horizontal, 32)
-                        .padding(.bottom, 34)
-                    }
-                    // No scroll bar hanging under the tickets: slide with the knobs, a trackpad or Shift-scroll.
-                    .scrollIndicators(.never)
-                    .onChange(of: target) { _, id in
-                        guard let id else { return }
-                        withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { proxy.scrollTo(id, anchor: .leading) }
-                    }
-                }
-                .padding(.top, -14)
-                .onReceive(NotificationCenter.default.publisher(for: .listyDemoFinish)) { _ in
-                    if engine.demo, store.config.deskView == .rail, let g = tickets.first { serve(g, cal: cal) }
-                }
-            }
+            bar
+            if tickets.isEmpty { clean } else { line(tickets) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        // In front of the tickets, so the whole of an end can be caught.
+        .overlay(alignment: .top) { railEnds(tickets) }
+        // (A whole number, so pulling the rail only redraws it when one more ticket fits.)
+        .onGeometryChange(for: Int.self) { proxy in RailStretch.fits(proxy.size.width) } action: { n in fits = n }
+        .onReceive(NotificationCenter.default.publisher(for: .listyDemoStretch)) { _ in if engine.demo { demoStretch() } }
         .animation(.easeInOut(duration: 0.3), value: tickets.map(\.id))
         // A ticket that arrives (or comes back with Undo) prints, with the printer's sound.
         .onChange(of: tickets.map(\.id)) { old, new in
@@ -910,11 +847,124 @@ struct DeskRailView: View {
         }
     }
 
-    /// Moves the rail three tickets along.
+    /// The steel bar, with a grip plate in the middle: hold it (or anywhere on the bar) and drag to move the rail.
+    var bar: some View {
+        SteelRail(inset: 12, brackets: false)
+            .padding(.vertical, 11)
+            .overlay(RailGrip())
+            .background(Color.black.opacity(0.01))
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                    .onChanged { _ in
+                        if !carrier.held, let w = window.window {
+                            // Tickets hang from their clips, at the top.
+                            carrier.grab(window: w, grip: CGPoint(x: TicketView.width / 2, y: 0))
+                            Demo.log("drag rail")
+                        }
+                        carrier.follow()
+                    }
+                    .onEnded { _ in
+                        // Let go: the tickets swing back and settle.
+                        carrier.letGo()
+                        WindowDrag(window: window, place: "rail").ended()
+                        Sounds.play(.stick)
+                    }
+            )
+            .help("Drag the rail to move it")
+            .contextMenu {
+                Button { DeskActions.newNote(engine: engine, store: store, near: nil) } label: { Label("New task…", systemImage: "plus") }
+                Button { AppModel.shared.show(.orders) } label: { Label("Open Listy", systemImage: "macwindow") }
+                Divider()
+                DeskSettingsMenu()
+            }
+    }
+
+    /// Nothing to hang.
+    var clean: some View {
+        VStack(spacing: 4) {
+            Text("KITCHEN'S CLEAN")
+                .font(.receipt(12, weight: .bold))
+            Text("Nothing cooking.")
+                .font(.hand(15))
+                .foregroundStyle(Ink.blue)
+        }
+        .foregroundStyle(Ink.print)
+        .padding(.horizontal, 22)
+        .padding(.vertical, 16)
+        .background(ReceiptPaper(seed: 7))
+        .padding(.top, -4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, 40)
+    }
+
+    /// The tickets, hanging in a line.
+    func line(_ tickets: [DeadlineGroup]) -> some View {
+        let now = Date()
+        let cal = store.calendar
+        let fmt = Fmt(tz: store.timeZone)
+        let list = Stations.list(store.config)
+        return ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: RailStretch.gap) {
+                    ForEach(tickets) { g in
+                        let seed = PaperTone.seed(g.taskKey)
+                        ticket(g, list: list, now: now, cal: cal, fmt: fmt)
+                            .modifier(BurnAway(progress: burning[g.taskKey] ?? 0, embers: true, seed: seed))
+                            // Each ticket hangs from its clip and swings a little differently.
+                            .modifier(HeldTurn(carrier: carrier, share: 0.75 + Double(seed % 50) / 100, anchor: .top))
+                            // A new ticket prints onto the rail.
+                            .transition(.feedIn)
+                            .id(g.id)
+                    }
+                }
+                // (Room at the ends for the first and last tickets to swing.)
+                .padding(.horizontal, RailStretch.ends / 2)
+                .padding(.bottom, 34)
+            }
+            // No scroll bar hanging under the tickets: slide with the knobs, a trackpad or Shift-scroll.
+            .scrollIndicators(.never)
+            .onChange(of: target) { _, id in
+                guard let id else { return }
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { proxy.scrollTo(id, anchor: .leading) }
+            }
+        }
+        .padding(.top, -14)
+        .onReceive(NotificationCenter.default.publisher(for: .listyDemoFinish)) { _ in
+            if engine.demo, store.config.deskView == .rail, let g = tickets.first { serve(g, cal: cal) }
+        }
+    }
+
+    /// The end caps you pull to make the rail longer or shorter. When there are more tickets than fit, a knob beside
+    /// each slides them along, like pushing them down the line by hand.
+    func railEnds(_ tickets: [DeadlineGroup]) -> some View {
+        let more = tickets.count > fits
+        return HStack(spacing: 4) {
+            RailCap(end: .left, window: window, carrier: carrier)
+            if more { RailKnob(symbol: "chevron.left", help: "Slide the tickets right") { slide(-1, tickets) } }
+            Spacer(minLength: 0)
+            if more { RailKnob(symbol: "chevron.right", help: "Slide the tickets left") { slide(1, tickets) } }
+            RailCap(end: .right, window: window)
+        }
+        .frame(height: 36)
+    }
+
+    /// Demo screenshots and checks: both ends pulled right out to the edges of the screen.
+    func demoStretch() {
+        guard let w = window.window else { return }
+        let screen = w.screen?.visibleFrame ?? DeskWindows.screen
+        let before = RailStretch.fits(w.frame.width)
+        let right = RailStretch.pulled(w.frame, end: .right, by: 4000, screen: screen)
+        w.setFrame(RailStretch.pulled(right, end: .left, by: -4000, screen: screen), display: true)
+        Demo.log("rail stretched from \(before) to \(RailStretch.fits(w.frame.width)) tickets")
+    }
+
+    /// Slides on by as many tickets as show, so you see the next ones.
     func slide(_ direction: Int, _ tickets: [DeadlineGroup]) {
         guard !tickets.isEmpty else { return }
-        let now = tickets.firstIndex { $0.id == target } ?? 0
-        let next = max(0, min(tickets.count - 1, now + direction * 3))
+        let last = max(0, tickets.count - fits)
+        let now = min(last, tickets.firstIndex { $0.id == target } ?? 0)
+        let next = max(0, min(last, now + direction * fits))
         target = tickets[next].id
         Sounds.play(.peel)
     }
@@ -1055,7 +1105,7 @@ struct DeskSpikeView: View {
                 )
                 .help("Drag the base to move the spike")
                 .contextMenu {
-                    Button("Burn the done tickets now") { NotificationCenter.default.post(name: .listyBurnSpike, object: nil) }
+                    Button { NotificationCenter.default.post(name: .listyBurnSpike, object: nil) } label: { Label("Burn now", systemImage: "flame") }
                     Divider()
                     DeskSettingsMenu()
                 }
@@ -1148,31 +1198,26 @@ struct UndoSlip: View {
 
 // MARK: - Shared menus and actions
 
-/// Desktop settings, for right-click menus on the desktop.
-struct DeskSettingsMenu: View {
+/// What's on your desktop: how your tasks look there, the receipt printer, and the notes you designed.
+struct DeskMenuItems: View {
     @EnvironmentObject var store: ConfigStore
-    @EnvironmentObject var engine: SyncEngine
 
     var body: some View {
-        Menu("On your desktop") {
-            ForEach(DeskChoice.allCases) { c in
-                Button((store.config.deskChoice == c ? "✓ " : "") + c.title) { store.config.deskChoice = c }
-            }
-            Divider()
-            Button((store.config.deskPrinter ? "✓ " : "") + "Receipt printer") { store.config.deskPrinter.toggle() }
+        Picker("Tasks", selection: $store.config.deskChoice) {
+            ForEach(DeskChoice.allCases) { c in Text(c.title).tag(c) }
         }
-        if !engine.courses.isEmpty {
-            Menu("Courses") {
-                ForEach(engine.courses) { c in
-                    let hidden = store.config.hiddenCourses.contains(c.name)
-                    Button((hidden ? "" : "✓ ") + c.name) {
-                        var h = Set(store.config.hiddenCourses)
-                        if hidden { h.remove(c.name) } else { h.insert(c.name) }
-                        store.config.hiddenCourses = h.sorted()
-                    }
-                }
-            }
-        }
+        .pickerStyle(.inline)
+        .labelsHidden()
+        Divider()
+        Toggle("Receipt printer", isOn: $store.config.deskPrinter)
+        Toggle("My sticky notes", isOn: $store.config.notesOnDesktop)
+    }
+}
+
+/// The same, as one line in a right-click menu on the desktop.
+struct DeskSettingsMenu: View {
+    var body: some View {
+        Menu { DeskMenuItems() } label: { Label("On your desktop", systemImage: "menubar.dock.rectangle") }
     }
 }
 
@@ -1209,6 +1254,8 @@ extension Notification.Name {
     static let listyDemoWrite = Notification.Name("listyDemoWrite")
     /// Demo screenshots and checks: the first desktop note is picked up and carried around.
     static let listyDemoCarry = Notification.Name("listyDemoCarry")
+    /// Demo screenshots and checks: the desktop rail is pulled out to both edges of the screen.
+    static let listyDemoStretch = Notification.Name("listyDemoStretch")
 }
 
 extension Rail {
@@ -1228,46 +1275,30 @@ extension Rail {
 struct DeskChooserSheet: View {
     let done: () -> Void
     @EnvironmentObject var store: ConfigStore
-    @State private var pick: DeskChoice = .notes
+    @State private var pointed: DeskChoice?
 
     var body: some View {
         VStack(spacing: Space.l) {
-            VStack(spacing: Space.xs) {
-                Text("Put your tasks on your desktop?").font(.title2.weight(.semibold))
-                Text("They sit on your Mac's home screen, behind your windows. Click one to write on it, drag it anywhere, and tick Done when it's finished.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            Text("Put your tasks on your desktop?").font(.title2.weight(.semibold))
             HStack(spacing: Space.m) {
                 ForEach(DeskChoice.allCases) { c in
-                    Button { pick = c } label: { card(c) }
+                    Button {
+                        Sounds.play(.serve)
+                        store.config.deskChoice = c
+                        store.config.deskAsked = true
+                        done()
+                    } label: { card(c) }
                         .buttonStyle(.plain)
+                        .onHover { h in withAnimation(.easeOut(duration: 0.12)) { pointed = h ? c : nil } }
                 }
-            }
-            HStack {
-                Text("Change it any time: right-click anything on the desktop, or Settings → General.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Button(pick == .off ? "Keep it clear" : "Use \(pick.title)") {
-                    Sounds.play(.serve)
-                    store.config.deskChoice = pick
-                    store.config.deskAsked = true
-                    done()
-                }
-                .buttonStyle(PillButtonStyle(prominent: true))
-                .keyboardShortcut(.defaultAction)
             }
         }
         .padding(Space.xl)
         .frame(width: 860)
-        .onAppear { pick = store.config.deskChoice == .off ? .notes : store.config.deskChoice }
     }
 
     func card(_ c: DeskChoice) -> some View {
-        let chosen = pick == c
+        let chosen = pointed == c
         return VStack(alignment: .leading, spacing: Space.s) {
             Group {
                 switch c {

@@ -328,6 +328,72 @@ struct PillButtonStyle: ButtonStyle {
     }
 }
 
+/// A round button that's just an icon. Its name shows when you point at it, and VoiceOver reads it.
+struct IconButton: View {
+    let symbol: String
+    let name: String
+    var prominent = false
+    /// A color for a special button. Leave it out for the usual look.
+    var tint: Color?
+    var size: CGFloat = 32
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: size * 0.42, weight: .semibold))
+                .frame(width: size, height: size)
+        }
+        .buttonStyle(RoundIconStyle(prominent: prominent, tint: tint, hovering: hovering))
+        .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
+        .help(name)
+        .accessibilityLabel(name)
+    }
+}
+
+/// The round buttons at the top right of every sheet: ✓ keeps what you did, ✕ closes it.
+struct SheetButtons: View {
+    /// What ✓ does, for VoiceOver and the tooltip.
+    var save = "Save"
+    var canSave = true
+    let onSave: () -> Void
+    /// Leave it out where there's nothing to call off.
+    var onClose: (() -> Void)?
+
+    var body: some View {
+        HStack(spacing: Space.s) {
+            if let onClose {
+                IconButton(symbol: "xmark", name: "Cancel", action: onClose)
+                    .keyboardShortcut(.cancelAction)
+            }
+            IconButton(symbol: "checkmark", name: save, prominent: true, action: onSave)
+                .keyboardShortcut(.defaultAction)
+                .disabled(!canSave)
+                .opacity(canSave ? 1 : 0.4)
+        }
+        .fixedSize()
+    }
+}
+
+struct RoundIconStyle: ButtonStyle {
+    var prominent = false
+    var tint: Color?
+    var hovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let color: Color = tint ?? (prominent ? Theme.accent : Color.primary)
+        return configuration.label
+            .foregroundStyle(prominent ? Color.white : color)
+            .background(prominent ? color : color.opacity(hovering ? 0.12 : 0.06), in: Circle())
+            .brightness(prominent && hovering ? 0.05 : 0)
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .opacity(configuration.isPressed ? 0.85 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .contentShape(Circle())
+    }
+}
+
 /// "in 3 days", "in 5 hours", "2 days late".
 enum Countdown {
     static func text(to date: Date, now: Date = Date()) -> String {

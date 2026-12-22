@@ -282,7 +282,6 @@ struct StationRow: View {
 struct ColorChooser: View {
     @Binding var color: UInt32
     var name: String = "Station"
-    @Environment(\.dismiss) private var dismiss
     /// Kept while the popover is open so the hue doesn't jump when the color passes through grey.
     @State private var hue: Double = 0
     @State private var sat: Double = 0.6
@@ -384,12 +383,6 @@ struct ColorChooser: View {
                 .background(st.paper, in: TicketShape(tooth: 4))
                 .overlay(alignment: .top) { Rectangle().fill(st.ink).frame(height: 3) }
                 .shadow(color: .black.opacity(0.1), radius: 4, y: 2)
-                Spacer(minLength: 0)
-                Button("Done") { dismiss() }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Theme.green)
-                    .frame(maxWidth: .infinity)
-                    .keyboardShortcut(.defaultAction)
             }
             .frame(width: 150)
         }

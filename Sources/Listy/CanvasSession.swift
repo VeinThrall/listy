@@ -153,7 +153,7 @@ struct CanvasSignInSheet: View {
                     .help("The page you're signing in on")
                 Spacer()
                 if working { ProgressView().controlSize(.small) }
-                Button("Cancel") { dismiss() }
+                IconButton(symbol: "xmark", name: "Cancel", size: 28) { dismiss() }
                     .keyboardShortcut(.cancelAction)
             }
             .padding(.horizontal, Space.l)
@@ -175,13 +175,13 @@ struct CanvasSignInSheet: View {
                 }
             } else {
                 EmptyState(symbol: "exclamationmark.triangle", title: "Check the AnimoSpace address",
-                           message: "It should start with https://, like https://dlsu.instructure.com. Fix it in Connections → Other ways to connect.")
+                           message: "It should start with https://, like https://dlsu.instructure.com. Fix it in Connections → Options.")
                     .frame(maxHeight: .infinity)
             }
             Divider()
             HStack(spacing: Space.s) {
                 Image(systemName: "hand.raised.fill").foregroundStyle(Theme.ink)
-                Text(note ?? "Sign in with your school account. Listy only reads AnimoSpace. It can't post, submit or change anything, and your sign-in stays on this Mac.")
+                Text(note ?? "Listy only reads AnimoSpace. It can't post or submit anything, and your sign-in stays on this Mac.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

@@ -114,6 +114,8 @@ struct NewTaskSheet: View {
     @State var task: ManualTask
     let isNew: Bool
     @State private var quick = ""
+    /// Title, course, repeat and note: filled in from what you typed, there if you want to change them.
+    @State private var more = false
     @FocusState private var titleFocused: Bool
     @FocusState private var quickFocused: Bool
 
@@ -129,138 +131,148 @@ struct NewTaskSheet: View {
     var body: some View {
         let cal = store.calendar
         VStack(alignment: .leading, spacing: 16) {
-            Text(isNew ? "New task" : "Edit task").font(.title2.bold())
-
-            if isNew {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Quick add · type it the way you'd say it").font(.caption.weight(.semibold)).foregroundStyle(Theme.ink)
+            HStack(spacing: Space.m) {
+                // Type it the way you'd say it: the station, day, time and course are read from it.
+                if isNew {
                     TextField("FDNACCT quiz fri 3pm", text: $quick)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.title3)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 22, weight: .semibold))
                         .focused($quickFocused)
                         .onChange(of: quick) { _, text in applyQuick(text, cal: cal) }
-                    Text(understood(cal: cal)).font(.caption).foregroundStyle(.secondary)
+                        .accessibilityLabel("What do you need to do?")
+                } else {
+                    TextField("What do you need to do?", text: $task.title)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 22, weight: .semibold))
+                        .focused($titleFocused)
                 }
-                .padding(12)
-                .background(Theme.green.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                SheetButtons(save: isNew ? "Add" : "Save", canSave: !task.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                             onSave: { save(cal) }, onClose: { dismiss() })
             }
+            Divider()
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("What do you need to do?").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                TextField("e.g. Finish lab report", text: $task.title)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.title3)
-                    .focused($titleFocused)
-            }
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Course").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                HStack {
-                    TextField("Course (optional)", text: Binding(
-                        get: { task.course ?? "" },
-                        set: { v in
-                            let t = v.trimmingCharacters(in: .whitespaces).uppercased()
-                            task.course = t.isEmpty ? nil : t
-                        }
-                    ))
-                    .textFieldStyle(.roundedBorder)
-                    if !courses.isEmpty {
-                        Menu("Choose") {
-                            ForEach(courses, id: \.self) { c in Button(c) { task.course = c } }
-                            Divider()
-                            Button("None") { task.course = nil }
-                        }
-                        .fixedSize()
+            let stations = Stations.list(store.config)
+            FlowLayout(spacing: 6) {
+                ForEach(stations) { st in
+                    let on: Bool = selectedStationID(stations) == st.id
+                    Button {
+                        task.stationID = st.id
+                        task.kind = st.name
+                    } label: {
+                        Text(st.name)
+                            .font(.callout.weight(.semibold))
+                            .padding(.horizontal, 10)
+                            .frame(height: 26)
+                            .foregroundStyle(on ? Color.white : st.text)
+                            .background(on ? st.ink : st.paper, in: Capsule())
+                            .overlay(Capsule().stroke(st.ink, lineWidth: on ? 0 : 1))
+                            .contentShape(Capsule())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Station").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                let stations = Stations.list(store.config)
-                HStack(spacing: 6) {
-                    ForEach(stations) { st in
-                        let on: Bool = selectedStationID(stations) == st.id
-                        Button {
-                            task.stationID = st.id
-                            task.kind = st.name
-                        } label: {
-                            Text(st.name)
-                                .font(.callout.weight(.semibold))
-                                .padding(.horizontal, 10)
-                                .frame(height: 26)
-                                .foregroundStyle(on ? Color.white : st.text)
-                                .background(on ? st.ink : st.paper, in: Capsule())
-                                .overlay(Capsule().stroke(st.ink, lineWidth: on ? 0 : 1))
-                                .contentShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(on ? .isSelected : [])
-                    }
+            HStack(spacing: Space.m) {
+                Image(systemName: "calendar").foregroundStyle(.secondary).frame(width: 20)
+                if task.isUndated {
+                    Text("No due date").foregroundStyle(.secondary)
+                } else {
+                    DatePicker("Due", selection: $task.due, displayedComponents: task.allDay ? [.date] : [.date, .hourAndMinute])
+                        .labelsHidden()
+                }
+                Spacer(minLength: 0)
+                IconButton(symbol: "infinity", name: task.isUndated ? "Give it a due date" : "No due date", prominent: task.isUndated, size: 28) {
+                    undatedBinding.wrappedValue.toggle()
                 }
             }
+            .environment(\.timeZone, store.timeZone)
+            .environment(\.calendar, cal)
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Due").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                HStack(spacing: 14) {
-                    if !task.isUndated {
-                        DatePicker("Due", selection: $task.due, displayedComponents: task.allDay ? [.date] : [.date, .hourAndMinute])
-                            .labelsHidden()
-                        Toggle("All day", isOn: $task.allDay)
-                    }
-                    Toggle("No due date", isOn: undatedBinding)
-                }
-                .environment(\.timeZone, store.timeZone)
-                .environment(\.calendar, cal)
+            DisclosureGroup("More", isExpanded: $more) {
+                VStack(alignment: .leading, spacing: 12) { moreFields }
+                    .padding(.top, Space.s)
             }
-
-            if !task.isUndated {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Repeat").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    Picker("Repeat", selection: $task.repeatRule) {
-                        Text("Never").tag(RepeatRule?.none)
-                        ForEach(RepeatRule.allCases) { r in Text(r.short).tag(RepeatRule?.some(r)) }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    if task.repeatRule != nil && !isNew {
-                        Text("Changes apply to every date in the series.").font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Note").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                TextField("Optional", text: Binding(get: { task.note ?? "" }, set: { task.note = $0.isEmpty ? nil : $0 }), axis: .vertical)
-                    .textFieldStyle(.roundedBorder)
-                    .lineLimit(2...4)
-            }
-
-            HStack {
-                Text("Saved on this Mac only.").font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Button("Cancel") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                Button(isNew ? "Add to rail" : "Save") {
-                    var t = task
-                    t.title = t.title.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if t.allDay { t.due = cal.startOfDay(for: t.due) }
-                    engine.saveManual(t)
-                    if isNew {
-                        NotificationCenter.default.post(name: .animoTaskAdded, object: nil, userInfo: ["title": t.title, "id": t.id])
-                    }
-                    dismiss()
-                }
-                .keyboardShortcut(.defaultAction)
-                .buttonStyle(.borderedProminent)
-                .tint(Theme.green)
-                .disabled(task.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
+            .font(.callout)
         }
         .padding(24)
-        .frame(width: 480)
+        .frame(width: 460)
         .onAppear {
             if isNew { quickFocused = true } else { titleFocused = true }
+            // Editing something that already uses them: they're open.
+            more = !isNew && (task.course != nil || task.repeatRule != nil || task.note?.isEmpty == false)
+        }
+    }
+
+    private func save(_ cal: Calendar) {
+        var t = task
+        t.title = t.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.allDay { t.due = cal.startOfDay(for: t.due) }
+        engine.saveManual(t)
+        if isNew {
+            NotificationCenter.default.post(name: .animoTaskAdded, object: nil, userInfo: ["title": t.title, "id": t.id])
+        }
+        dismiss()
+    }
+
+    @ViewBuilder private var moreFields: some View {
+        if isNew && !task.title.isEmpty {
+            labelled("Title") { TextField("Title", text: $task.title).textFieldStyle(.roundedBorder) }
+        }
+        labelled("Course") {
+            HStack {
+                TextField("Optional", text: courseBinding).textFieldStyle(.roundedBorder)
+                if !courses.isEmpty {
+                    Menu {
+                        ForEach(courses, id: \.self) { c in Button(c) { task.course = c } }
+                        Divider()
+                        Button("None") { task.course = nil }
+                    } label: {
+                        Image(systemName: "chevron.down")
+                    }
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help("Your courses")
+                }
+            }
+        }
+        if !task.isUndated {
+            labelled("Repeat") {
+                Picker("Repeat", selection: $task.repeatRule) {
+                    Text("Never").tag(RepeatRule?.none)
+                    ForEach(RepeatRule.allCases) { r in Text(r.short).tag(RepeatRule?.some(r)) }
+                }
+                .labelsHidden()
+                .fixedSize()
+                .help(isNew ? "" : "Changes apply to every date in the series")
+            }
+            labelled("All day") {
+                Toggle("All day", isOn: $task.allDay).labelsHidden().toggleStyle(.switch).controlSize(.small)
+            }
+        }
+        labelled("Note") {
+            TextField("Optional", text: noteBinding, axis: .vertical)
+                .textFieldStyle(.roundedBorder)
+                .lineLimit(1...4)
+        }
+    }
+
+    private var courseBinding: Binding<String> {
+        Binding(get: { task.course ?? "" }, set: { v in
+            let t = v.trimmingCharacters(in: .whitespaces).uppercased()
+            task.course = t.isEmpty ? nil : t
+        })
+    }
+
+    private var noteBinding: Binding<String> {
+        Binding(get: { task.note ?? "" }, set: { v in task.note = v.isEmpty ? nil : v })
+    }
+
+    private func labelled<Content: View>(_ name: String, @ViewBuilder content: () -> Content) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.m) {
+            Text(name).foregroundStyle(.secondary).frame(width: 56, alignment: .leading)
+            content()
+            Spacer(minLength: 0)
         }
     }
 
@@ -291,18 +303,5 @@ struct NewTaskSheet: View {
             task.stationID = id
             task.kind = name
         }
-    }
-
-    func understood(cal: Calendar) -> String {
-        if quick.trimmingCharacters(in: .whitespaces).isEmpty {
-            return "Try “NSTP101 reflection every friday 5pm” or “Midterm review dec 18 9am”."
-        }
-        let fmt = Fmt(tz: cal.timeZone)
-        let list = Stations.list(store.config)
-        var bits: [String] = [list.first(where: { $0.id == task.stationID })?.name ?? task.kind]
-        if let c = task.course { bits.append(c) }
-        bits.append(fmt.string(task.due, "EEE MMM d, h:mm a"))
-        if let r = task.repeatRule { bits.append("repeats " + r.label.lowercased()) }
-        return "Got it: " + bits.joined(separator: " · ") + ". Adjust anything below."
     }
 }

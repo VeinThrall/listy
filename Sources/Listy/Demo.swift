@@ -88,6 +88,10 @@ enum Demo {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 NotificationCenter.default.post(name: .listyDemoCarry, object: nil)
             }
+            if CommandLine.arguments.contains("--demo-stretch-rail") {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                NotificationCenter.default.post(name: .listyDemoStretch, object: nil)
+            }
             if CommandLine.arguments.contains("--demo-burn-receipt") {
                 try? await Task.sleep(nanoseconds: 1_800_000_000)
                 PrinterWindows.shared?.demoBurn()

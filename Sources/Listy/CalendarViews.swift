@@ -20,7 +20,12 @@ struct CalendarPane: View {
             HStack(alignment: .center, spacing: Space.m) {
                 VStack(alignment: .leading, spacing: Space.xxs) {
                     Text(title(cal: cal, fmt: fmt)).font(.pageTitle)
-                    Text("Times in \(store.timeZone.identifier)").font(.caption).foregroundStyle(.secondary)
+                    // Only worth saying when it isn't your Mac's own time.
+                    if store.timeZone.secondsFromGMT(for: anchor) != TimeZone.current.secondsFromGMT(for: anchor) {
+                        Text("Times in \(store.timeZone.identifier.components(separatedBy: "/").last?.replacingOccurrences(of: "_", with: " ") ?? store.timeZone.identifier)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 Spacer()
                 Picker("View", selection: $mode) {

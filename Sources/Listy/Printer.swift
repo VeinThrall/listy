@@ -440,7 +440,8 @@ struct PrinterPanel: View {
                         minutes = minutes == m ? nil : m
                     }
                 }
-                chip("custom", on: customTime) { customTime.toggle() }
+                chip("···", on: customTime) { customTime.toggle() }
+                    .help("Another length")
                 if customTime {
                     TextField("1h 30m", text: $customText)
                         .textFieldStyle(.plain)
@@ -451,14 +452,14 @@ struct PrinterPanel: View {
             }
             HStack(spacing: 4) {
                 Text(Locale.current.currencySymbol ?? "$").font(.receipt(11)).foregroundStyle(Ink.print.opacity(0.6))
-                TextField("amount (optional)", text: $money)
+                TextField("amount", text: $money)
                     .textFieldStyle(.plain)
                     .font(.receipt(11))
                     .onSubmit { log() }
             }
             DashedRule()
             HStack {
-                Text(book.finished ? "Pull the paper to rip it off" : "↵ to log · \(book.current.count) on the paper")
+                Text(book.finished ? "Pull the paper to rip it off" : (text.isEmpty ? "" : "↵ prints it"))
                     .font(.receipt(8.5))
                     .foregroundStyle(Ink.print.opacity(0.5))
                 Spacer()
@@ -562,7 +563,9 @@ struct DeskPrinterView: View {
                 .gesture(move)
                 .help("Drag to move the printer")
                 .contextMenu {
-                    Button("Hide the printer") { store.config.deskPrinter = false }
+                    Button { store.config.deskPrinter = false } label: { Label("Hide", systemImage: "eye.slash") }
+                    Divider()
+                    DeskSettingsMenu()
                 }
             // The paper hangs out of the slot, in front of the printer's face. (It stays in place, invisible,
             // while a ripped-off receipt is carried, so the pull that ripped it keeps going.)
@@ -607,8 +610,8 @@ struct DeskPrinterView: View {
             .contentShape(Rectangle())
             .gesture(rip)
             .contextMenu {
-                Button("Rip it off") { ripOffAndDrop() }
-                if !book.finished { Button("Print the totals") { receipts.printReceipt() } }
+                if !book.finished { Button { receipts.printReceipt() } label: { Label("Print the totals", systemImage: "printer") } }
+                Button { ripOffAndDrop() } label: { Label("Rip it off", systemImage: "scissors") }
             }
             .help("Pull the paper to rip it off")
             .modifier(FeedOut(part: out))
@@ -746,14 +749,14 @@ struct LooseReceiptView: View {
             .contentShape(Rectangle())
             .gesture(carry)
             .contextMenu {
-                Button("Spike it") { PrinterWindows.shared?.spikeLoose(id) }
-                Button("Burn it") { startBurn() }
-                Button("Copy as text") { copy(receipt) }
+                Button { PrinterWindows.shared?.spikeLoose(id) } label: { Label("Spike it", systemImage: "arrow.down.to.line") }
+                Button { startBurn() } label: { Label("Burn it", systemImage: "flame") }
+                Button { copy(receipt) } label: { Label("Copy as text", systemImage: "doc.on.doc") }
                 Divider()
-                Button("Throw away", role: .destructive) {
+                Button(role: .destructive) {
                     Sounds.play(.crumple)
                     receipts.throwAway(id)
-                }
+                } label: { Label("Throw away", systemImage: "trash") }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .environment(\.colorScheme, .light)

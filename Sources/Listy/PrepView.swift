@@ -44,34 +44,26 @@ struct PrepView: View {
 
     var list: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: Space.xs) {
-                Text("Exam Prep").font(.pageTitle)
-                Text(statusLine).font(.callout).foregroundStyle(.secondary)
+            if library.loading {
+                HStack(spacing: Space.s) {
+                    ProgressView().controlSize(.small)
+                    Text("Gathering…").font(.callout).foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, Space.xl)
+                .padding(.top, Space.l)
             }
-            .padding(Space.xl)
             if !session.isSignedIn && !engine.demo {
                 VStack(alignment: .leading, spacing: Space.s) {
                     Text("Sign in to AnimoSpace to gather news, files and recordings.")
                         .font(.callout)
                         .fixedSize(horizontal: false, vertical: true)
-                    Button("Sign in to AnimoSpace") { session.showingSignIn = true }
+                    Button("Sign in") { session.showingSignIn = true }
                         .buttonStyle(PillButtonStyle(prominent: true))
                 }
                 .card()
                 .padding(.horizontal, Space.l)
-                .padding(.bottom, Space.l)
+                .padding(.top, Space.l)
             }
-            Toggle(isOn: $store.config.autoPrep) {
-                VStack(alignment: .leading, spacing: Space.xxs) {
-                    Text("Auto-download").font(.system(size: 13, weight: .medium))
-                    Text("When review days start").font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            .toggleStyle(.switch)
-            .controlSize(.small)
-            .tint(Theme.green)
-            .padding(.horizontal, Space.xl)
-            .padding(.bottom, Space.m)
             ScrollView {
                 VStack(spacing: Space.xs) {
                     ForEach(kitchen.exams) { g in
@@ -83,15 +75,10 @@ struct PrepView: View {
                     }
                 }
                 .padding(.horizontal, Space.m)
-                .padding(.bottom, Space.l)
+                .padding(.vertical, Space.l)
             }
         }
-    }
-
-    var statusLine: String {
-        if library.loading { return "Gathering from AnimoSpace…" }
-        if let u = library.updated { return "Gathered " + Fmt(tz: store.timeZone).string(u, "MMM d, h:mm a") }
-        return kitchen.exams.count == 1 ? "1 coming up" : "\(kitchen.exams.count) coming up"
+        .help(library.updated.map { "Gathered " + Fmt(tz: store.timeZone).string($0, "MMM d, h:mm a") } ?? "")
     }
 }
 
@@ -214,17 +201,15 @@ struct PrepPackView: View {
                 Button {
                     Task { await downloader.download(pack, session: session, fmt: fmt) }
                 } label: {
-                    Label(pack.files.isEmpty ? "Save prep sheet" : "Download all (\(pack.files.count) files)", systemImage: "arrow.down.circle")
+                    Label(pack.files.isEmpty ? "Prep sheet" : (pack.files.count == 1 ? "1 file" : "\(pack.files.count) files"), systemImage: "arrow.down.circle.fill")
                 }
                 .buttonStyle(PillButtonStyle(prominent: true))
                 .help("Saves the files and a one-page prep sheet into a folder on this Mac")
             }
             if let folder = savedFolder(fmt) {
-                Button { Storage.reveal(folder) } label: { Label("Show in Finder", systemImage: "folder") }
-                    .buttonStyle(PillButtonStyle())
+                IconButton(symbol: "folder", name: "Show in Finder") { Storage.reveal(folder) }
             }
-            Button("Details") { selection = pack.group }
-                .buttonStyle(PillButtonStyle())
+            IconButton(symbol: "ellipsis", name: "Details") { selection = pack.group }
         }
         .padding(.top, Space.xs)
     }
@@ -321,7 +306,8 @@ struct PrepPackView: View {
                         }
                         Spacer(minLength: Space.s)
                         if let u = safeLink(r.url) {
-                            Link("Watch", destination: u).font(.callout)
+                            Link(destination: u) { Image(systemName: "arrow.up.right.square") }
+                                .help("Watch")
                         }
                     }
                     .padding(.vertical, Space.xxs)
