@@ -1,0 +1,26 @@
+# Temporary: the release checks on this branch. Publishes and keeps nothing.
+name: Branch check
+
+on:
+  push:
+    branches: ["claude/project-thread-cqodfh"]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: macos-26-intel
+    timeout-minutes: 50
+    env:
+      UNIVERSAL: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: The same checks as before a release
+        run: |
+          ./scripts/build-app.sh > build.log 2>&1 || { grep "error:" build.log | sort -u | head -60; tail -20 build.log; exit 1; }
+          ./scripts/check-separate.sh build/Listy.app
+          ./scripts/make-dmg.sh > dmg.log 2>&1 || { tail -30 dmg.log; exit 1; }
+          VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Support/Info.plist)"
+          ./scripts/make-installer.sh "$VERSION"
+          ./scripts/verify-mac.sh build/Listy.dmg "build/Install Listy.command" "$VERSION"
