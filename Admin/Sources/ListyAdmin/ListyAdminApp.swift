@@ -646,7 +646,8 @@ struct AdminView: View {
     @EnvironmentObject var model: AdminModel
     @State private var name = ""
     @State private var macID = ""
-    @AppStorage("oneMac") private var oneMac = true
+    /// (Not remembered: turned off for one person, it must not stay off for the next.)
+    @State private var oneMac = true
     @State private var expires = true
     @State private var expiry = Date().addingTimeInterval(60 * 86_400)
     @State private var made: IssuedCode?
@@ -770,6 +771,10 @@ struct AdminView: View {
         withAnimation(.easeOut(duration: 0.18)) { made = m }
         name = ""
         macID = ""
+        // The next invite starts strict again.
+        oneMac = true
+        expires = true
+        expiry = Date().addingTimeInterval(60 * 86_400)
         model.copyInvite(m)
     }
 
