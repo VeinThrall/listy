@@ -34,7 +34,6 @@ jobs:
           ./scripts/verify-mac.sh build/Listy.dmg "build/Install Listy.command" "$VERSION"
   tests:
     if: ${{ !contains(github.event.head_commit.message, '[pictures only]') }}
-    # (GitHub is short of Macs today, so whichever kind is free says it first.)
     strategy:
       fail-fast: false
       matrix:

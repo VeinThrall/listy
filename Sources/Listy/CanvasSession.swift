@@ -67,6 +67,14 @@ final class CanvasSession: ObservableObject {
         return site.url
     }
 
+    /// An address you typed, the way it's kept: "dlsu.instructure.com/" is https://dlsu.instructure.com. One that can't be
+    /// used stays as it is, so you can see what's wrong with it. Nil when there's nothing.
+    nonisolated static func address(typed: String) -> String? {
+        let typed = typed.trimmed
+        guard !typed.isEmpty else { return nil }
+        return site(typed.contains("://") ? typed : "https://" + typed)?.absoluteString ?? typed
+    }
+
     /// Your sign-in, for the address in Options. Nil when it's for another school, or when you're signed out.
     var signIn: SavedSignIn? {
         guard let cookies, let site, site == base, state != .signedOut, state != .expired else { return nil }

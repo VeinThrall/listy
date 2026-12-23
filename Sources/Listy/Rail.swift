@@ -288,6 +288,9 @@ struct RailView: View {
                                         ForEach(Array(row.tickets.enumerated()), id: \.element.id) { i, g in
                                             ticket(g, list: list, now: now, cal: cal, fmt: fmt)
                                                 .onContinuousHover(coordinateSpace: .named(SpikeFlight.page)) { aside.point($0) }
+                                                // (A ticket that goes from under the pointer doesn't say that you left it, and
+                                                // the spike would stay see-through.)
+                                                .onDisappear { aside.point(.ended) }
                                                 .transition(PaperMove(key: g.taskKey, moves: moves, completions: completions,
                                                                       step: TicketView.width + fit.gap, calm: reduceMotion))
                                                 // (On its way to the spike it passes in front of the ones after it.)
@@ -387,6 +390,7 @@ struct RailView: View {
         let g = TaskFind.latest(g, in: engine.groups + engine.anytime)
         guard !completions.isDone(g) else { return }
         moves.back = nil
+        aside.point(.ended)
         completions.toggle(g, cal: cal, spike: spike)
         show(RailToast(kind: .served, key: g.taskKey, text: g.title))
     }

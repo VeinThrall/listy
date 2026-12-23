@@ -425,14 +425,15 @@ final class SyncEngine: ObservableObject {
         let turnedIn = (last ?? []).filter(\.done)
         guard !turnedIn.isEmpty else { return feed }
         return feed.map { e in
-            let known = turnedIn.contains { old in
+            let known = turnedIn.first { old in
                 if let a = old.canvasURL, a == e.canvasURL { return true }
                 return old.title == e.title && old.course == e.course && old.start == e.start
             }
-            guard known else { return e }
+            guard let known else { return e }
             var e = e
             e.done = true
-            e.note = "Submitted"
+            // ("Excused" isn't "Submitted".)
+            e.note = known.note ?? "Submitted"
             return e
         }
     }
@@ -748,10 +749,18 @@ final class SyncEngine: ObservableObject {
     func keepAllDay(from old: TimeZone, to new: TimeZone) {
         guard old != new else { return }
         catchUp()
-        guard manualTasks.contains(where: { $0.allDay }) else { return }
+        var before = Calendar(identifier: .gregorian), after = Calendar(identifier: .gregorian)
+        before.timeZone = old
+        after.timeZone = new
+        var moved = false
         for i in manualTasks.indices where manualTasks[i].allDay {
-            manualTasks[i].due = AppleCalendarService.sameClock(manualTasks[i].due, from: old, in: new)
+            let due = manualTasks[i].due
+            // (Your other Mac may have done this already, and then it begins with the day there.)
+            if due == after.startOfDay(for: due), due != before.startOfDay(for: due) { continue }
+            manualTasks[i].due = AppleCalendarService.sameClock(due, from: old, in: new)
+            moved = true
         }
+        guard moved else { return }
         ManualTaskFile.save(manualTasks)
         regroup()
     }
