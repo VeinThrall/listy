@@ -45,8 +45,9 @@ if [ -n "${SIGN_IDENTITY:-}" ]; then
         --entitlements Support/Release.entitlements \
         --sign "$SIGN_IDENTITY" "$APP"
 else
-    # Ad-hoc signature so macOS can remember Calendar permission and Keychain access.
-    codesign --force --sign - "$APP"
+    # Ad-hoc signature so macOS can remember Calendar permission and Keychain access. With the hardened runtime, so other
+    # programs can't load their code into Listy, or read its memory, to get at your sign-ins.
+    codesign --force --options runtime --entitlements Support/Release.entitlements --sign - "$APP"
 fi
 codesign --verify --strict "$APP"
 

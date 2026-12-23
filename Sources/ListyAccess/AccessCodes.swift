@@ -1,5 +1,6 @@
 import Foundation
 import CryptoKit
+import IOKit
 
 /// Who may open Listy. Everyone pastes an invite. It carries a code that says who it's for and which release it unlocks.
 /// A code can be used again and again, but only for that release: every update needs new invites.
@@ -21,20 +22,23 @@ public enum AccessCodes {
         public var name: String
         /// The release it unlocks, like 1.2.0-alpha.1.
         public var release: String
+        /// The one Mac it opens Listy on (see `thisMac`), or nil for any.
+        public var mac: String?
         public var issued: Date
         public var expires: Date?
 
-        public init(id: String = AccessCodes.newID(), name: String, release: String, issued: Date = Date(), expires: Date? = nil) {
+        public init(id: String = AccessCodes.newID(), name: String, release: String, mac: String? = nil, issued: Date = Date(), expires: Date? = nil) {
             self.id = id
             self.name = name
             self.release = release
+            self.mac = mac
             // Whole seconds, so a code reads back exactly as it was made.
             self.issued = AccessCodes.wholeSeconds(issued)
             self.expires = expires.map(AccessCodes.wholeSeconds)
         }
 
         enum CodingKeys: String, CodingKey {
-            case id = "i", name = "n", release = "v", issued = "t", expires = "x"
+            case id = "i", name = "n", release = "v", mac = "m", issued = "t", expires = "x"
         }
     }
 
@@ -69,6 +73,7 @@ public enum AccessCodes {
         case expired
         case switchedOff
         case noKey
+        case anotherMac
     }
 
     // MARK: Checking (the app: needs only the public key)
@@ -132,7 +137,8 @@ public enum AccessCodes {
 
     /// Whether a (signed, already read) code may open this release now. `alsoOpens` names earlier releases whose codes
     /// still count (a release that was only renamed).
-    public static func problem(with code: Code, release: String, alsoOpens: [String] = [], status: Status?, now: Date = Date()) -> Problem? {
+    public static func problem(with code: Code, release: String, alsoOpens: [String] = [], mac: String? = AccessCodes.thisMac, status: Status?, now: Date = Date()) -> Problem? {
+        if let only = code.mac, only != mac { return .anotherMac }
         if code.release != release && !alsoOpens.contains(code.release) { return .wrongRelease(code.release) }
         if let x = code.expires, x < now { return .expired }
         if let s = status, s.revoked.contains(code.id) { return .switchedOff }
@@ -143,6 +149,35 @@ public enum AccessCodes {
         let clean = base64.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty, let raw = Data(base64Encoded: clean) else { return nil }
         return try? Curve25519.Signing.PublicKey(rawRepresentation: raw)
+    }
+
+    // MARK: One Mac
+
+    /// This Mac's ID, like MAC-7KQ2-…: a one-way hash of its hardware id, never the id itself. Nil if macOS won't say.
+    public static let thisMac: String? = {
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPlatformExpertDevice"))
+        guard service != 0 else { return nil }
+        defer { IOObjectRelease(service) }
+        guard let id = IORegistryEntryCreateCFProperty(service, "IOPlatformUUID" as CFString, kCFAllocatorDefault, 0)?
+            .takeRetainedValue() as? String else { return nil }
+        return AccessCodes.macID(hardware: id)
+    }()
+
+    private static let macLetters = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
+
+    static func macID(hardware id: String) -> String {
+        // 16 letters out of 32: 80 bits.
+        let letters = SHA256.hash(data: Data(("Listy tester's Mac\n" + id).utf8)).prefix(16).map { macLetters[Int($0) % 32] }
+        return "MAC-" + stride(from: 0, to: 16, by: 4).map { String(letters[$0..<$0 + 4]) }.joined(separator: "-")
+    }
+
+    /// Finds a Mac's ID in what someone sent you, however they typed it.
+    public static func macID(in text: String) -> String? {
+        let upper = text.uppercased()
+        guard let start = upper.range(of: "MAC-") else { return nil }
+        let letters = Array(upper[start.upperBound...].filter { !$0.isWhitespace && $0 != "-" }.prefix(16))
+        guard letters.count == 16, letters.allSatisfy(macLetters.contains) else { return nil }
+        return "MAC-" + stride(from: 0, to: 16, by: 4).map { String(letters[$0..<$0 + 4]) }.joined(separator: "-")
     }
 
     /// A short id like "K7QX2M" (no look-alike letters).
@@ -222,6 +257,7 @@ extension AccessCodes.Problem {
         case .badSignature: return "That invite isn't valid. Ask for a new one."
         case .wrongRelease(let r): return "That invite is for Listy \(r). Each update comes with a new invite; ask for this version's."
         case .expired: return "That invite has expired. Ask for a new one."
+        case .anotherMac: return "That invite is for another Mac. Click “Copy this Mac's ID” below and send it to the person who invited you."
         case .switchedOff: return "That invite has been switched off. Ask for a new one."
         case .noKey: return "This copy of Listy can't check invites. Download Listy again from the official link."
         }

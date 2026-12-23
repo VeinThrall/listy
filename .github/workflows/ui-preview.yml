@@ -21,7 +21,7 @@ jobs:
     runs-on: ${{ inputs.mac || 'macos-26-intel' }}
     timeout-minutes: 50
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: No data files, sign-ins or keys in the repository
         run: ./scripts/check-private.sh
       - name: Unit tests
@@ -51,7 +51,7 @@ jobs:
     runs-on: ${{ inputs.mac || 'macos-26-intel' }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Build the app
         run: ./scripts/build-app.sh
       - name: Self-test

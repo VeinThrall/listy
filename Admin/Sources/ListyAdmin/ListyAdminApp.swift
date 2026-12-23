@@ -12,7 +12,8 @@ import ListySigning
 /// - It makes invites for testers, and switches them off.
 /// - It makes your own invite. You open Listy with one like everybody else: Listy has no way in for an admin.
 /// - It signs the update notice (status.json) that tells old versions to stop opening.
-/// Your signing key is made here once and stays in this Mac's Keychain, unless you back it up.
+/// Your signing key is made here once. It's locked to this Mac's Secure Enclave and Touch ID (see KeySafe.swift), and a
+/// backup only opens with the password you give it.
 @main
 struct ListyAdminApp: App {
     @StateObject private var model = AdminModel(demo: CommandLine.arguments.contains("--demo"))
@@ -45,6 +46,8 @@ struct IssuedCode: Codable, Identifiable, Hashable {
     var expires: Date?
     var switchedOff: Bool
     var code: String
+    /// The one Mac it opens Listy on. (Older invites have none.)
+    var mac: String?
 }
 
 @MainActor
@@ -90,6 +93,8 @@ final class AdminModel: ObservableObject {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Listy Codes", isDirectory: true)
     }
     static var issuedFile: URL { folder.appendingPathComponent("issued.json") }
+    /// Your signing key, locked to this Mac.
+    static var keyFile: URL { folder.appendingPathComponent("signing-key.sealed") }
 
     /// Everything you might need to find goes to Documents → Project Listy (made if it isn't there).
     static var projectFolder: URL {
@@ -117,24 +122,28 @@ final class AdminModel: ObservableObject {
     /// Touch ID, or this Mac's password.
     func unlock() async {
         guard !demo else { startDemo(); return }
-        let check = LAContext()
-        do {
-            guard try await check.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "open Listy Admin") else { return }
-        } catch let e as LAError where e.code == .userCancel || e.code == .appCancel || e.code == .systemCancel {
-            return
-        } catch let e as LAError where e.code == .passcodeNotSet {
-            say("Set a password for your Mac first (System Settings, Users & Groups). Listy Admin needs one to lock with.", problem: true)
-            return
-        } catch {
-            say(error.localizedDescription, problem: true)
-            return
-        }
+        guard let you = await askForYou("open Listy Admin") else { return }
         note = nil
-        guard loadKey() else { return }
+        guard await loadKey(you) else { return }
         loadIssued()
         // Earlier versions left a pass here that opened Listy by itself. Listy doesn't take it any more.
         try? FileManager.default.removeItem(at: Self.folder.appendingPathComponent("admin-pass.txt"))
         unlocked = true
+    }
+
+    /// Touch ID, or this Mac's password. Nil if it wasn't you, or you pressed Cancel.
+    private func askForYou(_ why: String) async -> LAContext? {
+        let check = LAContext()
+        do {
+            return try await check.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: why) ? check : nil
+        } catch let e as LAError where e.code == .userCancel || e.code == .appCancel || e.code == .systemCancel {
+            return nil
+        } catch let e as LAError where e.code == .passcodeNotSet {
+            say("Set a password for your Mac first (System Settings, Users & Groups). Listy Admin needs one to lock with.", problem: true)
+        } catch {
+            say(error.localizedDescription, problem: true)
+        }
+        return nil
     }
 
     func lock() {
@@ -145,7 +154,7 @@ final class AdminModel: ObservableObject {
         unlocked = false
     }
 
-    /// Locks when the screen locks, or when you've been in other apps for ten minutes.
+    /// Locks when the screen locks, or when you've been in other apps for five minutes.
     private func lockWhenAway() {
         let center = NotificationCenter.default
         watching.append(center.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
@@ -154,7 +163,7 @@ final class AdminModel: ObservableObject {
         watching.append(center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
-                if let left = self.leftAt, Date().timeIntervalSince(left) > 600 { self.lock() }
+                if let left = self.leftAt, Date().timeIntervalSince(left) > 300 { self.lock() }
                 self.leftAt = nil
             }
         })
@@ -183,14 +192,40 @@ final class AdminModel: ObservableObject {
 
     var hasKey: Bool { key != nil }
 
-    /// Reads your key. Returns false if macOS didn't share it (you pressed Deny). No key yet is fine: you'll make one.
-    private func loadKey() -> Bool {
-        let q: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecReturnData as String: true
-        ]
+    /// The key is also still in the Keychain, where it was kept before it was locked to this Mac. That copy goes once
+    /// there's a backup, so the key can't be lost.
+    @Published private(set) var needsBackup = false
+
+    private var keychainItem: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
+    }
+
+    /// Whether the Keychain has a copy. (Finding out never makes macOS ask.)
+    private var inKeychain: Bool {
+        var q = keychainItem
+        q[kSecReturnAttributes as String] = true
+        var out: AnyObject?
+        return SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess
+    }
+
+    /// Reads your key. Returns false if that didn't work. No key yet is fine: you'll make one.
+    private func loadKey(_ you: LAContext) async -> Bool {
+        if FileManager.default.fileExists(atPath: Self.keyFile.path) {
+            do {
+                let sealed = try JSONDecoder().decode(SealedKey.self, from: Data(contentsOf: Self.keyFile))
+                use(try await Task.detached { try sealed.unlock(context: you) }.value)
+                needsBackup = inKeychain
+                return true
+            } catch {
+                // (Another Mac's file, say, or a repaired Mac. The copy in the Keychain is tried next, if it's still there.)
+                guard inKeychain else {
+                    say("This Mac couldn't open your signing key (\(error.localizedDescription)). Try again, or restore it from your backup below.", problem: true)
+                    return true
+                }
+            }
+        }
+        var q = keychainItem
+        q[kSecReturnData as String] = true
         var out: AnyObject?
         let status = SecItemCopyMatching(q as CFDictionary, &out)
         if status == errSecItemNotFound { return true }
@@ -200,7 +235,27 @@ final class AdminModel: ObservableObject {
             return false
         }
         use(k)
+        needsBackup = await lockToThisMac(k, you)
         return true
+    }
+
+    /// Keeps the key locked to this Mac's Secure Enclave. False if this Mac has none, or it didn't work: the key then
+    /// stays in the Keychain, as before.
+    private func lockToThisMac(_ k: Curve25519.Signing.PrivateKey, _ you: LAContext) async -> Bool {
+        guard SealedKey.isAvailable else { return false }
+        do {
+            let sealed = try await Task.detached { try SealedKey.lock(k, context: you) }.value
+            // (One that's there already is kept: it may only have failed to open this once.)
+            if FileManager.default.fileExists(atPath: Self.keyFile.path) {
+                let kept = Self.folder.appendingPathComponent("signing-key.sealed.kept-\(Int(Date().timeIntervalSince1970))")
+                try FileManager.default.moveItem(at: Self.keyFile, to: kept)
+            }
+            try writePrivately(JSONEncoder().encode(sealed), to: Self.keyFile)
+            return true
+        } catch {
+            say("Your key works, but it couldn't be locked to this Mac (\(error.localizedDescription)). It's still in your Keychain.", problem: true)
+            return false
+        }
     }
 
     /// What macOS says about a Keychain problem, with its number.
@@ -218,28 +273,28 @@ final class AdminModel: ObservableObject {
         publicKey = k.publicKey.rawRepresentation.base64EncodedString()
     }
 
-    func createKey() {
-        guard key == nil else { return }
+    func createKey() async {
+        guard key == nil, !demo, let you = await askForYou("make a signing key") else { return }
         let k = Curve25519.Signing.PrivateKey()
-        guard store(k) else { say("Couldn't save the key in your Keychain.", problem: true); return }
+        // (In the Keychain too, until there's a backup.)
+        guard keepInKeychain(k) else { say("Couldn't save the key in your Keychain.", problem: true); return }
         use(k)
+        needsBackup = await lockToThisMac(k, you)
         savePublicKey()
-        say("Your signing key is made and kept in your Keychain. Its public half is in Documents, Project Listy: Listy is built with it.")
+        say("Your signing key is made. Back it up now. Its public half is in Documents, Project Listy: Listy is built with it.")
     }
 
-    private func store(_ k: Curve25519.Signing.PrivateKey) -> Bool {
-        guard !demo else { return true }
-        let base: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account
+    private func keepInKeychain(_ k: Curve25519.Signing.PrivateKey) -> Bool {
+        let secret: [String: Any] = [
+            kSecValueData as String: Data(k.rawRepresentation.base64EncodedString().utf8),
+            kSecAttrLabel as String: "Listy Codes signing key"
         ]
-        SecItemDelete(base as CFDictionary)
-        var add = base
-        add[kSecValueData as String] = Data(k.rawRepresentation.base64EncodedString().utf8)
+        var add = keychainItem.merging(secret) { $1 }
         add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        add[kSecAttrLabel as String] = "Listy Codes signing key"
-        return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
+        let status = SecItemAdd(add as CFDictionary, nil)
+        // (Changed in place, never deleted first: the key that's there must not get lost halfway.)
+        return status == errSecSuccess
+            || (status == errSecDuplicateItem && SecItemUpdate(keychainItem as CFDictionary, secret as CFDictionary) == errSecSuccess)
     }
 
     /// The public half goes into the app (Support/access-public-key.txt). It can check invites but not make them.
@@ -253,30 +308,50 @@ final class AdminModel: ObservableObject {
         }
     }
 
-    /// A copy of the private key, for a USB stick or password manager. Anyone with it can make invites.
-    func backUpKey() {
-        guard let k = key, !demo else { return }
+    /// A copy of the private key, for a USB stick or password manager. It only opens with the password you choose.
+    func backUpKey() async {
+        guard !demo, let k = key, await askForYou("back up your signing key") != nil else { return }
+        guard let password = newPassword() else { return }
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "Listy signing key (keep secret).txt"
-        panel.message = "Anyone with this file can make Listy invites. Keep it somewhere private."
+        panel.nameFieldStringValue = "Listy signing key backup.txt"
+        panel.message = "Keep it away from this Mac, like on a USB stick. You need its password to open it."
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        let text = "Listy signing key. KEEP SECRET: anyone with this can make Listy invites.\n" + k.rawRepresentation.base64EncodedString() + "\n"
         do {
-            try Data(text.utf8).write(to: url, options: .atomic)
+            try Data(KeyBackup.make(k, password: password).utf8).write(to: url, options: .atomic)
             try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-            say("Backup saved. Keep it private.")
+            // Read back from the file, so a backup that doesn't work is noticed now.
+            let back = try KeyBackup.read(String(contentsOf: url, encoding: .utf8), password: password)
+            guard back.rawRepresentation == k.rawRepresentation else { throw KeyBackup.Problem.failed }
         } catch {
             say("Couldn't save the backup: \(error.localizedDescription)", problem: true)
+            return
         }
+        // The key is locked to this Mac and there's a backup: the plain copy in the Keychain isn't needed any more.
+        if needsBackup, FileManager.default.fileExists(atPath: Self.keyFile.path) {
+            SecItemDelete(keychainItem as CFDictionary)
+            needsBackup = inKeychain
+        }
+        say("Backup saved, and it opens with your password. Nobody can recover that password, so keep it somewhere safe.")
     }
 
-    func restoreKey() {
+    func restoreKey() async {
         guard !demo else { return }
         let panel = NSOpenPanel()
         panel.message = "Choose your Listy signing key backup."
         guard panel.runModal() == .OK, let url = panel.url,
               let text = try? String(contentsOf: url, encoding: .utf8) else { return }
-        guard let k = Signing.key(fromBackup: text) else {
+        var password = ""
+        if KeyBackup.needsPassword(text) {
+            guard let typed = Self.askPassword("Open the backup", "Type the password you gave it.", fields: ["Password"])?.first else { return }
+            password = typed
+        }
+        let k: Curve25519.Signing.PrivateKey
+        do {
+            k = try KeyBackup.read(text, password: password)
+        } catch KeyBackup.Problem.wrongPassword {
+            say("That's not this backup's password. Nothing was changed.", problem: true)
+            return
+        } catch {
             say("That file isn't a Listy signing key backup.", problem: true)
             return
         }
@@ -284,22 +359,60 @@ final class AdminModel: ObservableObject {
             say("That's a backup of another key, not the one Listy trusts. Nothing was changed.", problem: true)
             return
         }
-        guard store(k) else { say("Couldn't save the key in your Keychain.", problem: true); return }
+        guard let you = await askForYou("keep your signing key on this Mac") else { return }
+        if await lockToThisMac(k, you) {
+            needsBackup = inKeychain
+        } else {
+            guard keepInKeychain(k) else { say("Couldn't save the key in your Keychain.", problem: true); return }
+        }
         use(k)
         say("Signing key restored.")
     }
 
+    private func newPassword() -> String? {
+        var why = "At least \(KeyBackup.shortestPassword) characters. You need it to open the backup, and nobody can recover it."
+        while true {
+            guard let typed = Self.askPassword("Choose a password for the backup", why, fields: ["Password", "The same again"]) else { return nil }
+            if typed[0].count < KeyBackup.shortestPassword { why = "That was too short. Use at least \(KeyBackup.shortestPassword) characters." }
+            else if typed[0] != typed[1] { why = "Those two weren't the same. Try again." }
+            else { return typed[0] }
+        }
+    }
+
+    private static func askPassword(_ title: String, _ why: String, fields names: [String]) -> [String]? {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = why
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+        let fields = names.map { name in
+            let f = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+            f.placeholderString = name
+            f.setAccessibilityLabel(name)
+            f.widthAnchor.constraint(equalToConstant: 260).isActive = true
+            return f
+        }
+        let stack = NSStackView(views: fields)
+        stack.orientation = .vertical
+        stack.spacing = 8
+        stack.frame = NSRect(x: 0, y: 0, width: 260, height: CGFloat(fields.count) * 32 - 8)
+        alert.accessoryView = stack
+        alert.window.initialFirstResponder = fields.first
+        return alert.runModal() == .alertFirstButtonReturn ? fields.map(\.stringValue) : nil
+    }
+
     // MARK: Invites
 
-    func makeInvite(name: String, expires: Date?) -> IssuedCode? {
+    /// `mac` is the tester's Mac's ID, when the invite may open Listy on that one Mac only.
+    func makeInvite(name: String, mac: String?, expires: Date?) -> IssuedCode? {
         guard let k = key else { say("Make your signing key first.", problem: true); return nil }
         guard keyStanding != .notTrusted else { say("Listy would refuse this invite: it trusts another key. See “Your signing key” below.", problem: true); return nil }
         let who = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let rel = release.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !who.isEmpty, !rel.isEmpty else { say("Who's it for?", problem: true); return nil }
-        let c = AccessCodes.Code(name: String(who.prefix(60)), release: rel, expires: expires)
+        let c = AccessCodes.Code(name: String(who.prefix(60)), release: rel, mac: mac, expires: expires)
         guard let text = try? Signing.invite(c, key: k) else { say("Couldn't make the invite.", problem: true); return nil }
-        let made = IssuedCode(id: c.id, name: c.name, release: rel, issued: c.issued, expires: expires, switchedOff: false, code: text)
+        let made = IssuedCode(id: c.id, name: c.name, release: rel, issued: c.issued, expires: expires, switchedOff: false, code: text, mac: mac)
         issued.insert(made, at: 0)
         saveIssued()
         return made
@@ -315,13 +428,26 @@ final class AdminModel: ObservableObject {
         say("Copied \(c.name)'s invite. Paste it in a message to them, with Listy.dmg.")
     }
 
-    /// Your own invite for this version: the one you have, or a new one. Listy opens with it, like anyone's.
+    /// Your own invite for this version: the one you have, or a new one. It only works on this Mac.
     func copyMyInvite() {
         let me = NSFullUserName().isEmpty ? "Me" : String(NSFullUserName().prefix(60))
-        guard let c = issued.first(where: { $0.name == me && standing($0) == .works }) ?? makeInvite(name: me, expires: nil) else { return }
+        guard let c = issued.first(where: { $0.name == me && $0.mac == AccessCodes.thisMac && standing($0) == .works }) ?? makeInvite(name: me, mac: AccessCodes.thisMac, expires: nil) else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(c.code, forType: .string)
         say("Your invite for Listy \(c.release) is copied. Open Listy and press Paste.")
+    }
+
+    /// What to send someone before their invite, to get their Mac's ID.
+    func copyQuestion() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString("""
+        Hi! To get into the Listy beta:
+
+        1. Download Listy: \(download)
+        2. Open Listy.dmg, drag Listy onto Applications, then open it from there. If your Mac says it can't check Listy, go to System Settings > Privacy & Security and click Open Anyway.
+        3. Click "Copy this Mac's ID" at the bottom of Listy's window, and send it to me. I'll send your invite back.
+        """, forType: .string)
+        say("Copied. Send it to them, and paste the ID they send back here.")
     }
 
     func setSwitchedOff(_ id: String, _ off: Bool) {
@@ -497,7 +623,7 @@ struct LockView: View {
             .buttonStyle(AdminPill(prominent: true))
             .disabled(asking)
             .keyboardShortcut(.defaultAction)
-            Text(model.problem ? (model.note ?? "") : "After an update, macOS also asks once for your Mac's password to use “Listy Codes signing key”. Press Always Allow.")
+            Text(model.problem ? (model.note ?? "") : "The first time, macOS may also ask for your Mac's password to use “Listy Codes signing key”. Press Always Allow.")
                 .font(.caption)
                 .foregroundStyle(model.problem ? Color.red : Color.secondary)
                 .multilineTextAlignment(.center)
@@ -514,8 +640,10 @@ struct LockView: View {
 struct AdminView: View {
     @EnvironmentObject var model: AdminModel
     @State private var name = ""
-    @State private var expires = false
-    @State private var expiry = Date().addingTimeInterval(30 * 86_400)
+    @State private var macID = ""
+    @AppStorage("oneMac") private var oneMac = true
+    @State private var expires = true
+    @State private var expiry = Date().addingTimeInterval(60 * 86_400)
     @State private var made: IssuedCode?
     @State private var latest = ""
     @State private var minimum = ""
@@ -585,7 +713,20 @@ struct AdminView: View {
                     .onSubmit(make)
                 Button("Make invite", action: make)
                     .buttonStyle(AdminPill(prominent: true))
-                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || (oneMac && AccessCodes.macID(in: macID) == nil))
+            }
+            if oneMac {
+                HStack(spacing: 8) {
+                    TextField("Their Mac's ID, from Listy's first window", text: $macID)
+                        .modifier(Field())
+                        .onSubmit(make)
+                    Button("Copy how to get it") { model.copyQuestion() }
+                        .buttonStyle(AdminPill())
+                        .help("A message for them: download Listy, and send you their Mac's ID")
+                }
+                if !macID.isEmpty, AccessCodes.macID(in: macID) == nil {
+                    Text("That isn't a Mac's ID. It starts with MAC-.").font(.caption).foregroundStyle(.red)
+                }
             }
             if let m = made {
                 VStack(alignment: .leading, spacing: 10) {
@@ -604,6 +745,7 @@ struct AdminView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     labelled("For version") { TextField("1.2.0-beta.1", text: $model.release).modifier(Field()) }
                     labelled("Download link") { TextField("https://…", text: $model.download).modifier(Field()) }
+                    Toggle("Works on one Mac only, so it can't be passed on", isOn: $oneMac)
                     HStack {
                         Toggle("Stops working on", isOn: $expires)
                         DatePicker("", selection: $expiry, in: Date()..., displayedComponents: .date).labelsHidden().disabled(!expires)
@@ -617,9 +759,12 @@ struct AdminView: View {
     }
 
     func make() {
-        guard let m = model.makeInvite(name: name, expires: expires ? expiry : nil) else { return }
+        let mac = oneMac ? AccessCodes.macID(in: macID) : nil
+        if oneMac, mac == nil { return }
+        guard let m = model.makeInvite(name: name, mac: mac, expires: expires ? expiry : nil) else { return }
         withAnimation(.easeOut(duration: 0.18)) { made = m }
         name = ""
+        macID = ""
         model.copyInvite(m)
     }
 
@@ -680,7 +825,7 @@ struct AdminView: View {
 
     func words(_ s: AdminModel.Standing, _ c: IssuedCode) -> String {
         switch s {
-        case .works: return "Opens \(c.release)"
+        case .works: return "Opens \(c.release)" + (c.mac == nil ? " on any Mac" : " on one Mac")
         case .off: return "Switched off"
         case .expired: return "Expired"
         case .olderVersion: return "For \(c.release)"
@@ -728,7 +873,8 @@ struct AdminView: View {
         case .notTrusted:
             return "Invites made with the key on this Mac don't open this version of Listy. Restore the right key from your backup, or build Listy again with this one's public half."
         case .trusted, .first:
-            return model.hasKey ? "It's in this Mac's Keychain. Without it you can't make invites that work, so keep a backup somewhere private."
+            if model.needsBackup { return "It's locked to this Mac and Touch ID. Back it up to finish: then the older copy in your Keychain goes, and the backup is your way back if this Mac breaks." }
+            return model.hasKey ? "Only this Mac can open it, with you there. Without it you can't make invites that work, so keep a backup somewhere else."
                                 : "Once, on this Mac. Listy only trusts invites signed with it."
         }
     }
@@ -738,9 +884,9 @@ struct AdminView: View {
             if model.hasKey {
                 HStack(spacing: 8) {
                     if model.keyStanding == .notTrusted {
-                        Button("Restore from a backup…") { model.restoreKey() }.buttonStyle(AdminPill(prominent: true))
+                        Button("Restore from a backup…") { Task { await model.restoreKey() } }.buttonStyle(AdminPill(prominent: true))
                     }
-                    Button("Back up…") { model.backUpKey() }.buttonStyle(AdminPill())
+                    Button("Back up…") { Task { await model.backUpKey() } }.buttonStyle(AdminPill(prominent: model.needsBackup))
                     Button("Save public half") { model.savePublicKey() }.buttonStyle(AdminPill())
                         .help("The half that goes into Listy. It can check invites but not make them.")
                     Spacer()
@@ -755,19 +901,19 @@ struct AdminView: View {
                 }
             } else if model.keyStanding == .missing {
                 HStack(spacing: 8) {
-                    Button("Restore from a backup…") { model.restoreKey() }.buttonStyle(AdminPill(prominent: true))
+                    Button("Restore from a backup…") { Task { await model.restoreKey() } }.buttonStyle(AdminPill(prominent: true))
                     Button("Make a new key…") { confirmNewKey = true }.buttonStyle(AdminPill())
                 }
                 .confirmationDialog("Make a new signing key?", isPresented: $confirmNewKey) {
-                    Button("Make a new key") { model.createKey() }
+                    Button("Make a new key") { Task { await model.createKey() } }
                     Button("Cancel", role: .cancel) {}
                 } message: {
                     Text("Every invite you've sent stops working in the next version, and Listy has to be built again before new ones work.")
                 }
             } else {
                 HStack(spacing: 8) {
-                    Button("Make it") { model.createKey() }.buttonStyle(AdminPill(prominent: true))
-                    Button("Restore from a backup…") { model.restoreKey() }.buttonStyle(AdminPill())
+                    Button("Make it") { Task { await model.createKey() } }.buttonStyle(AdminPill(prominent: true))
+                    Button("Restore from a backup…") { Task { await model.restoreKey() } }.buttonStyle(AdminPill())
                 }
             }
         }

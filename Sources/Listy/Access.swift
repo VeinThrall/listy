@@ -40,6 +40,8 @@ final class AccessGate: ObservableObject {
     private var opened = false
 
     private let defaults: UserDefaults
+    /// This Mac's ID, for invites that open Listy on one Mac only.
+    let mac: String?
     private let statusKey = "accessStatus"
     private let checkedKey = "accessChecked"
     private let testerKey = "testerCode"
@@ -51,15 +53,17 @@ final class AccessGate: ObservableObject {
         publicKey = AccessCodes.publicKey(base64: (info["ListyAccessKey"] as? String) ?? "")
         statusURL = (info["ListyStatusURL"] as? String).flatMap(URL.init(string:))
         self.bypass = bypass
+        mac = AccessCodes.thisMac
         self.defaults = defaults
     }
 
     /// For tests: a gate with its own key, release and settings, that never goes online.
-    init(release: String, alsoOpens: [String] = [], publicKey: Curve25519.Signing.PublicKey, defaults: UserDefaults) {
+    init(release: String, alsoOpens: [String] = [], publicKey: Curve25519.Signing.PublicKey, mac: String? = "MAC-TEST-TEST-TEST-TEST", defaults: UserDefaults) {
         self.release = release
         self.alsoOpens = alsoOpens
         self.publicKey = publicKey
         self.defaults = defaults
+        self.mac = mac
         statusURL = nil
         bypass = false
     }
@@ -98,7 +102,7 @@ final class AccessGate: ObservableObject {
         guard let key = publicKey else { return AccessCodes.Problem.noKey.message }
         do {
             let c = try AccessCodes.read(text, publicKey: key)
-            if let p = AccessCodes.problem(with: c, release: release, alsoOpens: alsoOpens, status: cachedStatus) { return p.message }
+            if let p = AccessCodes.problem(with: c, release: release, alsoOpens: alsoOpens, mac: mac, status: cachedStatus) { return p.message }
             // (Not a password: it only opens this release, and only for this tester. Your sign-ins are in the Keychain.)
             defaults.set(AccessCodes.find(in: text), forKey: testerKey)
             evaluate()
@@ -183,7 +187,7 @@ final class AccessGate: ObservableObject {
             close(.updateRequired(latest: s.latest, download: s.download, message: s.message))
             return
         }
-        if let p = AccessCodes.problem(with: c, release: release, alsoOpens: alsoOpens, status: status, now: now) {
+        if let p = AccessCodes.problem(with: c, release: release, alsoOpens: alsoOpens, mac: mac, status: status, now: now) {
             close(.signedOut(p.message))
             return
         }
@@ -269,6 +273,7 @@ struct LockedNote: View {
 /// The first thing you see: one box to paste your invite into.
 struct SignInView: View {
     @ObservedObject var gate: AccessGate
+    @State private var copied = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -287,10 +292,23 @@ struct SignInView: View {
             }
             .frame(maxWidth: .infinity)
             Spacer(minLength: Space.xl)
-            Text("For invited testers. Please keep Listy and your invite to yourself.")
+            HStack(alignment: .firstTextBaseline) {
+                Text("For invited testers. Please keep Listy and your invite to yourself.")
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if let mac = gate.mac {
+                    Button(copied ? "Copied" : "Copy this Mac's ID") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(mac, forType: .string)
+                        copied = true
+                    }
+                    .buttonStyle(.plain)
+                    .fontWeight(.medium)
+                    .foregroundStyle(Theme.ink)
+                    .help("Send it to the person who invites you: your invite is then made for this Mac")
+                }
+            }
                 .font(.caption)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, Space.xl)
                 .padding(.bottom, Space.l)
         }
