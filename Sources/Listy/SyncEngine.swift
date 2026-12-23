@@ -424,9 +424,13 @@ final class SyncEngine: ObservableObject {
     nonisolated static func keepingTurnedIn(_ feed: [SourceEntry], from last: [SourceEntry]?) -> [SourceEntry] {
         let turnedIn = (last ?? []).filter(\.done)
         guard !turnedIn.isEmpty else { return feed }
+        // (Work that was graded has a link of its own, under its assignment's. A quiz's link in the feed isn't the quiz's.)
+        func assignment(_ e: SourceEntry) -> String? { e.canvasURL?.path.firstGroups(#"/courses/(\d+/assignments/\d+)"#)?[1] }
         return feed.map { e in
             let known = turnedIn.first { old in
                 if let a = old.canvasURL, a == e.canvasURL { return true }
+                // Two that have the same name and are due together are still two: only the one you turned in is done.
+                if let a = assignment(old), let b = assignment(e) { return a == b }
                 return old.title == e.title && old.course == e.course && old.start == e.start
             }
             guard let known else { return e }
