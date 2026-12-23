@@ -191,6 +191,7 @@ extension ListyUnitTests {
             #expect(id != AccessCodes.macID(hardware: "11111111-2222-3333-4444-555555555556"))
             #expect(id.count == 23)
             #expect(AccessCodes.macID(in: "Here you go: \(id.lowercased())\n thanks!") == id)
+            #expect(AccessCodes.macID(in: "Is it the MAC- one? (MAC-1234) This: \(id)") == id, "the first MAC- needn't be the ID")
             #expect(AccessCodes.macID(in: String(id.dropLast())) == nil)
             #expect(AccessCodes.macID(in: "hello") == nil)
         }

@@ -162,8 +162,8 @@ enum Storage {
         }
     }
 
-    /// Moves your data files to the other location (what was read from your school and mail stays on this Mac). When there's one there already, the newer one is used and the other is
-    /// kept beside it.
+    /// Moves your data files to the other location (what was read from your school and mail stays on this
+    /// Mac). When there's one there already, the newer one is used and the other is kept beside it.
     static func move(from old: DataLocation, to new: DataLocation) throws {
         let src = folder(for: old), dst = folder(for: new)
         guard src != dst else { return }
@@ -183,6 +183,7 @@ enum Storage {
             }
             try fm.moveItem(at: a, to: b)
         }
+        forgetSharedCache()
     }
 
     /// Deletes everything this app saved on this Mac (and in iCloud Drive): tasks, ticks, notes, downloads stay unless asked.

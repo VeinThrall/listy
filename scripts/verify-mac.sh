@@ -141,7 +141,7 @@ t "Privacy manifest is valid" plutil -lint "$A/Contents/Resources/PrivacyInfo.xc
 eq "Privacy manifest: no tracking" "$(plist "$A/Contents/Resources/PrivacyInfo.xcprivacy" NSPrivacyTracking)" "false"
 t "Code signature is valid" codesign --verify --strict --deep "$A"
 eq "Signature identifier" "$(codesign -dv "$A" 2>&1 | awk -F= '/^Identifier=/ {print $2}')" "$BUNDLE_ID"
-t "Other programs can't get into it (hardened runtime)" sh -c "codesign -dv '$A' 2>&1 | grep -q 'flags=.*runtime'"
+t "Hardened runtime is on" sh -c "codesign -dv '$A' 2>&1 | grep -q 'flags=.*runtime'"
 t "It has only the calendar permission, and no way round the hardened runtime" sh -c "[ \"\$(codesign -d --entitlements - --xml '$A' 2>/dev/null | grep -o '<key>[^<]*</key>')\" = '<key>com.apple.security.personal-information.calendars</key>' ]"
 t "Signature covers the Info.plist" sh -c "codesign -dv '$A' 2>&1 | grep -q 'Info.plist entries='"
 t "App is smaller than 50 MB" test "$(du -sk "$A" | cut -f1)" -lt 51200
