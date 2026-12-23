@@ -234,6 +234,28 @@ extension ListyUnitTests {
             #expect(next.get("googleRefreshToken") == "token")
         }
 
+        /// Deny, and Deny again when something new is to be kept: what Listy can't read is never written over.
+        @Test func testDenyingTwiceLosesNothing() {
+            let asked = Asked()
+            let s = signedIn(asked)
+            asked.refusing = [SecretVault.account]
+            let vault = SecretVault(service: service, items: s)
+            #expect(vault.get("canvasSession") == nil)
+            let kept = vault.set("token", for: "googleRefreshToken")
+            #expect(!kept, "and it says it wasn't kept")
+            #expect(asked.reads == 2, "asked once more first")
+            _ = vault.get("canvasSession")
+            #expect(asked.reads == 2, "it doesn't nag")
+            #expect(s.exists(service, SecretVault.account))
+            asked.refusing = []
+            #expect(SecretVault(service: service, items: s).get("canvasSession") == "cookies", "nothing was lost")
+            // Allowed after all: both are there.
+            vault.set("token", for: "googleRefreshToken")
+            let next = SecretVault(service: service, items: s)
+            #expect(next.get("canvasSession") == "cookies")
+            #expect(next.get("googleRefreshToken") == "token")
+        }
+
         @Test func testDeletingEverythingLeavesThemOpen() async {
             let asked = Asked()
             let s = signedIn(asked)
