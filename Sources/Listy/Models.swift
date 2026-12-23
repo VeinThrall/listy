@@ -74,6 +74,12 @@ struct SourceEntry: Identifiable, Hashable {
 /// Saved in the launch cache (sources-cache.json) so tasks show before the first sync.
 extension SourceEntry: Codable {}
 
+extension SourceEntry {
+    /// Events, holidays and birthdays are shown but aren't things to finish. What you add yourself always is, even in a
+    /// station that you called "Event".
+    var isTask: Bool { source == .manual || !["Event", "Holiday", "Birthday"].contains(kind) }
+}
+
 /// The same deadline or event, possibly reported by several sources.
 struct DeadlineGroup: Identifiable, Hashable {
     var entries: [SourceEntry]
@@ -88,7 +94,8 @@ struct DeadlineGroup: Identifiable, Hashable {
     var kind: String { lead.kind }
     var course: String? { entries.compactMap { $0.course }.first }
     var done: Bool { entries.contains { $0.done } }
-    var series: String? { entries.compactMap { $0.seriesID }.first }
+    /// The repeating task of yours that it's one date of. (A school task that took one in stands by itself.)
+    var series: String? { lead.seriesID }
     var repeatRule: RepeatRule? { entries.compactMap { $0.repeatRule }.first }
     /// An activity with no due date: it lives in the "No due date" lists, never on a calendar day.
     var undated: Bool { lead.undated }
@@ -124,7 +131,7 @@ struct EventDraft: Identifiable {
     var notes: String
 }
 
-struct FoundDate {
+struct FoundDate: Equatable {
     let date: Date
     let allDay: Bool
 }
@@ -249,6 +256,8 @@ enum Grouper {
         let lead = g.entries[0]
         guard cal.isDate(lead.start, inSameDayAs: e.start) else { return nil }
         if let a = lead.course, let b = e.course, a != b { return nil }
+        // An event never takes in a task ("Christmas" and "Buy Christmas gifts"): events aren't on any list of things to do.
+        if e.isTask && !lead.isTask { return nil }
         if !lead.allDay && !e.allDay && abs(lead.start.timeIntervalSince(e.start)) > 3 * 3600 { return nil }
         // Two that AnimoSpace lists are two tasks, however alike: two quizzes due the same night. So are two you typed in.
         if e.apart == true || g.entries.contains(where: { $0.apart == true || ($0.source == e.source && listsTasks($0) && listsTasks(e)) }) { return nil }
@@ -264,7 +273,7 @@ enum Grouper {
 
     /// From a place that has each task once. (Emails and calendars can have several about one task.)
     private static func listsTasks(_ e: SourceEntry) -> Bool {
-        [.canvas, .classroom, .manual].contains(e.source) && e.kind != "Event"
+        [.canvas, .classroom, .manual].contains(e.source) && e.isTask
     }
 
     static func group(_ entries: [SourceEntry], cal: Calendar) -> [DeadlineGroup] {

@@ -555,7 +555,7 @@ struct GoogleRow: View {
         message = nil
         Task {
             await google.disconnect()
-            await engine.refresh()
+            engine.forgetGoogle()
         }
     }
 

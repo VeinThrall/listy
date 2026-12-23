@@ -68,7 +68,7 @@ struct GmailMessage: Decodable {
         if let p = payload {
             if let t = p.find("text/plain") { return t }
             if let h = p.find("text/html") {
-                return h.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
+                return h.replacingOccurrences(of: "<[^<>]+>", with: " ", options: .regularExpression)
                     .replacingOccurrences(of: "&nbsp;", with: " ")
                     .replacingOccurrences(of: "&amp;", with: "&")
             }
@@ -88,7 +88,9 @@ enum GmailParser {
 
     /// `school`: your school's AnimoSpace address, for links in its emails.
     static func parse(_ m: GmailMessage, account: String?, school: String? = nil, from: Date, to: Date, tz: TimeZone) -> GmailParsed {
-        let subject = m.header("Subject") ?? "(no subject)"
+        // (In one line and not endless: what's looked for in it takes far longer the longer it is.)
+        let whole = (m.header("Subject") ?? "(no subject)").split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        let subject = String(whole.prefix(300))
         let fromHeader = m.header("From") ?? ""
         let millis = Double(m.internalDate ?? "") ?? Date().timeIntervalSince1970 * 1000
         let sent = Date(timeIntervalSince1970: millis / 1000)
@@ -204,6 +206,44 @@ enum GmailParser {
         return FoundDate(date: date, allDay: allDay)
     }
 
+    /// A day of its own: "Dec 18", "18th of December", "12/18", "2026-12-18". Not "Friday 5 PM" or only a time: macOS counts
+    /// those from today, so they'd be another day every time the email is read.
+    static let ownDay: String = {
+        let month = "(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*"
+        return #"\b"# + month + #"\b\.?[\s-]*\d|\d(?:st|nd|rd|th)?[\s-]+(?:of\s+)?"# + month
+            + #"\b|\d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}|\d{1,2}/\d{1,2}"#
+    }()
+
+    /// "Tomorrow at 5:00 PM": macOS counts it from today too, but it's clear how far it is from the day the email was sent.
+    static let nearDay = #"\b(?:today|tonight|tomorrow)\b.*\d|\d.*\b(?:today|tonight|tomorrow)\b"#
+
+    /// Whether what's at `range` only says when another email was sent: "On Wed, Dec 23, 2026 at 9:12 AM Maria wrote:", or
+    /// the lines at the top of a forwarded one.
+    static func isQuoted(_ range: NSRange, in text: NSString) -> Bool {
+        let line = text.lineRange(for: range)
+        let said = text.substring(with: line).trimmingCharacters(in: CharacterSet(charactersIn: "> \t*")).lowercased()
+        let end = NSMaxRange(range)
+        if said.hasPrefix("on ") {
+            // (The name and address after it may run on to the next line.)
+            let after = text.substring(with: NSRange(location: end, length: min(200, text.length - end)))
+            return after.components(separatedBy: "\n").prefix(2).joined(separator: " ").range(of: #"\bwrote:"#, options: .regularExpression) != nil
+        }
+        guard said.hasPrefix("date:") || said.hasPrefix("sent:") else { return false }
+        let from = max(0, line.location - 300)
+        let around = text.substring(with: NSRange(location: from, length: min(text.length, end + 300) - from)).lowercased()
+        return around.contains("from:") && around.contains("subject:")
+    }
+
+    /// A day that was said without a year is the next one after the email was sent.
+    static func nextYear(_ date: Date, sent: Date, cal: Calendar) -> Date {
+        var parts = cal.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+        let year = cal.component(.year, from: sent)
+        parts.year = year
+        guard let near = cal.date(from: parts), near < sent.addingTimeInterval(-86_400) else { return cal.date(from: parts) ?? date }
+        parts.year = year + 1
+        return cal.date(from: parts) ?? date
+    }
+
     /// Any other email: the best explicit date in the subject or body.
     static func detectDate(subject: String, body: String, sent: Date, tz: TimeZone) -> FoundDate? {
         guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.date.rawValue) else { return nil }
@@ -214,10 +254,19 @@ enum GmailParser {
         for (index, text) in [subject, body].enumerated() {
             let ns = text as NSString
             for m in detector.matches(in: text, options: [], range: NSRange(location: 0, length: ns.length)) {
-                guard let date = m.date else { continue }
+                guard let day = m.date else { continue }
                 let matched = ns.substring(with: m.range)
-                // Skip relative words ("tomorrow"): they resolve against today, not the email's date.
-                guard matched.rangeOfCharacter(from: .decimalDigits) != nil else { continue }
+                guard !isQuoted(m.range, in: ns) else { continue }
+                // Without a time zone it means yours, not the Mac's.
+                var date = m.timeZone != nil ? day : AppleCalendarService.sameClock(day, from: .current, in: tz)
+                if matched.range(of: ownDay, options: [.regularExpression, .caseInsensitive]) != nil {
+                    if matched.range(of: #"\d{4}"#, options: .regularExpression) == nil { date = nextYear(date, sent: sent, cal: cal) }
+                } else if matched.range(of: nearDay, options: [.regularExpression, .caseInsensitive]) != nil {
+                    let since = cal.dateComponents([.day], from: cal.startOfDay(for: Date()), to: cal.startOfDay(for: sent)).day ?? 0
+                    date = cal.date(byAdding: .day, value: since, to: date) ?? date
+                } else {
+                    continue
+                }
                 guard date >= sent.addingTimeInterval(-86_400), date <= sent.addingTimeInterval(200 * 86_400) else { continue }
                 let beforeStart = max(0, m.range.location - 50)
                 let before = ns.substring(with: NSRange(location: beforeStart, length: m.range.location - beforeStart)).lowercased()

@@ -4,8 +4,7 @@ import SwiftUI
 // MARK: - What counts as a task
 
 extension DeadlineGroup {
-    /// Events, holidays and birthdays are shown but aren't things to finish.
-    var isTask: Bool { !["Event", "Holiday", "Birthday"].contains(kind) }
+    var isTask: Bool { lead.isTask }
 
     /// Stable across refreshes: the AnimoSpace link when there is one, else the leading source's id.
     var taskKey: String {

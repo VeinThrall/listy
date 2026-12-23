@@ -24,7 +24,7 @@ enum Rail {
     static let lookBack: TimeInterval = 21 * 86_400
 
     /// Open tickets: unfinished tasks due within `daysAhead`, plus recently missed ones, minus anything held or voided.
-    /// A repeating task shows only its next open date. Missed come first, then soonest due.
+    /// A repeating task shows only its next open date, and the one you missed. Missed come first, then soonest due.
     @MainActor
     static func tickets(groups: [DeadlineGroup], completions: CompletionStore, config: Config, cal: Calendar, now: Date = Date()) -> [DeadlineGroup] {
         let horizon = cal.date(byAdding: .day, value: config.daysAhead, to: cal.startOfDay(for: now)) ?? now
@@ -38,7 +38,7 @@ enum Rail {
         var seenSeries = Set<String>()
         let firstOfEach = open.filter { g in
             guard let s = g.series else { return true }
-            return seenSeries.insert(s).inserted
+            return seenSeries.insert(g.due(cal: cal) < now ? s + "|late" : s).inserted
         }
         return firstOfEach.sorted { a, b in
             let da = a.due(cal: cal), db = b.due(cal: cal)
@@ -47,10 +47,15 @@ enum Rail {
         }
     }
 
-    /// Every unfinished task whose due time has passed, leaving out held and voided ones.
+    /// Every unfinished task whose due time has passed, leaving out held and voided ones. (A repeating one counts for three
+    /// weeks back, or a daily one you've given up on would be missed hundreds of times.)
     @MainActor
     static func missed(groups: [DeadlineGroup], completions: CompletionStore, cal: Calendar, now: Date = Date()) -> [DeadlineGroup] {
-        groups.filter { $0.isTask && !completions.isDone($0) && !completions.isParked($0, now: now) && $0.due(cal: cal) < now }
+        groups.filter { g in
+            guard g.isTask, !completions.isDone(g), !completions.isParked(g, now: now) else { return false }
+            let due = g.due(cal: cal)
+            return due < now && (g.series == nil || due > now.addingTimeInterval(-lookBack))
+        }
             .sorted { $0.due(cal: cal) > $1.due(cal: cal) }
     }
 
@@ -61,7 +66,7 @@ enum Rail {
     static func plain(_ s: String) -> String {
         var t = s.replacingOccurrences(of: "<br\\s*/?>", with: "\n", options: [.regularExpression, .caseInsensitive])
         t = t.replacingOccurrences(of: "</p>", with: "\n", options: .caseInsensitive)
-        t = t.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+        t = t.replacingOccurrences(of: "<[^<>]+>", with: "", options: .regularExpression)
         for (a, b) in [("&nbsp;", " "), ("&amp;", "&"), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'")] {
             t = t.replacingOccurrences(of: a, with: b)
         }
