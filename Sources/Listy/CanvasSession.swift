@@ -22,6 +22,8 @@ final class CanvasSession: ObservableObject {
     private(set) var cookies: String?
     /// The school the sign-in is for. It never goes to another address, whatever is typed in Options.
     private(set) var site: URL?
+    /// Goes up when you sign out or pick another school: a sign-in that was still being checked then isn't wanted any more.
+    private(set) var round = 0
 
     init(store: ConfigStore, demo: Bool = false) {
         self.store = store
@@ -73,6 +75,7 @@ final class CanvasSession: ObservableObject {
 
     /// The address in Options changed: a sign-in for another school doesn't count here. (It's back with its own address.)
     func addressChanged() {
+        round += 1
         guard !demo, cookies != nil else { return }
         state = site == base ? .checking : .signedOut
     }
@@ -149,14 +152,10 @@ final class CanvasSession: ObservableObject {
         guard !mine.isEmpty else { return false }
         let header = mine.map { "\($0.name)=\($0.value)" }.joined(separator: "; ")
         let c = CanvasClient(base: base, auth: .session(cookies: header))
+        let asked = round
         guard let me = try? await c.getOne(Me.self, path: "api/v1/users/self") else { return false }
         await SignIns.shared.openToKeep()
-        guard still() else { return false }
-        cookies = header
-        site = base
-        // (After Deny it works until Listy closes. Trying to keep it would only make macOS ask yet again.)
-        if SignIns.shared.ready { Keychain.set(SavedSignIn(site: base, cookies: header).text, for: .canvasSession) }
-        state = .signedIn(me.short_name ?? me.name ?? "you")
+        guard still(), keep(SavedSignIn(site: base, cookies: header), as: me.short_name ?? me.name ?? "you", asked: asked) else { return false }
         // Your calendar feed link, found for you: a backup if the sign-in ever ends.
         if let p = try? await c.getOne(Profile.self, path: "api/v1/users/self/profile"),
            let ics = p.calendar?.ics, ics.hasPrefix("https://"), cookies == header, SignIns.shared.ready {
@@ -167,9 +166,21 @@ final class CanvasSession: ObservableObject {
         return true
     }
 
+    /// AnimoSpace said who this sign-in is. False, and nothing's kept, when you signed out or picked another school meanwhile.
+    func keep(_ new: SavedSignIn, as name: String, asked: Int) -> Bool {
+        guard asked == round else { return false }
+        cookies = new.cookies
+        site = new.site
+        // (After Deny it works until Listy closes. Trying to keep it would only make macOS ask yet again.)
+        if SignIns.shared.ready { Keychain.set(new.text, for: .canvasSession) }
+        state = .signedIn(name)
+        return true
+    }
+
     /// Removes your AnimoSpace sign-in from this Mac: the calendar feed link that came with it, and everything the sign-in
     /// window kept (your school's own sign-in page too, so the next person has to sign in).
     func signOut() async {
+        round += 1
         await SignIns.shared.open()
         Keychain.forget(.canvasSession)
         // (A link you pasted yourself, for reading only the calendar, stays.)

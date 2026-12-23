@@ -439,11 +439,12 @@ final class LibraryStore: ObservableObject {
     @Published private(set) var loading = false
     @Published private(set) var problem: String?
 
-    /// The course a task is from. Two can have the same code (one you're taking again), so its link says which.
+    /// The course a task is from. Two can have the same code (one you're taking again), so its link says which, also when that
+    /// one hasn't been read.
     func library(for g: DeadlineGroup) -> CourseLibrary? {
         let ids = g.entries.compactMap { e in e.canvasURL.flatMap { $0.path.firstGroups(#"/courses/(\d+)"#)?[1] } }
         if let same = courses.first(where: { ids.contains($0.id) }) { return same }
-        guard let code = g.course else { return nil }
+        guard ids.isEmpty, let code = g.course else { return nil }
         return courses.first { $0.code == code }
     }
 

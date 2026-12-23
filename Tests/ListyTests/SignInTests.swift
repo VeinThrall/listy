@@ -60,6 +60,27 @@ extension ListyUnitTests {
             #expect(!reads)
         }
 
+        /// You sign out, or pick another school, while AnimoSpace is still answering: that sign-in doesn't come back.
+        @Test func testASignInThatsNoLongerWanted() {
+            var c = Config()
+            c.canvasBaseURL = "https://dlsu.instructure.com"
+            let settings = ConfigStore(demo: true, initial: c)
+            Keychain.set(nil, for: .canvasSession)
+            defer { Keychain.set(nil, for: .canvasSession) }
+            let school = CanvasSession(store: settings)
+            let new = SavedSignIn(site: CanvasSession.site("https://dlsu.instructure.com"), cookies: "a=b")
+            let asked = school.round
+            settings.config.canvasBaseURL = "https://other.example.edu"
+            school.addressChanged()
+            let late = school.keep(new, as: "Ana", asked: asked)
+            #expect(!late)
+            #expect(school.cookies == nil && !school.isSignedIn)
+            settings.config.canvasBaseURL = "https://dlsu.instructure.com"
+            let wanted = school.keep(new, as: "Ana", asked: school.round)
+            #expect(wanted)
+            #expect(school.signIn == new)
+        }
+
         /// A sign-in page that sends you on before it's done loading isn't the end of signing in.
         @Test func testAPageThatMovesOn() {
             #expect(!WebSignIn.isOver(URLError(.cancelled)))
@@ -119,6 +140,8 @@ extension ListyUnitTests {
                 return library.library(for: DeadlineGroup(entries: [e]))?.name
             }
             #expect(course("https://dlsu.instructure.com/courses/2/quizzes/9", "FDNACCT") == "This term")
+            #expect(course("https://dlsu.instructure.com/courses/9/quizzes/9", "FDNACCT") == nil, "not another course's files")
+            #expect(course("https://dlsu.instructure.com/calendar", "FDNECON") == "Economics")
             #expect(course(nil, "FDNACCT") == "Last term")
             #expect(course(nil, "FDNECON") == "Economics")
             #expect(course(nil, nil) == nil)
