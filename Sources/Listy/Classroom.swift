@@ -89,17 +89,28 @@ struct ClassroomClient {
         return out
     }
 
+    /// Google says this class doesn't show it to you.
+    static func isHidden(_ error: Error) -> Bool {
+        guard let e = error as? HTTPError else { return false }
+        return e.status == 403 || e.status == 404
+    }
+
     func entries(from: Date, to: Date, tz: TimeZone) async throws -> [SourceEntry] {
         let classes = try await courses()
         var out: [SourceEntry] = []
         for c in classes {
+            // A class can hide its classwork, and the others go on. Anything else (no internet, too many requests) fails the
+            // whole read, so what's there from last time stays: half a list would look like all there is.
             let work: [CourseWork]
             do {
                 work = try await courseWork(c.id)
-            } catch {
-                continue // classwork hidden for this class; keep going
+            } catch where Self.isHidden(error) {
+                continue
             }
-            let subs = (try? await submissions(c.id)) ?? []
+            var subs: [Submission] = []
+            do {
+                subs = try await submissions(c.id)
+            } catch where Self.isHidden(error) {}
             var turnedIn = Set<String>()
             for s in subs where s.state == "TURNED_IN" || s.state == "RETURNED" {
                 if let id = s.courseWorkId { turnedIn.insert(id) }

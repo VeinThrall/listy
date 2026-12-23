@@ -26,8 +26,13 @@ enum ICS {
 
         var out: [ICSEvent] = []
         var cur: ICSEvent?
+        // (A reminder inside an event has a description of its own.)
+        var alarm = false
         for line in lines {
-            if line == "BEGIN:VEVENT" { cur = ICSEvent(); continue }
+            if line == "BEGIN:VEVENT" { cur = ICSEvent(); alarm = false; continue }
+            if line == "BEGIN:VALARM" { alarm = true; continue }
+            if line == "END:VALARM" { alarm = false; continue }
+            if alarm { continue }
             if line == "END:VEVENT" {
                 if let c = cur, c.start != nil { out.append(c) }
                 cur = nil
@@ -88,11 +93,19 @@ enum ICS {
             .replacingOccurrences(of: "\\\\", with: "\\")
     }
 
+    /// A web page (a sign-in page, say) is never an empty calendar.
+    static func calendar(_ text: String) throws -> String {
+        guard text.prefix(2000).uppercased().contains("BEGIN:VCALENDAR") else {
+            throw AppError.setup("That link opens a web page, not a calendar. Copy the calendar's own link again.")
+        }
+        return text
+    }
+
     static func fetch(_ link: String) async throws -> String {
         let fixed = link.trimmed.replacingOccurrences(of: "webcal://", with: "https://")
         guard let url = URL(string: fixed), url.scheme == "https" else {
             throw AppError.setup("The feed link must start with https:// or webcal://.")
         }
-        return try await HTTP.text(URLRequest(url: url))
+        return try calendar(await HTTP.text(URLRequest(url: url)))
     }
 }

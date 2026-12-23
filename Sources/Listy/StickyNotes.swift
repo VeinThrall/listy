@@ -270,7 +270,18 @@ struct StickyNote: Codable, Identifiable, Hashable {
         var all: [StickyNote] = []
         for note in theirs {
             if let own = here[note.id] {
-                all.append(own == before[note.id] ? note : own)
+                guard let old = before[note.id] else {
+                    all.append(own)
+                    continue
+                }
+                // (Part by part: moving a note here never takes back the words written on it there.)
+                var both = note
+                if own.content != old.content { both.content = own.content }
+                if own.text != old.text { both.text = own.text }
+                if own.style != old.style { both.style = own.style }
+                if own.onDesktop != old.onDesktop { both.onDesktop = own.onDesktop }
+                if own.frame != old.frame { both.frame = own.frame }
+                all.append(both)
             } else if before[note.id] == nil {
                 all.append(note)
             }
@@ -390,6 +401,12 @@ final class NotesStore: ObservableObject {
             guard let self, !Task.isCancelled else { return }
             self.save()
         }
+    }
+
+    /// Changed on another Mac (iCloud Drive), and nothing here is waiting to be saved: show it as it is there.
+    func catchUp() {
+        guard notes == base, Storage.changedElsewhere(NotesStore.file) else { return }
+        reload()
     }
 
     /// Writes down what changed. (Also as Listy quits, so the last words you typed are in it.)
