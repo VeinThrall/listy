@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.." || exit 1
 bad=0
 while IFS= read -r -d '' f; do
     case "$(basename "$f")" in
-        completed.json|tickets.json|manual-tasks.json|notes.json|sources-cache.json|receipt.json|config.json|\
+        completed.json|tickets.json|manual-tasks.json|notes.json|sources-cache.json|receipt.json|config.json|*.json.kept*|\
         issued.json|admin-pass.txt|"Listy signing key"*|\
         *.ics|*.ical|*.token|*.cookies|.env|.env.*|"Prep sheet.md"|*.p12|*.pem|*.key|*.cer|*.keychain*|*.mobileprovision)
             echo "::error::This shouldn't be in the repository: $f"; bad=1 ;;

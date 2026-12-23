@@ -98,8 +98,16 @@ enum EmptyReason: Equatable {
         // (Sample data is always all there.)
         guard !engine.demo else { return .clear }
         let c = store.config
-        return of(anySource: c.readsAnything, signedOut: c.wantsSchoolSignIn && session.needsSignIn,
+        if c.wantsSchoolSignIn, session.needsSignIn, SignIns.shared.state == .refused {
+            return .trouble("Listy can't read your sign-ins. Try again, then press Always Allow.")
+        }
+        return of(anySource: c.readsAnything, signedOut: mustSignIn(store, session),
                   everRead: engine.lastSync != nil, problem: engine.problem)
+    }
+
+    /// AnimoSpace needs you to sign in. (After Deny, when macOS asked about your sign-ins, you may well be signed in still.)
+    @MainActor static func mustSignIn(_ store: ConfigStore, _ session: CanvasSession) -> Bool {
+        store.config.wantsSchoolSignIn && session.needsSignIn && SignIns.shared.state != .refused
     }
 }
 

@@ -26,6 +26,7 @@ struct DeskRailView: View {
     @EnvironmentObject var completions: CompletionStore
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var kitchen: Kitchen
+    @EnvironmentObject var session: CanvasSession
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// How many rails hang under each other.
@@ -190,14 +191,21 @@ struct DeskRailView: View {
 
     // MARK: The tickets
 
-    /// Nothing to hang.
+    /// Nothing to hang, or what's in the way.
     private var clean: some View {
-        VStack(spacing: 4) {
-            Text("KITCHEN'S CLEAN")
-                .font(.receipt(12, weight: .bold))
-            Text("Nothing cooking.")
-                .font(.hand(15))
-                .foregroundStyle(Ink.blue)
+        let why = EmptyReason.now(engine: engine, store: store, session: session)
+        return Group {
+            if why == .clear {
+                VStack(spacing: 4) {
+                    Text("KITCHEN'S CLEAN")
+                        .font(.receipt(12, weight: .bold))
+                    Text("Nothing cooking.")
+                        .font(.hand(15))
+                        .foregroundStyle(Ink.blue)
+                }
+            } else {
+                PaperWhy(why: why).frame(width: 260)
+            }
         }
         .foregroundStyle(Ink.print)
         .padding(.horizontal, 22)

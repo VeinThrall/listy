@@ -215,7 +215,7 @@ struct SchoolRow: View {
                     await session.signOut()
                     library.clear()
                     // (The link it came with is gone too.)
-                    if store.config.canvasMode == .signIn { feed = "" }
+                    if store.config.canvasMode != .icsFeed { feed = "" }
                     engine.forgetSchool()
                 }
             }

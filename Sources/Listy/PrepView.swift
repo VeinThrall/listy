@@ -32,7 +32,7 @@ struct PrepView: View {
     private var nothing: some View {
         let tasks = EmptyReason.now(engine: engine, store: store, session: session)
         // (With a token or a calendar address there's nothing to sign in to.)
-        let signedOut: Bool = session.needsSignIn && store.config.canvasMode == .signIn && !engine.demo
+        let signedOut: Bool = !engine.demo && EmptyReason.mustSignIn(store, session)
         let why = PrepEmpty.why(tasks: tasks, signedOut: signedOut, library: library)
         return WhyEmpty(why: why, symbol: "graduationcap", title: "No quizzes or exams",
                         message: "Each one gets a prep pack here, up to six weeks ahead.") { fix($0) }

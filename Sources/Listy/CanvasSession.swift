@@ -144,7 +144,7 @@ final class CanvasSession: ObservableObject {
         await SignIns.shared.open()
         Keychain.set(nil, for: .canvasSession)
         // (A link you pasted yourself, for reading only the calendar, stays.)
-        if store.config.canvasMode == .signIn { Keychain.set(nil, for: .canvasFeedURL) }
+        if store.config.canvasMode != .icsFeed { Keychain.set(nil, for: .canvasFeedURL) }
         cookies = nil
         state = .signedOut
         // (Listy shows no other website, so all of it is from signing in.)

@@ -345,7 +345,12 @@ enum EmptyFix {
             app.engine?.session.showingSignIn = true
             // (The sign-in is a sheet in Listy's own window.)
             if !OwnWindows.shared.mainIsKey { app.open() }
-        case .trouble: app.refresh()
+        case .trouble:
+            Task {
+                // (After Deny, macOS asks about your sign-ins again.)
+                await SignIns.shared.askAgain()
+                app.refresh()
+            }
         }
     }
 }

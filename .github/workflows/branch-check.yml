@@ -12,7 +12,9 @@ jobs:
   opens:
     if: ${{ !contains(github.event.head_commit.message, '[pictures only]') }}
     runs-on: macos-26-intel
-    timeout-minutes: 20
+    timeout-minutes: 50
+    env:
+      UNIVERSAL: ${{ contains(github.event.head_commit.message, '[release checks]') && '1' || '' }}
     steps:
       - uses: actions/checkout@v4
       - name: Both apps open
@@ -20,6 +22,15 @@ jobs:
           ./scripts/build-app.sh > build.log 2>&1 || { grep -E "error:" build.log | sort -u | head -60; tail -20 build.log; exit 1; }
           ./scripts/build-admin.sh > admin.log 2>&1 || { grep -E "error:" admin.log | sort -u | head -60; tail -20 admin.log; exit 1; }
           ./scripts/why-no-window.sh "build/Listy.app" "build/Listy Admin.app"
+      - name: The app checks itself
+        run: '"build/Listy.app/Contents/MacOS/Listy" --self-test > self.log 2>&1; code=$?; grep -v "^PASS" self.log | tail -40; exit $code'
+      - name: The same checks as before a release (publishes nothing)
+        if: ${{ contains(github.event.head_commit.message, '[release checks]') }}
+        run: |
+          ./scripts/make-dmg.sh > dmg.log 2>&1 || { tail -30 dmg.log; exit 1; }
+          VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Support/Info.plist)"
+          ./scripts/make-installer.sh "$VERSION"
+          ./scripts/verify-mac.sh build/Listy.dmg "build/Install Listy.command" "$VERSION"
   tests:
     if: ${{ !contains(github.event.head_commit.message, '[pictures only]') }}
     runs-on: macos-26-intel

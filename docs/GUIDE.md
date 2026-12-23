@@ -91,7 +91,7 @@ Everything is in **Connections**, at the bottom of the sidebar.
 
 ### AnimoSpace
 
-Press **Sign in** and use AnimoSpace's own page, two-step sign-in included. Listy only reads it: it never submits, posts or changes anything. When your sign-in runs out, Listy renews it if AnimoSpace allows, or asks you to sign in again.
+Press **Sign in** and use AnimoSpace's own page, two-step sign-in included. Listy only reads it: it never submits, posts or changes anything. When your sign-in runs out, Listy renews it if AnimoSpace allows, or asks you to sign in again. **Sign out** forgets the sign-in and takes AnimoSpace's tasks off your list until you sign in again; your own tasks, ticks and notes stay.
 
 Another school on Canvas? Put its address under **Options** and sign in the same way. You can also use a calendar feed link or an access token there, but those only bring work with a due date: Exam Prep's news, files and recordings, and activities with no due date, need the school sign-in.
 
@@ -130,7 +130,7 @@ Off until you turn it on, separately for Apple and Google. With it on, you can c
 
 ### When it syncs
 
-Every 15 minutes (**Settings → General**), when your Mac wakes, when the internet comes back, and when you press ⌘R. If a source can't be reached, its tasks from the last good read stay on your list and Connections says so.
+Every 15 minutes (**Settings → General**), when your Mac wakes, when the internet comes back, and when you press ⌘R. If a source can't be reached, its tasks from the last good read stay on your list and Connections says so. A page with nothing on it says "All clear" only when everything could be read; otherwise it says what's wrong.
 
 ## Settings
 
@@ -160,6 +160,8 @@ macOS only loads these from an app signed in Xcode, so the .dmg doesn't have the
 | Tasks, notes, receipts, reports | `~/Library/Application Support/Listy`, in a folder only you can open, or `iCloud Drive/Listy` |
 | Exam Prep downloads | `Documents/Listy Prep`, or `iCloud Drive/Listy/Prep packs` |
 | Sign-ins, tokens and feed links | One item in your Mac's Keychain. After an update, macOS may ask once for your Mac's password: press **Always Allow** |
+
+If you move your data to iCloud Drive and there's some there already, the newer files are used. The older ones stay beside them, with `.kept` in their names, and so does a file Listy can't read.
 
 Listy talks to AnimoSpace (or your school's Canvas), Google if you connect it, and GitHub for the update notice. Nothing else.
 

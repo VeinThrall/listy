@@ -262,6 +262,23 @@ struct StickyNote: Codable, Identifiable, Hashable {
             return note
         }
     }
+
+    /// Notes changed on another Mac too (iCloud Drive): what was changed here since `base`, put on top of theirs.
+    static func merged(base: [StickyNote], mine: [StickyNote], theirs: [StickyNote]) -> [StickyNote] {
+        let before = Dictionary(base.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let here = Dictionary(mine.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var all: [StickyNote] = []
+        for note in theirs {
+            if let own = here[note.id] {
+                all.append(own == before[note.id] ? note : own)
+            } else if before[note.id] == nil {
+                all.append(note)
+            }
+        }
+        let there = Set(theirs.map { $0.id })
+        all += mine.filter { !there.contains($0.id) && $0 != before[$0.id] }
+        return all
+    }
 }
 
 // MARK: - Keeping notes
@@ -273,10 +290,15 @@ final class NotesStore: ObservableObject {
     }
     @Published var selected: String?
     private var saveTask: Task<Void, Never>?
+    /// The notes as they were when they were last read or saved here.
+    private var base: [StickyNote]
+    private static let file = "notes.json"
 
     init() {
-        let saved = Storage.load([StickyNote].self, from: "notes.json")
-        notes = saved ?? StickyNote.starters
+        let saved = Storage.load([StickyNote].self, from: Self.file)
+        let first = saved ?? StickyNote.starters
+        base = first
+        notes = first
         selected = notes.first?.id
         // Once, so tape you take off afterwards stays off.
         let once = "starterNoteTaped"
@@ -287,13 +309,15 @@ final class NotesStore: ObservableObject {
             let taped = StickyNote.taped(saved)
             if taped != saved {
                 notes = taped
-                Storage.save(taped, to: "notes.json")
+                base = taped
+                Storage.save(taped, to: Self.file)
             }
         }
     }
 
     func reload() {
-        notes = Storage.load([StickyNote].self, from: "notes.json") ?? notes
+        notes = Storage.load([StickyNote].self, from: Self.file) ?? notes
+        base = notes
     }
 
     func binding(_ id: String) -> Binding<StickyNote>? {
@@ -364,8 +388,18 @@ final class NotesStore: ObservableObject {
         saveTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 400_000_000)
             guard let self, !Task.isCancelled else { return }
-            Storage.save(self.notes, to: "notes.json")
+            self.save()
         }
+    }
+
+    /// Writes down what changed. (Also as Listy quits, so the last words you typed are in it.)
+    func save() {
+        guard notes != base else { return }
+        if Storage.changedElsewhere(Self.file), let theirs = Storage.load([StickyNote].self, from: Self.file) {
+            let both = StickyNote.merged(base: base, mine: notes, theirs: theirs)
+            if both != notes { notes = both }
+        }
+        if Storage.save(notes, to: Self.file) { base = notes }
     }
 }
 
@@ -998,6 +1032,8 @@ struct NoteCard: View {
     /// Room around the paper for its shadow.
     static let edge: CGFloat = 14
     @EnvironmentObject var kitchen: Kitchen
+    @EnvironmentObject var engine: SyncEngine
+    @EnvironmentObject var session: CanvasSession
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var notes: NotesStore
     @EnvironmentObject var cook: CookTimer
@@ -1088,6 +1124,12 @@ struct NoteCard: View {
         }
     }
 
+    /// What a note with nothing on it says. (Its own words only when everything could be read.)
+    private func nothing(_ words: String) -> String {
+        let why = EmptyReason.now(engine: engine, store: store, session: session)
+        return why == .clear ? words : why.title
+    }
+
     /// As many items as fit on the paper (up to your limit), then "+3 more", so nothing is ever cut off mid-line.
     private func lines(_ all: [DeadlineGroup], empty: String, showWhen: Bool = true) -> some View {
         let m = min(8, max(1, s.maxItems))
@@ -1117,7 +1159,7 @@ struct NoteCard: View {
         let list = Array(all.prefix(limit))
         return VStack(alignment: hAlign, spacing: size * s.spacing.factor) {
             if list.isEmpty {
-                Text(empty).font(s.font.font(size)).opacity(0.75)
+                Text(nothing(empty)).font(s.font.font(size)).opacity(0.75)
             }
             ForEach(list) { g in
                 HStack(alignment: .firstTextBaseline, spacing: size * 0.4) {
@@ -1176,7 +1218,7 @@ struct NoteCard: View {
                     Color.clear.frame(height: 0)
                 }
             } else {
-                Text("No quizzes or exams coming up.").font(s.font.font(size)).opacity(0.75)
+                Text(nothing("No quizzes or exams coming up.")).font(s.font.font(size)).opacity(0.75)
             }
         }
     }

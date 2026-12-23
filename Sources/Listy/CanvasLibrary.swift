@@ -419,16 +419,21 @@ final class LibraryStore: ObservableObject {
         guard !loading, let client = session.client() else { return }
         loading = true
         defer { loading = false }
+        // (Signed out meanwhile, or signed in as someone else: it isn't kept.)
+        let asked = session.cookies
         do {
             let r = try await CanvasReader.read(client: client)
+            guard session.cookies == asked else { return }
             courses = r.courses
             undated = r.undated
             updated = Date()
             problem = r.problems.first
         } catch let e as HTTPError where e.status == 401 || e.status == 403 {
+            guard session.cookies == asked else { return }
             problem = "AnimoSpace signed you out. Sign in again in Connections."
             await session.verify()
         } catch {
+            guard session.cookies == asked else { return }
             problem = error.localizedDescription
         }
     }
@@ -444,5 +449,6 @@ final class LibraryStore: ObservableObject {
         courses = []
         undated = []
         updated = nil
+        problem = nil
     }
 }

@@ -328,9 +328,16 @@ final class ReceiptStore: ObservableObject {
         Storage.save(book, to: "receipt.json")
     }
 
+    /// Something printed on another Mac since it was read here (iCloud Drive): start from that, so it isn't lost.
+    private func catchUp() {
+        guard Storage.changedElsewhere("receipt.json"), let latest = Storage.load(ReceiptBook.self, from: "receipt.json") else { return }
+        book = latest
+    }
+
     /// Something you did. Returns false when there's nothing to print or the paper is full.
     @discardableResult
     func log(_ text: String, minutes: Int? = nil, cents: Int? = nil) -> Bool {
+        catchUp()
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, book.canLog else { return false }
         let line = ReceiptLine(at: Self.now(), text: String(t.prefix(40)), minutes: minutes.flatMap { $0 > 0 ? $0 : nil },
@@ -345,6 +352,7 @@ final class ReceiptStore: ObservableObject {
     func taskFinished(key: String, title: String, minutes: Int?) {
         // With the printer put away, nothing prints.
         guard AppModel.shared.store?.config.deskPrinter ?? true else { return }
+        catchUp()
         // A task already on the paper (or waiting for the next one) doesn't print twice.
         guard !(book.current + book.waiting).contains(where: { $0.taskKey == key }) else { return }
         let line = ReceiptLine(id: "task:" + key, at: Self.now(), text: String(title.prefix(40)),
@@ -357,11 +365,13 @@ final class ReceiptStore: ObservableObject {
     }
 
     func taskUnfinished(key: String) {
+        catchUp()
         if book.remove(taskKey: key) { save() }
     }
 
     /// PRINT.
     func printReceipt() {
+        catchUp()
         guard !book.current.isEmpty, !book.finished else { return }
         book.finish(at: Self.now())
         save()
@@ -371,6 +381,7 @@ final class ReceiptStore: ObservableObject {
     /// Rips the paper off; its top-left corner is at left, top on the screen.
     @discardableResult
     func tear(at now: Date = ReceiptStore.now(), left: Double?, top: Double?) -> TornReceipt? {
+        catchUp()
         guard let r = book.tear(at: now, left: left, top: top) else { return nil }
         save()
         if demo { Demo.log("receipt torn") }
@@ -378,12 +389,14 @@ final class ReceiptStore: ObservableObject {
     }
 
     func move(_ id: String, left: Double, top: Double) {
+        catchUp()
         book.move(id, left: left, top: top)
         save()
     }
 
     /// Onto the spike: it joins the stack of done tickets (and burns with them at seven).
     func spike(_ id: String) {
+        catchUp()
         guard let r = book.takeLoose(id) else { return }
         save()
         AppModel.shared.completions?.spikeReceipt(id: r.id, title: ReceiptFormat.spikeTitle(r.totals))
@@ -392,12 +405,14 @@ final class ReceiptStore: ObservableObject {
 
     /// Into the bin.
     func throwAway(_ id: String) {
+        catchUp()
         guard book.takeLoose(id) != nil else { return }
         save()
     }
 
     /// Burnt: gone for good (it was only paper).
     func burn(_ id: String) {
+        catchUp()
         guard book.takeLoose(id) != nil else { return }
         save()
         if demo { Demo.log("receipt burned") }

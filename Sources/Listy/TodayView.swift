@@ -163,7 +163,7 @@ struct TodayView: View {
         return hello + ", " + name
     }
 
-    private var needsSignIn: Bool { store.config.wantsSchoolSignIn && session.needsSignIn && !engine.demo }
+    private var needsSignIn: Bool { !engine.demo && EmptyReason.mustSignIn(store, session) }
 
     /// Something's in the way of your school tasks: said above whatever else there is. (With nothing else, the front ticket
     /// says it.)

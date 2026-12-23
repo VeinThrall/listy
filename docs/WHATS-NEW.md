@@ -23,7 +23,9 @@ For invited testers. You need the invite you were sent; invites for 1.2.0 alpha 
 ### Fixed
 
 - Listy opens again on macOS 26: it froze before its sign-in window came up
-- When Listy can't read your tasks from school, Today says so and why, instead of looking empty
+- When Listy can't read your tasks from school, it says so and why, instead of looking empty
+- With iCloud Drive, what you add or tick on one Mac stays when you change something on another
+- Your sign-ins and tasks are kept even if Listy is stopped while it's saving
 - Listy opens straight away after an update, while macOS is still asking for your password
 - Finished tasks are crossed out in the calendar
 - Closing the window and opening Listy again always brings back the same window

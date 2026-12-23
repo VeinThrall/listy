@@ -307,7 +307,8 @@ struct RailView: View {
     /// Tasks as sticky notes: a wall (Sticky notes) or a strip under the rail (Rail + notes).
     @ViewBuilder func notesArea(_ groups: [DeadlineGroup], list: [StationDef], now: Date, cal: Calendar, horizontal: Bool) -> some View {
         if groups.isEmpty {
-            EmptyState(symbol: "note.text", title: "No sticky notes", message: "Kitchen's clean. Nothing cooking.")
+            WhyEmpty(why: EmptyReason.now(engine: engine, store: store, session: session), symbol: "note.text",
+                     title: "No sticky notes", message: "Kitchen's clean. Nothing cooking.")
         } else {
             StickyWall(
                 groups: groups, stations: list, now: now, cal: cal,

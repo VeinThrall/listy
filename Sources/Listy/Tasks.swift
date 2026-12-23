@@ -115,6 +115,22 @@ final class CompletionStore: ObservableObject {
         extras = Storage.load(TicketExtras.self, from: "tickets.json") ?? TicketExtras()
     }
 
+    /// Ticked or written on another Mac since they were read here (iCloud Drive): start from that, so saving here never takes
+    /// it away. Says whether there was anything.
+    @discardableResult
+    func catchUp() -> Bool {
+        var changed = false
+        if Storage.changedElsewhere("completed.json"), let latest = Storage.load([CompletedTask].self, from: "completed.json") {
+            items = Dictionary(latest.map { ($0.id, $0) }, uniquingKeysWith: { _, new in new })
+            changed = true
+        }
+        if Storage.changedElsewhere("tickets.json"), let latest = Storage.load(TicketExtras.self, from: "tickets.json") {
+            extras = latest
+            changed = true
+        }
+        return changed
+    }
+
     // MARK: Steps
 
     func steps(_ g: DeadlineGroup) -> [TicketStep] { extras.steps[g.taskKey] ?? [] }
@@ -125,6 +141,7 @@ final class CompletionStore: ObservableObject {
 
     func setNote(_ g: DeadlineGroup, _ text: String?) {
         let t = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        catchUp()
         if t.isEmpty { extras.notes.removeValue(forKey: g.taskKey) } else { extras.notes[g.taskKey] = t }
         saveExtras(notify: true)
     }
@@ -138,6 +155,7 @@ final class CompletionStore: ObservableObject {
 
     /// After the lighter has done its work.
     func burnSpike() {
+        catchUp()
         guard !extras.spike.isEmpty else { return }
         if demo { Demo.log("spike burned \(extras.spike.count)") }
         extras.burned += extras.spike.count
@@ -148,19 +166,24 @@ final class CompletionStore: ObservableObject {
     func addStep(_ g: DeadlineGroup, _ text: String) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
+        catchUp()
         extras.steps[g.taskKey, default: []].append(TicketStep(text: t))
         saveExtras()
     }
 
     func toggleStep(_ g: DeadlineGroup, _ id: String) {
+        // (What you see is what changes, whatever happened on another Mac.)
+        guard let done = extras.steps[g.taskKey]?.first(where: { $0.id == id })?.done else { return }
+        catchUp()
         guard var list = extras.steps[g.taskKey], let i = list.firstIndex(where: { $0.id == id }) else { return }
-        list[i].done.toggle()
+        list[i].done = !done
         extras.steps[g.taskKey] = list
         Sounds.play(.tap)
         saveExtras()
     }
 
     func removeStep(_ g: DeadlineGroup, _ id: String) {
+        catchUp()
         extras.steps[g.taskKey]?.removeAll { $0.id == id }
         if extras.steps[g.taskKey]?.isEmpty == true { extras.steps.removeValue(forKey: g.taskKey) }
         saveExtras()
@@ -175,6 +198,7 @@ final class CompletionStore: ObservableObject {
     func isParked(_ g: DeadlineGroup, now: Date = Date()) -> Bool { isVoided(g) || isHeld(g, now: now) }
 
     func hold(_ g: DeadlineGroup, until date: Date) {
+        catchUp()
         extras.held[g.taskKey] = date
         if fired.removeValue(forKey: g.taskKey) != nil { saveFired() }
         Sounds.play(.hold)
@@ -182,6 +206,7 @@ final class CompletionStore: ObservableObject {
     }
 
     func void(_ g: DeadlineGroup) {
+        catchUp()
         extras.voided[g.taskKey] = Date()
         if fired.removeValue(forKey: g.taskKey) != nil { saveFired() }
         Sounds.play(.void)
@@ -190,6 +215,7 @@ final class CompletionStore: ObservableObject {
 
     /// Puts a held or voided ticket back on the rail.
     func release(_ key: String) {
+        catchUp()
         extras.held.removeValue(forKey: key)
         extras.voided.removeValue(forKey: key)
         Sounds.play(.undo)
@@ -200,6 +226,7 @@ final class CompletionStore: ObservableObject {
 
     func logCooked(key: String?, minutes: Int, at date: Date = Date()) {
         guard minutes > 0 else { return }
+        catchUp()
         extras.cooked.append(CookEntry(key: key, day: date, minutes: minutes))
         // Keep about a term's worth.
         if extras.cooked.count > 2000 { extras.cooked.removeFirst(extras.cooked.count - 2000) }
@@ -258,11 +285,14 @@ final class CompletionStore: ObservableObject {
     /// but it doesn't go on the spike.
     func toggle(_ g: DeadlineGroup, cal: Calendar, spike: Bool = true) {
         let key = g.taskKey
-        if items[key] != nil {
+        // (What you see is what changes: a task already done on another Mac stays done.)
+        let undoing = items[key] != nil
+        catchUp()
+        if undoing {
             items.removeValue(forKey: key)
             Sounds.play(.undo)
             NotificationCenter.default.post(name: .listyTaskUnfinished, object: nil, userInfo: ["key": key])
-        } else if !g.done {
+        } else if !g.done, items[key] == nil {
             items[key] = CompletedTask(id: key, title: g.title, course: g.course, due: g.due(cal: cal), completedAt: Date())
             if fired.removeValue(forKey: key) != nil { saveFired() }
             if spike {
@@ -282,6 +312,7 @@ final class CompletionStore: ObservableObject {
     }
 
     func undo(_ key: String) {
+        catchUp()
         if items.removeValue(forKey: key) != nil {
             Sounds.play(.undo)
             NotificationCenter.default.post(name: .listyTaskUnfinished, object: nil, userInfo: ["key": key])
@@ -293,6 +324,7 @@ final class CompletionStore: ObservableObject {
     /// A receipt from the printer, pushed onto the spike: it sits with the done tickets and burns with them.
     func spikeReceipt(id: String, title: String) {
         // (The spike plays its click as the receipt lands on it.)
+        catchUp()
         spikeIt(key: id, title: title, course: nil, kind: "Receipt")
     }
 
