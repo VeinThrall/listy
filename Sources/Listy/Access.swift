@@ -355,7 +355,7 @@ struct SignInView: View {
         VStack(spacing: 0) {
             Spacer(minLength: Space.xl)
             VStack(spacing: Space.l) {
-                Image(nsImage: NSApp.applicationIconImage ?? NSImage())
+                Image(nsImage: BundledIcon.image ?? NSImage())
                     .resizable()
                     .frame(width: 88, height: 88)
                     .accessibilityHidden(true)
