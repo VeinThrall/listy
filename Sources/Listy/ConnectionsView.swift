@@ -403,13 +403,13 @@ private struct CalendarChip: View {
 }
 
 /// Chips that wrap onto new lines.
-struct FlowChips<Item: Hashable, Content: View>: View {
+struct FlowChips<Item: Hashable, Face: View>: View {
     let items: [Item]
-    @ViewBuilder let content: (Item) -> Content
+    @ViewBuilder let chip: (Item) -> Face
 
     var body: some View {
         FlowLayout(spacing: Space.s) {
-            ForEach(items, id: \.self) { content($0) }
+            ForEach(items, id: \.self) { chip($0) }
         }
     }
 }

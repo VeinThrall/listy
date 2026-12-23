@@ -106,28 +106,48 @@ for page in today orders calendar prep notes report connections; do
 done
 shot "today-dark" window --demo-page today --demo-appearance dark
 shot "tasks-spike-dark" window --demo-page orders --demo-spike 5 --demo-appearance dark
-# The Tasks page three ways, the first-visit question, and the course picker.
+# Today when there's nothing to show yet, and a symbol's name.
+for day in setup reading trouble clear; do shot "today-$day" window --demo-page today --demo-today "$day"; done
+shot "symbol-name" screen --demo-page today --demo-point "Settings"
+# The Tasks page three ways, the rail's two chef looks, the one question about looks, and the course picker.
 shot "tasks-notes" window --demo-page orders --demo-tasks-view notes
 shot "tasks-both" window --demo-page orders --demo-tasks-view both
-shot "tasks-ask-view" window --demo-page orders --demo-ask-view
+shot "tasks-board" window --demo-page orders --demo-rail-look board
+shot "tasks-whites" window --demo-page orders --demo-rail-look whites
+shot "tasks-whites-dark" window --demo-page orders --demo-rail-look whites --demo-appearance dark
+SHOT_WAIT=5 shot "look-question" screen --demo-page orders --demo-look-picker
+SHOT_WAIT=5 shot "look-popover" screen --demo-page orders --demo-look-popover
 SHOT_WAIT=5 shot "courses-ask" window --demo-page today --demo-ask-courses
 shot "tasks-hide-course" window --demo-page orders --demo-hide-course FDNACCT
 # Done pressed three times on the Tasks page fills the spike to seven: the lighter must come and burn it.
 SHOT_WAIT=2.3 shot "spike-serve-full" window --demo-page orders --demo-serve 3
 SHOT_WAIT=4.6 shot "spike-serve-burning" window --demo-page orders --demo-serve 3
 SHOT_WAIT=8.5 shot "spike-serve-after" window --demo-page orders --demo-serve 3
-# Your tasks on the desktop: sticky notes (both looks), the rail, rail + notes, Done on each, and the one-time question.
+# Your tasks on the desktop: sticky notes, the rail, rail + notes, and writing on each.
+R="--demo-page today --demo-desk --demo-desk-view rail --demo-desk-only"
+B="--demo-page today --demo-desk --demo-desk-view both --demo-desk-only"
 shot "desk-sticky" screen --demo-page today --demo-desk --demo-desk-only
-shot "desk-rail" screen --demo-page today --demo-desk --demo-desk-view rail --demo-desk-only
-shot "desk-both" screen --demo-page today --demo-desk --demo-desk-view both --demo-desk-only
-# Both ends of the desktop rail pulled out to the edges of the screen.
-SHOT_WAIT=5 shot "desk-rail-long" screen --demo-page today --demo-desk --demo-desk-view rail --demo-desk-only --demo-stretch-rail
-shot "desk-both-dark" screen --demo-page today --demo-desk --demo-desk-view both --demo-desk-only --demo-appearance dark
+shot "desk-rail" screen $R
+shot "desk-both" screen $B
+shot "desk-both-dark" screen $B --demo-appearance dark
 SHOT_WAIT=4 shot "desk-note-writing" screen --demo-page today --demo-desk --demo-desk-only --demo-write
-SHOT_WAIT=4 shot "desk-rail-writing" screen --demo-page today --demo-desk --demo-desk-view rail --demo-desk-only --demo-write
-SHOT_WAIT=1.4 shot "desk-rail-burning" screen --demo-page today --demo-desk --demo-desk-view rail --demo-desk-only --demo-finish
-SHOT_WAIT=4.5 shot "desk-sticky-done" screen --demo-page today --demo-desk --demo-desk-only --demo-finish
-SHOT_WAIT=5 shot "desk-ask" window --demo-page today --demo-ask-desk
+SHOT_WAIT=4 shot "desk-rail-writing" screen $R --demo-write
+# Both ends of the desktop rail pulled out to the edges of the screen; and two rails, one under the other, in each look.
+SHOT_WAIT=5 shot "desk-rail-long" screen $R --demo-stretch-rail
+for look in kitchen board whites; do shot "desk-rails-$look" screen $R --demo-rails 2 --demo-rail-look "$look"; done
+# Done, in slow motion: a note burns, and a ticket is on its way to the spike. Then the desktop after each.
+SHOT_WAIT=3 shot "desk-note-burning" screen --demo-page today --demo-desk --demo-desk-only --demo-finish --demo-slow 3
+SHOT_WAIT=4.5 shot "desk-note-done" screen --demo-page today --demo-desk --demo-desk-only --demo-finish
+SHOT_WAIT=2.6 shot "desk-ticket-flying" screen $R --demo-finish --demo-slow 6
+SHOT_WAIT=4.5 shot "desk-ticket-spiked" screen $R --demo-finish
+# Without opening Listy: the paper tab at the screen's edge, everything in front with the shortcut, and typing a task there.
+shot "peek-tab" screen --demo-page today --demo-desk-only --demo-peek-tab
+SHOT_WAIT=5 shot "peek" screen $B --demo-peek
+SHOT_WAIT=5 shot "peek-dark" screen $B --demo-peek --demo-appearance dark
+SHOT_WAIT=5 shot "peek-typing" screen $B --demo-peek-text "Quiz 3 FDNACCT fri 3pm"
+# One task on a card of its own: with steps, your own, with the timer on it; and every kind of card side by side.
+for card in quiz mine timer; do SHOT_WAIT=5 shot "card-$card" screen --demo-page today --demo-desk-only --demo-card "$card"; done
+SHOT_WAIT=5 shot "card-sheet" screen --demo-page today --demo-desk-only --demo-card-sheet
 # The receipt printer: today's receipt, PRINT, torn off, onto the spike; a task you finish printing by itself.
 P="--demo-page today --demo-printer --demo-receipt --demo-desk-only"
 CROP="0 0 760 800" shot "printer" screen $P
@@ -140,33 +160,31 @@ shot "printer-with-notes" screen $P --demo-desk --demo-desk-view both
 CROP="0 0 760 800" SHOT_WAIT=5 shot "printer-task" screen --demo-page today --demo-printer --demo-desk --demo-desk-only --demo-desk-count 2 --demo-finish
 # Burning, drawn by the app itself at fixed moments: a ticket, a spike slip, a note, a receipt.
 shot "burn-sheet" screen --demo-page today --demo-desk-only --demo-burn-sheet
-# Paper being carried: every pose inside its window's outline, and the tape at each stage of its peel.
+# Paper being carried: every pose inside its window's outline, and the tape at each stage of coming off with the note.
 shot "paper-sheet" screen --demo-page today --demo-desk-only --demo-paper-sheet
 # Paper being scrunched up, stage by stage; and the menu bar's icon and panel, in Light and Dark Mode.
 shot "crumple-sheet" screen --demo-page today --demo-desk-only --demo-crumple-sheet
 SHOT_WAIT=5 shot "menu-bar" screen --demo-page today --demo-desk-only --demo-panel-sheet
 # (Paper on the move is checked on a real Mac with the Demo menu, where each motion starts on command.)
-shot "today-tickets" window --demo-page today --demo-look ticket
-SHOT_WAIT=2.2 shot "today-ticket-burning" window --demo-page today --demo-look ticket --demo-finish
-SHOT_WAIT=3.0 shot "today-ticket-burning-2" window --demo-page today --demo-look ticket --demo-finish
-SHOT_WAIT=2.0 shot "today-sticky-crumple" window --demo-page today --demo-finish
+SHOT_WAIT=3 shot "today-note-burning" window --demo-page today --demo-finish --demo-slow 3
 shot "today-up" window --demo-page today --demo-school up
 shot "desktop-notes" screen --demo-page notes --demo-notes
-# The first run: signing in (a tester's invite, the admin's Touch ID), then the two setup screens.
+# The first run: signing in (a tester's invite, the admin's Touch ID), then the three setup screens.
 shot "sign-in" window --demo-page today --demo-sign-in tester
 shot "sign-in-admin" window --demo-page today --demo-sign-in admin
 shot "onboarding" screen --demo-page today --demo-onboarding
-shot "onboarding-2" screen --demo-page today --demo-onboarding choices
+shot "onboarding-look" screen --demo-page today --demo-onboarding look
+shot "onboarding-ready" screen --demo-page today --demo-onboarding ready
+# When macOS is asking whether Listy may read your sign-ins, and after you said no.
+shot "sign-ins-asking" window --demo-page connections --demo-keychain asking
+shot "sign-ins-refused" window --demo-page connections --demo-keychain refused
 shot "notes-exams" window --demo-page notes --demo-note 1
 shot "new-task" screen --demo-page orders --demo-newtask
 shot "cook" window --demo-page today --demo-cook
-shot "settings-general" screen --demo-page today --demo-settings general
-shot "settings-desktop" screen --demo-page today --demo-settings desktop
-shot "settings-reminders" screen --demo-page today --demo-settings notifications
-shot "settings-stations" screen --demo-page today --demo-settings stations
-shot "settings-advanced" screen --demo-page today --demo-settings advanced
+for tab in general look notifications stations privacy; do
+    shot "settings-$tab" screen --demo-page today --demo-settings "$tab"
+done
 shot "notes-finishes" screen --demo-page notes --demo-notes --demo-finishes
-shot "settings-privacy" screen --demo-page today --demo-settings privacy
 shot "details" screen --demo-page orders --demo-details
 shot "list-completed" screen --demo-page orders --demo-list completed
 shot "list-missing" screen --demo-page orders --demo-list missing

@@ -37,14 +37,22 @@ look() { # look args…
 for page in today orders calendar prep notes report connections; do look --demo-page "$page"; done
 look --demo-page orders --demo-tasks-view notes
 look --demo-page orders --demo-tasks-view both
-look --demo-page today --demo-look ticket
+for rail in board whites; do look --demo-page orders --demo-tasks-view both --demo-rail-look "$rail"; done
+for day in setup reading trouble clear; do look --demo-page today --demo-today "$day"; done
 look --demo-page today --demo-cook
 look --demo-page orders --demo-details
 look --demo-page orders --demo-newtask
+look --demo-page orders --demo-look-picker
+look --demo-page orders --demo-look-popover
+look --demo-page connections --demo-keychain refused
 look --demo-page today --demo-sign-in tester
 look --demo-page today --demo-sign-in admin
 look --demo-page today --demo-onboarding
-look --demo-page today --demo-settings general
+look --demo-page today --demo-onboarding ready
+for tab in general look notifications stations privacy; do look --demo-page today --demo-settings "$tab"; done
 look --demo-page orders --demo-desk --demo-desk-view both --demo-printer --demo-receipt
+look --demo-page orders --demo-desk --demo-desk-view rail --demo-rails 2 --demo-rail-look whites
+look --demo-page orders --demo-desk --demo-desk-view both --demo-peek
+look --demo-page orders --demo-card quiz
 echo "$bad failed"
 [ "$bad" -eq 0 ]

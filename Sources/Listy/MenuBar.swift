@@ -1,8 +1,8 @@
 import SwiftUI
 import AppKit
 
-// The menu bar: Listy's icon with how much is due (or the focus timer, while it runs), and the little ticket that
-// hangs from a rail when you click it.
+// The menu bar: Listy's icon with how much is due (or the focus timer, while it runs), and the ticket that hangs from a
+// rail when you click it: a line for a new task, what's next to tick off, and a row of symbols for the rest.
 
 // MARK: - The icon
 
@@ -48,6 +48,36 @@ enum MenuBarIcon {
         p.windingRule = .evenOdd
         return p
     }
+
+    /// The icon with a few figures beside it. All of it is one picture, because the menu bar doesn't keep figures the same
+    /// width by itself, and as wide as `widest` needs, so the items beside it stay put while the figures change.
+    static func image(with figures: String, widest: String? = nil) -> NSImage {
+        let font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.menuBarFont(ofSize: 0).pointSize, weight: .medium)
+        let look: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.black]
+        let words = figures as NSString
+        let height: CGFloat = words.size(withAttributes: look).height
+        let room: CGFloat = max(words.size(withAttributes: look).width, ((widest ?? figures) as NSString).size(withAttributes: look).width)
+        let left: CGFloat = size.width + 4
+        let i = NSImage(size: NSSize(width: left + room.rounded(.up), height: size.height), flipped: true) { _ in
+            NSColor.black.setFill()
+            rail.fill()
+            ticket.fill()
+            words.draw(at: NSPoint(x: left, y: (size.height - height) / 2), withAttributes: look)
+            return true
+        }
+        i.isTemplate = true
+        return i
+    }
+}
+
+/// The focus timer in the menu bar, in minutes and seconds.
+enum MenuBarClock {
+    static func text(_ left: Int) -> String { String(format: "%02d:%02d", left / 60, left % 60) }
+
+    /// The widest it gets in a run this long. (Every figure is as wide as a zero.)
+    static func widest(_ total: Int) -> String {
+        String(repeating: "0", count: max(2, String(total / 60).count)) + ":00"
+    }
 }
 
 /// What the menu bar shows: the icon, and next to it the focus timer while it runs, or how many tasks are due today or
@@ -55,224 +85,347 @@ enum MenuBarIcon {
 struct MenuBarLabel: View {
     @EnvironmentObject var kitchen: Kitchen
     @EnvironmentObject var cook: CookTimer
+    @EnvironmentObject var gate: AccessGate
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         let soon = kitchen.today.count + kitchen.missed.count
         Group {
-            if cook.running {
-                label(CookTimer.clock(cook.left)).accessibilityLabel("Listy, focus timer, \(CookTimer.clock(cook.left)) left")
+            if !gate.isOpen {
+                // (Signed out, it doesn't say anything about your tasks.)
+                Image(nsImage: MenuBarIcon.image).accessibilityLabel("Listy")
+            } else if cook.running {
+                Image(nsImage: MenuBarIcon.image(with: MenuBarClock.text(cook.left), widest: MenuBarClock.widest(cook.total)))
+                    .accessibilityLabel("Listy, focus timer, \(CookTimer.clock(cook.left)) left")
             } else if soon > 0 {
-                label("\(soon)").accessibilityLabel("Listy, \(soon) due today or late")
+                Image(nsImage: MenuBarIcon.image(with: "\(soon)")).accessibilityLabel("Listy, \(soon) due today or late")
             } else {
                 Image(nsImage: MenuBarIcon.image).accessibilityLabel("Listy")
             }
         }
         .onAppear {
-            // The menu bar is always there, so it's the one place that can always reopen the main window.
-            let open = openWindow
-            AppModel.shared.openMain = { open(id: "main") }
+            // The menu bar is always there, so it's the one place that can always open the main window and Settings.
+            let window = openWindow, settings = openSettings
+            AppModel.shared.openMain = { window(id: "main") }
+            AppModel.shared.openSettings = { settings() }
         }
-    }
-
-    private func label(_ text: String) -> some View {
-        Label { Text(text).monospacedDigit() } icon: { Image(nsImage: MenuBarIcon.image) }
-            .labelStyle(.titleAndIcon)
     }
 }
 
 // MARK: - The panel
 
-/// The next few tasks printed on a ticket under a steel rail, each with a check mark, and a row of icons below.
+/// A ticket under a piece of rail: a line to type a new task on, the timer while it's going, and what's next, each with a box
+/// to tick. A click on a task opens its card. (Everything here is worked out already, so it opens at once.)
 struct MenuBarPanel: View {
-    @EnvironmentObject var engine: SyncEngine
+    /// For pictures of it: as if AnimoSpace wanted you to sign in.
+    var signInDemo = false
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var completions: CompletionStore
     @EnvironmentObject var kitchen: Kitchen
+    @EnvironmentObject var session: CanvasSession
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var list = Listed.next
+    /// What you just ticked, for a few seconds.
+    @State private var finished: Finished?
 
+    /// How many show before "more".
     static let shown = 5
 
+    /// Which tasks are listed: what's next, the late ones, or everything.
+    enum Listed { case next, late, all }
+
+    private struct Finished: Equatable {
+        let key: String
+        let title: String
+    }
+
     var body: some View {
-        let cal = store.calendar
-        let now = Date()
-        let coming = kitchen.open.filter { $0.due(cal: cal) > now }
-        VStack(spacing: Space.l) {
+        VStack(spacing: Space.m) {
             VStack(spacing: 0) {
-                SteelRail(inset: 0, brackets: false)
-                    // The balls that hold the ticket, in the rail's groove.
+                RailBar(inset: 0, brackets: false)
+                    // The clips that hold the ticket.
                     .overlay(alignment: .bottom) {
                         HStack {
-                            RailBall()
+                            RailClip()
                             Spacer()
-                            RailBall()
+                            RailClip()
                         }
                         .padding(.horizontal, 58)
                         .offset(y: 4)
                     }
                     .zIndex(1)
-                ticket(Array(coming.prefix(Self.shown)), more: coming.count - Self.shown, cal: cal, now: now)
+                ticket
                     .padding(.horizontal, 12)
                     .padding(.top, -4)
             }
-            buttons
+            MenuBarTools()
         }
         .padding(Space.l)
-        .frame(width: 344)
+        .frame(width: 348)
     }
 
     // MARK: The ticket
 
-    private func ticket(_ next: [DeadlineGroup], more: Int, cal: Calendar, now: Date) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
-            heading
+    private var ticket: some View {
+        let now = Date()
+        let cal = store.calendar
+        let tasks = tasks(now: now, cal: cal)
+        return VStack(alignment: .leading, spacing: 9) {
+            QuickLine(autofocus: true)
+            if needsSignIn { signIn }
+            if let cook = AppModel.shared.cook { TimerStrip(cook: cook) }
             DashedRule()
-            if next.isEmpty {
-                Text("Nothing due. Enjoy the break.")
-                    .font(.receipt(11.5))
-                    .padding(.vertical, 6)
-            }
-            ForEach(next) { g in
-                row(g, cal: cal, now: now).transition(.opacity)
-            }
-            if more > 0 {
-                DashedRule()
-                Button { AppModel.shared.show(.orders) } label: {
-                    Text("+ \(more) MORE").font(.receipt(10, weight: .bold)).opacity(0.65)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("See every task")
-            }
+            heading
+            if let finished { undoLine(finished) }
+            rows(tasks, now: now, cal: cal)
+            more(tasks.count, now: now, cal: cal)
         }
         .foregroundStyle(Ink.print)
-        .padding(EdgeInsets(top: 16, leading: 14, bottom: 18, trailing: 14))
+        .environment(\.onPaper, true)
+        .padding(EdgeInsets(top: 18, leading: 14, bottom: 19, trailing: 14))
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .background(ReceiptPaper(seed: 11))
-        .animation(.easeInOut(duration: 0.22), value: next.map(\.id))
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: tasks.map { $0.id })
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: finished)
         // Printed paper is light in Dark Mode too, and so are its buttons.
         .environment(\.colorScheme, .light)
     }
 
-    private var heading: some View {
-        HStack(spacing: 6) {
-            Text("UP NEXT").font(.receipt(12, weight: .heavy))
-            if !kitchen.missed.isEmpty {
-                Button { AppModel.shared.show(.orders) } label: {
-                    Text("\(kitchen.missed.count) LATE")
-                        .font(.receipt(10, weight: .bold))
-                        .foregroundStyle(Ink.red)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 2)
-                        .overlay(RoundedRectangle(cornerRadius: 3).stroke(Ink.red.opacity(0.7), lineWidth: 1))
-                        .rotationEffect(.degrees(-2))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("\(kitchen.missed.count) late: see them")
-                .accessibilityLabel("\(kitchen.missed.count) late")
-            }
-            Spacer(minLength: 0)
-            if engine.syncing {
-                ProgressView().controlSize(.small).frame(width: 28, height: 26)
-            } else {
-                Button { Task { await engine.refresh() } } label: { Image(systemName: "arrow.clockwise") }
-                    .buttonStyle(PrintedIconStyle())
-                    .help("Refresh. " + engine.subtitle)
-                    .accessibilityLabel("Refresh")
-            }
-            Button { DeskActions.newNote(engine: engine, store: store, near: nil) } label: { Image(systemName: "plus") }
-                .buttonStyle(PrintedIconStyle())
-                .help("New note on your desktop")
-                .accessibilityLabel("New note on your desktop")
+    private func tasks(now: Date, cal: Calendar) -> [DeadlineGroup] {
+        switch list {
+        case .next: return kitchen.open.filter { $0.due(cal: cal) > now }
+        case .late: return kitchen.missed
+        case .all: return kitchen.open + kitchen.anytime
         }
     }
 
-    private func row(_ g: DeadlineGroup, cal: Calendar, now: Date) -> some View {
-        let fmt = Fmt(tz: store.timeZone)
-        let due = g.due(cal: cal)
-        let when = fmt.string(g.start, g.allDay ? "EEE MMM d" : "EEE MMM d, h:mm a")
-        return HStack(alignment: .top, spacing: 4) {
-            HandCheckButton(ink: Ink.print, tickInk: Ink.red, size: 17, help: "Done") { completions.toggle(g, cal: cal) }
-                .disabled(g.done)
+    private var heading: some View {
+        HStack(spacing: 6) {
+            Text(list == .late ? "LATE" : (list == .all ? "EVERYTHING" : "UP NEXT")).font(.receipt(12, weight: .heavy))
+            Spacer(minLength: 0)
+            if list != .next {
+                ToolButton(symbol: "arrow.uturn.backward", name: "Back to what's next") { list = .next }
+                    .padding(.vertical, -4)
+            } else if !kitchen.missed.isEmpty {
+                Button { list = .late } label: { lateStamp }
+                    .buttonStyle(.plain)
+                    .instantName("\(kitchen.missed.count) late: see them")
+            }
+        }
+        .frame(minHeight: 20)
+    }
+
+    private var lateStamp: some View {
+        Text("\(kitchen.missed.count) LATE")
+            .font(.receipt(10, weight: .bold))
+            .foregroundStyle(Ink.red)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 2)
+            .overlay(RoundedRectangle(cornerRadius: 3).stroke(Ink.red.opacity(0.7), lineWidth: 1))
+            .rotationEffect(.degrees(-2))
+            .contentShape(Rectangle())
+    }
+
+    @ViewBuilder private func rows(_ tasks: [DeadlineGroup], now: Date, cal: Calendar) -> some View {
+        if tasks.isEmpty {
+            HStack(spacing: 7) {
+                Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(Ink.red)
+                Text(list == .late ? "Nothing's late." : "Nothing due. Enjoy the break.").font(.receipt(11.5))
+            }
+            .padding(.vertical, 6)
+        } else if list == .next {
+            VStack(alignment: .leading, spacing: 7) {
+                ForEach(tasks.prefix(Self.shown)) { g in row(g, now: now, cal: cal).transition(.opacity) }
+            }
+        } else {
+            // All of them, in a list that scrolls when it's long.
+            UpTo(height: 340) {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 7) {
+                        ForEach(tasks) { g in row(g, now: now, cal: cal) }
+                    }
+                }
+                .scrollIndicators(.never)
+                .scrollBounceBehavior(.basedOnSize)
+            }
+        }
+    }
+
+    private func row(_ g: DeadlineGroup, now: Date, cal: Calendar) -> some View {
+        MenuBarRow(group: g, now: now, cal: cal, fmt: Fmt(tz: store.timeZone)) { finish(g) }
+    }
+
+    /// "+ 4 MORE", which lists them right here.
+    @ViewBuilder private func more(_ count: Int, now: Date, cal: Calendar) -> some View {
+        let rest = count - Self.shown
+        if list == .next, rest > 0 {
+            DashedRule()
+            Button { list = .all } label: {
+                HStack(spacing: 6) {
+                    Text("+ \(rest) MORE").font(.receipt(10, weight: .bold))
+                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
+                    Spacer(minLength: 0)
+                }
+                .opacity(0.65)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(rest) more: list them")
+        }
+    }
+
+    // MARK: Signing in to AnimoSpace
+
+    private var needsSignIn: Bool {
+        if signInDemo { return true }
+        let c = store.config
+        // (With a token or a calendar address there's nothing to sign in to.)
+        return c.canvasEnabled && c.canvasMode == .signIn && session.needsSignIn
+    }
+
+    private var signIn: some View {
+        Button {
+            session.showingSignIn = true
+            AppModel.shared.open()
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "key.fill").font(.system(size: 12, weight: .semibold))
+                Text("Sign in to AnimoSpace").font(.receipt(11.5, weight: .bold))
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).opacity(0.6)
+            }
+            .padding(.horizontal, 9)
+            .frame(height: 30)
+            .background(HighlighterShape().fill(Color(hex: 0xFFE45C).opacity(0.75)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Your school tasks can't update until you do")
+    }
+
+    // MARK: Done
+
+    /// Ticked. It can be taken back right here for a few seconds.
+    private func finish(_ g: DeadlineGroup) {
+        guard !completions.isDone(g) else { return }
+        let done = Finished(key: g.taskKey, title: g.title)
+        if let cook = AppModel.shared.cook, cook.ticketKey == done.key { cook.putAway() }
+        completions.toggle(g, cal: store.calendar, spike: AppModel.shared.hasRail)
+        finished = done
+        runAfter(6) { if finished == done { finished = nil } }
+    }
+
+    private func undoLine(_ done: Finished) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(Ink.red).accessibilityLabel("Done")
+            Text(done.title).font(.receipt(11.5)).strikethrough().opacity(0.6).lineLimit(1)
+            Spacer(minLength: 0)
+            ToolButton(symbol: "arrow.uturn.backward", name: "Undo") {
+                completions.undo(done.key)
+                finished = nil
+            }
+        }
+        .transition(.opacity)
+    }
+}
+
+/// One task on the menu bar's ticket: a box to tick, and what it is. A click on it opens its card.
+private struct MenuBarRow: View {
+    let group: DeadlineGroup
+    let now: Date
+    let cal: Calendar
+    let fmt: Fmt
+    let done: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        let due = group.due(cal: cal)
+        let when: String = group.undated ? "No due date" : fmt.string(group.start, group.allDay ? "EEE MMM d" : "EEE MMM d, h:mm a")
+        let countdown: String = group.undated ? "ANYTIME" : Countdown.text(to: due, now: now).uppercased()
+        HStack(alignment: .top, spacing: 4) {
+            HandCheckButton(ink: Ink.print, tickInk: Ink.red, size: 17, help: "Done", action: done)
                 .padding(EdgeInsets(top: -5, leading: -6, bottom: -6, trailing: 0))
-            Button { AppModel.shared.showTask(g.taskKey) } label: {
+            Button { AppModel.shared.showTask(group.taskKey) } label: {
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(g.title)
+                        Text(group.title)
                             .font(.receipt(12, weight: .semibold))
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
-                        Text(Countdown.text(to: due, now: now).uppercased())
+                        Text(countdown)
                             .font(.receipt(9.5, weight: .bold))
-                            .foregroundStyle(PaperDue.ink(due: due, undated: g.undated, now: now))
+                            .foregroundStyle(PaperDue.ink(due: due, undated: group.undated, now: now))
                             .lineLimit(1)
                             .fixedSize()
                     }
-                    Text(metaLine(g.course, when)).font(.receipt(9.5)).opacity(0.6).lineLimit(1)
+                    Text(metaLine(group.course, when)).font(.receipt(9.5)).opacity(0.62).lineLimit(1)
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Details")
+            .accessibilityHint("Opens it")
         }
-    }
-
-    // MARK: Below it
-
-    private var buttons: some View {
-        HStack(spacing: Space.s) {
-            Button { AppModel.shared.show(.today) } label: { Label("Open Listy", systemImage: "macwindow") }
-                .buttonStyle(PillButtonStyle(prominent: true))
-            Spacer()
-            FocusTimerButton()
-            Menu { DeskMenuItems() } label: { icon("menubar.dock.rectangle") }
-                .menuStyle(.button)
-                .menuIndicator(.hidden)
-                .buttonStyle(RoundIconStyle())
-                .fixedSize()
-                .help("On your desktop")
-                .accessibilityLabel("On your desktop")
-            SettingsLink { icon("gearshape") }
-                .buttonStyle(RoundIconStyle())
-                .help("Settings")
-                .accessibilityLabel("Settings")
-            IconButton(symbol: "power", name: "Quit Listy", size: 28) { NSApp.terminate(nil) }
-        }
-    }
-
-    /// Drawn like an IconButton, for controls that can't be one.
-    private func icon(_ symbol: String) -> some View {
-        Image(systemName: symbol)
-            .font(.system(size: 12, weight: .semibold))
-            .frame(width: 28, height: 28)
+        .padding(.horizontal, 4)
+        .padding(.vertical, 2)
+        .background(Ink.print.opacity(hovering ? 0.06 : 0), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+        .padding(.horizontal, -4)
+        .onHover { hovering = $0 }
     }
 }
 
-/// Starts the focus timer from the menu bar, or pauses it. (A view of its own, so the ticking redraws only this.)
-private struct FocusTimerButton: View {
-    @EnvironmentObject var cook: CookTimer
+// MARK: - The symbols under it
+
+/// Your paper forward and the timer on the left; Listy itself on the right.
+private struct MenuBarTools: View {
+    @EnvironmentObject var engine: SyncEngine
 
     var body: some View {
-        IconButton(symbol: cook.running ? "pause.fill" : "timer", name: name, tint: cook.running ? Theme.accent : nil, size: 28) {
-            if cook.running {
-                cook.pause()
+        HStack(spacing: Space.s) {
+            PeekTool()
+            if let cook = AppModel.shared.cook { StartTimerTool(cook: cook) }
+            Spacer(minLength: 0)
+            if engine.syncing {
+                ProgressView().controlSize(.small).frame(width: 30, height: 30).accessibilityLabel("Refreshing")
             } else {
-                if cook.finished { cook.reset() }
-                cook.start()
+                IconButton(symbol: "arrow.clockwise", name: "Refresh. " + engine.subtitle, size: 30) { AppModel.shared.refresh() }
             }
+            IconButton(symbol: "macwindow", name: "Open Listy", size: 30) { AppModel.shared.open() }
+            IconButton(symbol: "gearshape", name: "Settings", size: 30) { AppModel.shared.settings() }
+            IconButton(symbol: "power", name: "Quit Listy", size: 30) { NSApp.terminate(nil) }
         }
-    }
-
-    private var name: String {
-        if cook.running { return "Pause the focus timer" }
-        return cook.started ? "Carry on with the focus timer" : "Start the focus timer (\(cook.minutes) minutes)"
     }
 }
 
-/// For the release checks only: the panel as it looks in Light and Dark Mode, and the icon on both menu bars.
+/// Brings your paper in front of everything, or puts it back.
+private struct PeekTool: View {
+    @ObservedObject private var peek = Peek.shared
+
+    var body: some View {
+        IconButton(symbol: peek.up ? "square.stack.3d.up.fill" : "square.stack.3d.up",
+                   name: peek.up ? "Put your paper back" : "Bring your paper forward",
+                   keys: peek.shortcut == .off ? nil : peek.shortcut.title, prominent: true, size: 30) { peek.toggle() }
+    }
+}
+
+/// Starts the focus timer. While one is going it's on the ticket, with buttons of its own, so this steps aside. (A view of
+/// its own, so the ticking redraws only this.)
+private struct StartTimerTool: View {
+    @ObservedObject var cook: CookTimer
+
+    var body: some View {
+        if cook.isIdle {
+            IconButton(symbol: "timer", name: "Start the focus timer (\(cook.minutes) minutes)", size: 30) { AppModel.shared.startTimer() }
+        }
+    }
+}
+
+// MARK: - For the release checks
+
+/// The panel as it looks in Light and Dark Mode (there with a sign-in to do), and the icon on both menu bars, with a count
+/// and with the timer.
 struct MenuBarFrames: View {
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
@@ -285,15 +438,12 @@ struct MenuBarFrames: View {
         VStack(spacing: 24) {
             HStack(spacing: 22) {
                 Image(nsImage: MenuBarIcon.image)
-                HStack(spacing: 4) {
-                    Image(nsImage: MenuBarIcon.image)
-                    Text("3")
-                }
+                Image(nsImage: MenuBarIcon.image(with: "3"))
+                Image(nsImage: MenuBarIcon.image(with: MenuBarClock.text(2984), widest: MenuBarClock.widest(3000)))
                 Image(nsImage: MenuBarIcon.image).resizable().frame(width: 72, height: 72)
             }
             .foregroundStyle(.primary)
-            .font(.system(size: 13, weight: .medium))
-            MenuBarPanel()
+            MenuBarPanel(signInDemo: scheme == .dark)
         }
         .padding(30)
         .background(back)

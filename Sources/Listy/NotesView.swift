@@ -421,10 +421,10 @@ struct NoteInspector: View {
 
     // MARK: Small parts
 
-    private func group<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
+    private func group<C: View>(_ title: String, @ViewBuilder _ choices: () -> C) -> some View {
         VStack(alignment: .leading, spacing: Space.m) {
             Text(title).font(.system(size: 13, weight: .semibold)).accessibilityAddTraits(.isHeader)
-            content()
+            choices()
         }
     }
 

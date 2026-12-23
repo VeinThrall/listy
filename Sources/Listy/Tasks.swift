@@ -389,6 +389,7 @@ enum Overview {
 
 struct CheckButton: View {
     let done: Bool
+    /// Its source says it's done, so it can't be unticked here.
     let locked: Bool
     let action: () -> Void
 
@@ -396,18 +397,18 @@ struct CheckButton: View {
         Button(action: action) {
             Image(systemName: done ? "checkmark.circle.fill" : "circle")
                 .font(.system(size: 17, weight: .regular))
-                .foregroundStyle(done ? Theme.accent : Color.secondary.opacity(0.6))
-                .frame(width: 24, height: 24)
-                .contentShape(Rectangle())
+                .foregroundStyle(done ? Theme.ink : Theme.quiet)
+                .frame(width: 28, height: 28)
+                .contentTransition(.symbolEffect(.replace))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(RowStyle(radius: 14))
         .disabled(locked)
-        .help(locked ? "Marked done by its source" : (done ? "Mark as not done" : "Mark as done"))
-        .accessibilityLabel(done ? "Done" : "Not done")
+        .instantName(locked ? "Turned in" : (done ? "Not done after all" : "Done"))
+        .accessibilityValue(done ? "Done" : "Not done")
     }
 }
 
-/// One line in the Served, Held, Pending and Missed lists: a soft card with a symbol, the task, and one action.
+/// One line in the Done, To do, Missed and On hold lists: a symbol, the task, and one thing to do about it.
 struct TaskListRow<Action: View>: View {
     let symbol: String
     let tint: Color
@@ -419,17 +420,22 @@ struct TaskListRow<Action: View>: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: Space.m) {
-            Image(systemName: symbol).font(.system(size: 16, weight: .semibold)).foregroundStyle(tint).frame(width: 22)
+            Image(systemName: symbol)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(width: 22)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: Space.xxs) {
-                Text(title).font(.rounded(14, .semibold)).strikethrough(struck).lineLimit(2)
-                Text(meta).font(.caption).foregroundStyle(metaTint ?? Color.secondary).lineLimit(1)
+                Text(title).font(.system(size: 13.5, weight: .semibold)).strikethrough(struck).lineLimit(2)
+                Text(meta).font(.caption).foregroundStyle(metaTint ?? Theme.quiet).lineLimit(1)
             }
+            .accessibilityElement(children: .combine)
             Spacer(minLength: Space.s)
             action()
         }
         .padding(.horizontal, Space.m)
         .padding(.vertical, Space.s + 2)
-        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
+        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
     }
 }
 
@@ -449,14 +455,18 @@ struct TaskListSheet: View {
         let cal = store.calendar
         let fmt = Fmt(tz: store.timeZone)
         let o = Overview.compute(groups: engine.groups, completions: completions, config: store.config, cal: cal)
+        let n: Int = count(o, cal)
         VStack(alignment: .leading, spacing: Space.l) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: Space.xs) {
-                    Text(title).font(.rounded(22, .bold))
-                    if let counted = dates(o, fmt) { Text(counted).font(.callout).foregroundStyle(.secondary) }
+                    HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                        Text(title).font(.system(size: 20, weight: .bold)).accessibilityAddTraits(.isHeader)
+                        if n > 0 { Text("\(n)").font(.system(size: 15, weight: .semibold).monospacedDigit()).foregroundStyle(Theme.quiet) }
+                    }
+                    if let counted = dates(o, fmt) { Text(counted).font(.callout).foregroundStyle(Theme.quiet) }
                 }
                 Spacer()
-                IconButton(symbol: "xmark", name: "Close") { dismiss() }
+                IconButton(symbol: "xmark", name: "Close", keys: "esc") { dismiss() }
                     .keyboardShortcut(.cancelAction)
             }
             ScrollView {
@@ -469,7 +479,7 @@ struct TaskListSheet: View {
         }
         .padding(Space.xl)
         // As tall as what's in it, up to a point (then it scrolls).
-        .frame(width: 540, height: min(600, 118 + CGFloat(max(3, count(o, cal))) * 62))
+        .frame(width: 540, height: min(600, 118 + CGFloat(max(3, n)) * 62))
     }
 
     /// The done tasks a source reported by itself.
@@ -490,12 +500,12 @@ struct TaskListSheet: View {
         switch kind {
         case .completed:
             if completions.history.isEmpty && auto.isEmpty {
-                EmptyState(symbol: "checkmark.circle", title: "Nothing done yet", message: "Tick a ticket when you finish it.")
+                EmptyState(symbol: "checkmark.circle", title: "Nothing done yet", message: "Tick a task when you finish it.")
             }
             ForEach(completions.history) { t in
                 TaskListRow(symbol: "checkmark.circle.fill", tint: Theme.ink, title: t.title, struck: true,
                             meta: metaLine(t.course, "Due " + fmt.string(t.due, "MMM d"), "Done " + fmt.string(t.completedAt, "MMM d, h:mm a"))) {
-                    IconButton(symbol: "arrow.uturn.backward", name: "Back to the rail", size: 28) { completions.undo(t.id) }
+                    IconButton(symbol: "arrow.uturn.backward", name: "Bring it back", size: 28) { completions.undo(t.id) }
                 }
             }
             ForEach(auto) { g in
@@ -507,25 +517,25 @@ struct TaskListSheet: View {
         case .held:
             let items = parked
             if items.isEmpty {
-                EmptyState(symbol: "pause.circle", title: "Nothing on hold", message: "Tickets you hold or take off the rail wait here.")
+                EmptyState(symbol: "pause.circle", title: "Nothing on hold", message: "Tasks you put off, or that aren't for you, wait here.")
             }
             ForEach(items) { g in
                 TaskListRow(symbol: completions.isVoided(g) ? "xmark.circle" : "pause.circle.fill",
-                            tint: completions.isVoided(g) ? Color.secondary : Theme.gold, title: g.title,
+                            tint: completions.isVoided(g) ? Theme.quiet : Theme.gold, title: g.title,
                             meta: metaLine(g.course, "Due " + fmt.string(g.start, g.allDay ? "EEE MMM d" : "EEE MMM d, h:mm a"), heldNote(g, fmt))) {
-                    IconButton(symbol: "arrow.uturn.backward", name: "Back to the rail", size: 28) { completions.release(g.taskKey) }
+                    IconButton(symbol: "arrow.uturn.backward", name: "Bring it back", size: 28) { completions.release(g.taskKey) }
                 }
             }
         case .pending, .missing:
             let items = kind == .pending ? o.pending : Rail.missed(groups: engine.groups, completions: completions, cal: cal)
             if items.isEmpty {
                 EmptyState(symbol: kind == .pending ? "tray" : "hand.thumbsup",
-                           title: kind == .pending ? "Nothing pending" : "Nothing missed",
-                           message: kind == .pending ? "Nothing is waiting in this range." : "Nice work. Everything past due is done.")
+                           title: kind == .pending ? "Nothing to do" : "Nothing missed",
+                           message: kind == .pending ? "" : "Nice work.")
             }
             ForEach(items) { g in
-                TaskListRow(symbol: kind == .missing ? "exclamationmark.circle.fill" : "circle", tint: kind == .missing ? Theme.red : Color.secondary,
-                            title: g.title, metaTint: kind == .missing ? Theme.red : nil,
+                TaskListRow(symbol: kind == .missing ? "exclamationmark.circle.fill" : "circle", tint: kind == .missing ? Theme.late : Theme.quiet,
+                            title: g.title, metaTint: kind == .missing ? Theme.late : nil,
                             meta: metaLine(g.course, "Due " + fmt.string(g.start, g.allDay ? "EEE MMM d" : "EEE MMM d, h:mm a"))) {
                     IconButton(symbol: "checkmark", name: "Done", prominent: true, size: 28) { completions.toggle(g, cal: cal) }
                 }
@@ -535,7 +545,7 @@ struct TaskListSheet: View {
 
     var title: String {
         switch kind {
-        case .completed: return "The spike"
+        case .completed: return "Done"
         case .pending: return "To do"
         case .missing: return "Missed"
         case .held: return "On hold"
@@ -543,7 +553,7 @@ struct TaskListSheet: View {
     }
 
     func heldNote(_ g: DeadlineGroup, _ fmt: Fmt) -> String {
-        if completions.isVoided(g) { return "Off the rail" }
+        if completions.isVoided(g) { return "Not for you" }
         if let until = completions.heldUntil(g) { return "On hold until " + fmt.string(until, "EEE MMM d") }
         return ""
     }

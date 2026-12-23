@@ -119,26 +119,36 @@ struct ListyApp: App {
         noteWindows = NoteWindows(notes: n, store: s, wrap: wrap)
         deskWindows = DeskWindows(engine: e, completions: done, store: s, kitchen: k, wrap: wrap)
         printerWindows = PrinterWindows(store: s, receipts: rs, wrap: wrap)
-        // Desktop notes show your tasks, so they wait until someone's signed in, and go away when they sign out.
+        // Your paper shows your tasks, so it waits until someone's signed in, and goes away when they sign out. So do the card
+        // of one task, the shortcut that brings the paper forward, and the timer.
         gt.onOpen = { [noteWindows, deskWindows, printerWindows] in
             noteWindows.start()
             deskWindows.start()
             printerWindows.start()
+            TaskCard.shared.start(wrap: wrap)
+            Peek.shared.start(store: s, kitchen: k, wrap: wrap)
+            LoginItem.start(s)
         }
         gt.onClose = { [noteWindows, deskWindows, printerWindows] in
+            Peek.shared.stop()
+            TaskCard.shared.stop()
             noteWindows.stop()
             deskWindows.stop()
             printerWindows.stop()
             DeskUndo.shared.close()
+            ck.putAway()
         }
         gt.start()
 
-        // Release checks: the menu bar's panel, light and dark, side by side on the desktop.
+        // Release checks: the menu bar's panel, or a task's card in all its states, light and dark, on the desktop.
         if demo && CommandLine.arguments.contains("--demo-panel-sheet") {
             runAfter(2.5) { BurnFrames.present(AnyView(parts.reach(MenuBarFrames())), title: "Listy menu bar sheet", event: "menu bar sheet shown") }
         }
+        if demo && CommandLine.arguments.contains("--demo-card-sheet") {
+            runAfter(2.5) { BurnFrames.present(AnyView(parts.reach(CardFrames())), title: "Listy card sheet", event: "card sheet shown") }
+        }
 
-        // Siri, Shortcuts, notification taps and sticky notes reach the app through this.
+        // Siri, Shortcuts, the notices, the menu bar and your paper reach the app through this.
         AppModel.shared.engine = e
         AppModel.shared.completions = done
         AppModel.shared.store = s
@@ -174,6 +184,7 @@ struct ListyApp: App {
         Settings {
             parts.reach(GateView(gate: parts.gate, compact: true) { SettingsView() }.modifier(SchoolColors(redraw: true)))
                 .defaultAppStorage(defaults)
+                .background(WindowMark(kind: .settings))
         }
 
         MenuBarExtra {
@@ -190,8 +201,24 @@ private struct MainWindow: View {
     let gate: AccessGate
     let engine: SyncEngine
     let demo: Bool
+    @ObservedObject private var quiet = QuietStart.shared
 
     var body: some View {
+        Group {
+            if quiet.on {
+                // (macOS opens an app's window by itself, even when it starts the app at login. It closes again before you
+                // see it, so nothing goes in it.)
+                Color.clear.frame(minWidth: 900, minHeight: 680)
+            } else {
+                pages
+            }
+        }
+        .background(WindowMark(kind: .main))
+        // (A click on the widget.)
+        .onOpenURL { _ in AppModel.shared.open() }
+    }
+
+    private var pages: some View {
         GateView(gate: gate) { RootView() }
             .modifier(SchoolColors())
             .modifier(WhenOpen(gate: gate) {
@@ -201,7 +228,6 @@ private struct MainWindow: View {
                 _ = await Reminders.requestPermission()
                 engine.publish()
             })
-            .onOpenURL { _ in NSApp.activate() }
     }
 }
 
