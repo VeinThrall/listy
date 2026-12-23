@@ -1071,7 +1071,6 @@ struct NoteCard: View {
     @EnvironmentObject var session: CanvasSession
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var notes: NotesStore
-    @EnvironmentObject var cook: CookTimer
 
     private var s: NoteStyle { note.style }
     private var size: CGFloat { CGFloat(s.size) }
@@ -1153,7 +1152,7 @@ struct NoteCard: View {
         case .week:
             weekView
         case .focus:
-            focusView
+            FocusFace(style: s, live: live)
         case .text:
             textView
         }
@@ -1290,27 +1289,6 @@ struct NoteCard: View {
         }
     }
 
-    private var focusView: some View {
-        VStack(alignment: .leading, spacing: size * 0.4) {
-            Text(CookTimer.clock(cook.isIdle ? cook.total : cook.left))
-                .font(.system(size: size * 2.6, weight: .heavy, design: .rounded).monospacedDigit())
-            Text(cook.ticketTitle ?? (cook.running ? "Focusing" : "Ready when you are"))
-                .font(s.font.font(size * 0.85))
-                .opacity(0.75)
-                .lineLimit(1)
-            if live {
-                Button(cook.running ? "Pause" : "Start") {
-                    if cook.running { cook.pause() } else { cook.start() }
-                }
-                    .buttonStyle(.plain)
-                    .font(.system(size: size * 0.85, weight: .bold, design: .rounded))
-                    .padding(.horizontal, size * 0.8)
-                    .padding(.vertical, size * 0.25)
-                    .background(s.ink.opacity(0.12), in: Capsule())
-            }
-        }
-    }
-
     @ViewBuilder
     private var textView: some View {
         if live, let b = notes.binding(note.id) {
@@ -1324,6 +1302,35 @@ struct NoteCard: View {
             Text(note.text.isEmpty ? "Write anything here." : note.text)
                 .font(s.font.font(size))
                 .lineLimit(8)
+        }
+    }
+}
+
+/// The focus timer on a note. (A view of its own: it changes every second, and the other notes don't have to.)
+private struct FocusFace: View {
+    let style: NoteStyle
+    let live: Bool
+    @EnvironmentObject var cook: CookTimer
+
+    var body: some View {
+        let size = CGFloat(style.size)
+        VStack(alignment: .leading, spacing: size * 0.4) {
+            Text(CookTimer.clock(cook.isIdle ? cook.total : cook.left))
+                .font(.system(size: size * 2.6, weight: .heavy, design: .rounded).monospacedDigit())
+            Text(cook.ticketTitle ?? (cook.running ? "Focusing" : "Ready when you are"))
+                .font(style.font.font(size * 0.85))
+                .opacity(0.75)
+                .lineLimit(1)
+            if live {
+                Button(cook.running ? "Pause" : "Start") {
+                    if cook.running { cook.pause() } else { cook.start() }
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: size * 0.85, weight: .bold, design: .rounded))
+                .padding(.horizontal, size * 0.8)
+                .padding(.vertical, size * 0.25)
+                .background(style.ink.opacity(0.12), in: Capsule())
+            }
         }
     }
 }
