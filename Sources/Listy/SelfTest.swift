@@ -498,12 +498,12 @@ enum SelfTest {
         line.3.horizontal.decrease.circle.fill link list.bullet.rectangle list.clipboard list.number lock.fill lock.open
         lock.shield lock.slash macwindow magnifyingglass menubar.dock.rectangle menubar.rectangle minus moon moon.stars moon.zzz
         note.text note.text.badge.plus paintbrush paintpalette pause pause.circle pause.circle.fill pause.fill pencil
-        person.badge.key person.badge.key.fill person.crop.circle person.crop.circle.fill photo.on.rectangle.angled pin.fill
-        pin.slash play.circle play.fill play.rectangle plus plus.circle plus.square.on.square power printer
-        rectangle.on.rectangle rectangle.split.1x2 rectangle.stack rectangle.stack.badge.minus rectangle.stack.badge.plus repeat
-        scissors scope sidebar.right slider.horizontal.3 speaker.slash speaker.wave.2 square.and.pencil square.stack.3d.up
-        square.stack.3d.up.fill squareshape.split.3x3 stop.fill studentdesk sun.max tag text.aligncenter text.alignleft ticket
-        timer touchid trash tray wifi xmark xmark.circle
+        person.crop.circle person.crop.circle.fill photo.on.rectangle.angled pin.fill pin.slash play.circle play.fill
+        play.rectangle plus plus.circle plus.square.on.square power printer rectangle.on.rectangle rectangle.split.1x2
+        rectangle.stack rectangle.stack.badge.minus rectangle.stack.badge.plus repeat scissors scope sidebar.right
+        slider.horizontal.3 speaker.slash speaker.wave.2 square.and.pencil square.stack.3d.up square.stack.3d.up.fill
+        squareshape.split.3x3 stop.fill studentdesk sun.max tag text.aligncenter text.alignleft ticket timer trash tray wifi
+        xmark xmark.circle
         """
 
     /// The sticky board on Today, the desktop, and the rail with its spike.
