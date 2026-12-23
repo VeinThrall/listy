@@ -7,7 +7,7 @@ import ListyAccess
 import ListySigning
 
 /// Listy Admin: for the person who makes Listy, on their own Mac. Never give it to testers. (Earlier versions were
-/// called Listy Codes; it still uses the same key, list and hidden names.)
+/// called Listy Codes; it still uses the same key and list.)
 /// - It opens with Touch ID or your Mac's password.
 /// - It makes invites for testers, and switches them off.
 /// - It makes your own invite. You open Listy with one like everybody else: Listy has no way in for an admin.
@@ -344,6 +344,9 @@ final class AdminModel: ObservableObject {
     private func loadIssued() {
         issued = []
         guard FileManager.default.fileExists(atPath: Self.issuedFile.path) else { return }
+        // Listy Codes left the list readable by other accounts on this Mac.
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: Self.folder.path)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: Self.issuedFile.path)
         if let list = try? JSONDecoder.codes.decode([IssuedCode].self, from: Data(contentsOf: Self.issuedFile)) {
             issued = list
             return

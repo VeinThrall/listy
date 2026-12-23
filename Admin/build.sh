@@ -19,14 +19,14 @@ rm -rf "$APP" "build/Listy Codes.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/ListyAdmin" "$APP/Contents/MacOS/ListyAdmin"
 cp Support/Icon/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
-# (Its hidden name is still "codes", from when it was called Listy Codes, so your settings carry over.)
+# (A hidden name of its own. It used to share "local.listy.codes" with the old Listy Codes, and macOS mixed the two up.)
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
     <key>CFBundleExecutable</key><string>ListyAdmin</string>
-    <key>CFBundleIdentifier</key><string>local.listy.codes</string>
+    <key>CFBundleIdentifier</key><string>local.listy.admin</string>
     <key>CFBundleName</key><string>Listy Admin</string>
     <key>CFBundleDisplayName</key><string>Listy Admin</string>
     <key>CFBundlePackageType</key><string>APPL</string>
