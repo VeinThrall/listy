@@ -27,6 +27,7 @@ For invited testers. You need the invite you were sent; invites for 1.2.0 alpha 
 - With iCloud Drive, what you add or tick on one Mac stays when you change something on another
 - Your sign-ins and tasks are kept even if Listy is stopped while it's saving
 - Listy opens straight away after an update, while macOS is still asking for your password
+- With iCloud Drive, what Listy read from your school and mail stays on each Mac; only your own tasks and notes are shared
 - Finished tasks are crossed out in the calendar
 - Closing the window and opening Listy again always brings back the same window
 - Dragging a receipt no longer cuts it off

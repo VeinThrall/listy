@@ -69,7 +69,20 @@ enum Storage {
         return docs.appendingPathComponent("Listy Prep", isDirectory: true)
     }
 
-    static func url(_ file: String) -> URL { folder.appendingPathComponent(file) }
+    static func url(_ file: String) -> URL { place(of: file, in: current).appendingPathComponent(file) }
+
+    /// The folder a file is in. What was read from your school and mail stays on this Mac, also when your own tasks and notes
+    /// are in iCloud Drive: each Mac reads it for itself.
+    private static func place(of file: String, in location: DataLocation) -> URL {
+        folder(for: file == SourceCache.file ? .thisMac : location)
+    }
+
+    /// Earlier builds put what they read in iCloud Drive too. That copy goes.
+    private static func forgetSharedCache() {
+        let old = folder(for: .iCloud).appendingPathComponent(SourceCache.file)
+        guard old.path != url(SourceCache.file).path else { return }
+        try? FileManager.default.removeItem(at: old)
+    }
 
     /// What's added to the name of a file that Listy would have to replace, but can't be sure you don't need.
     static let kept = ".kept"
@@ -128,6 +141,7 @@ enum Storage {
         enc.dateEncodingStrategy = .iso8601
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         do {
+            let folder = place(of: file, in: current)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
                                                     attributes: [.posixPermissions: 0o700])
             // Private to you even if something else made the folder first.
@@ -141,32 +155,31 @@ enum Storage {
             try data.write(to: url(file), options: [.atomic])
             try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url(file).path)
             seen[file] = modified(file)
+            if file == SourceCache.file { forgetSharedCache() }
             return true
         } catch {
             return false
         }
     }
 
-    /// Moves your data files to the other location. When there's one there already, the newer one is used and the other is
+    /// Moves your data files to the other location (what was read from your school and mail stays on this Mac). When there's one there already, the newer one is used and the other is
     /// kept beside it.
     static func move(from old: DataLocation, to new: DataLocation) throws {
         let src = folder(for: old), dst = folder(for: new)
         guard src != dst else { return }
         let fm = FileManager.default
         try fm.createDirectory(at: dst, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        for name in dataFiles {
+        for name in dataFiles where name != SourceCache.file {
             let a = src.appendingPathComponent(name), b = dst.appendingPathComponent(name)
             guard fm.fileExists(atPath: a.path) else { continue }
             if fm.fileExists(atPath: b.path) {
                 let da = (try? fm.attributesOfItem(atPath: a.path)[.modificationDate] as? Date) ?? .distantPast
                 let db = (try? fm.attributesOfItem(atPath: b.path)[.modificationDate] as? Date) ?? .distantPast
-                // (The last update's tasks are only read again.)
-                let worthKeeping = name != SourceCache.file
                 if db >= da {
-                    if worthKeeping { try fm.moveItem(at: a, to: keptURL(for: b)) } else { try fm.removeItem(at: a) }
+                    try fm.moveItem(at: a, to: keptURL(for: b))
                     continue
                 }
-                if worthKeeping { try fm.moveItem(at: b, to: keptURL(for: b)) } else { try fm.removeItem(at: b) }
+                try fm.moveItem(at: b, to: keptURL(for: b))
             }
             try fm.moveItem(at: a, to: b)
         }

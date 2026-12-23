@@ -422,9 +422,15 @@ final class AdminModel: ObservableObject {
         Signing.message(name: c.name, code: c.code, release: c.release, download: download)
     }
 
+    /// Copies an invite, marked so apps that keep a clipboard history leave it out. `hereOnly`: your iPhone doesn't get it either.
+    private func copyQuietly(_ text: String, hereOnly: Bool) {
+        NSPasteboard.general.prepareForNewContents(with: hereOnly ? .currentHostOnly : [])
+        NSPasteboard.general.setString(text, forType: .string)
+        NSPasteboard.general.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
+    }
+
     func copyInvite(_ c: IssuedCode) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(message(for: c), forType: .string)
+        copyQuietly(message(for: c), hereOnly: false)
         say("Copied \(c.name)'s invite. Paste it in a message to them, with Listy.dmg.")
     }
 
@@ -432,8 +438,7 @@ final class AdminModel: ObservableObject {
     func copyMyInvite() {
         let me = NSFullUserName().isEmpty ? "Me" : String(NSFullUserName().prefix(60))
         guard let c = issued.first(where: { $0.name == me && $0.mac == AccessCodes.thisMac && standing($0) == .works }) ?? makeInvite(name: me, mac: AccessCodes.thisMac, expires: nil) else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(c.code, forType: .string)
+        copyQuietly(c.code, hereOnly: true)
         say("Your invite for Listy \(c.release) is copied. Open Listy and press Paste.")
     }
 

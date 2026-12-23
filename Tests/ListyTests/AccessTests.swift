@@ -285,6 +285,22 @@ extension ListyUnitTests {
             }
         }
 
+        /// Setting the Mac's clock back must not bring an invite back that ran out: GitHub's date counts.
+        @Test func testTheTimeIsGitHubsWhenTheClockIsWrong() throws {
+            try withGate { gate, _ in
+                let web = DateFormatter()
+                web.locale = Locale(identifier: "en_US_POSIX")
+                web.timeZone = TimeZone(identifier: "GMT")
+                web.dateFormat = "EEE, dd MMM yyyy HH:mm:ss 'GMT'"
+                gate.setClock(by: web.string(from: Date().addingTimeInterval(10 * 86_400)))
+                #expect(abs(gate.time.timeIntervalSinceNow - 10 * 86_400) < 5)
+                gate.setClock(by: "not a date")
+                #expect(abs(gate.time.timeIntervalSinceNow - 10 * 86_400) < 5, "nothing to go by, so nothing changes")
+                gate.setClock(by: web.string(from: Date().addingTimeInterval(60)))
+                #expect(abs(gate.time.timeIntervalSinceNow) < 5, "a minute is nothing")
+            }
+        }
+
         /// Listy Admin used to open Listy with a pass of its own. Nothing but an invite may open it now.
         @Test func testAnAdminPassFromAnEarlierBuildOpensNothing() throws {
             try withGate { gate, defaults in

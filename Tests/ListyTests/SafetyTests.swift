@@ -23,6 +23,33 @@ extension ListyUnitTests {
             try body(dir)
         }
 
+        // MARK: What was read stays here
+
+        @Test func testWhatWasReadFromSchoolAndMailNeverGoesToICloud() {
+            let before = (Storage.demoFolder, Storage.current)
+            Storage.demoFolder = nil
+            defer { (Storage.demoFolder, Storage.current) = before }
+            for place in DataLocation.allCases {
+                Storage.current = place
+                #expect(Storage.url(SourceCache.file).deletingLastPathComponent().path == Storage.applicationSupport.path)
+                #expect(Storage.url("notes.json").deletingLastPathComponent().path == Storage.folder(for: place).path)
+            }
+        }
+
+        // MARK: Signing in to Google
+
+        @Test func testOnlyGooglesOwnAnswerEndsTheSignIn() {
+            func answer(_ line: String) -> [String: String]? { LoopbackServer.answer(line + "\r\nHost: 127.0.0.1\r\n\r\n", state: "mine") }
+            #expect(answer("GET /?state=mine&code=abc HTTP/1.1")?["code"] == "abc")
+            #expect(answer("GET /?error=access_denied&state=mine HTTP/1.1")?["error"] == "access_denied")
+            #expect(answer("GET /?code=abc HTTP/1.1") == nil, "another program or page can't answer for Google")
+            #expect(answer("GET /?state=other&code=abc HTTP/1.1") == nil)
+            #expect(answer("GET /?error=stop HTTP/1.1") == nil, "or stop the sign-in")
+            #expect(answer("GET /?state=mine HTTP/1.1") == nil)
+            #expect(answer("POST /?state=mine&code=abc HTTP/1.1") == nil)
+            #expect(answer("") == nil)
+        }
+
         // MARK: On the way to your school
 
         @Test func testRepliesAreNeverWrittenToDisk() {
