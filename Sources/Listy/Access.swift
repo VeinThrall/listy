@@ -63,6 +63,8 @@ final class AccessGate: ObservableObject {
     /// Runs each time Listy opens (starts the desktop paper and syncing) and each time someone signs out.
     var onOpen: (() -> Void)?
     var onClose: (() -> Void)?
+    /// Runs each time Listy turns out to be locked, also when it was already locked as it started.
+    var onLocked: (() -> Void)?
     private var opened = false
 
     private let defaults: UserDefaults
@@ -107,15 +109,22 @@ final class AccessGate: ObservableObject {
         Task { await refresh() }
         // Look for a newer notice now and then while Listy is running.
         Task { [weak self] in
+            var minutes = 0
             while true {
-                try? await Task.sleep(nanoseconds: 6 * 3600 * 1_000_000_000)
-                await self?.refresh()
+                try? await Task.sleep(nanoseconds: 60 * 1_000_000_000)
+                guard let self else { return }
+                minutes += 1
+                // (Every minute while it's locked for want of the internet, so it opens by itself once you're back online.)
+                guard self.state == .mustGoOnline || minutes >= 6 * 60 else { continue }
+                minutes = 0
+                await self.refresh()
             }
         }
         // Listy Admin says this Mac is ready: the admin's already unlocked it there, so come straight in.
         DistributedNotificationCenter.default().addObserver(forName: AccessCodes.adminReady, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
-                guard let self, self.takeAdminPass() == nil else { return }
+                // (Any program can say so, so the pass itself has to be new.)
+                guard let self, self.freshAdminPass, self.takeAdminPass() == nil else { return }
                 NSApp.activate()
             }
         }
@@ -165,9 +174,14 @@ final class AccessGate: ObservableObject {
 
     /// Listy Admin just made a pass (in the last two minutes) and opened Listy: the admin's already unlocked it there.
     private var freshAdminPass: Bool {
-        let made = try? FileManager.default.attributesOfItem(atPath: AccessCodes.adminPassFile.path)[.modificationDate] as? Date
-        guard let made else { return false }
-        return abs(Date().timeIntervalSince(made)) < 120
+        guard let key = publicKey, let text = try? String(contentsOf: AccessCodes.adminPassFile, encoding: .utf8),
+              let pass = try? AccessCodes.readAdmin(text, publicKey: key) else { return false }
+        return Self.isFresh(pass)
+    }
+
+    /// Goes by the time signed into the pass. (The file's own date is easy to change.)
+    static func isFresh(_ pass: AccessCodes.AdminPass, now: Date = Date()) -> Bool {
+        abs(now.timeIntervalSince(pass.issued)) < 120
     }
 
     /// The admin's way in: Touch ID or this Mac's password, then the pass Listy Admin signed for this Mac.
@@ -219,7 +233,7 @@ final class AccessGate: ObservableObject {
         busy = true
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         req.setValue("Listy/\(release)", forHTTPHeaderField: "User-Agent")
-        if let reply = try? await URLSession.shared.data(for: req, delegate: SafeRedirects.shared),
+        if let reply = try? await HTTP.session.data(for: req, delegate: SafeRedirects.shared),
            (reply.1 as? HTTPURLResponse)?.statusCode == 200 {
             keep(notice: reply.0, key: key)
         }
@@ -295,11 +309,14 @@ final class AccessGate: ObservableObject {
 
     private func close(_ why: State, person who: Person? = nil) {
         person = who
-        if state != why { state = why }
+        let isNew = state != why
+        if isNew { state = why }
         if opened {
             opened = false
             onClose?()
         }
+        // (Still checking isn't locked yet.)
+        if isNew, why != .checking { onLocked?() }
     }
 }
 
@@ -334,8 +351,12 @@ struct LockedNote: View {
             Text("Sign in from the Listy window.")
                 .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
             Button("Open Listy") {
-                openWindow(id: "main")
-                NSApp.activate()
+                if AppModel.shared.openMain == nil {
+                    openWindow(id: "main")
+                    NSApp.activate()
+                } else {
+                    AppModel.shared.open()
+                }
             }
             .buttonStyle(PillButtonStyle(prominent: true))
         }

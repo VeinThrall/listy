@@ -62,11 +62,19 @@ final class SyncEngine: ObservableObject {
 
     /// Shares the latest state with the widgets and reschedules deadline reminders.
     func publish() {
-        guard let completions, !demo else { return }
+        guard let completions, started, !demo else { return }
         let cal = store.calendar
         SharedContainer.write(SnapshotBuilder.build(groups: groups, completions: completions, config: store.config, cal: cal))
         WidgetCenter.shared.reloadAllTimelines()
-        Reminders.schedule(groups: groups, completions: completions, config: store.config, cal: cal, tz: store.timeZone)
+        let missing = EmptyReason.now(engine: self, store: store, session: session)
+        Reminders.schedule(groups: groups, completions: completions, config: store.config, cal: cal, tz: store.timeZone,
+                           incomplete: missing != .clear && missing != .reading)
+    }
+
+    /// What went wrong the last time a source was read, if anything did. AnimoSpace first.
+    var problem: String? {
+        let kinds: [SourceKind] = [.canvas] + SourceKind.allCases.filter { $0 != .canvas }
+        return kinds.compactMap { status[$0] }.first { $0.isError }?.text
     }
 
     var subtitle: String {
@@ -91,15 +99,37 @@ final class SyncEngine: ObservableObject {
             Task { @MainActor in self?.drainWidgetInbox() }
         }
         inboxTimer?.tolerance = 30
-        DistributedNotificationCenter.default().addObserver(forName: WidgetInbox.notification, object: nil, queue: .main) { [weak self] _ in
+        wake.append(DistributedNotificationCenter.default().addObserver(forName: WidgetInbox.notification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.drainWidgetInbox() }
-        }
+        })
         Task { await refresh() }
+    }
+
+    /// Nobody's signed in to Listy: it reads nothing, and says nothing about your tasks in notices or widgets. (They're still
+    /// here for when you're back.)
+    func stop() {
+        started = false
+        for t in [timer, inboxTimer, retry] { t?.invalidate() }
+        timer = nil
+        inboxTimer = nil
+        retry = nil
+        again = false
+        for seen in wake {
+            NSWorkspace.shared.notificationCenter.removeObserver(seen)
+            NotificationCenter.default.removeObserver(seen)
+            DistributedNotificationCenter.default().removeObserver(seen)
+        }
+        wake = []
+        guard !demo else { return }
+        Connectivity.shared.onReturn = nil
+        Reminders.clear()
+        SharedContainer.write(.empty)
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     /// Applies serves made with the widget's buttons while the app was busy or closed.
     func drainWidgetInbox() {
-        guard let completions else { return }
+        guard let completions, started else { return }
         let keys = WidgetInbox.drain()
         guard !keys.isEmpty else { return }
         let cal = store.calendar
@@ -135,6 +165,7 @@ final class SyncEngine: ObservableObject {
 
     func refresh() async {
         if demo { return }
+        guard started else { return }
         await SignIns.shared.open()
         google.wake()
         session.wake()
@@ -187,7 +218,7 @@ final class SyncEngine: ObservableObject {
         async let canvasRead = Self.readCanvas(cfg.canvasEnabled, cfg: cfg, token: canvasToken, feed: canvasFeed, cookies: cookies,
                                                from: from, to: to, tz: tz)
         async let gmailRead = Self.readGmail(cfg.gmailEnabled ? token : nil, query: cfg.gmailQuery, max: cfg.gmailMax,
-                                             from: from, to: to, tz: tz, account: account)
+                                             from: from, to: to, tz: tz, account: account, school: cfg.canvasBaseURL)
         async let classroomRead = Self.readClassroom(cfg.classroomEnabled ? token : nil, from: from, to: to, tz: tz)
         async let googleRead = Self.readGoogle(cfg.googleCalendarEnabled, fallback: cfg.googleICSFallback, feed: googleFeed,
                                                token: token, ids: cfg.googleCalendarIDs, write: write, from: from, to: to, tz: tz)
@@ -208,6 +239,12 @@ final class SyncEngine: ObservableObject {
         case .failure(let err)?:
             canvasEntries = lastGood[.canvas] ?? []
             newStatus[.canvas] = .error(Self.failureNote(err.localizedDescription, keeping: lastGood[.canvas]))
+        }
+        // AnimoSpace ended your sign-in. Listy tries once to sign in again quietly (and then reads it all again), or else every
+        // page can say you're signed out.
+        if cfg.wantsSchoolSignIn, session.isSignedIn, cookies != nil, newStatus[.canvas]?.text.hasPrefix(Self.signedOut) == true {
+            await session.verify()
+            if session.isSignedIn, session.cookies != cookies { again = true }
         }
 
         // Gmail
@@ -323,8 +360,15 @@ final class SyncEngine: ObservableObject {
         var starred = undatedMail
         for i in starred.indices { starred[i].undated = true }
 
+        // (Until AnimoSpace has been read, the ones from last time stay.)
+        if !cfg.canvasEnabled {
+            lastGoodUndated[.canvas] = nil
+        } else if library.updated != nil {
+            lastGoodUndated[.canvas] = library.undated
+        }
+
         fetched = entries
-        fetchedUndated = (cfg.canvasEnabled ? library.undated : []) + classroomUndated + starred
+        fetchedUndated = (lastGoodUndated[.canvas] ?? []) + classroomUndated + starred
         undated = undatedMail
         status = newStatus
         lastMessage = messages.isEmpty ? nil : messages.joined(separator: "\n")
@@ -334,6 +378,7 @@ final class SyncEngine: ObservableObject {
 
         // A source that failed (often just the Wi-Fi) is tried again in a minute and a half, once.
         retry?.invalidate()
+        guard started else { return }
         if newStatus.values.contains(where: { if case .error = $0 { return true } else { return false } }) && !retried {
             retried = true
             retry = Timer.scheduledTimer(withTimeInterval: 90, repeats: false) { [weak self] _ in
@@ -343,6 +388,9 @@ final class SyncEngine: ObservableObject {
             retried = false
         }
     }
+
+    /// AnimoSpace doesn't accept your sign-in any more.
+    nonisolated static let signedOut = "AnimoSpace signed you out."
 
     /// The error text for a source that couldn't be read, and whether its tasks from last time are still shown.
     nonisolated static func failureNote(_ message: String, keeping last: [SourceEntry]?) -> String {
@@ -359,9 +407,9 @@ final class SyncEngine: ObservableObject {
     }
 
     nonisolated static func readGmail(_ token: String?, query: String, max: Int, from: Date, to: Date, tz: TimeZone,
-                                      account: String?) async -> Result<(dated: [SourceEntry], undated: [SourceEntry]), Error>? {
+                                      account: String?, school: String?) async -> Result<(dated: [SourceEntry], undated: [SourceEntry]), Error>? {
         guard let token else { return nil }
-        return await fetchGmail(token: token, query: query, max: max, from: from, to: to, tz: tz, account: account)
+        return await fetchGmail(token: token, query: query, max: max, from: from, to: to, tz: tz, account: account, school: school)
     }
 
     nonisolated static func readClassroom(_ token: String?, from: Date, to: Date, tz: TimeZone) async -> Result<[SourceEntry], Error>? {
@@ -411,7 +459,9 @@ final class SyncEngine: ObservableObject {
     nonisolated static func fetchCanvas(cfg: Config, token: String?, feed: String?, cookies: String?, from: Date, to: Date,
                                         tz: TimeZone) async -> Result<(entries: [SourceEntry], note: String?), Error> {
         func viaFeed(_ note: String?) async throws -> (entries: [SourceEntry], note: String?) {
-            guard let feed else { throw AppError.setup("Sign in to AnimoSpace in Connections.") }
+            guard let feed else {
+                throw AppError.setup(cfg.canvasMode == .icsFeed ? "Paste your calendar feed link in Connections." : "Sign in to AnimoSpace in Connections.")
+            }
             let text = try await ICS.fetch(feed)
             return (CanvasClient.entries(fromFeed: text, tz: tz, from: from, to: to), note)
         }
@@ -425,7 +475,9 @@ final class SyncEngine: ObservableObject {
                     let e = try await CanvasClient(base: base, auth: .session(cookies: cookies)).entries(from: from, to: to)
                     return .success((e, nil))
                 } catch let err as HTTPError where err.status == 401 || err.status == 403 {
-                    return .success(try await viaFeed("AnimoSpace signed you out. Sign in again in Connections."))
+                    let note = signedOut + " Sign in again in Connections."
+                    guard feed != nil else { throw AppError.auth(note) }
+                    return .success(try await viaFeed(note))
                 }
             case .apiToken:
                 guard let token, let base = URL(string: cfg.canvasBaseURL.trimmed), base.scheme == "https" else {
@@ -440,7 +492,8 @@ final class SyncEngine: ObservableObject {
         }
     }
 
-    nonisolated static func fetchGmail(token: String, query: String, max: Int, from: Date, to: Date, tz: TimeZone, account: String?) async -> Result<(dated: [SourceEntry], undated: [SourceEntry]), Error> {
+    nonisolated static func fetchGmail(token: String, query: String, max: Int, from: Date, to: Date, tz: TimeZone, account: String?,
+                                       school: String?) async -> Result<(dated: [SourceEntry], undated: [SourceEntry]), Error> {
         do {
             let client = GmailClient(token: token)
             let ids = try await client.search(query: query, max: Swift.max(1, Swift.min(max, 100)))
@@ -448,7 +501,7 @@ final class SyncEngine: ObservableObject {
             var undated: [SourceEntry] = []
             for id in ids {
                 let m = try await client.message(id)
-                switch GmailParser.parse(m, account: account, from: from, to: to, tz: tz) {
+                switch GmailParser.parse(m, account: account, school: school, from: from, to: to, tz: tz) {
                 case .dated(let e): dated.append(e)
                 case .undated(let e): undated.append(e)
                 case .skip: break
@@ -489,7 +542,7 @@ final class SyncEngine: ObservableObject {
 
     nonisolated static func fetchFeed(link: String?, source: SourceKind, from: Date, to: Date, tz: TimeZone) async -> Result<[SourceEntry], Error> {
         do {
-            guard let link else { throw AppError.setup("Add the calendar's secret iCal address in Settings → Google.") }
+            guard let link else { throw AppError.setup("Add the calendar's secret iCal address in Connections.") }
             let text = try await ICS.fetch(link)
             let out: [SourceEntry] = ICS.parse(text, defaultTZ: tz).compactMap { ev in
                 guard let start = ev.start, start >= from, start <= to else { return nil }
@@ -629,7 +682,18 @@ final class SyncEngine: ObservableObject {
         return manualTasks.first { $0.id == series }
     }
 
+    /// Your own tasks changed on another Mac since they were read here (iCloud Drive): start from those, so saving here never
+    /// puts the old ones back. Says whether they had.
+    @discardableResult
+    private func catchUp() -> Bool {
+        guard !demo, ManualTaskFile.changedElsewhere, let latest = Storage.load([ManualTask].self, from: ManualTaskFile.name) else { return false }
+        ManualTaskFile.lastSeen = ManualTaskFile.modified
+        manualTasks = latest
+        return true
+    }
+
     func saveManual(_ t: ManualTask) {
+        catchUp()
         let isNew = !manualTasks.contains { $0.id == t.id }
         if let i = manualTasks.firstIndex(where: { $0.id == t.id }) {
             manualTasks[i] = t
@@ -642,6 +706,7 @@ final class SyncEngine: ObservableObject {
     }
 
     func deleteManual(id: String) {
+        catchUp()
         manualTasks.removeAll { $0.id == id }
         ManualTaskFile.save(manualTasks)
         regroup()
@@ -657,6 +722,7 @@ final class SyncEngine: ObservableObject {
     /// Moves a note on the board, pins a task to it (a spot) or takes it off (nil).
     /// Only the board changes, so the tasks aren't regrouped.
     func setBoardSpot(_ id: String, _ spot: BoardSpot?) {
+        if catchUp() { regroup() }
         guard let i = manualTasks.firstIndex(where: { $0.id == id }) else { return }
         manualTasks[i].board = spot
         ManualTaskFile.save(manualTasks)
@@ -686,10 +752,16 @@ final class SyncEngine: ObservableObject {
 
     /// Shows the tasks from the last update right away at launch (and when offline), until the first sync finishes.
     func loadCache() {
-        guard !demo, fetched.isEmpty, let c = SourceCache.load() else { return }
+        guard !demo, fetched.isEmpty else { return }
+        guard let c = SourceCache.load() else {
+            // (Your own tasks are here all the same.)
+            rebuild()
+            return
+        }
         fetched = c.dated
         fetchedUndated = c.undated
         for e in c.dated { lastGood[e.source, default: []].append(e) }
+        for e in c.undated { lastGoodUndated[e.source, default: []].append(e) }
         lastSync = lastSync ?? c.saved
         rebuild()
     }
@@ -708,7 +780,7 @@ final class SyncEngine: ObservableObject {
             Task { @MainActor in
                 guard let self else { return }
                 // Your own tasks changed on another Mac (iCloud Drive): read them again.
-                if ManualTaskFile.changedElsewhere { self.reloadManual() }
+                if self.catchUp() { self.regroup() }
                 guard let last = self.lastSync, Date().timeIntervalSince(last) > 10 * 60 else { return }
                 await self.refresh()
             }
@@ -736,12 +808,25 @@ final class SyncEngine: ObservableObject {
 
     /// Keeps your own tasks in a station after you rename it.
     func renameStation(id: String, to name: String) {
+        catchUp()
         var changed = false
         for i in manualTasks.indices where manualTasks[i].stationID == id {
             manualTasks[i].kind = name
             changed = true
         }
         if changed { ManualTaskFile.save(manualTasks) }
+    }
+
+    /// You signed out of AnimoSpace: its tasks go too. (They're back when you sign in.)
+    func forgetSchool() {
+        lastGood[.canvas] = nil
+        lastGoodUndated[.canvas] = nil
+        fetched.removeAll { $0.source == .canvas }
+        fetchedUndated.removeAll { $0.source == .canvas }
+        rebuild()
+        guard !demo else { return }
+        SourceCache.save(SourceCache(dated: fetched, undated: fetchedUndated, saved: lastSync ?? Date()))
+        Task { await refresh() }
     }
 
     // MARK: Settings helpers

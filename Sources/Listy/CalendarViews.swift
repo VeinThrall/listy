@@ -29,6 +29,11 @@ enum CalDays {
         return out
     }
 
+    /// Whether there's nothing at all on these days.
+    static func areBare(_ days: [Date], _ groups: [DeadlineGroup], cal: Calendar) -> Bool {
+        !groups.contains { g in days.contains { g.occurs(on: $0, cal: cal) } }
+    }
+
     /// Whether today is among the days being shown.
     static func showsToday(_ day: Date, mode: CalMode, cal: Calendar, now: Date) -> Bool {
         cal.isDate(day, equalTo: now, toGranularity: mode == .week ? .weekOfYear : .month)
@@ -38,6 +43,7 @@ enum CalDays {
 struct CalendarPane: View {
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var engine: SyncEngine
+    @EnvironmentObject var session: CanvasSession
     let groups: [DeadlineGroup]
     @Binding var selection: DeadlineGroup?
     /// The week or month around this day is showing.
@@ -49,22 +55,42 @@ struct CalendarPane: View {
         let fmt = Fmt(tz: store.timeZone)
         VStack(alignment: .leading, spacing: Space.l) {
             top(cal: cal, fmt: fmt)
-            if mode == .week {
-                WeekGrid(days: CalDays.week(of: day, cal: cal), groups: groups, cal: cal, fmt: fmt, selection: $selection)
-            } else {
-                MonthGrid(month: cal.component(.month, from: day), days: CalDays.month(of: day, cal: cal), groups: groups, cal: cal, fmt: fmt,
-                          selection: $selection) { d in
-                    day = d
-                    mode = .week
-                }
-            }
+            grid(cal: cal, fmt: fmt)
+                .overlay { if CalDays.areBare(days(cal), groups, cal: cal) { nothing } }
         }
-        .overlay { if waiting { WaitingLine(text: "Reading your calendars…").card(padding: Space.m).fixedSize() } }
         .padding(Space.page)
     }
 
-    /// Nothing to show yet, but it's coming.
-    private var waiting: Bool { engine.syncing && groups.isEmpty && engine.lastSync == nil }
+    /// The days that are showing.
+    private func days(_ cal: Calendar) -> [Date] {
+        mode == .week ? CalDays.week(of: day, cal: cal) : CalDays.month(of: day, cal: cal)
+    }
+
+    @ViewBuilder private func grid(cal: Calendar, fmt: Fmt) -> some View {
+        if mode == .week {
+            WeekGrid(days: days(cal), groups: groups, cal: cal, fmt: fmt, selection: $selection)
+        } else {
+            MonthGrid(month: cal.component(.month, from: day), days: days(cal), groups: groups, cal: cal, fmt: fmt,
+                      selection: $selection) { d in
+                day = d
+                mode = .week
+            }
+        }
+    }
+
+    /// In the middle of days with nothing on them: that it's coming, what's in the way, or that it's a quiet week.
+    @ViewBuilder private var nothing: some View {
+        let why = EmptyReason.now(engine: engine, store: store, session: session)
+        if why == .reading {
+            WaitingLine(text: "Reading your calendars…").card(padding: Space.m).fixedSize()
+        } else if why != .clear || mode == .week {
+            // (An empty month speaks for itself.)
+            WhyEmpty(why: why, symbol: "cup.and.saucer", title: "A quiet week")
+                .frame(width: why == .clear ? 210 : 280)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
+                .allowsHitTesting(why != .clear)
+        }
+    }
 
     private func top(cal: Calendar, fmt: Fmt) -> some View {
         HStack(spacing: Space.m) {
@@ -124,14 +150,6 @@ struct WeekGrid: View {
     var body: some View {
         HStack(alignment: .top, spacing: Space.s) {
             ForEach(days, id: \.self) { day in column(day) }
-        }
-        .overlay {
-            if !groups.contains(where: { g in days.contains { g.occurs(on: $0, cal: cal) } }) {
-                EmptyState(symbol: "cup.and.saucer", title: "A quiet week")
-                    .frame(width: 210)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
-                    .allowsHitTesting(false)
-            }
         }
     }
 

@@ -258,6 +258,7 @@ printer_is() {
 }
 printer_now() { echo "$("$NOTECOUNT" printers) printer, $("$NOTECOUNT" receipts) receipts, $("$NOTECOUNT" spikes) spike"; }
 events_have() { grep -q "$1" "$EVENTS" 2>/dev/null; }
+events_lack() { ! events_have "$1"; }
 events_count() { local n; n="$(grep -c "$1" "$EVENTS" 2>/dev/null)"; echo "${n:-0}"; }
 stickies_are() { [ "$("$NOTECOUNT" receipts 2>/dev/null || echo x)" = "$1" ]; }
 # there_are KIND NUMBER — any other kind of the app's windows.
@@ -319,7 +320,8 @@ rm -f "$EVENTS"
 open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-view both --demo-desk-only --demo-finish
 t "Desktop, rail + notes, Done: the app starts (Done on your first note comes 2.5 seconds in)" wait_for 30 app_running
 t "Desktop, rail + notes, Done: your note burns away (3 of your 4 notes left)" wait_for 20 desk_is 3 1 1
-t "Desktop, rail + notes, Done: it burned, and nothing went on the spike" events_have "desk note burned"
+t "Desktop, rail + notes, Done: it burned" events_have "desk note burned"
+t "Desktop, rail + notes, Done: and nothing went on the spike" events_lack "desk ticket spiked"
 t "Desktop, rail + notes, Done: quits cleanly" stop_app
 rm -f "$EVENTS"
 open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-view both --demo-desk-only --demo-finish --demo-undo
@@ -396,15 +398,16 @@ t "Everything in front: still running" app_running
 t "Everything in front: quits cleanly" stop_app
 # One task on a card of its own.
 rm -f "$EVENTS"
-open -n "$DEST" --args --demo --demo-page today --demo-desk-only --demo-card quiz
-t "Task card: it opens by itself, without the window" wait_for 30 events_have "task card open"
+open -n "$DEST" --args --demo --demo-page today --demo-quiet --demo-card quiz
+t "Task card: it opens by itself" wait_for 30 events_have "task card open"
 t "Task card: it's in front (1 card)" wait_for 10 there_are front 1
 sleep 1
 snap "task-card"
+t "Task card: no window came up with it" no_window
 t "Task card: still running" app_running
 t "Task card: quits cleanly" stop_app
-# Opened by macOS when you log in: the paper is up, and no window is in your way.
-open -n "$DEST" --args --demo --demo-quiet --demo-desk --demo-desk-view rail
+# Opened by macOS when you log in, behind whatever you're doing: the paper is up, and no window is in your way.
+open -n -g "$DEST" --args --demo --demo-quiet --demo-desk --demo-desk-view rail
 t "Opened at login: the rail is on the desktop" wait_for 30 desk_is 0 1 1
 sleep 3
 t "Opened at login: no window in your way" no_window

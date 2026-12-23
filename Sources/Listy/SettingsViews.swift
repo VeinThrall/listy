@@ -153,7 +153,7 @@ extension PeekKey {
     }
 }
 
-/// Your time zone, how far ahead Listy looks, your term, and how often it reads your sources.
+/// Your time zone, how far ahead and back Listy looks, your term, and how often it reads your sources.
 private struct TimeSection: View {
     @EnvironmentObject var store: ConfigStore
 
@@ -166,6 +166,9 @@ private struct TimeSection: View {
             } label: { SettingLabel("Time zone", "globe") }
             Stepper(value: $store.config.daysAhead, in: 7...180, step: 7) {
                 SettingLabel("Look ahead \(store.config.daysAhead) days", "calendar")
+            }
+            Stepper(value: $store.config.daysBack, in: 7...98, step: 7) {
+                SettingLabel("Look back \(store.config.daysBack) days", "clock.arrow.circlepath")
             }
             term
             Stepper(value: $store.config.refreshMinutes, in: 5...240, step: 5) {
@@ -465,24 +468,25 @@ struct PrivacySettings: View {
 
     // MARK: Deleting it
 
-    /// Your files go at once. Then every sign-in, whether or not macOS lets Listy read it. With the sources off nothing is
-    /// read again, and what was read before is forgotten too.
+    /// With the sources off first, nothing is read again, and your files go at once. Google hears about it while there's
+    /// still a sign-in to tell it with; then every sign-in goes, whether or not macOS lets Listy read it. What was read
+    /// before is forgotten last: a sync that was still going may have written it down again, and this empties that too.
     private func deleteEverything() {
+        store.config = Self.withoutSources(store.config)
         Storage.deleteAllData(includingPrep: deleteDownloads)
         // (With sample data, what's outside its own folder is yours.)
         if !Demo.isOn {
             for key in ["firedTasks", "deskPlaces"] { UserDefaults.standard.removeObject(forKey: key) }
         }
-        store.config = Self.withoutSources(store.config)
         completions.reload()
         notes.notes = StickyNote.starters
         AppModel.shared.receipts?.reload()
         engine.reloadManual()
         guard !Demo.isOn else { return }
         Task {
-            await SignIns.shared.eraseAll()
             await google.disconnect()
             await session.signOut()
+            await SignIns.shared.eraseAll()
             library.clear()
             await engine.refresh()
         }

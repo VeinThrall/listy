@@ -288,6 +288,7 @@ struct ReportView: View {
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var completions: CompletionStore
+    @EnvironmentObject var session: CanvasSession
     @Binding var selection: DeadlineGroup?
     /// The week you're looking at, when it isn't the one your report comes for.
     @State private var other: ReportDay?
@@ -295,9 +296,10 @@ struct ReportView: View {
     var body: some View {
         let cal = store.calendar
         let mode: ReportDay = other ?? store.config.reportDay
+        let why = EmptyReason.now(engine: engine, store: store, session: session)
         ScrollView {
             HStack(alignment: .top, spacing: Space.xl) {
-                DaySlip(daily: Report.daily(groups: engine.groups, completions: completions, cal: cal), selection: $selection)
+                DaySlip(daily: Report.daily(groups: engine.groups, completions: completions, cal: cal), why: why, selection: $selection)
                     .frame(minWidth: 280, idealWidth: 330, maxWidth: 360)
                 VStack(alignment: .trailing, spacing: Space.m) {
                     Picker("Which week", selection: Binding(get: { mode }, set: { other = $0 })) {
@@ -307,7 +309,7 @@ struct ReportView: View {
                     .labelsHidden()
                     .fixedSize()
                     WeekSlip(weekly: Report.weekly(mode, groups: engine.groups, completions: completions, config: store.config, cal: cal),
-                             selection: $selection)
+                             why: why, selection: $selection)
                 }
                 .frame(minWidth: 420, idealWidth: 540, maxWidth: 620)
             }
@@ -320,6 +322,8 @@ struct ReportView: View {
 /// Today: what you did, what's left, and what tomorrow brings.
 private struct DaySlip: View {
     let daily: Report.Daily
+    /// Whether an empty list means there's nothing to do.
+    let why: EmptyReason
     @Binding var selection: DeadlineGroup?
     @EnvironmentObject var store: ConfigStore
 
@@ -336,7 +340,7 @@ private struct DaySlip: View {
             }
             DashedRule()
             if daily.served.isEmpty && daily.stillDue.isEmpty && daily.slipped.isEmpty {
-                Text("Nothing due today.").font(.hand(16)).foregroundStyle(Ink.blue)
+                if why == .clear { Text("Nothing due today.").font(.hand(16)).foregroundStyle(Ink.blue) } else { PaperWhy(why: why) }
             }
             VStack(alignment: .leading, spacing: 1) {
                 ForEach(daily.served) { g in ReportTask(group: g, when: "", ticked: true) { selection = g } }
@@ -359,6 +363,8 @@ private struct DaySlip: View {
 /// A week: its numbers, how it splits over your stations, what's left of it, and a word of advice.
 private struct WeekSlip: View {
     let weekly: Report.Weekly
+    /// Whether an empty list means there's nothing to do.
+    let why: EmptyReason
     @Binding var selection: DeadlineGroup?
     @EnvironmentObject var store: ConfigStore
 
@@ -371,7 +377,9 @@ private struct WeekSlip: View {
             DashedRule()
             ReportHeading(text: weekly.barsTitle)
             if weekly.bars.isEmpty {
-                Text(weekly.mode.looksAhead ? "Nothing due that week." : "Nothing done yet this week.").font(.hand(16)).foregroundStyle(Ink.blue)
+                // (When your tasks couldn't be read, that's under the next heading.)
+                let ahead: String = why == .clear ? "Nothing due that week." : "Nothing here yet."
+                Text(weekly.mode.looksAhead ? ahead : "Nothing done yet this week.").font(.hand(16)).foregroundStyle(Ink.blue)
             }
             VStack(spacing: 5) {
                 let most: Int = weekly.bars.map { $0.count }.max() ?? 1
@@ -379,7 +387,11 @@ private struct WeekSlip: View {
             }
             ReportHeading(text: weekly.listTitle)
             if weekly.list.isEmpty {
-                Text(weekly.mode.looksAhead ? "A quiet week." : "Nothing left over. Clean kitchen.").font(.hand(16)).foregroundStyle(Ink.blue)
+                if why == .clear {
+                    Text(weekly.mode.looksAhead ? "A quiet week." : "Nothing left over. Clean kitchen.").font(.hand(16)).foregroundStyle(Ink.blue)
+                } else {
+                    PaperWhy(why: why)
+                }
             }
             VStack(alignment: .leading, spacing: 1) {
                 ForEach(weekly.list) { g in

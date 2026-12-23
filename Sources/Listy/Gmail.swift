@@ -86,7 +86,8 @@ enum GmailParsed {
 enum GmailParser {
     static let ignorePattern = "(graded|submission posted|answer key|review materials|unsubscribe|newsletter)"
 
-    static func parse(_ m: GmailMessage, account: String?, from: Date, to: Date, tz: TimeZone) -> GmailParsed {
+    /// `school`: your school's AnimoSpace address, for links in its emails.
+    static func parse(_ m: GmailMessage, account: String?, school: String? = nil, from: Date, to: Date, tz: TimeZone) -> GmailParsed {
         let subject = m.header("Subject") ?? "(no subject)"
         let fromHeader = m.header("From") ?? ""
         let millis = Double(m.internalDate ?? "") ?? Date().timeIntervalSince1970 * 1000
@@ -94,7 +95,7 @@ enum GmailParser {
         if subject.range(of: ignorePattern, options: [.regularExpression, .caseInsensitive]) != nil { return .skip }
 
         let body = String(m.plainText().prefix(6000))
-        let isCanvas = fromHeader.lowercased().contains("instructure.com")
+        let isCanvas = isInstructure(senderHost(fromHeader))
 
         var e = SourceEntry(id: "gmail:\(m.id)", source: .gmail, title: cleanTitle(subject), start: sent)
         e.webURL = webURL(thread: m.threadId, account: account)
@@ -104,7 +105,7 @@ enum GmailParser {
         var found: FoundDate?
         if isCanvas {
             e.course = CourseCode.fromCanvas(fromHeader) ?? CourseCode.fromCanvas(subject)
-            e.canvasURL = canvasLink(in: body)
+            e.canvasURL = canvasLink(in: body, school: school)
             found = canvasDue(in: body + "\n" + subject, sent: sent, tz: tz)
         }
         if found == nil { found = detectDate(subject: subject, body: body, sent: sent, tz: tz) }
@@ -150,10 +151,28 @@ enum GmailParser {
         return fallback
     }
 
-    static func canvasLink(in body: String) -> URL? {
+    /// Where an email came from: what's after the @ of its real address. (The name in front of it can say anything.)
+    static func senderHost(_ from: String) -> String? {
+        var address = from
+        if let open = from.range(of: "<", options: .backwards) {
+            address = String(from[open.upperBound...].prefix { $0 != ">" })
+        }
+        guard let at = address.range(of: "@", options: .backwards) else { return nil }
+        return String(address[at.upperBound...]).trimmed.lowercased()
+    }
+
+    /// AnimoSpace is run by Instructure.
+    static func isInstructure(_ host: String?) -> Bool {
+        guard let host = host?.lowercased() else { return false }
+        return host == "instructure.com" || host.hasSuffix(".instructure.com")
+    }
+
+    /// The task's page in AnimoSpace. Only ever on AnimoSpace itself: "Open in AnimoSpace" must not lead anywhere else.
+    static func canvasLink(in body: String, school: String? = nil) -> URL? {
         let pattern = #"https://[^\s<>"\)\]]+/courses/\d+/(?:assignments|quizzes|discussion_topics|announcements)/\d+"#
-        guard let g = body.firstGroups(pattern), let s = g[0] else { return nil }
-        return URL(string: s)
+        guard let g = body.firstGroups(pattern), let s = g[0], let url = URL(string: s), let host = url.host?.lowercased() else { return nil }
+        let mine = school.flatMap { URL(string: $0.trimmed)?.host?.lowercased() }
+        return isInstructure(host) || host == mine ? url : nil
     }
 
     /// Canvas notification phrasing: "due: Dec 10 at 11:59pm", "has changed to: Dec 9 at 1pm".

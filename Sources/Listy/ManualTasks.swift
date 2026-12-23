@@ -233,7 +233,7 @@ struct NewTaskSheet: View {
                     }
                     .menuIndicator(.hidden)
                     .fixedSize()
-                    .help("Your courses")
+                    .instantName("Your courses")
                 }
             }
         }

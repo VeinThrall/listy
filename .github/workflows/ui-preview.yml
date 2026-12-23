@@ -11,6 +11,9 @@ on:
         description: "Kind of Mac to use"
         default: macos-26-intel
 
+permissions:
+  contents: read
+
 jobs:
   preview:
     # Intel Macs: the Apple silicon kind isn't available to this project, so a push would wait for one forever.

@@ -115,7 +115,7 @@ struct ListyApp: App {
         self.parts = parts
 
         // The desktop's windows get the same parts as the main window.
-        let wrap: (AnyView) -> AnyView = { AnyView(parts.reach($0)) }
+        let wrap: (AnyView) -> AnyView = { AnyView(parts.reach($0.modifier(SchoolPaper()))) }
         noteWindows = NoteWindows(notes: n, store: s, wrap: wrap)
         deskWindows = DeskWindows(engine: e, completions: done, store: s, kitchen: k, wrap: wrap)
         printerWindows = PrinterWindows(store: s, receipts: rs, wrap: wrap)
@@ -137,6 +137,13 @@ struct ListyApp: App {
             printerWindows.stop()
             DeskUndo.shared.close()
             ck.putAway()
+        }
+        // Locked, Listy reads nothing and says nothing about your tasks: no syncing, no notices, nothing on the widgets.
+        gt.onLocked = { [weak e, weak gt] in
+            Task { @MainActor in
+                guard gt?.isOpen == false else { return }
+                e?.stop()
+            }
         }
         gt.start()
 
@@ -241,6 +248,13 @@ private struct SchoolColors: ViewModifier {
             .tint(Theme.accent)
             .id(redraw ? store.config.school : nil)
     }
+}
+
+/// The paper on the desktop is drawn again when you pick the other school. (Its colors aren't something it watches.)
+private struct SchoolPaper: ViewModifier {
+    @EnvironmentObject var store: ConfigStore
+
+    func body(content: Content) -> some View { content.id(store.config.school) }
 }
 
 /// The rail's look you picked, for every rail in this window.

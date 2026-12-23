@@ -323,7 +323,8 @@ final class PaperCarrier: NSObject, ObservableObject {
         guard let t = tape else { return }
         tape = nil
         jerk(t.jolt)
-        withAnimation(TapeSpot.free) {
+        let calm = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        withAnimation(calm ? nil : TapeSpot.free) {
             cling = .zero
             t.free()
         }

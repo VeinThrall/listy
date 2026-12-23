@@ -269,18 +269,17 @@ final class PrepDownloader: ObservableObject {
     private func save(_ f: StudyFile, to dir: URL, client: CanvasClient?) async throws -> String {
         var link = f.directURL
         var name = f.name
-        if link == nil, let api = f.apiURL, let client {
+        if link == nil, let api = f.apiURL, let client, client.owns(api) {
             let (data, _) = try await HTTP.data(client.authorized(api))
             let info = try JSONDecoder().decode(FileInfo.self, from: CanvasClient.unguard(data))
             link = info.url.flatMap { URL(string: $0) }
             name = info.display_name ?? info.filename ?? name
         }
         guard let url = link, url.scheme == "https" else { throw AppError.other("No download link. Open it in AnimoSpace instead.") }
-        var req = client.map { $0.authorized(url) } ?? URLRequest(url: url)
-        if url.host != client?.base.host {
-            req = URLRequest(url: url)
-        }
-        let (tmp, resp) = try await URLSession.shared.download(for: req, delegate: SafeRedirects.shared)
+        // (Your sign-in goes along only to AnimoSpace itself.)
+        var req = URLRequest(url: url)
+        if let client, client.owns(url) { req = client.authorized(url) }
+        let (tmp, resp) = try await HTTP.session.download(for: req, delegate: SafeRedirects.shared)
         if let h = resp as? HTTPURLResponse, !(200..<300).contains(h.statusCode) {
             throw HTTPError(status: h.statusCode, body: "")
         }

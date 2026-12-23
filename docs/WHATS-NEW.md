@@ -4,18 +4,27 @@ For invited testers. You need the invite you were sent; invites for 1.2.0 alpha 
 
 ### What's new
 
-- **Sticky notes feel like paper.** They're taped up; pick one up and the tape peels, the note bends and swings from your hand, and it sticks where you let go. Drop it on the spike to finish it, or burn it.
+- **Never open the app:** press **⌃⌥Space**, or click the paper tab at the edge of the screen, and all your paper comes in front of everything, with a line to type a new task on. Press it again and it goes back.
+- **A card for each task.** Click a task in the menu bar, in the list ⌃⌥Space brings up, or a reminder about one, and its ticket comes up beside the pointer: tick its steps, write on it, start the timer, or change the date if it's your own.
+- **Notices you can answer:** Done, In an hour, or Start timer, right on the reminder.
+- **Opens when you log in,** with your paper up and no window. The Dock icon is only there while a window is open. Both can be changed in Settings.
+- **Three looks for the rail:** Kitchen, Chef's board and Chef's whites.
+- **Up to four rails on the desktop,** one under the other. Pull the cord for another one, or an end to make them longer.
+- **Done tickets fly onto the spike, and done notes burn.**
+- **Fewer words, more symbols:** a slim side bar, a new Today, shorter settings and setup. Point at a symbol in the side bar, in the menu bar or on a task's card, and its name is there at once.
+- **Sticky notes feel like paper.** They're taped up; pick one up and the tape comes off with it, the note bends and swings from your hand, and it sticks where you let go. Tick it and it burns.
 - **Clean paper:** white tickets and receipts, clear note colors, bright labels and see-through tape, next to brushed steel, a real spike and a lighter. Paper you throw away scrunches up.
 - **Every sound is a real recording** now: paper, tape, bells, a till, a lighter.
-- **The desktop rail stretches** from either end, up to the whole width of the screen.
-- **On the Tasks page, a done ticket flies to the spike,** and Undo brings it back.
 - **A ticket in the menu bar** with what's due, or the focus timer's time, and menus with keys for every page.
-- **Simpler everywhere:** a tick for done, a pan for cooking, and fewer buttons and settings.
+- **Simpler everywhere:** a tick for done, a pan on each ticket to start cooking it, and fewer buttons and settings.
 - **Separate sign-ins:** testers paste an invite; the admin uses Touch ID.
 - **Lighter on your Mac:** when nothing's happening, Listy does nothing.
 
 ### Fixed
 
+- Listy opens again on macOS 26: it froze before its sign-in window came up
+- When Listy can't read your tasks from school, Today says so and why, instead of looking empty
+- Listy opens straight away after an update, while macOS is still asking for your password
 - Finished tasks are crossed out in the calendar
 - Closing the window and opening Listy again always brings back the same window
 - Dragging a receipt no longer cuts it off

@@ -53,7 +53,7 @@ struct SignInsNote: View {
         .shadow(color: Color.black.opacity(0.08), radius: 8, y: 3)
         .padding(.horizontal, Space.page)
         .padding(.top, Space.s)
-        .transition(.move(edge: .top).combined(with: .opacity))
+        .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.move(edge: .top).combined(with: .opacity))
         .accessibilityElement(children: .combine)
     }
 }

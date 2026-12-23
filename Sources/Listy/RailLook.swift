@@ -394,8 +394,7 @@ struct RailGripPlate: View {
             case .whites: chef(AnyShapeStyle(SteelTone.down(ChefTone.cotton)), ink: Theme.accent)
             }
         }
-        .help("Drag to move the rail")
-        .accessibilityLabel("Move the rail")
+        .instantName("Drag to move the rail")
     }
 
     /// A chef's hat, stamped into the copper or stitched on the cloth.

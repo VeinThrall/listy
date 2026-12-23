@@ -34,24 +34,28 @@ enum TodayFirst: Equatable {
     case setUp
     /// The very first read is still going.
     case reading
+    /// AnimoSpace needs you to sign in.
+    case signIn
     /// Nothing could be read, and why.
     case trouble(String)
     case clear
 
-    static func of(_ first: DeadlineGroup?, nothingSetUp: Bool, syncing: Bool, everRead: Bool, problem: String?) -> TodayFirst {
+    static func of(_ first: DeadlineGroup?, nothingSetUp: Bool, signedOut: Bool = false, syncing: Bool, everRead: Bool, problem: String?) -> TodayFirst {
         if let first { return .task(first) }
         if nothingSetUp { return .setUp }
+        if signedOut { return .signIn }
         if syncing && !everRead { return .reading }
         if let problem { return .trouble(problem) }
         return .clear
     }
 
-    /// For pictures of each (sample data only): `--demo-today setup`, `reading`, `trouble` or `clear`.
+    /// For pictures of each (sample data only): `--demo-today setup`, `reading`, `signin`, `trouble` or `clear`.
     static var demo: TodayFirst? {
         guard Demo.isOn, let what = Demo.argument("--demo-today") else { return nil }
         switch what {
         case "setup": return .setUp
         case "reading": return .reading
+        case "signin": return .signIn
         case "trouble": return .trouble("The Internet connection appears to be offline.")
         case "clear": return .clear
         default: return nil
@@ -118,7 +122,7 @@ struct TodayView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.xl) {
                 header
-                if needsSignIn { signInStrip }
+                notice
                 rail(plan)
                 QuickLine()
                     .padding(.horizontal, Space.l)
@@ -159,17 +163,33 @@ struct TodayView: View {
         return hello + ", " + name
     }
 
-    private var needsSignIn: Bool { store.config.canvasEnabled && session.needsSignIn && !engine.demo }
+    private var needsSignIn: Bool { store.config.wantsSchoolSignIn && session.needsSignIn && !engine.demo }
 
-    private var signInStrip: some View {
+    /// Something's in the way of your school tasks: said above whatever else there is. (With nothing else, the front ticket
+    /// says it.)
+    @ViewBuilder private var notice: some View {
+        if case .task = first {
+            if needsSignIn {
+                strip("graduationcap", "Sign in to AnimoSpace to see your school tasks") {
+                    Button("Sign in") { session.showingSignIn = true }.buttonStyle(PillButtonStyle(prominent: true))
+                }
+            } else if !engine.demo, let why = engine.problem {
+                strip("exclamationmark.triangle", why) {
+                    IconButton(symbol: "arrow.clockwise", name: "Try again") { AppModel.shared.refresh() }
+                }
+            }
+        }
+    }
+
+    private func strip<Fix: View>(_ symbol: String, _ words: String, @ViewBuilder fix: () -> Fix) -> some View {
         HStack(spacing: Space.m) {
-            Image(systemName: "graduationcap")
+            Image(systemName: symbol)
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(Theme.ink)
                 .accessibilityHidden(true)
-            Text("Sign in to AnimoSpace to see your school tasks").font(.callout).lineLimit(2)
+            Text(words).font(.callout).lineLimit(3)
             Spacer(minLength: Space.s)
-            Button("Sign in") { session.showingSignIn = true }.buttonStyle(PillButtonStyle(prominent: true))
+            fix()
         }
         .card(padding: Space.m)
     }
@@ -178,14 +198,13 @@ struct TodayView: View {
 
     private var first: TodayFirst {
         if let demo = TodayFirst.demo { return demo }
-        let problem = engine.status.values.first { $0.isError }?.text
-        return TodayFirst.of(plan.first, nothingSetUp: nothingSetUp, syncing: engine.syncing, everRead: engine.lastSync != nil, problem: problem)
+        return TodayFirst.of(plan.first, nothingSetUp: nothingSetUp, signedOut: needsSignIn, syncing: engine.syncing,
+                             everRead: engine.lastSync != nil, problem: engine.problem)
     }
 
     private var nothingSetUp: Bool {
         let c = store.config
-        let connected: Bool = c.canvasEnabled || c.classroomEnabled || c.gmailEnabled || c.googleCalendarEnabled || c.appleEnabled
-        return !connected && engine.manualTasks.isEmpty && !engine.demo
+        return !c.readsAnything && engine.manualTasks.isEmpty && !engine.demo
     }
 
     /// What's next on the front ticket, and the next seven days beside it.
@@ -237,6 +256,11 @@ struct TodayView: View {
             FrontPaper(seed: 5) {
                 SlipWords(title: "Reading your tasks", detail: "The first time takes a moment.")
                 ProgressView().controlSize(.small)
+            }
+        case .signIn:
+            FrontPaper(seed: 5) {
+                SlipWords(title: EmptyReason.signIn.title, detail: EmptyReason.signIn.detail)
+                Button("Sign in") { session.showingSignIn = true }.buttonStyle(PillButtonStyle(prominent: true))
             }
         case .trouble(let why):
             FrontPaper(seed: 5) {
@@ -531,6 +555,7 @@ private struct DayTicket: View {
     let today: Bool
     let fmt: Fmt
     let open: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var still
     @State private var hovering = false
 
     static let most = 5
@@ -560,7 +585,7 @@ private struct DayTicket: View {
         }
         .buttonStyle(RowStyle(wash: false))
         .frame(maxWidth: 74)
-        .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
+        .onHover { h in withAnimation(still ? nil : .easeOut(duration: 0.12)) { hovering = h } }
         .instantName(day.words(fmt))
     }
 

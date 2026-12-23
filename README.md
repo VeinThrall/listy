@@ -19,7 +19,7 @@ You need a Mac with macOS 14 Sonoma or later, Apple silicon or Intel.
 
 | Page | What it's for |
 |---|---|
-| **Today** | What's next, your sticky notes, your week as a ring, and work with no due date |
+| **Today** | What's next, your next seven days, your sticky notes, and work with no due date |
 | **Tasks** | Every task as a ticket on the rail, as a sticky note, or both |
 | **Calendar** | Everything together, by week or month |
 | **Exam Prep** | For each quiz and exam: what it covers, its news, its files and its recordings, ready to download together |
@@ -28,24 +28,29 @@ You need a Mac with macOS 14 Sonoma or later, Apple silicon or Intel.
 
 There's also a **focus timer**, a **receipt printer** for your day, and a **menu bar ticket** with what's due.
 
+## You never have to open it
+
+Press **⌃⌥Space** in any app, or click the slip of paper at the edge of the screen. Your notes and rail come in front of everything, with a line to type a new task on. Click a task under that line and its card comes up beside the pointer. Reminders have **Done**, **In an hour** and **Start timer** on them. Listy opens when you log in, and is only in the Dock while a window is open.
+
 ## On your desktop
 
 ![On the desktop: the receipt printer, sticky notes, the rail and the spike](docs/desktop.jpg)
 
-Your tasks can sit on your Mac's desktop too, behind your windows. Choose what's there in **Settings → Desktop**, or from **Kitchen → On Your Desktop**.
+Your tasks can sit on your Mac's desktop too, behind your windows. Choose what's there in **Settings → Look**, or from **Kitchen → On Your Desktop**.
 
 | Do this | And |
 |---|---|
-| **Tick** a note or a ticket | It's done. Notes go onto the spike; tickets on the desktop rail burn, or go on the spike if you prefer |
-| **Drag** a note | Its tape peels off, the paper bends and swings from your hand, and it sticks where you let go |
-| **Drop** a note or receipt on the spike | Done, and down the rod it goes. At seven, a lighter comes in and burns the stack |
-| **Pull an end** of the rail | It gets longer or shorter. Double-click an end for the whole width of the screen |
+| **Tick** a note or a ticket | It's done. A note burns; a ticket flies from the rail onto the spike |
+| **Drag** a note | The tape comes off with it, the paper bends and swings from your hand, and it sticks where you let go |
+| **Drop** a receipt on the spike | Down the rod it goes, on top of your done tickets. At seven papers, a lighter comes in and burns the stack |
+| **Pull an end** of the rail | It gets longer or shorter. Double-click an end for the whole width of the screen. The cord adds rails underneath, up to four |
 | **Drag** the rail, the spike or the printer | They stay where you put them |
-| **Click** a note or a ticket | Write on it. The first line is the title |
-| **Right-click** anything | Burn it, hold it until later, give it a due date, change its color |
+| **Click** a note or a ticket | Write on it. On your own, the first line is the title |
+| **Right-click** a note | Hold it until later, start cooking it, or see its details. Your own notes get a due date and a color there too |
+| **Right-click** a receipt | Spike it, burn it, copy it as text or throw it away |
 | **Undo** | The slip of paper that appears for a few seconds |
 
-**The receipt printer** keeps a receipt of your day: type what you did, pick how long it took or what it cost, and press **PRINT**. Tasks you finish print themselves. Pull the paper to rip it off, then keep it, spike it or burn it.
+**The receipt printer** keeps a receipt of your day: type what you did, pick how long it took or what it cost, and press **Return** to add the line. Tasks you finish print themselves. **PRINT** adds the totals and closes the day. Pull the paper to rip it off, then keep it, spike it or burn it.
 
 ## Adding a task
 
@@ -64,6 +69,7 @@ Press **+** (⌘N) and type it the way you'd say it. Listy picks out the kind, t
 | ⌘N | New task | ⌘1 to ⌘7 | The pages, in order |
 | ⇧⌘N | New note on your desktop | ⌘K | Focus timer |
 | ⌘R | Refresh | ⌘, | Settings |
+| ⌃⌥Space | All your paper in front, from any app | | |
 
 ## Your data stays yours
 
@@ -73,7 +79,7 @@ Press **+** (⌘N) and type it the way you'd say it. Listy picks out the kind, t
 - Nothing about you is uploaded: Listy has no server, no analytics and no tracking. About every six hours it downloads one small signed notice from this page saying which versions may open.
 - This repository holds the app's code and nothing else. A check fails the build if a data file is ever added.
 
-**Settings → Privacy → Delete all my data from this Mac** removes everything.
+**Settings → Privacy → Delete all my data from this Mac** removes your tasks, notes, receipts and sign-ins. Your Exam Prep downloads stay, unless you turn on **Exam Prep downloads too** first.
 
 ## More
 

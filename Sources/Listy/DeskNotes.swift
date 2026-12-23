@@ -91,6 +91,9 @@ enum TaskNotes {
         return g.taskKey
     }
 
+    /// A new note nobody has written on: there's nothing on it to do, or to be done with.
+    static func isBlank(_ t: ManualTask) -> Bool { t.title == "New note" && (t.note ?? "").isEmpty }
+
     /// A new note, pinned to the board (and so on the desktop, if that's on).
     static func newTask(engine: SyncEngine, cal: Calendar, title: String = "New note", desk: DeskSpot? = nil) -> ManualTask {
         var t = ManualTask.blank(cal: cal)
@@ -179,8 +182,7 @@ struct NoteTextEditor: View {
                 }
                 .buttonStyle(.plain)
                 .keyboardShortcut(.return, modifiers: [.command])
-                .help("Keep it (⌘Return, or just click away)")
-                .accessibilityLabel("Save")
+                .instantName("Keep it, or just click away", keys: "⌘↩")
             }
             .padding(.horizontal, 10)
             .padding(.bottom, bottom)
@@ -203,4 +205,11 @@ extension Notification.Name {
 /// Lets a view on the desktop move its own window.
 final class WindowRef {
     weak var window: NSWindow?
+
+    /// Whether a notice is about this window. (Listening for the window itself, as `object:`, would keep it in memory, and
+    /// everything on it going, long after it's closed.)
+    func sent(_ notice: Notification) -> Bool {
+        guard let window else { return false }
+        return (notice.object as? NSWindow) === window
+    }
 }

@@ -109,6 +109,7 @@ struct MenuBarLabel: View {
             let window = openWindow, settings = openSettings
             AppModel.shared.openMain = { window(id: "main") }
             AppModel.shared.openSettings = { settings() }
+            if AppModel.shared.wantsWindow { AppModel.shared.open() }
         }
     }
 }
@@ -124,6 +125,8 @@ struct MenuBarPanel: View {
     @EnvironmentObject var completions: CompletionStore
     @EnvironmentObject var kitchen: Kitchen
     @EnvironmentObject var session: CanvasSession
+    @EnvironmentObject var engine: SyncEngine
+    @ObservedObject private var signIns = SignIns.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var list = Listed.next
     /// What you just ticked, for a few seconds.
@@ -173,7 +176,7 @@ struct MenuBarPanel: View {
         let tasks = tasks(now: now, cal: cal)
         return VStack(alignment: .leading, spacing: 9) {
             QuickLine(autofocus: true)
-            if needsSignIn { signIn }
+            if needsSignIn { signIn } else if refused { allowSignIns }
             if let cook = AppModel.shared.cook { TimerStrip(cook: cook) }
             DashedRule()
             heading
@@ -229,11 +232,7 @@ struct MenuBarPanel: View {
 
     @ViewBuilder private func rows(_ tasks: [DeadlineGroup], now: Date, cal: Calendar) -> some View {
         if tasks.isEmpty {
-            HStack(spacing: 7) {
-                Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(Ink.red)
-                Text(list == .late ? "Nothing's late." : "Nothing due. Enjoy the break.").font(.receipt(11.5))
-            }
-            .padding(.vertical, 6)
+            nothing
         } else if list == .next {
             VStack(alignment: .leading, spacing: 7) {
                 ForEach(tasks.prefix(Self.shown)) { g in row(g, now: now, cal: cal).transition(.opacity) }
@@ -249,6 +248,26 @@ struct MenuBarPanel: View {
                 .scrollIndicators(.never)
                 .scrollBounceBehavior(.basedOnSize)
             }
+        }
+    }
+
+    /// Nothing on the list: there's nothing to do, or your tasks couldn't be read.
+    @ViewBuilder private var nothing: some View {
+        let why = EmptyReason.now(engine: engine, store: store, session: session)
+        if why == .clear {
+            HStack(spacing: 7) {
+                Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(Ink.red)
+                Text(list == .late ? "Nothing's late." : "Nothing due. Enjoy the break.").font(.receipt(11.5))
+            }
+            .padding(.vertical, 6)
+        } else if needsSignIn || !signIns.ready {
+            // (What to press for it is at the top, or macOS is asking right now.)
+            Text("Your school tasks aren't here yet.")
+                .font(.receipt(11.5))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, 6)
+        } else {
+            PaperWhy(why: why)
         }
     }
 
@@ -280,18 +299,38 @@ struct MenuBarPanel: View {
     private var needsSignIn: Bool {
         if signInDemo { return true }
         let c = store.config
-        // (With a token or a calendar address there's nothing to sign in to.)
-        return c.canvasEnabled && c.canvasMode == .signIn && session.needsSignIn
+        // (With a token or a calendar address there's nothing to sign in to. And until macOS lets Listy read your sign-ins,
+        // you may well be signed in.)
+        return c.canvasEnabled && c.canvasMode == .signIn && session.needsSignIn && signIns.ready
     }
 
+    /// You pressed Deny when macOS asked whether Listy may read your sign-ins.
+    private var refused: Bool { signIns.state == .refused }
+
     private var signIn: some View {
-        Button {
+        ask("key.fill", "Sign in to AnimoSpace") {
             session.showingSignIn = true
             AppModel.shared.open()
-        } label: {
+        }
+        .help("Your school tasks can't update until you do")
+    }
+
+    private var allowSignIns: some View {
+        ask("lock.fill", "Let Listy read your sign-ins") {
+            Task {
+                await signIns.askAgain()
+                await engine.refresh()
+            }
+        }
+        .help("macOS asks you once more. Until then, new school tasks wait")
+    }
+
+    /// Something only you can do, in highlighter.
+    private func ask(_ symbol: String, _ words: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             HStack(spacing: 8) {
-                Image(systemName: "key.fill").font(.system(size: 12, weight: .semibold))
-                Text("Sign in to AnimoSpace").font(.receipt(11.5, weight: .bold))
+                Image(systemName: symbol).font(.system(size: 12, weight: .semibold))
+                Text(words).font(.receipt(11.5, weight: .bold))
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).opacity(0.6)
             }
@@ -301,7 +340,6 @@ struct MenuBarPanel: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Your school tasks can't update until you do")
     }
 
     // MARK: Done

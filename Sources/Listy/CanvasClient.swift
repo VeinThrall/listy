@@ -118,11 +118,16 @@ struct CanvasClient {
             out += try JSONDecoder().decode([T].self, from: Self.unguard(data))
             pages += 1
             next = nil
-            if let link = resp.value(forHTTPHeaderField: "Link"), let n = Self.nextLink(link), n.host == base.host {
+            if let link = resp.value(forHTTPHeaderField: "Link"), let n = Self.nextLink(link), owns(n) {
                 next = n
             }
         }
         return out
+    }
+
+    /// Whether this address is AnimoSpace itself, over https: the only place your sign-in is ever sent.
+    func owns(_ url: URL) -> Bool {
+        url.scheme?.lowercased() == "https" && url.port == base.port && url.host != nil && url.host?.lowercased() == base.host?.lowercased()
     }
 
     static func nextLink(_ header: String) -> URL? {

@@ -448,6 +448,7 @@ struct TaskListSheet: View {
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var completions: CompletionStore
+    @EnvironmentObject var session: CanvasSession
     @Environment(\.dismiss) private var dismiss
     let kind: TaskListKind
 
@@ -529,9 +530,10 @@ struct TaskListSheet: View {
         case .pending, .missing:
             let items = kind == .pending ? o.pending : Rail.missed(groups: engine.groups, completions: completions, cal: cal)
             if items.isEmpty {
-                EmptyState(symbol: kind == .pending ? "tray" : "hand.thumbsup",
-                           title: kind == .pending ? "Nothing to do" : "Nothing missed",
-                           message: kind == .pending ? "" : "Nice work.")
+                WhyEmpty(why: EmptyReason.now(engine: engine, store: store, session: session),
+                         symbol: kind == .pending ? "tray" : "hand.thumbsup",
+                         title: kind == .pending ? "Nothing to do" : "Nothing missed",
+                         message: kind == .pending ? "" : "Nice work.") { fix($0) }
             }
             ForEach(items) { g in
                 TaskListRow(symbol: kind == .missing ? "exclamationmark.circle.fill" : "circle", tint: kind == .missing ? Theme.late : Theme.quiet,
@@ -541,6 +543,16 @@ struct TaskListSheet: View {
                 }
             }
         }
+    }
+
+    /// (The sign-in is a sheet too, and the window has one at a time: this one goes first.)
+    private func fix(_ why: EmptyReason) {
+        guard why == .signIn else {
+            EmptyFix.run(why)
+            return
+        }
+        dismiss()
+        runAfter(0.35) { EmptyFix.run(why) }
     }
 
     var title: String {

@@ -1,0 +1,227 @@
+import CryptoKit
+import Foundation
+import Testing
+@testable import ListyAccess
+@testable import Listy
+
+extension ListyUnitTests {
+    /// Keeping your sign-ins to yourself, and not losing what you've written. Pretend Keychains and throwaway folders, never yours.
+    @MainActor
+    struct SafetyTests {
+        let service = "listy-tests"
+
+        func withFolder(_ body: (URL) throws -> Void) throws {
+            let fm = FileManager.default
+            let dir = fm.temporaryDirectory.appendingPathComponent("listy-safety-\(UUID().uuidString)")
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            let before = Storage.demoFolder
+            Storage.demoFolder = dir
+            defer {
+                Storage.demoFolder = before
+                try? fm.removeItem(at: dir)
+            }
+            try body(dir)
+        }
+
+        // MARK: On the way to your school
+
+        @Test func testRepliesAreNeverWrittenToDisk() {
+            let c = HTTP.session.configuration
+            #expect(c.urlCache == nil)
+            #expect(c.httpCookieStorage == nil)
+            #expect(!c.httpShouldSetCookies)
+        }
+
+        @Test func testWhatARequestCarriesStaysWithTheAddressItWasFor() throws {
+            let google = URL(string: "https://oauth2.googleapis.com/token")
+            func post(_ to: String) -> URLRequest {
+                var r = URLRequest(url: URL(string: to)!)
+                r.httpMethod = "POST"
+                r.httpBody = Data("refresh_token=secret".utf8)
+                return r
+            }
+            #expect(SafeRedirects.next(post("https://elsewhere.example/token"), from: google) == nil)
+            #expect(SafeRedirects.next(post("https://oauth2.googleapis.com/token2"), from: google) != nil)
+        }
+
+        @Test func testYourSignInGoesOnlyToAnimoSpaceItself() throws {
+            let base = try #require(URL(string: "https://dlsu.instructure.com"))
+            let client = CanvasClient(base: base, token: "secret")
+            func owns(_ link: String) -> Bool { client.owns(URL(string: link)!) }
+            #expect(owns("https://dlsu.instructure.com/api/v1/files/1"))
+            #expect(owns("https://DLSU.instructure.com/files/1"))
+            #expect(!owns("http://dlsu.instructure.com/files/1"), "never over plain http")
+            #expect(!owns("https://dlsu.instructure.com.example.net/files/1"))
+            #expect(!owns("https://dlsu.instructure.com@example.net/files/1"))
+            #expect(!owns("https://dlsu.instructure.com:8443/files/1"))
+        }
+
+        // MARK: Emails
+
+        @Test func testAnEmailCantPretendToBeAnimoSpace() {
+            func real(_ from: String) -> Bool { GmailParser.isInstructure(GmailParser.senderHost(from)) }
+            #expect(real("\"[1261_FDNBUSM_C08B] - BUSINESS\" <notifications@instructure.com>"))
+            #expect(real("notifications@canvas.instructure.com"))
+            #expect(!real("\"notifications@instructure.com\" <someone@example.net>"), "the name can say anything")
+            #expect(!real("<notifications@instructure.com> <someone@example.net>"))
+            #expect(!real("someone@notinstructure.com"))
+            #expect(!real("someone@instructure.com.example.net"))
+            #expect(!real("no address at all"))
+        }
+
+        @Test func testOpenInAnimoSpaceNeverLeadsElsewhere() {
+            func link(_ to: String, school: String? = nil) -> String? {
+                GmailParser.canvasLink(in: "Click here: \(to)\n", school: school)?.absoluteString
+            }
+            let page = "https://dlsu.instructure.com/courses/1/assignments/2"
+            #expect(link(page) == page)
+            #expect(link("https://example.net/courses/1/assignments/2") == nil)
+            #expect(link("https://dlsu.instructure.com.example.net/courses/1/assignments/2") == nil)
+            #expect(link("https://dlsu.instructure.com@example.net/courses/1/assignments/2") == nil)
+            let own = "https://canvas.school.example/courses/1/quizzes/2"
+            #expect(link(own) == nil)
+            #expect(link(own, school: "https://canvas.school.example") == own, "a school can run it at an address of its own")
+        }
+
+        // MARK: The Keychain
+
+        /// Replacing an item is deleting it and adding it again. Stopped in between, everything is still in the spare.
+        @Test func testSignInsSurviveASaveThatsCutShort() {
+            let real = KeychainStore.memory([:], service: service)
+            SecretVault(service: service, items: real).set("cookies", for: "canvasSession")
+            #expect(!real.exists(service, SecretVault.spare), "only there while saving")
+            let stopped = KeychainStore(exists: real.exists, read: real.read, write: { d, s, a in
+                guard a == SecretVault.account else { return real.write(d, s, a) }
+                real.delete(s, a)
+                return false
+            }, delete: real.delete)
+            let kept = SecretVault(service: service, items: stopped).set("token", for: "googleRefreshToken")
+            #expect(!kept)
+            #expect(!real.exists(service, SecretVault.account))
+            let next = SecretVault(service: service, items: real)
+            #expect(next.get("canvasSession") == "cookies")
+            #expect(next.get("googleRefreshToken") == "token")
+            #expect(real.exists(service, SecretVault.account), "back in its place")
+            #expect(!real.exists(service, SecretVault.spare))
+        }
+
+        @Test func testDeletingEverythingTakesTheSpareToo() {
+            let real = KeychainStore.memory([SecretVault.spare: "{\"canvasSession\":\"cookies\"}"], service: service)
+            let v = SecretVault(service: service, items: real)
+            v.erase()
+            #expect(!real.exists(service, SecretVault.spare))
+            #expect(SecretVault(service: service, items: real).get("canvasSession") == nil)
+        }
+
+        /// The old copy of a sign-in goes only once the new one is there.
+        @Test func testAnEarlierSignInStaysUntilItsKept() throws {
+            let name = "listy-safety-\(UUID().uuidString)"
+            let defaults = try #require(UserDefaults(suiteName: name))
+            defer { defaults.removePersistentDomain(forName: name) }
+            let real = KeychainStore.memory([:], service: service)
+            let old = LegacyMigration.oldKeychainService
+            _ = real.write(Data("old cookies".utf8), old, "canvasSession")
+            let full = KeychainStore(exists: real.exists, read: real.read, write: { _, _, _ in false }, delete: real.delete)
+            LegacyMigration.signIns(into: SecretVault(service: service, items: full), defaults: defaults)
+            #expect(real.exists(old, "canvasSession"))
+            let vault = SecretVault(service: service, items: real)
+            LegacyMigration.signIns(into: vault, defaults: defaults)
+            #expect(vault.get("canvasSession") == "old cookies", "the next start tries again")
+            #expect(!real.exists(old, "canvasSession"))
+        }
+
+        // MARK: The lock
+
+        @Test func testAnOldAdminPassNeedsTouchID() {
+            let now = Date()
+            func pass(_ ago: TimeInterval) -> AccessCodes.AdminPass {
+                AccessCodes.AdminPass(name: "Admin", mac: "this-mac", issued: now.addingTimeInterval(-ago))
+            }
+            #expect(AccessGate.isFresh(pass(10), now: now))
+            #expect(!AccessGate.isFresh(pass(600), now: now), "whatever date its file has")
+            #expect(!AccessGate.isFresh(pass(-600), now: now))
+        }
+
+        @Test func testListySaysOnceThatItsLocked() throws {
+            let name = "listy-safety-\(UUID().uuidString)"
+            let defaults = try #require(UserDefaults(suiteName: name))
+            defer { defaults.removePersistentDomain(forName: name) }
+            let key = Curve25519.Signing.PrivateKey().publicKey
+            let gate = AccessGate(release: "1.2.0", publicKey: key, mac: "this-mac", defaults: defaults)
+            var locked = 0, closed = 0
+            gate.onLocked = { locked += 1 }
+            gate.onClose = { closed += 1 }
+            gate.evaluate()
+            gate.evaluate()
+            #expect(locked == 1, "also when it was never open")
+            #expect(closed == 0)
+        }
+
+        // MARK: Your files
+
+        @Test func testAFileThatCantBeReadIsKept() throws {
+            try withFolder { dir in
+                let broken = Data("[{\"title\": \"Case stu".utf8)
+                try broken.write(to: dir.appendingPathComponent(ManualTaskFile.name))
+                #expect(ManualTaskFile.load().isEmpty)
+                ManualTaskFile.save([])
+                let aside = dir.appendingPathComponent(ManualTaskFile.name + Storage.damaged)
+                let kept = try Data(contentsOf: aside)
+                #expect(kept == broken, "the save after it doesn't take it away")
+                Storage.deleteAllData(includingPrep: false)
+                #expect(!FileManager.default.fileExists(atPath: aside.path), "unless you delete everything")
+            }
+        }
+
+        /// Two Macs with one iCloud Drive: what you add on one is still there after you change something on the other.
+        @Test func testATaskFromAnotherMacIsntLost() throws {
+            try withFolder { dir in
+                var c = Config()
+                c.soundEffects = false
+                let settings = ConfigStore(demo: true, initial: c)
+                defer { Sounds.enabled = true }
+                let engine = SyncEngine(config: settings, google: GoogleAuth(config: settings), apple: AppleCalendarService(),
+                                        session: CanvasSession(store: settings, demo: true), library: LibraryStore())
+                func task(_ title: String) -> ManualTask {
+                    var t = ManualTask(due: Date().addingTimeInterval(86_400))
+                    t.title = title
+                    return t
+                }
+                let here = task("Here"), there = task("There")
+                engine.saveManual(here)
+                // The other Mac saves its own, a moment later.
+                Storage.save([here, there], to: ManualTaskFile.name)
+                let file = dir.appendingPathComponent(ManualTaskFile.name).path
+                try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(30)], ofItemAtPath: file)
+                engine.saveManual(task("Later"))
+                let saved = Set((Storage.load([ManualTask].self, from: ManualTaskFile.name) ?? []).map { $0.title })
+                #expect(saved == ["Here", "There", "Later"])
+            }
+        }
+
+        // MARK: "All clear" only when it is
+
+        @Test func testAFailedConnectionNeverLooksLikeNothingToDo() {
+            func why(_ any: Bool = true, signedOut: Bool = false, everRead: Bool = true, problem: String? = nil) -> EmptyReason {
+                EmptyReason.of(anySource: any, signedOut: signedOut, everRead: everRead, problem: problem)
+            }
+            #expect(why() == .clear)
+            #expect(why(false, everRead: false) == .clear, "only tasks of your own: nothing can go wrong")
+            #expect(why(problem: "Offline") == .trouble("Offline"))
+            #expect(why(signedOut: true, problem: "Offline") == .signIn)
+            #expect(why(everRead: false) == .reading)
+            #expect(EmptyReason.trouble("Offline").detail == "Offline")
+            #expect(TodayFirst.of(nil, nothingSetUp: false, signedOut: true, syncing: false, everRead: true, problem: nil) == .signIn)
+        }
+
+        @Test func testOnlyTheSchoolSignInNeedsOne() {
+            var c = Config()
+            #expect(!c.readsAnything)
+            c.canvasEnabled = true
+            #expect(c.readsAnything)
+            #expect(c.wantsSchoolSignIn)
+            c.canvasMode = .apiToken
+            #expect(!c.wantsSchoolSignIn, "a token is enough")
+        }
+    }
+}

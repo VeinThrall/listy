@@ -56,13 +56,19 @@ enum LegacyMigration {
     /// Sign-ins: moved from the old Keychain entry to Listy's. macOS may ask once to allow it, so never on the main
     /// thread. (Looking whether there are any never makes it ask.) Only once: press Deny and it won't ask at every start.
     static func signIns(into vault: SecretVault, defaults: UserDefaults = .standard) {
-        guard !defaults.bool(forKey: signInsKey) else { return }
-        defer { defaults.set(true, forKey: signInsKey) }
+        // (Sample data has nothing to move, and mustn't say it was done.)
+        guard !Demo.isOn, !defaults.bool(forKey: signInsKey) else { return }
+        var kept = true
         for key in SecretKey.allCases where vault.items.exists(oldKeychainService, key.rawValue) && vault.get(key.rawValue) == nil {
             guard case .value(let d) = vault.items.read(oldKeychainService, key.rawValue),
                   let s = String(data: d, encoding: .utf8), !s.isEmpty else { continue }
-            vault.set(s, for: key.rawValue)
-            vault.items.delete(oldKeychainService, key.rawValue)
+            // (The old one goes only once the new one is there.)
+            if vault.set(s, for: key.rawValue) {
+                vault.items.delete(oldKeychainService, key.rawValue)
+            } else {
+                kept = false
+            }
         }
+        if kept { defaults.set(true, forKey: signInsKey) }
     }
 }

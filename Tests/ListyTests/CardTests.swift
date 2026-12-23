@@ -94,7 +94,55 @@ extension ListyUnitTests {
             #expect(TaskFind.group("manual:gym@2020-01-01", in: dates) { _ in false }?.id == first, "all done: the first one")
         }
 
+        @Test func testATaskAsItIsNow() {
+            let before = DeadlineGroup(entries: [SourceEntry(id: "manual:a", source: .manual, title: "Old title", start: now)])
+            let after = DeadlineGroup(entries: [SourceEntry(id: "manual:a", source: .manual, title: "New title", start: now)])
+            #expect(TaskFind.latest(before, in: [after]).title == "New title")
+            #expect(TaskFind.latest(before, in: []).title == "Old title", "it has gone, so it's the one we had")
+        }
+
         // MARK: Moving it
+
+        /// The second date's card gets another time: the first date is still there, and they all have the new time.
+        @Test func testAnotherTimeKeepsEveryDate() {
+            var t = ManualTask(id: "manual:gym", due: now)
+            t.repeatRule = .weekly
+            let second = now.addingTimeInterval(7 * 86_400)
+            let later = second.addingTimeInterval(2 * 3600)
+            let moved = TaskDates.moved(t, to: later, shown: second, cal: cal)
+            #expect(moved.due == now.addingTimeInterval(2 * 3600), "it starts on the day it did")
+            #expect(TaskDates.onlyTime(t, shown: second, to: later, cal: cal))
+            let until = now.addingTimeInterval(22 * 86_400)
+            let before = t.entries(stations: stations, until: until, cal: cal).map(\.id)
+            let after = moved.entries(stations: stations, until: until, cal: cal).map(\.id)
+            #expect(before.count == 4)
+            #expect(after == before, "every date goes by the key it had")
+        }
+
+        @Test func testAnotherDayMovesThemAll() {
+            var t = ManualTask(id: "manual:gym", due: now)
+            t.repeatRule = .weekly
+            let second = now.addingTimeInterval(7 * 86_400)
+            let day = second.addingTimeInterval(86_400)
+            #expect(!TaskDates.onlyTime(t, shown: second, to: day, cal: cal))
+            #expect(TaskDates.moved(t, to: day, shown: second, cal: cal).due == day)
+            #expect(!TaskDates.onlyTime(t, shown: second, to: nil, cal: cal))
+            // One that doesn't repeat just has its new time.
+            t.repeatRule = nil
+            let later = now.addingTimeInterval(3600)
+            #expect(!TaskDates.onlyTime(t, shown: now, to: later, cal: cal))
+            #expect(TaskDates.moved(t, to: later, shown: now, cal: cal).due == later)
+        }
+
+        @Test func testTheTimerFollowsATaskToItsNewKey() {
+            let timer = CookTimer()
+            timer.pick(key: "manual:gym@2026-12-13", title: "Gym")
+            timer.follow("manual:run@2026-12-13", to: "manual:run@2026-12-15")
+            #expect(timer.ticketKey == "manual:gym@2026-12-13", "it's on another task")
+            timer.follow("manual:gym@2026-12-13", to: "manual:gym@2026-12-15")
+            #expect(timer.ticketKey == "manual:gym@2026-12-15")
+            #expect(timer.ticketTitle == "Gym")
+        }
 
         @Test func testAnotherDateAndNoDate() {
             var t = ManualTask(id: "manual:a", due: now)

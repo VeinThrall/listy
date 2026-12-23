@@ -13,9 +13,15 @@ import WidgetKit
 // MARK: - Starting, the Dock and the notices
 
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+    /// The focus timer's minutes so far are kept when Listy quits.
+    func applicationWillTerminate(_ notification: Notification) {
+        AppModel.shared.cook?.putAway()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         Notice.start(answers: self)
         Sounds.preload()
+        if !Demo.isOn { HTTP.forgetOldReplies() }
         let config = AppModel.shared.store?.config ?? Config.stored()
         // Opened by macOS, when you logged in or for a button on a notice: your paper and the menu bar are enough.
         let byNotice = notification.userInfo?[NSApplication.launchUserNotificationUserInfoKey] != nil
@@ -268,6 +274,13 @@ final class QuietStart: ObservableObject {
         on = true
         began = Date()
         OwnWindows.shared.main?.close()
+        // (macOS can put it back up a moment later, on a slow start.)
+        for wait in [0.3, 1, 2.5] {
+            runAfter(wait) { [weak self] in
+                guard self?.on == true, let w = OwnWindows.shared.main, w.isVisible else { return }
+                w.close()
+            }
+        }
     }
 
     /// Somebody wants the window.
@@ -481,7 +494,8 @@ enum Notice {
         app.engine?.start()
         Demo.log("notice answered")
         switch answer {
-        case .done(let key): if let g = app.task(key) { app.finish(g) }
+        // (Exactly the one the notice was about, never the next date of a task that repeats.)
+        case .done(let key): if let g = app.task(key), g.taskKey == key || g.entries.contains(where: { $0.id == key }) { app.finish(g) }
         case .later(let key): if let g = app.task(key) { Reminders.again(g) }
         case .timer(let key): if let g = app.task(key) { app.focus(on: g) }
         case .again(let key): another(key)
@@ -539,6 +553,16 @@ enum Reminders {
         return (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
     }
 
+    /// Nobody's signed in to Listy: no notices about your tasks, waiting or on the screen.
+    static func clear() {
+        guard let center = Notice.center else { return }
+        center.removeAllPendingNotificationRequests()
+        center.removeAllDeliveredNotifications()
+    }
+
+    /// Counts the lists of notices, so an older one that's still being set never lands after a newer one.
+    @MainActor private static var rounds = 0
+
     /// Reminders you asked to have again, by their task's key.
     static let againPrefix = "again-"
 
@@ -589,9 +613,10 @@ enum Reminders {
 
     /// Replaces this app's scheduled notifications: deadline reminders, exam heads-ups, the daily report and the weekly
     /// shift report. The focus timer's own notice is left alone, and so is one you asked to have again. macOS keeps at most
-    /// 64, so the nearest come first.
+    /// 64, so the nearest come first. `incomplete`: something couldn't be read, so the daily report doesn't promise a free day.
     @MainActor
-    static func schedule(groups: [DeadlineGroup], completions: CompletionStore, config: Config, cal: Calendar, tz: TimeZone) {
+    static func schedule(groups: [DeadlineGroup], completions: CompletionStore, config: Config, cal: Calendar, tz: TimeZone,
+                         incomplete: Bool = false) {
         guard let center = Notice.center else { return }
         let now = Date()
         let fmt = Fmt(tz: tz)
@@ -601,7 +626,9 @@ enum Reminders {
             guard date > now else { return }
             var c = cal
             c.timeZone = tz
-            let comps = c.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+            var comps = c.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+            // (Or macOS takes them as your Mac's own time, which can be another one when you travel.)
+            comps.timeZone = tz
             requests.append(UNNotificationRequest(identifier: id, content: content,
                                                   trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)))
         }
@@ -619,7 +646,8 @@ enum Reminders {
         if config.dailyReport, let at = nextTime(minute: config.dailyReportMinute, weekday: nil, cal: cal, now: now) {
             let body: String
             if cal.isDate(at, inSameDayAs: now) {
-                body = Report.daily(groups: groups, completions: completions, cal: cal, now: now).summary
+                let day: String = Report.daily(groups: groups, completions: completions, cal: cal, now: now).summary
+                body = incomplete ? day + " (Listy couldn't read everything, so something may be missing.)" : day
             } else {
                 body = "Your daily report is ready: what you finished today and what's due tomorrow."
             }
@@ -675,9 +703,15 @@ enum Reminders {
         let open: Set<String>? = groups.isEmpty ? nil : Set(waits.map { $0.taskKey })
         let finished = Set(groups.filter { completions.isDone($0) }.map { $0.taskKey })
         let batch = requests
+        rounds += 1
+        let mine = rounds
         center.getPendingNotificationRequests { pending in
-            center.removePendingNotificationRequests(withIdentifiers: Reminders.stale(pending.map { $0.identifier }, open: open))
-            for r in batch { center.add(r) }
+            let waiting = pending.map { $0.identifier }
+            Task { @MainActor in
+                guard mine == Reminders.rounds else { return }
+                center.removePendingNotificationRequests(withIdentifiers: Reminders.stale(waiting, open: open))
+                for r in batch { center.add(r) }
+            }
         }
         guard !finished.isEmpty else { return }
         center.getDeliveredNotifications { shown in

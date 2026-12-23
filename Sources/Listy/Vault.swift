@@ -215,6 +215,9 @@ private final class MemoryItems: @unchecked Sendable {
 /// Every secret in one Keychain item, read once and then remembered while Listy is open.
 final class SecretVault: @unchecked Sendable {
     static let account = "sign-ins"
+    /// A copy that's only there while the item is being replaced (replacing one is deleting it and adding it again), so
+    /// your sign-ins are still somewhere if that's cut short.
+    static let spare = "sign-ins-saving"
     let service: String
     let items: KeychainStore
     /// The build that's running and where the last one to save is remembered (nil in tests and sample data).
@@ -266,6 +269,7 @@ final class SecretVault: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         items.delete(service, Self.account)
+        items.delete(service, Self.spare)
         for key in SecretKey.allCases {
             items.delete(service, key.rawValue)
             // (And any it had under its old name.)
@@ -275,7 +279,9 @@ final class SecretVault: @unchecked Sendable {
         refused = false
     }
 
-    func set(_ value: String?, for key: String) {
+    /// Says whether it's kept.
+    @discardableResult
+    func set(_ value: String?, for key: String) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         let new = (value?.isEmpty ?? true) ? nil : value
@@ -283,16 +289,16 @@ final class SecretVault: @unchecked Sendable {
         if refused {
             // Nothing to forget in something Listy can't read. To keep something new, ask once more, so what's
             // already in there isn't lost.
-            guard new != nil else { return }
+            guard new != nil else { return true }
             values = nil
             refused = false
             all = loaded()
             refused = false
         }
-        guard all[key] != new else { return }
+        guard all[key] != new else { return true }
         all[key] = new
         values = all
-        save(all)
+        return save(all)
     }
 
     private func loaded() -> [String: String] {
@@ -304,7 +310,15 @@ final class SecretVault: @unchecked Sendable {
             // Saved by an earlier build: saved again by this one, so macOS never asks about it twice.
             if let build, !all.isEmpty, UserDefaults.standard.string(forKey: buildKey) != build { save(all) }
         case .refused: refused = true
-        case .missing: all = gathered()
+        case .missing:
+            switch items.read(service, Self.spare) {
+            case .value(let d):
+                // Listy was stopped while it was replacing them.
+                all = (try? JSONDecoder().decode([String: String].self, from: d)) ?? [:]
+                if !all.isEmpty { save(all) }
+            case .refused: refused = true
+            case .missing: all = gathered()
+            }
         }
         values = all
         return all
@@ -314,9 +328,12 @@ final class SecretVault: @unchecked Sendable {
     private func save(_ all: [String: String]) -> Bool {
         if all.isEmpty {
             items.delete(service, Self.account)
+            items.delete(service, Self.spare)
             return true
         }
-        guard let d = try? JSONEncoder().encode(all), items.write(d, service, Self.account) else { return false }
+        guard let d = try? JSONEncoder().encode(all), items.write(d, service, Self.spare),
+              items.write(d, service, Self.account) else { return false }
+        items.delete(service, Self.spare)
         if let build { UserDefaults.standard.set(build, forKey: buildKey) }
         return true
     }
