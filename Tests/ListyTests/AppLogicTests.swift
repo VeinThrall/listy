@@ -241,6 +241,8 @@ extension ListyUnitTests {
             let other = entry("canvas:ics:q3", .canvas, "Quiz 3", quiz.start, course: "FDNACCT", kind: "Quiz")
             let read = SyncEngine.keepingTurnedIn([fromFeed, quizFeed, other], from: [essay, quiz])
             #expect(read.map(\.done) == [true, true, false])
+            essay.note = "Excused"
+            #expect(SyncEngine.keepingTurnedIn([fromFeed, quizFeed], from: [essay, quiz]).map(\.note) == ["Excused", "Submitted"])
             #expect(SyncEngine.keepingTurnedIn([other], from: nil) == [other])
         }
 
