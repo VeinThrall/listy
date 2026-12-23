@@ -222,6 +222,18 @@ extension ListyUnitTests {
             #expect(!ref.sent(Notification(name: NSWindow.didResignKeyNotification, object: other)))
         }
 
+        /// What was on a window that's gone can't bring it back.
+        @Test func testAWindowThatsGoneStaysGone() {
+            let p = NotePanel(contentRect: NSRect(x: 0, y: 0, width: 100, height: 100), styleMask: [.borderless], backing: .buffered, defer: true)
+            p.isReleasedWhenClosed = false
+            let ref = WindowRef()
+            ref.window = p
+            p.handle = ref
+            p.discard()
+            #expect(!p.isVisible)
+            #expect(ref.window == nil)
+        }
+
         @Test func testAPanelKnowsWhereItsPaperIs() {
             let p = NotePanel(contentRect: NSRect(x: 100, y: 200, width: 400, height: 300), styleMask: [.borderless], backing: .buffered, defer: true)
             p.isReleasedWhenClosed = false

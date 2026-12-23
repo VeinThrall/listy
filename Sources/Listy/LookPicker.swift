@@ -133,7 +133,7 @@ private struct DeskSwitch: View {
 
     var body: some View {
         Toggle(isOn: $store.config.paperOnDesktop) {
-            Label("On the desktop", systemImage: "menubar.dock.rectangle")
+            SettingLabel("On the desktop", "menubar.dock.rectangle")
                 .font(.system(size: 13, weight: .medium))
                 .frame(maxWidth: .infinity, alignment: .leading)
         }

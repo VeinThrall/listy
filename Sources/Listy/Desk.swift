@@ -320,9 +320,9 @@ final class DeskWindows {
         settled = false
     }
 
-    /// A window that won't be used again goes with everything in it, or what's in it could go on listening and come back.
+    /// A window that won't be used again goes with everything in it.
     private func throwAway(_ p: NotePanel?) {
-        p?.orderOut(nil)
+        p?.discard()
         p?.contentView = nil
     }
 
@@ -501,6 +501,7 @@ final class DeskWindows {
         p.room = NSEdgeInsets(top: Self.noteRoom.height, left: Self.noteRoom.width, bottom: Self.noteRoom.height, right: Self.noteRoom.width)
         let ref = WindowRef()
         ref.window = p
+        p.handle = ref
         p.contentView = DeskHosting(rootView: wrap(AnyView(DeskNoteView(key: g.taskKey, window: ref, fresh: fresh))))
         p.orderFrontRegardless()
         notes[g.taskKey] = p
@@ -512,6 +513,7 @@ final class DeskWindows {
         p.room.bottom = RailStretch.below(rows: min(DeskPlaces.shared.railRows, RailStretch.most(on: p.screen?.visibleFrame ?? Self.screen)))
         let ref = WindowRef()
         ref.window = p
+        p.handle = ref
         p.contentView = DeskHosting(rootView: wrap(AnyView(DeskRailView(window: ref))))
         p.orderFrontRegardless()
         rail = p
@@ -523,6 +525,7 @@ final class DeskWindows {
         let p = panel(NSRect(origin: origin, size: size), title: "Listy spike")
         let ref = WindowRef()
         ref.window = p
+        p.handle = ref
         p.contentView = DeskHosting(rootView: wrap(AnyView(DeskSpikeView(window: ref))))
         p.orderFrontRegardless()
         spike = p

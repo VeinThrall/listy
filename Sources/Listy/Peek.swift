@@ -376,7 +376,8 @@ final class Peek: ObservableObject {
 
     private func openBar() {
         guard let screen = Self.screen(at: NSEvent.mouseLocation) else { return }
-        let frame = BarLayout.frame(screen: screen.frame, visible: screen.visibleFrame, notch: screen.safeAreaInsets.top)
+        let frame = BarLayout.frame(screen: screen.frame, visible: screen.visibleFrame, notch: screen.safeAreaInsets.top,
+                                    paper: Self.paper().map(\.paper))
         let p = PeekPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         // (Above the paper, so a note that hangs there never covers the line.)
         Self.dress(p, level: NSWindow.Level(rawValue: Self.front.rawValue + 1), title: "Listy quick bar")
@@ -561,12 +562,50 @@ enum BarLayout {
     static let ticket: CGFloat = 560
     /// Room around the ticket for the rail's ends and its shadow, and below it for the longest list.
     static let window = CGSize(width: 680, height: 500)
+    /// What you see in it: the rail with its ends, the line, and the five tasks under it.
+    static let seen = CGSize(width: ticket + 44, height: 330)
 
-    /// In the middle near the top of the screen, just under the menu bar (or the camera, over a full-screen app).
-    static func frame(screen: CGRect, visible: CGRect, notch: CGFloat) -> CGRect {
+    /// In the middle near the top of the screen, just under the menu bar (or the camera, over a full-screen app). The
+    /// `paper` is what you came to see, so when some hangs there the bar goes to the nearest place that's clear of it.
+    static func frame(screen: CGRect, visible: CGRect, notch: CGFloat, paper: [CGRect] = []) -> CGRect {
         let top = min(visible.maxY, screen.maxY - notch) - 12
-        let size = CGSize(width: min(window.width, screen.width), height: min(window.height, top - screen.minY))
-        return CGRect(x: screen.midX - size.width / 2, y: top - size.height, width: size.width, height: size.height)
+        let usual = CGRect(x: screen.midX - seen.width / 2, y: top - seen.height, width: seen.width, height: seen.height)
+        let spot = clear(usual, on: visible, of: paper)
+        let size = CGSize(width: min(window.width, screen.width), height: min(window.height, spot.maxY - screen.minY))
+        return CGRect(x: spot.midX - size.width / 2, y: spot.maxY - size.height, width: size.width, height: size.height)
+    }
+
+    /// The usual place, or the nearest one beside or below it that covers none of the paper. With paper everywhere, the
+    /// one that covers the least of it.
+    static func clear(_ usual: CGRect, on screen: CGRect, of paper: [CGRect]) -> CGRect {
+        let step: CGFloat = 20
+        // (With a little air around it.)
+        let paper = paper.map { $0.insetBy(dx: -8, dy: -8) }
+        func covers(_ r: CGRect) -> CGFloat {
+            paper.reduce(0) { sum, p in
+                let both = p.intersection(r)
+                return both.isNull ? sum : sum + both.width * both.height
+            }
+        }
+        var best = usual
+        var least = covers(usual)
+        guard least > 0 else { return usual }
+        var far = CGFloat.zero
+        let across = Int(max(0, usual.minX - screen.minX) / step)
+        let down = Int(max(0, usual.minY - screen.minY) / step)
+        for y in 0...down {
+            for x in -across...across {
+                let by = CGSize(width: CGFloat(x) * step, height: CGFloat(-y) * step)
+                let spot = usual.offsetBy(dx: by.width, dy: by.height)
+                let c = covers(spot), d = hypot(by.width, by.height)
+                if c < least || (c == least && d < far) {
+                    best = spot
+                    least = c
+                    far = d
+                }
+            }
+        }
+        return best
     }
 }
 
