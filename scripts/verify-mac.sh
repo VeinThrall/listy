@@ -108,6 +108,7 @@ eq "Beta release name" "$(plist "$INFO" ListyRelease)" "$(/usr/libexec/PlistBudd
 if [ -s Support/access-public-key.txt ]; then
     eq "The app carries the admin's public key, so it can check invites" "$(plist "$INFO" ListyAccessKey)" "$(tr -d ' \n\r' < Support/access-public-key.txt)"
 fi
+t "Nothing of Listy Admin is in the app" ./scripts/check-separate.sh "$A"
 eq "Minimum macOS" "$(plist "$INFO" LSMinimumSystemVersion)" "14.0"
 eq "Icon file named" "$(plist "$INFO" CFBundleIconFile)" "AppIcon"
 eq "Principal class" "$(plist "$INFO" NSPrincipalClass)" "NSApplication"

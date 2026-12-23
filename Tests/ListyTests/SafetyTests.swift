@@ -154,22 +154,12 @@ extension ListyUnitTests {
 
         // MARK: The lock
 
-        @Test func testAnOldAdminPassNeedsTouchID() {
-            let now = Date()
-            func pass(_ ago: TimeInterval) -> AccessCodes.AdminPass {
-                AccessCodes.AdminPass(name: "Admin", mac: "this-mac", issued: now.addingTimeInterval(-ago))
-            }
-            #expect(AccessGate.isFresh(pass(10), now: now))
-            #expect(!AccessGate.isFresh(pass(600), now: now), "whatever date its file has")
-            #expect(!AccessGate.isFresh(pass(-600), now: now))
-        }
-
         @Test func testListySaysOnceThatItsLocked() throws {
             let name = "listy-safety-\(UUID().uuidString)"
             let defaults = try #require(UserDefaults(suiteName: name))
             defer { defaults.removePersistentDomain(forName: name) }
             let key = Curve25519.Signing.PrivateKey().publicKey
-            let gate = AccessGate(release: "1.2.0", publicKey: key, mac: "this-mac", defaults: defaults)
+            let gate = AccessGate(release: "1.2.0", publicKey: key, defaults: defaults)
             var locked = 0, closed = 0
             gate.onLocked = { locked += 1 }
             gate.onClose = { closed += 1 }

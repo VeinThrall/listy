@@ -178,9 +178,8 @@ SHOT_WAIT=5 shot "menu-bar" screen --demo-page today --demo-desk-only --demo-pan
 SHOT_WAIT=3 shot "today-note-burning" window --demo-page today --demo-finish --demo-slow 3
 shot "today-up" window --demo-page today --demo-school up
 shot "desktop-notes" screen --demo-page notes --demo-notes
-# The first run: signing in (a tester's invite, the admin's Touch ID), then the three setup screens.
+# The first run: signing in with an invite, then the three setup screens.
 shot "sign-in" window --demo-page today --demo-sign-in tester
-shot "sign-in-admin" window --demo-page today --demo-sign-in admin
 shot "onboarding" screen --demo-page today --demo-onboarding
 shot "onboarding-look" screen --demo-page today --demo-onboarding look
 shot "onboarding-ready" screen --demo-page today --demo-onboarding ready

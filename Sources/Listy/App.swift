@@ -18,7 +18,7 @@ struct Parts {
     let notes: NotesStore
     let downloader: PrepDownloader
     let receipts: ReceiptStore
-    /// Who may open Listy: nothing loads until a tester's invite is in, or the admin has signed in.
+    /// Who may open Listy: nothing loads until an invite is in.
     let gate: AccessGate
 
     /// Gives a window all of them.

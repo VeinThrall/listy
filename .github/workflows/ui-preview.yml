@@ -36,8 +36,12 @@ jobs:
           exit $code
       - name: Build the app
         run: ./scripts/build-app.sh
-      - name: Build Listy Admin
-        run: ./scripts/build-admin.sh
+      - name: Nothing of Listy Admin is in the app
+        run: ./scripts/check-separate.sh build/Listy.app
+      - name: Listy Admin builds, and Listy accepts what it signs
+        run: |
+          (cd Admin && swift test)
+          ./Admin/build.sh
       - name: Self-test
         run: '"build/Listy.app/Contents/MacOS/Listy" --self-test'
       - name: Screenshots of every page (demo data)

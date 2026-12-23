@@ -40,7 +40,7 @@ targets:
       - target: ListyAccess
       - target: ListyWidget
         embed: true
-  # Who may open Listy: invites, the admin's pass and the update notice.
+  # Who may open Listy: reads invites and the update notice, and checks their signatures.
   ListyAccess:
     type: library.static
     platform: macOS
