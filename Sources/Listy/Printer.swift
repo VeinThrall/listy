@@ -665,7 +665,7 @@ struct PrinterPanel: View {
                     .foregroundStyle(Ink.print.opacity(0.5))
                 Spacer()
                 Button {
-                    if !text.trimmingCharacters(in: .whitespaces).isEmpty { log() }
+                    if !text.trimmingCharacters(in: .whitespaces).isEmpty, !log() { return }
                     receipts.printReceipt()
                 } label: {
                     Text("PRINT")
@@ -706,8 +706,15 @@ struct PrinterPanel: View {
         .buttonStyle(.plain)
     }
 
-    func log() {
+    /// Prints the line. A time or an amount that can't be read stays where you typed it, instead of going missing.
+    @discardableResult
+    func log() -> Bool {
         let m = customTime ? ReceiptFormat.minutes(from: customText) : minutes
+        func isBad(_ typed: String, _ read: Int?) -> Bool { read == nil && !typed.trimmingCharacters(in: .whitespaces).isEmpty }
+        if (customTime && isBad(customText, m)) || isBad(money, ReceiptFormat.cents(from: money)) {
+            Sounds.play(.error)
+            return false
+        }
         if receipts.log(text, minutes: m, cents: ReceiptFormat.cents(from: money)) {
             text = ""
             money = ""
@@ -715,6 +722,7 @@ struct PrinterPanel: View {
             minutes = nil
             customTime = false
         }
+        return true
     }
 }
 

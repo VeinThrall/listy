@@ -80,7 +80,10 @@ final class GoogleAuth: ObservableObject {
         guard !scopes.isEmpty else { throw AppError.setup("Turn on Gmail, Google Classroom or Google Calendar first.") }
 
         busy = true
-        defer { busy = false }
+        defer {
+            busy = false
+            self.server = nil
+        }
 
         let verifier = PKCE.verifier()
         let state = UUID().uuidString
@@ -135,6 +138,9 @@ final class GoogleAuth: ObservableObject {
             store.config.googleEmail = email
         }
     }
+
+    /// You closed Google's page: Listy stops waiting for it.
+    func cancelConnect() { server?.cancel() }
 
     func accessToken() async throws -> String {
         if let t = accessTokenValue, Date() < expiry { return t }
@@ -226,12 +232,27 @@ final class LoopbackServer: @unchecked Sendable {
                     if once.claim() {
                         cont.resume(throwing: err)
                     }
+                case .cancelled:
+                    if once.claim() {
+                        cont.resume(throwing: CancellationError())
+                    }
                 default:
                     break
                 }
             }
             l.start(queue: .main)
         }
+    }
+
+    private var cancelled = false
+
+    /// Stops waiting for Google's answer.
+    func cancel() {
+        cancelled = true
+        listener?.cancel()
+        let waiting = continuation
+        continuation = nil
+        waiting?.resume(throwing: CancellationError())
     }
 
     func waitForCallback(timeout: TimeInterval) async throws -> [String: String] {
@@ -244,7 +265,13 @@ final class LoopbackServer: @unchecked Sendable {
         }
         return try await withCheckedThrowingContinuation { cont in
             DispatchQueue.main.async {
-                if let p = self.pending { cont.resume(returning: p) } else { self.continuation = cont }
+                if let p = self.pending {
+                    cont.resume(returning: p)
+                } else if self.cancelled {
+                    cont.resume(throwing: CancellationError())
+                } else {
+                    self.continuation = cont
+                }
             }
         }
     }

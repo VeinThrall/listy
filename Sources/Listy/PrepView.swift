@@ -51,7 +51,7 @@ struct PrepView: View {
 
     private func pack(for g: DeadlineGroup) -> PrepPack {
         let mail = engine.groups.flatMap { $0.entries }.filter { $0.source == .gmail }
-        return PrepBuilder.build(group: g, library: library.library(for: g.course), mail: mail,
+        return PrepBuilder.build(group: g, library: library.library(for: g), mail: mail,
                                  headsUpDays: store.config.examHeadsUpDays, cal: store.calendar)
     }
 

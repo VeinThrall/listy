@@ -166,6 +166,9 @@ struct SchoolRow: View {
     @State private var open = false
     @State private var feed = ""
     @State private var token = ""
+    /// The school's address while you're typing it.
+    @State private var address: String?
+    @FocusState private var typingAddress: Bool
     @State private var result: String?
     @State private var testing = false
 
@@ -210,29 +213,51 @@ struct SchoolRow: View {
 
     @ViewBuilder private var button: some View {
         if session.isSignedIn {
-            Button("Sign out") {
-                Task {
-                    await session.signOut()
-                    library.clear()
-                    // (The link it came with is gone too.)
-                    if store.config.canvasMode != .icsFeed { feed = "" }
-                    engine.forgetSchool()
-                }
-            }
-            .buttonStyle(PillButtonStyle())
+            Button("Sign out", action: signOut).buttonStyle(PillButtonStyle())
         } else if !checking {
             Button(session.state == .expired ? "Sign in again" : "Sign in") { session.showingSignIn = true }
                 .buttonStyle(PillButtonStyle(prominent: store.config.canvasMode == .signIn))
         }
     }
 
+    private func signOut() {
+        Task {
+            await session.signOut()
+            library.clear()
+            // (The link it came with is gone too.)
+            if store.config.canvasMode != .icsFeed { feed = "" }
+            engine.forgetSchool()
+        }
+    }
+
+    /// The address you typed is used once you're done with it, never halfway: your access token goes there.
+    private func keepAddress() {
+        guard let typed = address?.trimmed else { return }
+        address = nil
+        let full: String = typed.contains("://") ? typed : "https://" + typed
+        let new: String = CanvasSession.site(full)?.absoluteString ?? typed
+        guard !typed.isEmpty, new != store.config.canvasBaseURL else { return }
+        store.config.canvasBaseURL = new
+        session.addressChanged()
+        library.clear()
+        Task { await engine.refresh() }
+    }
+
     private var options: some View {
         VStack(alignment: .leading, spacing: Space.m) {
             OptionSwitch(title: "Show AnimoSpace work", symbol: "eye", on: $store.config.canvasEnabled)
+            // AnimoSpace ended it: this forgets the rest of it too, before someone else signs in.
+            if session.state == .expired {
+                Button("Sign out and forget it", action: signOut).buttonStyle(PillButtonStyle())
+            }
             HStack(spacing: Space.s) {
                 Image(systemName: "link").foregroundStyle(Theme.ink).frame(width: 20)
-                TextField("Your school's address", text: $store.config.canvasBaseURL)
+                TextField("Your school's address", text: Binding(get: { address ?? store.config.canvasBaseURL }, set: { address = $0 }))
                     .textFieldStyle(.roundedBorder)
+                    .focused($typingAddress)
+                    .onSubmit(keepAddress)
+                    .onChange(of: typingAddress) { _, typing in if !typing { keepAddress() } }
+                    .onDisappear(perform: keepAddress)
                     .help("Your school's address on AnimoSpace (Canvas)")
             }
             Picker("Connect with", selection: $store.config.canvasMode) {
@@ -262,6 +287,7 @@ struct SchoolRow: View {
 
     private func test() {
         testing = true
+        keepAddress()
         Task {
             await keepTyped()
             result = await engine.testCanvas()
@@ -526,10 +552,11 @@ struct GoogleRow: View {
     @ViewBuilder private var button: some View {
         if google.isConnected && !google.needsReconnect {
             Button("Disconnect", action: disconnect).buttonStyle(PillButtonStyle())
+        } else if google.busy {
+            Button("Cancel") { google.cancelConnect() }.buttonStyle(PillButtonStyle())
         } else if needsAccount && hasKey {
             Button(google.isConnected ? "Reconnect" : "Connect", action: connect)
                 .buttonStyle(PillButtonStyle(prominent: true))
-                .disabled(google.busy)
         } else if !open {
             Button("Set up") { withAnimation(.easeOut(duration: 0.18)) { open = true } }.buttonStyle(PillButtonStyle())
         }
@@ -545,6 +572,8 @@ struct GoogleRow: View {
                 message = nil
                 if direct { await engine.loadGoogleCalendars() }
                 await engine.refresh()
+            } catch is CancellationError {
+                message = nil
             } catch {
                 message = error.localizedDescription
             }
