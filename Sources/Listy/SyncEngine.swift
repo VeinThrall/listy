@@ -36,7 +36,7 @@ final class SyncEngine: ObservableObject {
     /// A refresh asked for while one is running runs right after it, so no change is missed.
     private var again = false
     /// Counts the times you signed out of AnimoSpace, so a read that was under way then isn't kept.
-    private var schoolSignOuts = 0
+    private var signOuts = 0
     /// The last good read of each source, kept while a source can't be reached.
     private var lastGood: [SourceKind: [SourceEntry]] = [:]
     private var lastGoodUndated: [SourceKind: [SourceEntry]] = [:]
@@ -187,7 +187,7 @@ final class SyncEngine: ObservableObject {
         }
 
         let cfg = store.config
-        let school = schoolSignOuts
+        let school = signOuts
         let tz = store.timeZone
         let cal = store.calendar
         let now = Date()
@@ -238,9 +238,10 @@ final class SyncEngine: ObservableObject {
             newStatus[.canvas] = .off
             lastGood[.canvas] = nil
         case .success(let r)?:
-            canvasEntries = r.entries
+            // (With a note, it's from the calendar feed, because the sign-in is over.)
+            canvasEntries = r.note == nil && cfg.canvasMode != .icsFeed ? r.entries : Self.keepingTurnedIn(r.entries, from: lastGood[.canvas])
             canvasOK = true
-            lastGood[.canvas] = r.entries
+            lastGood[.canvas] = canvasEntries
             newStatus[.canvas] = r.note.map { .warning($0) } ?? .ok(r.entries.count)
         case .failure(let err)?:
             canvasEntries = lastGood[.canvas] ?? []
@@ -327,11 +328,13 @@ final class SyncEngine: ObservableObject {
         if !cfg.appleEnabled {
             newStatus[.apple] = .off
         } else if apple.hasAccess {
+            apple.zone = tz
             let e = apple.entries(calendarIDs: cfg.appleCalendarIDs, from: from, to: to, writable: cfg.appleWriteEnabled)
             entries += e
             newStatus[.apple] = .ok(e.count)
         } else {
-            newStatus[.apple] = .warning("Calendar access not allowed yet")
+            // (It's only ever on once you've allowed it.)
+            newStatus[.apple] = .error("Listy isn't allowed to read your Mac's calendars any more. Allow it again in Connections.")
         }
 
         // Copy Canvas deadlines into calendars (two-way sync). Only after a successful Canvas read,
@@ -374,6 +377,11 @@ final class SyncEngine: ObservableObject {
             lastGoodUndated[.canvas] = library.undated
         }
 
+        // Changed on another Mac meanwhile (iCloud Drive)? On this one you may never open the window.
+        catchUp()
+        completions?.catchUp()
+        AppModel.shared.notes?.catchUp()
+
         fetched = entries
         fetchedUndated = (lastGoodUndated[.canvas] ?? []) + classroomUndated + starred
         undated = undatedMail
@@ -400,7 +408,7 @@ final class SyncEngine: ObservableObject {
     /// a sign-out, the rest is read again.)
     private func isStillWanted(_ school: Int) -> Bool {
         guard started else { return false }
-        guard school == schoolSignOuts else {
+        guard school == signOuts else {
             again = true
             return false
         }
@@ -409,6 +417,24 @@ final class SyncEngine: ObservableObject {
 
     /// AnimoSpace doesn't accept your sign-in any more.
     nonisolated static let signedOut = "AnimoSpace signed you out."
+
+    /// The calendar feed doesn't say what you've turned in, so what AnimoSpace said last still counts. Otherwise all of it
+    /// would be back on your rail the moment your sign-in is over.
+    nonisolated static func keepingTurnedIn(_ feed: [SourceEntry], from last: [SourceEntry]?) -> [SourceEntry] {
+        let turnedIn = (last ?? []).filter(\.done)
+        guard !turnedIn.isEmpty else { return feed }
+        return feed.map { e in
+            let known = turnedIn.contains { old in
+                if let a = old.canvasURL, a == e.canvasURL { return true }
+                return old.title == e.title && old.course == e.course && old.start == e.start
+            }
+            guard known else { return e }
+            var e = e
+            e.done = true
+            e.note = "Submitted"
+            return e
+        }
+    }
 
     /// The error text for a source that couldn't be read, and whether its tasks from last time are still shown.
     nonisolated static func failureNote(_ message: String, keeping last: [SourceEntry]?) -> String {
@@ -461,7 +487,9 @@ final class SyncEngine: ObservableObject {
         var order: [String] = []
         var buckets: [String: [SourceEntry]] = [:]
         for e in entries {
-            let key = e.canvasURL?.absoluteString ?? ((e.course ?? "") + "|" + e.title.lowercased())
+            // (Two you typed in are two tasks, whatever they're called, and so are two that Classroom lists.)
+            let listed = e.source == .manual || e.source == .classroom
+            let key = e.canvasURL?.absoluteString ?? (listed ? e.id : (e.course ?? "") + "|" + e.title.lowercased())
             if buckets[key] == nil { order.append(key) }
             buckets[key, default: []].append(e)
         }
@@ -852,12 +880,26 @@ final class SyncEngine: ObservableObject {
     }
 
     /// You signed out of AnimoSpace: its tasks go too. (They're back when you sign in.)
-    func forgetSchool() {
-        schoolSignOuts += 1
-        lastGood[.canvas] = nil
-        lastGoodUndated[.canvas] = nil
-        fetched.removeAll { $0.source == .canvas }
-        fetchedUndated.removeAll { $0.source == .canvas }
+    func forgetSchool() { forget([.canvas]) }
+
+    /// You disconnected Google: what came from it goes too, from the rail and from the file for the next launch.
+    func forgetGoogle() {
+        // (A secret calendar address works without the account.)
+        let own = store.config.googleICSFallback
+        forget(own ? [.gmail, .classroom] : [.gmail, .classroom, .google])
+        undated = []
+        if !own { googleCalendars = [] }
+    }
+
+    private func forget(_ gone: Set<SourceKind>) {
+        // (A sync that's still going doesn't keep what it read.)
+        signOuts += 1
+        for kind in gone {
+            lastGood[kind] = nil
+            lastGoodUndated[kind] = nil
+        }
+        fetched.removeAll { gone.contains($0.source) }
+        fetchedUndated.removeAll { gone.contains($0.source) }
         rebuild()
         guard !demo else { return }
         SourceCache.save(SourceCache(dated: fetched, undated: fetchedUndated, saved: lastSync ?? Date()))

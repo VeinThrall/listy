@@ -25,6 +25,19 @@ enum RepeatRule: String, Codable, CaseIterable, Identifiable {
         }
     }
 
+    /// How many of the dates after `start` are surely before `day`. (A few too few is fine: it's for skipping old ones.)
+    func dates(from start: Date, to day: Date) -> Int {
+        let days = day.timeIntervalSince(start) / 86_400
+        let each: Double
+        switch self {
+        case .daily: each = 1
+        case .weekly: each = 7
+        case .biweekly: each = 14
+        case .monthly: each = 31
+        }
+        return max(0, Int(days / each) - 2)
+    }
+
     /// The n-th date of the series, counted from the first one. Monthly keeps the same day of the month,
     /// using the month's last day when it's shorter (Jan 31 → Feb 28).
     func occurrence(_ n: Int, from start: Date, cal: Calendar) -> Date? {
@@ -135,10 +148,16 @@ enum QuickAdd {
                 setDate(addDays(k * (n2.hasPrefix("week") ? 7 : 1))); explicitDay = true; take(i, i + 1, i + 2); continue
             }
 
-            // "dec 18", "18 dec", "12/18"
+            // "dec 18", "18 dec", "12/18", "1/5/2027", "2027-01-05"
             if let m = months[t], let n1, let d = ordinal(n1), let found = dayMonth(m, d) { setDate(found); explicitDay = true; take(i, i + 1); continue }
             if let d = ordinal(t), let n1, let m = months[n1], let found = dayMonth(m, d) { setDate(found); explicitDay = true; take(i, i + 1); continue }
-            let slash = t.split(separator: "/")
+            let slash = t.split(separator: "/"), dash = t.split(separator: "-")
+            if slash.count == 3, slash[2].count == 4, let m = Int(slash[0]), let d = Int(slash[1]), let y = Int(slash[2]), let found = make(y, m, d) {
+                setDate(found); explicitDay = true; take(i); continue
+            }
+            if dash.count == 3, dash[0].count == 4, let y = Int(dash[0]), let m = Int(dash[1]), let d = Int(dash[2]), let found = make(y, m, d) {
+                setDate(found); explicitDay = true; take(i); continue
+            }
             if slash.count == 2, let m = Int(slash[0]), let d = Int(slash[1]), let found = dayMonth(m, d) { setDate(found); explicitDay = true; take(i); continue }
 
             // Times
@@ -211,8 +230,16 @@ enum QuickAdd {
         return Int(digits)
     }
 
-    /// "3pm", "3:30pm", "3 pm", "15:00", "noon", "midnight".
-    static func timeOf(_ t: String, next: String?) -> (minutes: Int, words: Int)? {
+    /// "3pm", "3:30pm", "3 pm", "3:30 p.m.", "3p", "15:00", "noon", "midnight".
+    static func timeOf(_ word: String, next: String?) -> (minutes: Int, words: Int)? {
+        // (The last dot is gone already.)
+        func dotless(_ s: String) -> String {
+            for m in ["a", "p"] where s.hasSuffix(m + ".m") || s.hasSuffix(m + ".m.") {
+                return s.replacingOccurrences(of: ".", with: "")
+            }
+            return s
+        }
+        let t = dotless(word), next = next.map(dotless)
         if t == "noon" { return (12 * 60, 1) }
         if t == "midnight" || t == "eod" { return (23 * 60 + 59, 1) }
         func hm(_ s: Substring) -> (Int, Int)? {
@@ -222,14 +249,15 @@ enum QuickAdd {
             guard let m, m >= 0, m < 60, parts.count == 1 || parts[1].count == 2 else { return nil }
             return (h, m)
         }
-        for suffix in ["am", "pm", "a", "p"] where t.hasSuffix(suffix) {
+        // (Not "3a": that's far more often a part of something, like "Lab 3A".)
+        for suffix in ["am", "pm", "p"] where t.hasSuffix(suffix) {
             let body = t.dropLast(suffix.count)
             if let v = hm(body), (1...12).contains(v.0) {
                 return (((v.0 % 12) + (suffix.hasPrefix("p") ? 12 : 0)) * 60 + v.1, 1)
             }
             return nil
         }
-        if let next, ["am", "pm", "a.m.", "p.m."].contains(next), let v = hm(Substring(t)), (1...12).contains(v.0) {
+        if let next, ["am", "pm"].contains(next), let v = hm(Substring(t)), (1...12).contains(v.0) {
             return (((v.0 % 12) + (next.hasPrefix("p") ? 12 : 0)) * 60 + v.1, 2)
         }
         if t.contains(":"), let v = hm(Substring(t)), v.0 < 24 { return (v.0 * 60 + v.1, 1) }
