@@ -215,7 +215,11 @@ struct SchoolRow: View {
         if session.isSignedIn {
             Button("Sign out", action: signOut).buttonStyle(PillButtonStyle())
         } else if !checking {
-            Button(session.state == .expired ? "Sign in again" : "Sign in") { session.showingSignIn = true }
+            Button(session.state == .expired ? "Sign in again" : "Sign in") {
+                // (Pressing a button doesn't end the typing: without this, the page of the school from before would open.)
+                keepAddress()
+                session.showingSignIn = true
+            }
                 .buttonStyle(PillButtonStyle(prominent: store.config.canvasMode == .signIn))
         }
     }
@@ -232,11 +236,9 @@ struct SchoolRow: View {
 
     /// The address you typed is used once you're done with it, never halfway: your access token goes there.
     private func keepAddress() {
-        guard let typed = address?.trimmed else { return }
+        guard let typed = address else { return }
         address = nil
-        let full: String = typed.contains("://") ? typed : "https://" + typed
-        let new: String = CanvasSession.site(full)?.absoluteString ?? typed
-        guard !typed.isEmpty, new != store.config.canvasBaseURL else { return }
+        guard let new = CanvasSession.address(typed: typed), new != store.config.canvasBaseURL else { return }
         store.config.canvasBaseURL = new
         session.addressChanged()
         library.clear()
