@@ -244,6 +244,20 @@ extension ListyUnitTests {
             essay.note = "Excused"
             #expect(SyncEngine.keepingTurnedIn([fromFeed, quizFeed], from: [essay, quiz]).map(\.note) == ["Excused", "Submitted"])
             #expect(SyncEngine.keepingTurnedIn([other], from: nil) == [other])
+            // Two with one name, due together: only the one you turned in is done, whatever its link looks like once it's graded.
+            var first = fromFeed, second = fromFeed
+            first.title = "Reflection"
+            second.title = "Reflection"
+            second.canvasURL = URL(string: "https://dlsu.instructure.com/courses/1/assignments/12")
+            var graded = first
+            graded.canvasURL = URL(string: "https://dlsu.instructure.com/courses/1/assignments/1/submissions/7")
+            graded.done = true
+            #expect(SyncEngine.keepingTurnedIn([second, first], from: [graded]).map(\.done) == [false, true])
+            // A quiz has another link in the feed than on its own page.
+            var online = quiz, inFeed = quizFeed
+            online.canvasURL = URL(string: "https://dlsu.instructure.com/courses/1/quizzes/2")
+            inFeed.canvasURL = URL(string: "https://dlsu.instructure.com/courses/1/assignments/9")
+            #expect(SyncEngine.keepingTurnedIn([inFeed], from: [online]).map(\.done) == [true])
         }
 
         /// A web page isn't an empty calendar, and a reminder's words aren't the event's.
