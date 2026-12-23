@@ -22,6 +22,8 @@ struct ManualTask: Codable, Identifiable, Hashable {
     var board: BoardSpot?
     /// Where its note sits on your Mac's desktop, once you've moved it there.
     var desk: DeskSpot?
+    /// You added it when one just like it was done already, so it's another one: it's never taken for that one.
+    var apart: Bool?
 
     var isUndated: Bool { noDueDate == true }
 
@@ -74,6 +76,7 @@ struct ManualTask: Codable, Identifiable, Hashable {
         e.calendarID = "manual"
         // Edit and Delete work on the whole series.
         e.externalID = id
+        e.apart = apart
         return e
     }
 }

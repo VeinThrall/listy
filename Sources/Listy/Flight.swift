@@ -51,6 +51,54 @@ struct PaperMove: Transition {
     }
 }
 
+/// The spike stands in front of the rails, so a ticket may hang behind its papers. Point at that part of the ticket and
+/// they turn see-through, so you can read it and find its buttons. (Clicks go through them anyway.)
+@MainActor
+final class SpikeAside: ObservableObject {
+    @Published private(set) var on = false
+    /// The size of the page the spike stands on.
+    var page = CGSize.zero
+
+    /// The pointer moved on a ticket, or left one.
+    func point(_ phase: HoverPhase) {
+        var behind = false
+        if case .active(let p) = phase { behind = Self.papers(on: page).contains(p) }
+        if behind != on { on = behind }
+    }
+
+    /// Where the spike's papers and its base are on the page, for a full spike.
+    static func papers(on page: CGSize) -> CGRect {
+        let top = SpikeView.restY(CompletionStore.spikeHolds - 1) - SpikeView.holeY
+        return CGRect(x: page.width - SpikeFlight.corner.width - SpikeView.size.width + SpikeView.rodX - SpikeView.slip.width / 2,
+                      y: page.height - SpikeFlight.corner.height - SpikeView.size.height + top,
+                      width: SpikeView.slip.width, height: SpikeView.size.height - top)
+    }
+}
+
+/// Goes behind the page, to tell how big it is.
+struct SpikePage: View {
+    let aside: SpikeAside
+
+    var body: some View {
+        GeometryReader { geo in
+            Color.clear
+                .onAppear { aside.page = geo.size }
+                .onChange(of: geo.size) { _, new in aside.page = new }
+        }
+    }
+}
+
+/// The spike, see-through while you're pointing at a ticket behind it.
+struct StandAside: ViewModifier {
+    @ObservedObject var aside: SpikeAside
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(aside.on ? 0.12 : 1)
+            .animation(.easeOut(duration: 0.15), value: aside.on)
+    }
+}
+
 /// Paper on its way to the spike in the corner of the page: it comes away, swings across, and tips onto the point.
 struct SpikeFlight: ViewModifier, Animatable {
     var progress: CGFloat

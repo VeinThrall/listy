@@ -314,11 +314,11 @@ struct CookView: View {
 
             Spacer(minLength: 10)
 
-            Button { picking.toggle() } label: {
+            // (Not disabled while it runs: that would grey the ticket out, and it's what you're working on.)
+            Button { if !cook.running { picking.toggle() } } label: {
                 currentSlip(open: open)
             }
             .buttonStyle(.plain)
-            .disabled(cook.running)
             .help(cook.running ? "Pause the timer to change the ticket" : "Change ticket")
             .accessibilityLabel("Ticket: " + (cook.ticketTitle ?? "None"))
             .popover(isPresented: $picking, arrowEdge: .bottom) {

@@ -262,6 +262,52 @@ extension ListyUnitTests {
             }
         }
 
+        /// What you add is there to be done, even when you've just finished one that looks the same.
+        @Test func testATaskYouAddIsNeverDoneAlready() throws {
+            try withFolder { _ in
+                var c = Config()
+                c.soundEffects = false
+                let settings = ConfigStore(demo: true, initial: c)
+                defer { Sounds.enabled = true }
+                let engine = SyncEngine(config: settings, google: GoogleAuth(config: settings), apple: AppleCalendarService(),
+                                        session: CanvasSession(store: settings, demo: true), library: LibraryStore(), demo: true)
+                let done = CompletionStore(demo: true)
+                engine.completions = done
+                let due = Date().addingTimeInterval(2 * 86_400)
+                var school = SourceEntry(id: "canvas:quiz:4", source: .canvas, title: "Quiz 4: Ratio Analysis", start: due)
+                school.course = "FDNACCT"
+                school.kind = "Quiz"
+                func mine(_ title: String) -> ManualTask {
+                    var t = ManualTask(due: due)
+                    t.title = title
+                    t.course = "FDNACCT"
+                    t.kind = "Quiz"
+                    return t
+                }
+                engine.loadDemo(dated: [school], undated: [])
+
+                // While it's still to be done, the one you add goes with it.
+                let first = mine("Quiz")
+                engine.saveManual(first)
+                #expect(engine.groups.count == 1)
+                done.toggle(engine.groups[0], cal: settings.calendar, spike: false)
+                engine.regroup()
+                #expect(engine.groups.count == 1, "finished together")
+                #expect(done.isDone(engine.groups[0]))
+
+                let second = mine("Quiz")
+                engine.saveManual(second)
+                let open = engine.groups.filter { !done.isDone($0) }
+                #expect(open.map(\.title) == ["Quiz"])
+                #expect(open.first?.taskKey == second.id)
+                engine.regroup()
+                #expect(engine.groups.count == 2, "it stays that way")
+                // Changing the one that's finished doesn't bring it back.
+                engine.saveManual(first)
+                #expect(engine.groups.filter { !done.isDone($0) }.count == 1)
+            }
+        }
+
         /// Renaming a station keeps your tasks in it, and shows what another Mac added meanwhile.
         @Test func testRenamingAStationKeepsItsTasks() throws {
             try withFolder { dir in

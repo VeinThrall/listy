@@ -716,8 +716,7 @@ enum Reminders {
             let waiting = pending.map { $0.identifier }
             Task { @MainActor in
                 guard mine == Reminders.rounds else { return }
-                center.removePendingNotificationRequests(withIdentifiers: Reminders.stale(waiting, open: open))
-                for r in batch { center.add(r) }
+                Reminders.replace(Reminders.stale(waiting, open: open), with: batch, in: center)
             }
         }
         guard !finished.isEmpty else { return }
@@ -725,6 +724,13 @@ enum Reminders {
             let over = shown.filter { n in (n.request.content.userInfo["task"] as? String).map { finished.contains($0) } ?? false }
             if !over.isEmpty { center.removeDeliveredNotifications(withIdentifiers: over.map { $0.request.identifier }) }
         }
+    }
+
+    /// All in one go, so nothing else is scheduled halfway through.
+    @MainActor
+    private static func replace(_ old: [String], with new: [UNNotificationRequest], in center: UNUserNotificationCenter) {
+        center.removePendingNotificationRequests(withIdentifiers: old)
+        for r in new { center.add(r) }
     }
 
     /// What the daily report's notice says. macOS shows it as it was written, so it goes by the time it `shows`: what's due
@@ -794,17 +800,17 @@ struct BackgroundSettingsSection: View {
     var body: some View {
         Section("Without the window") {
             Toggle(isOn: Binding(get: { loginOn }, set: { on in opensAtLogin(on) })) {
-                Label("Open at login", systemImage: "power")
+                SettingLabel("Open at login", "power")
             }
             .help("Your paper goes up when you log in, without Listy's window")
             if let loginError { HelpText(loginError, tint: Theme.gold) }
             Toggle(isOn: $store.config.keepInMenuBar) {
-                Label("Keep running in the menu bar", systemImage: "menubar.rectangle")
+                SettingLabel("Keep running in the menu bar", "menubar.rectangle")
             }
             .help("Closing the window leaves your paper, your reminders and syncing on")
             if store.config.keepInMenuBar {
                 Toggle(isOn: $store.config.hideDockIcon) {
-                    Label("Never in the Dock", systemImage: "dock.rectangle")
+                    SettingLabel("Never in the Dock", "dock.rectangle")
                 }
                 .help("Listy's icon is only there while its window is open. With this on, not even then")
             }
