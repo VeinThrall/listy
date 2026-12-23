@@ -276,6 +276,29 @@ extension ListyUnitTests {
             #expect(Report.duration(135) == "2h 15m")
         }
 
+        /// The daily report's notice is written ahead, in the morning say, and goes by the time it shows.
+        @Test func testTheDailyNoticeGoesByWhenItShows() {
+            // (An empty folder, never your own ticks.)
+            let before = Storage.demoFolder
+            Storage.demoFolder = FileManager.default.temporaryDirectory.appendingPathComponent("listy-notice-\(UUID().uuidString)")
+            defer { Storage.demoFolder = before }
+            let done = CompletionStore(demo: true)
+            let groups = Grouper.group([
+                entry("canvas:1", .canvas, "Afternoon quiz", at(2026, 12, 18, 17, 0)),
+                entry("canvas:2", .canvas, "Essay", at(2026, 12, 18, 23, 59)),
+                entry("canvas:3", .canvas, "Reading", at(2026, 12, 19, 9, 0))
+            ], cal: cal)
+            func words(_ shows: Date, incomplete: Bool = false) -> String {
+                Reminders.dailyWords(groups: groups, completions: done, cal: cal, now: at(2026, 12, 18, 8, 0), shows: shows, incomplete: incomplete)
+            }
+            let evening = words(at(2026, 12, 18, 21, 0))
+            #expect(evening.contains("1 still due later today, and 1 slipped past its time."), "\(evening)")
+            #expect(evening.hasSuffix("Tomorrow: Reading."))
+            #expect(words(at(2026, 12, 18, 12, 0)).contains("2 still due later today."), "at noon neither has slipped")
+            #expect(words(at(2026, 12, 18, 21, 0), incomplete: true).contains("something may be missing"))
+            #expect(!words(at(2026, 12, 19, 21, 0)).contains("slipped"), "tomorrow's says nothing yet")
+        }
+
         @Test func testMetaLineSkipsMissingParts() {
             #expect(metaLine("FDNACCT", nil, "Due Dec 18") == "FDNACCT · Due Dec 18")
             #expect(metaLine(nil, "") == "")

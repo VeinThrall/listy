@@ -657,13 +657,7 @@ enum Reminders {
 
         // Daily report
         if config.dailyReport, let at = nextTime(minute: config.dailyReportMinute, weekday: nil, cal: cal, now: now) {
-            let body: String
-            if cal.isDate(at, inSameDayAs: now) {
-                let day: String = Report.daily(groups: groups, completions: completions, cal: cal, now: now).summary
-                body = incomplete ? day + " (Listy couldn't read everything, so something may be missing.)" : day
-            } else {
-                body = "Your daily report is ready: what you finished today and what's due tomorrow."
-            }
+            let body: String = dailyWords(groups: groups, completions: completions, cal: cal, now: now, shows: at, incomplete: incomplete)
             add("report-daily", plain("Daily report", body, ["tab": "report"]), at: at)
         }
 
@@ -731,6 +725,18 @@ enum Reminders {
             let over = shown.filter { n in (n.request.content.userInfo["task"] as? String).map { finished.contains($0) } ?? false }
             if !over.isEmpty { center.removeDeliveredNotifications(withIdentifiers: over.map { $0.request.identifier }) }
         }
+    }
+
+    /// What the daily report's notice says. macOS shows it as it was written, so it goes by the time it `shows`: what's due
+    /// this afternoon has slipped by the evening, unless you finish it, and then all of these are written again.
+    @MainActor
+    static func dailyWords(groups: [DeadlineGroup], completions: CompletionStore, cal: Calendar, now: Date, shows: Date,
+                           incomplete: Bool) -> String {
+        guard cal.isDate(shows, inSameDayAs: now) else {
+            return "Your daily report is ready: what you finished today and what's due tomorrow."
+        }
+        let day: String = Report.daily(groups: groups, completions: completions, cal: cal, now: shows).summary
+        return incomplete ? day + " (Listy couldn't read everything, so something may be missing.)" : day
     }
 
     /// The next time it's this clock time (minutes after midnight), on a given weekday if one is set (1 = Sunday).

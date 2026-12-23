@@ -293,7 +293,7 @@ final class SecretVault: @unchecked Sendable {
         leave([])
     }
 
-    /// Says whether it's kept.
+    /// Says whether it's kept. (Not when macOS won't let Listy read what's already in there: that stays as it is.)
     @discardableResult
     func set(_ value: String?, for key: String) -> Bool {
         lock.lock()
@@ -307,7 +307,8 @@ final class SecretVault: @unchecked Sendable {
             values = nil
             refused = false
             all = loaded()
-            refused = false
+            // Denied again: writing now would put this one in place of all of them.
+            guard !refused else { return false }
         }
         if new != nil { leave(leaving.subtracting([key])) }
         guard all[key] != new else { return true }

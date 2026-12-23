@@ -825,15 +825,16 @@ final class SyncEngine: ObservableObject {
         regroup()
     }
 
-    /// Keeps your own tasks in a station after you rename it.
+    /// Keeps your own tasks in a station after you rename it. (They're in it by its name, so they're grouped again.)
     func renameStation(id: String, to name: String) {
-        catchUp()
+        let theirs = catchUp()
         var changed = false
         for i in manualTasks.indices where manualTasks[i].stationID == id {
             manualTasks[i].kind = name
             changed = true
         }
         if changed { ManualTaskFile.save(manualTasks) }
+        if theirs || changed { regroup() }
     }
 
     /// You signed out of AnimoSpace: its tasks go too. (They're back when you sign in.)

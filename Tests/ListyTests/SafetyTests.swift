@@ -272,6 +272,46 @@ extension ListyUnitTests {
             }
         }
 
+        /// Renaming a station keeps your tasks in it, and shows what another Mac added meanwhile.
+        @Test func testRenamingAStationKeepsItsTasks() throws {
+            try withFolder { dir in
+                var c = Config()
+                c.soundEffects = false
+                c.stations = [StationDef(id: "lab", name: "Lab", color: 0xD7ECE7)] + StationDef.defaults
+                let settings = ConfigStore(demo: true, initial: c)
+                defer { Sounds.enabled = true }
+                let engine = SyncEngine(config: settings, google: GoogleAuth(config: settings), apple: AppleCalendarService(),
+                                        session: CanvasSession(store: settings, demo: true), library: LibraryStore())
+                func task(_ title: String, _ station: String?) -> ManualTask {
+                    var t = ManualTask(due: Date().addingTimeInterval(86_400))
+                    t.title = title
+                    t.stationID = station
+                    return t
+                }
+                @MainActor func rename(_ id: String, _ name: String) {
+                    for i in settings.config.stations.indices where settings.config.stations[i].id == id {
+                        settings.config.stations[i].name = name
+                    }
+                    engine.renameStation(id: id, to: name)
+                }
+                @MainActor func station(_ title: String) -> String? {
+                    engine.groups.first { $0.title == title }.map { Rail.station($0, Stations.list(settings.config)).id }
+                }
+                let here = task("Chapter 4", "lab")
+                engine.saveManual(here)
+                #expect(station("Chapter 4") == "lab")
+                rename("lab", "Practical")
+                #expect(station("Chapter 4") == "lab", "it stays where you put it")
+
+                // The other Mac adds one, and here a station with nothing in it is renamed.
+                Storage.save([here, task("From there", nil)], to: ManualTaskFile.name)
+                let file = dir.appendingPathComponent(ManualTaskFile.name).path
+                try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(30)], ofItemAtPath: file)
+                rename("discussion", "Forum")
+                #expect(station("From there") != nil, "it shows straight away")
+            }
+        }
+
         // MARK: How long is left
 
         @Test func testDaysLeftGoByTheCalendar() throws {

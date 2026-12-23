@@ -244,6 +244,27 @@ extension ListyUnitTests {
             }
         }
 
+        /// Started on nothing in particular: the ticket you pick while it's paused is what you were on, so it gets it all.
+        @Test func testATimerOnNothingGoesToTheTicketYouPick() throws {
+            try withFolder {
+                let done = CompletionStore(demo: true)
+                let timer = CookTimer(minutes: 50)
+                timer.completions = done
+                var clock = Date(timeIntervalSince1970: 1_800_000_000)
+                timer.now = { clock }
+                timer.begin(key: nil, title: nil)
+                clock.addTimeInterval(10 * 60)
+                timer.pause()
+                timer.pick(key: "a", title: "Case study")
+                #expect(timer.left == 40 * 60)
+                timer.start()
+                clock.addTimeInterval(15 * 60)
+                timer.stop()
+                #expect(done.cookedMinutes("a") == 25)
+                #expect(done.extras.cooked.count == 1, "none of it counted twice")
+            }
+        }
+
         // MARK: The spike
 
         @Test func testDoneTicketsGoOnTheSpikeAndBurnAtSeven() throws {

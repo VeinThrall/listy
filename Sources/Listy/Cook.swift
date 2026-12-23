@@ -46,6 +46,7 @@ final class CookTimer: ObservableObject {
     func pick(key: String?, title: String?) {
         guard !running else { return }
         // Paused, and on to another ticket: the minutes so far are the old one's, and the new one gets the time that's left.
+        // (Started on nothing, it's for the ticket you pick now, minutes so far included.)
         if started, let old = ticketKey, old != key {
             let cooked = (total - left) / 60
             completions?.logCooked(key: old, minutes: cooked)
