@@ -34,12 +34,19 @@ final class AppModel {
             return
         }
         wantsWindow = false
+        let inSettings = OwnWindows.shared.settingsIsKey
         DockIcon.shared.windowComing()
         openMain()
         NSApp.activate()
+        Demo.trace("open() from the main window's side")
         // (The Dock icon takes a moment to arrive, and the window can lose the keyboard to it.)
         runAfter(0.2) {
-            guard let w = OwnWindows.shared.main, w.isVisible, !OwnWindows.shared.mainIsKey else { return }
+            let all = OwnWindows.shared
+            Demo.trace("0.2 later: main key \(all.mainIsKey), settings key \(all.settingsIsKey)")
+            let old = CommandLine.arguments.contains("--demo-old")
+            guard let w = all.main, OwnWindows.comesForwardAgain(open: w.isVisible, isKey: all.mainIsKey, settingsIsKey: !old && all.settingsIsKey,
+                                                                 settingsWasKey: inSettings) else { return }
+            Demo.trace("main comes forward again")
             NSApp.activate()
             w.makeKeyAndOrderFront(nil)
         }

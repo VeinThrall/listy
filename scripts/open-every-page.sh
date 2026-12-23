@@ -2,7 +2,7 @@
 # Opens the app straight onto each of its pages, the way it opens after you quit it there, and checks that its window
 # appears and that it stays open. Sample data only. (While a window opens, macOS asks everything in it where it is.
 # macOS 27 stops an app that answers with something that isn't a number, and that can't happen on a page you go to later.)
-#   ./scripts/open-every-page.sh "build/Listy.app"
+#   ./scripts/open-every-page.sh "build/Listy.app"      ONLY="--demo-settings" looks at just those
 set -uo pipefail
 APP="$(cd "${1:?app}" && pwd)"
 WORK="$(mktemp -d)"
@@ -13,23 +13,38 @@ import CoreGraphics
 import Foundation
 let pid = Int(CommandLine.arguments[1]) ?? 0
 let list = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] ?? []
-print(list.filter { w in
+// How wide a real window of that process is, or nothing for any other.
+func wide(_ w: [String: Any]) -> Double? {
     guard (w[kCGWindowOwnerPID as String] as? Int) == pid, (w[kCGWindowLayer as String] as? Int) == 0,
           let b = w[kCGWindowBounds as String] as? [String: Any],
-          let width = b["Width"] as? Double, let height = b["Height"] as? Double else { return false }
-    return width >= 600 && height >= 400
-}.count)
+          let width = b["Width"] as? Double, let height = b["Height"] as? Double else { return nil }
+    return width >= 600 && height >= 400 ? width : nil
+}
+if CommandLine.arguments.contains("front") {
+    // The one in front, by its width. (On the screen they're listed from the front to the back.)
+    let shown = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    print(Int(shown.compactMap(wide).first ?? 0))
+} else {
+    print(list.compactMap(wide).count)
+}
 SWIFT
 swiftc -O "$WORK/windows.swift" -o "$WORK/windows" || exit 1
 bad=0
-look() { # look args…
+look() { # look args…   (FRONT=640: the window in front has to be that wide, and stay there)
+    [[ "$*" == *"${ONLY:-}"* ]] || return 0
     # (Without the question macOS asks after a crash: it would wait for an answer, and no window would open.)
     open -n -g "$APP" --args -ApplePersistenceIgnoreState YES --demo "$@"
     sleep "${LOOK_WAIT:-3}"
     local pid; pid="$(pgrep -nf "$APP/Contents/MacOS/Listy")"
     local n=0; [ -n "$pid" ] && n="$("$WORK/windows" "$pid")"
+    local front=""
+    if [ -n "$pid" ] && [ -n "${FRONT:-}" ]; then
+        for _ in $(seq 1 15); do [ "$("$WORK/windows" "$pid" front)" = "$FRONT" ] && break; sleep 1; done
+        sleep 1.5; front="$("$WORK/windows" "$pid" front)"
+    fi
     if [ -z "$pid" ]; then echo "QUITS on: $*"; bad=$((bad + 1))
     elif [ "$n" -lt 1 ]; then echo "NO WINDOW on: $*"; bad=$((bad + 1))
+    elif [ -n "$front" ] && [ "$front" != "$FRONT" ]; then echo "NOT IN FRONT on: $* (that window is $front wide)"; bad=$((bad + 1))
     else echo "opens on: $*"; fi
     [ -n "$pid" ] && kill "$pid"
     sleep 0.7
@@ -49,7 +64,8 @@ look --demo-page today --demo-sign-in tester
 look --demo-page today --demo-sign-in admin
 look --demo-page today --demo-onboarding
 look --demo-page today --demo-onboarding ready
-for tab in general look notifications stations privacy; do look --demo-page today --demo-settings "$tab"; done
+# (Settings is a window of its own, in front of the main one.)
+for tab in general look notifications stations privacy; do FRONT=640 look --demo-page today --demo-settings "$tab"; done
 look --demo-page orders --demo-desk --demo-desk-view both --demo-printer --demo-receipt
 look --demo-page orders --demo-desk --demo-desk-view rail --demo-rails 2 --demo-rail-look whites
 look --demo-page orders --demo-desk --demo-desk-view both --demo-peek

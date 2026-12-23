@@ -20,6 +20,12 @@ enum Demo {
 
     /// Screenshot helpers: open the New Task sheet or Settings a moment after the window appears.
     /// Demo mode only: notes what happened (for example the spike burning) in a small log the Mac checks can read.
+    /// Temporary: an event with the time since Listy started.
+    static func trace(_ event: String) {
+        log(String(format: "%.2f ", ProcessInfo.processInfo.systemUptime - began) + event)
+    }
+    private static let began = ProcessInfo.processInfo.systemUptime
+
     static func log(_ event: String) {
         guard CommandLine.arguments.contains("--demo") else { return }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("listy-demo-events.log")
@@ -113,11 +119,9 @@ enum Demo {
                           let i = appMenu.items.firstIndex(where: { $0.title.hasPrefix("Settings") || $0.title.hasPrefix("Preferences") }) {
                     appMenu.performActionForItem(at: i)
                 }
-                log("asked for Settings")
+                trace("asked for Settings")
                 for wait in [0.1, 0.5, 1, 2, 4] {
-                    runAfter(wait) {
-                        log("after \(wait): " + NSApp.windows.map { "[\($0.title)|\(type(of: $0))|\($0.isVisible)|\($0.isKeyWindow)|\(Int($0.frame.width))x\(Int($0.frame.height))]" }.joined())
-                    }
+                    runAfter(wait) { trace("after \(wait): in \(NSApp.keyWindow?.title ?? "-")") }
                 }
             }
         }
