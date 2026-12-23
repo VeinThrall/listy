@@ -282,7 +282,8 @@ struct StickyNote: Codable, Identifiable, Hashable {
                 if own.onDesktop != old.onDesktop { both.onDesktop = own.onDesktop }
                 if own.frame != old.frame { both.frame = own.frame }
                 all.append(both)
-            } else if before[note.id] == nil {
+            } else if before[note.id] == nil || note.text != before[note.id]?.text {
+                // (New there, or thrown away here while words were written on it there. Those aren't lost.)
                 all.append(note)
             }
         }

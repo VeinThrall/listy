@@ -199,11 +199,13 @@ enum Grouper {
         "mon", "tue", "wed", "thu", "fri", "sat", "sun", "before", "until", "from"
     ]
 
+    private static let numbered = try? NSRegularExpression(
+        pattern: #"(\p{L}+)[^\p{L}\p{N}]{0,3}(\d+(?:\.\d+)*(?:(?:[-–]|\s+to\s+|\s+and\s+|\s*[,&]\s*)\d+(?:\.\d+)*)*)(?![\p{L}\p{N}])"#)
+
     /// Each number in a title with the word it goes with: "Quiz No. 4 (Chapters 5-7)" has quiz 4 and chapters 5, 6 and 7.
     static func numbers(_ s: String) -> [String: Set<String>] {
         let plain = s.lowercased().replacingOccurrences(of: #"\b(no|nos|num|number)\b\.?"#, with: " ", options: .regularExpression)
-        let pattern = #"(\p{L}+)[^\p{L}\p{N}]{0,3}(\d+(?:\.\d+)*(?:(?:[-–]|\s+to\s+|\s+and\s+|\s*[,&]\s*)\d+(?:\.\d+)*)*)(?![\p{L}\p{N}])"#
-        guard let find = try? NSRegularExpression(pattern: pattern) else { return [:] }
+        guard let find = numbered else { return [:] }
         let text = plain as NSString
         var out: [String: Set<String>] = [:]
         for m in find.matches(in: plain, range: NSRange(location: 0, length: text.length)) {
@@ -264,7 +266,15 @@ enum Grouper {
         let title = stripCourse(e)
         let same = g.entries.map { sameNumber(stripCourse($0), title) }
         if same.contains(false) { return nil }
-        if g.entries.contains(where: { similarity(stripCourse($0), title) >= 0.6 }) { return .title }
+        // Only "Quiz" can be any class's: it's Quiz 3 when it's the same class, and nothing says so otherwise.
+        let sameClass = e.course != nil && g.entries.contains { $0.course == e.course }
+        func isAnyones(_ other: String) -> Bool {
+            !sameClass && (isBare(title) || isBare(other)) && numbers(title).isEmpty != numbers(other).isEmpty
+        }
+        if g.entries.contains(where: { x in
+            let other = stripCourse(x)
+            return similarity(other, title) >= 0.6 && !isAnyones(other)
+        }) { return .title }
         // "FDNACCT quiz" in your calendar is the quiz AnimoSpace has for that class at that time.
         if let a = lead.course, a == e.course, lead.kind == e.kind, ["Exam", "Quiz"].contains(e.kind),
            same.contains(true) || isBare(title) || isBare(stripCourse(lead)) { return .test }
