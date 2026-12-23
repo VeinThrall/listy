@@ -51,7 +51,7 @@ struct PrepView: View {
 
     private func pack(for g: DeadlineGroup) -> PrepPack {
         let mail = engine.groups.flatMap { $0.entries }.filter { $0.source == .gmail }
-        return PrepBuilder.build(group: g, library: library.library(for: g.course), mail: mail,
+        return PrepBuilder.build(group: g, library: library.library(for: g), mail: mail,
                                  headsUpDays: store.config.examHeadsUpDays, cal: store.calendar)
     }
 
@@ -143,7 +143,7 @@ struct ExamListRow: View {
                     .lineLimit(1)
             }
             Spacer(minLength: Space.s)
-            Chip(text: Countdown.text(to: group.start), color: Countdown.color(to: group.start)).fixedSize()
+            Chip(text: Countdown.text(to: group.due(cal: store.calendar)), color: Countdown.color(to: group.due(cal: store.calendar))).fixedSize()
         }
         .padding(Space.m)
         .background(selected ? Theme.accentSoft : Color.clear, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
@@ -197,7 +197,7 @@ struct PrepPackView: View {
         return VStack(alignment: .leading, spacing: Space.s) {
             HStack(spacing: Space.s) {
                 Text(metaLine(g.course, g.kind)).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.quiet).lineLimit(1)
-                Chip(text: Countdown.text(to: g.start), color: Countdown.color(to: g.start)).fixedSize()
+                Chip(text: Countdown.text(to: g.due(cal: store.calendar)), color: Countdown.color(to: g.due(cal: store.calendar))).fixedSize()
             }
             Text(g.title).font(.pageTitle).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             HStack(spacing: Space.l) {

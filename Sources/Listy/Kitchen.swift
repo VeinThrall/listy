@@ -47,14 +47,13 @@ final class Kitchen: ObservableObject {
         let groups = engine.groups
         open = Rail.tickets(groups: groups, completions: completions, config: cfg, cal: cal, now: now)
         missed = Rail.missed(groups: groups, completions: completions, cal: cal, now: now)
-        heldCount = groups.filter { $0.isTask && !completions.isDone($0) && completions.isParked($0, now: now) }.count
-            + engine.anytime.filter { !completions.isDone($0) && completions.isParked($0, now: now) }.count
-        next = open.first { $0.due(cal: cal) >= now }
+        heldCount = TaskListSheet.parked(groups: groups, anytime: engine.anytime, completions: completions, now: now).count
+        next = open.first { $0.due(cal: cal, now: now) >= now }
         let horizon = now.addingTimeInterval(45 * 86_400)
         exams = groups.filter { g in
             guard g.isTask, !completions.isDone(g), !completions.isVoided(g) else { return false }
             let isTest = Stations.isExam(g, in: stations) || g.kind == "Quiz"
-            return isTest && g.due(cal: cal) > now && g.start < horizon
+            return isTest && g.due(cal: cal, now: now) > now && g.start < horizon
         }
         .sorted { $0.start < $1.start }
         anytime = engine.anytime.filter { !completions.isDone($0) && !completions.isParked($0, now: now) }
@@ -62,7 +61,8 @@ final class Kitchen: ObservableObject {
         let day2 = cal.date(byAdding: .day, value: 1, to: start) ?? start
         let day3 = cal.date(byAdding: .day, value: 2, to: start) ?? start
         let wasDueToday = today.count
-        today = open.filter { $0.start >= start && $0.start < day2 }
+        // (An exam week is on every one of its days.)
+        today = open.filter { $0.occurs(on: start, cal: cal) }
         if wasDueToday > 0, today.isEmpty, let served = completions.lastServed, now.timeIntervalSince(served) < 3 {
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 450_000_000)   // after the serve sound

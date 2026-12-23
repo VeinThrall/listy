@@ -248,14 +248,21 @@ enum ReceiptFormat {
         return Int((v * 100).rounded())
     }
 
-    /// Reads "45", "45m", "1h", "1h 30m" or "1:30" as minutes; nil when it isn't a time.
+    /// Reads "45", "45m", "30 min", "1h", "1.5h", "1h 30m" or "1:30" as minutes; nil when it isn't a time.
     static func minutes(from text: String) -> Int? {
-        let s = text.lowercased().replacingOccurrences(of: " ", with: "")
-        guard !s.isEmpty else { return nil }
+        var s = text.lowercased().replacingOccurrences(of: " ", with: "")
+        for word in ["hours", "hour", "hrs", "hr"] { s = s.replacingOccurrences(of: word, with: "h") }
+        for word in ["minutes", "minute", "mins", "min"] { s = s.replacingOccurrences(of: word, with: "m") }
+        // (No day is longer than that, and a number without end is more than a Mac can count.)
+        guard !s.isEmpty, s.count <= 8 else { return nil }
+        if s.hasSuffix("h"), s.contains("."), let h = Double(s.dropLast()) {
+            return h > 0 && h <= 24 ? max(1, Int((h * 60).rounded())) : nil
+        }
         if s.contains(":") {
             let p = s.split(separator: ":", omittingEmptySubsequences: false)
             guard p.count == 2, let h = Int(p[0]), let m = Int(p[1]), h >= 0, (0..<60).contains(m) else { return nil }
-            return h * 60 + m
+            let all = h * 60 + m
+            return all > 0 && all <= 24 * 60 ? all : nil
         }
         var total = 0, number = "", sawUnit = false
         for ch in s {
