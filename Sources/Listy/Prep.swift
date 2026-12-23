@@ -364,7 +364,7 @@ enum AutoPrep {
         guard store.config.autoPrep, session.isSignedIn, !session.demo else { return }
         let fmt = Fmt(tz: store.timeZone)
         for g in due(exams, headsUpDays: store.config.examHeadsUpDays, cal: store.calendar) {
-            let p = PrepBuilder.build(group: g, library: library.library(for: g.course), mail: mail,
+            let p = PrepBuilder.build(group: g, library: library.library(for: g), mail: mail,
                                       headsUpDays: store.config.examHeadsUpDays, cal: store.calendar)
             guard p.hasMaterials, tries[p.id, default: 0] < 3, downloader.jobs[p.id]?.finished ?? true else { continue }
             let sheet = downloader.folder(for: p, fmt: fmt).appendingPathComponent(PrepDownloader.sheetName)

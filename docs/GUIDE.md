@@ -48,7 +48,7 @@ The picture button at the top right changes how your tasks look: **Rail**, **Sti
 - **Work with no due date** hangs on its own rail at the end. AnimoSpace's own calendar never shows it.
 - **Work you've turned in** on AnimoSpace or Classroom is marked done for you.
 
-**Stations** are the colored groups above the rail: Exam, Quiz, Assignment, Discussion, Deadline and Other. Change their names, colors, order and the words that send a task there in **Settings → Stations**. A ticket goes to the first station its words match.
+**Stations** are the colored groups above the rail: Exam, Quiz, Assignment, Discussion, Deadline and Other. Change their names, colors, order and the words that send a task there in **Settings → Stations**. A ticket goes to the station you pick for it, or else to the first one its words match.
 
 **Courses.** The filter button at the top right lists your courses. Untick one to hide its tasks everywhere.
 

@@ -631,7 +631,7 @@ enum Reminders {
     /// shift report. The focus timer's own notice is left alone, and so is one you asked to have again. macOS keeps at most
     /// 64, so the nearest come first. `incomplete`: something couldn't be read, so the daily report doesn't promise a free day.
     @MainActor
-    static func schedule(groups: [DeadlineGroup], completions: CompletionStore, config: Config, cal: Calendar, tz: TimeZone,
+    static func schedule(groups: [DeadlineGroup], anytime: [DeadlineGroup] = [], completions: CompletionStore, config: Config, cal: Calendar, tz: TimeZone,
                          incomplete: Bool = false) {
         guard let center = Notice.center else { return }
         let now = Date()
@@ -660,7 +660,7 @@ enum Reminders {
 
         // Daily report
         if config.dailyReport, let at = nextTime(minute: config.dailyReportMinute, weekday: nil, cal: cal, now: now) {
-            let body: String = dailyWords(groups: groups, completions: completions, cal: cal, now: now, shows: at, incomplete: incomplete)
+            let body: String = dailyWords(groups: groups, anytime: anytime, completions: completions, cal: cal, now: now, shows: at, incomplete: incomplete)
             add("report-daily", plain("Daily report", body, ["tab": "report"]), at: at)
         }
 
@@ -669,7 +669,7 @@ enum Reminders {
         if let at = nextTime(minute: day.hour * 60, weekday: day.weekday, cal: cal, now: now) {
             let body: String
             if at.timeIntervalSince(now) < 86_400 {
-                body = Report.weekly(day, groups: groups, completions: completions, config: config, cal: cal, now: at.addingTimeInterval(-60)).notificationBody
+                body = Report.weekly(day, groups: groups, anytime: anytime, completions: completions, config: config, cal: cal, now: at.addingTimeInterval(-60)).notificationBody
             } else {
                 body = day.looksAhead ? "Here's the week ahead on the rail." : "Here's how your week went on the rail."
             }
@@ -739,12 +739,12 @@ enum Reminders {
     /// What the daily report's notice says. macOS shows it as it was written, so it goes by the time it `shows`: what's due
     /// this afternoon has slipped by the evening, unless you finish it, and then all of these are written again.
     @MainActor
-    static func dailyWords(groups: [DeadlineGroup], completions: CompletionStore, cal: Calendar, now: Date, shows: Date,
+    static func dailyWords(groups: [DeadlineGroup], anytime: [DeadlineGroup] = [], completions: CompletionStore, cal: Calendar, now: Date, shows: Date,
                            incomplete: Bool) -> String {
         guard cal.isDate(shows, inSameDayAs: now) else {
             return "Your daily report is ready: what you finished today and what's due tomorrow."
         }
-        let day: String = Report.daily(groups: groups, completions: completions, cal: cal, now: shows).summary
+        let day: String = Report.daily(groups: groups, anytime: anytime, completions: completions, cal: cal, now: shows).summary
         return incomplete ? day + " (Listy couldn't read everything, so something may be missing.)" : day
     }
 

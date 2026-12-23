@@ -945,8 +945,9 @@ enum Countdown {
             let h = Int(hours.rounded())
             unit = h == 1 ? "1 hour" : "\(h) hours"
         } else {
-            // (What's ahead goes by the calendar, whatever the hour: what's due tomorrow night isn't 2 days away.)
-            let ahead = cal.dateComponents([.day], from: cal.startOfDay(for: now), to: cal.startOfDay(for: date)).day ?? 1
+            // (What's ahead goes by the calendar, whatever the hour: what's due tomorrow night isn't 2 days away. Midnight is
+            // the end of the day before it: that's when an all-day task is due.)
+            let ahead = cal.dateComponents([.day], from: cal.startOfDay(for: now), to: cal.startOfDay(for: date.addingTimeInterval(-1))).day ?? 1
             let d: Int = seconds > 0 ? max(1, ahead) : Int((hours / 24).rounded())
             unit = d == 1 ? "1 day" : "\(d) days"
         }

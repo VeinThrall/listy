@@ -195,7 +195,7 @@ final class AppModel {
     func openTimer() {
         guard let cook, let engine, let completions else { return }
         open()
-        cook.open(for: engine.groups.first { completions.isFired($0) && !completions.isDone($0) })
+        cook.open(for: (engine.groups + engine.anytime).first { completions.isFired($0) && !completions.isDone($0) })
     }
 
     func refresh() {
@@ -245,6 +245,11 @@ struct NextUpIntent: AppIntent {
     static let description = IntentDescription("Tells you the next ticket due on your rail.")
     static let openAppWhenRun: Bool = false
 
+    /// With its date: "Friday" alone sounds like this week's.
+    static func when(_ g: DeadlineGroup, _ fmt: Fmt) -> String {
+        fmt.string(g.start, g.allDay ? "EEEE, MMM d" : "EEEE, MMM d 'at' h:mm a")
+    }
+
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         try mustBeOpen()
@@ -255,7 +260,7 @@ struct NextUpIntent: AppIntent {
         let fmt = Fmt(tz: store.timeZone)
         let message: String
         if let next = open.first(where: { $0.due(cal: cal) >= now }) {
-            let when = next.allDay ? fmt.string(next.start, "EEEE, MMM d") : fmt.string(next.start, "EEEE 'at' h:mm a")
+            let when = Self.when(next, fmt)
             let missed = Rail.missed(groups: engine.groups, completions: completions, cal: cal, now: now).count
             let name: String = [next.course, next.title].compactMap { $0 }.joined(separator: " ")
             let tickets: String = open.count == 1 ? "ticket" : "tickets"
