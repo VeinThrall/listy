@@ -38,6 +38,8 @@ final class AccessGate: ObservableObject {
     /// Runs each time Listy turns out to be locked, also when it was already locked as it started.
     var onLocked: (() -> Void)?
     private var opened = false
+    /// How many times the notice is being read right now (opening, the timer and Try again can come together).
+    private var reading = 0
 
     private let defaults: UserDefaults
     /// This Mac's ID, for invites that open Listy on one Mac only.
@@ -141,6 +143,7 @@ final class AccessGate: ObservableObject {
     /// Reads the update notice from GitHub.
     func refresh() async {
         guard !bypass, let url = statusURL, let key = publicKey else { evaluate(); return }
+        reading += 1
         busy = true
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         req.setValue("Listy/\(release)", forHTTPHeaderField: "User-Agent")
@@ -150,7 +153,8 @@ final class AccessGate: ObservableObject {
             keep(notice: reply.0, key: key, now: time)
         }
         // (No longer checking, so if that failed it says to go online instead of checking forever.)
-        busy = false
+        reading -= 1
+        busy = reading > 0
         evaluate()
     }
 

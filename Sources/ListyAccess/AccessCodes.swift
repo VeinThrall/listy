@@ -174,10 +174,16 @@ public enum AccessCodes {
     /// Finds a Mac's ID in what someone sent you, however they typed it.
     public static func macID(in text: String) -> String? {
         let upper = text.uppercased()
-        guard let start = upper.range(of: "MAC-") else { return nil }
-        let letters = Array(upper[start.upperBound...].filter { !$0.isWhitespace && $0 != "-" }.prefix(16))
-        guard letters.count == 16, letters.allSatisfy(macLetters.contains) else { return nil }
-        return "MAC-" + stride(from: 0, to: 16, by: 4).map { String(letters[$0..<$0 + 4]) }.joined(separator: "-")
+        var rest = upper.startIndex..<upper.endIndex
+        // (Not just the first "MAC-": they may have written something about it before the ID itself.)
+        while let start = upper.range(of: "MAC-", range: rest) {
+            let letters = Array(upper[start.upperBound...].lazy.filter { !$0.isWhitespace && $0 != "-" }.prefix(16))
+            if letters.count == 16, letters.allSatisfy(macLetters.contains) {
+                return "MAC-" + stride(from: 0, to: 16, by: 4).map { String(letters[$0..<$0 + 4]) }.joined(separator: "-")
+            }
+            rest = start.upperBound..<upper.endIndex
+        }
+        return nil
     }
 
     /// A short id like "K7QX2M" (no look-alike letters).

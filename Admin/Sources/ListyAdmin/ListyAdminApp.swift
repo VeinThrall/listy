@@ -246,16 +246,20 @@ final class AdminModel: ObservableObject {
         do {
             let sealed = try await Task.detached { try SealedKey.lock(k, context: you) }.value
             // (One that's there already is kept: it may only have failed to open this once.)
-            if FileManager.default.fileExists(atPath: Self.keyFile.path) {
-                let kept = Self.folder.appendingPathComponent("signing-key.sealed.kept-\(Int(Date().timeIntervalSince1970))")
-                try FileManager.default.moveItem(at: Self.keyFile, to: kept)
-            }
+            try setAsideKeyFile()
             try writePrivately(JSONEncoder().encode(sealed), to: Self.keyFile)
             return true
         } catch {
             say("Your key works, but it couldn't be locked to this Mac (\(error.localizedDescription)). It's still in your Keychain.", problem: true)
             return false
         }
+    }
+
+    /// Moves the locked key that's there out of the way, without losing it.
+    private func setAsideKeyFile() throws {
+        guard FileManager.default.fileExists(atPath: Self.keyFile.path) else { return }
+        let kept = Self.folder.appendingPathComponent("signing-key.sealed.kept-\(Int(Date().timeIntervalSince1970))")
+        try FileManager.default.moveItem(at: Self.keyFile, to: kept)
     }
 
     /// What macOS says about a Keychain problem, with its number.
@@ -364,6 +368,11 @@ final class AdminModel: ObservableObject {
             needsBackup = inKeychain
         } else {
             guard keepInKeychain(k) else { say("Couldn't save the key in your Keychain.", problem: true); return }
+            // (The locked file is read first, so an older key in it would come back the next time.)
+            do { try setAsideKeyFile() } catch {
+                say("The key is in your Keychain, but the older one couldn't be moved out of the way (\(error.localizedDescription)). Try restoring again.", problem: true)
+                return
+            }
         }
         use(k)
         say("Signing key restored.")
