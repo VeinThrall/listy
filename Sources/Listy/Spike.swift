@@ -198,7 +198,8 @@ struct SpikeView: View {
     // MARK: Slips
 
     /// Where slip `i`'s hole sits on the rod (0 = the oldest, at the bottom).
-    func restY(_ i: Int) -> CGFloat { baseY - 60 - CGFloat(i) * 8 }
+    static func restY(_ i: Int) -> CGFloat { baseY - 60 - CGFloat(i) * 8 }
+    private func restY(_ i: Int) -> CGFloat { Self.restY(i) }
 
     func slipView(_ slip: SpikeSlip, index i: Int, depth: Int) -> some View {
         let isDown: Bool = landed.contains(slip.id)
@@ -263,14 +264,13 @@ struct SpikeView: View {
     }
 }
 
-/// One done ticket on the spike: thermal paper, the station's highlighter mark, a torn edge, a DONE stamp.
+/// One done ticket on the spike: thermal paper, the station's highlighter mark, a torn edge, and a DONE stamp in the
+/// corner, clear of what it says.
 struct SpikeSlipFace: View {
     let slip: SpikeSlip
     let stripe: Color
     let stamped: Bool
     @Environment(\.railLook) private var look
-
-    var doneAt: String { Fmt(tz: .current).time(slip.at) }
 
     var body: some View {
         let seed = PaperTone.seed(slip.id)
@@ -282,18 +282,13 @@ struct SpikeSlipFace: View {
             ReceiptShape(seed: seed, tooth: 3).fill(RollCurl.shade)
             CutEdge(shape: ReceiptShape(seed: seed, tooth: 3), strength: 0.8)
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 4) {
-                    Text((slip.course ?? slip.kind).uppercased())
-                        .font(.receipt(7, weight: .bold))
-                        .padding(.horizontal, 2)
-                        .background(HighlighterShape().fill(stripe))
-                        .lineLimit(1)
-                    Spacer(minLength: 2)
-                    Text(doneAt.uppercased())
-                        .font(.receipt(7, weight: .semibold))
-                        .opacity(0.5)
-                }
-                .padding(.trailing, 4)
+                Text((slip.course ?? slip.kind).uppercased())
+                    .font(.receipt(7, weight: .bold))
+                    .padding(.horizontal, 2)
+                    .background(HighlighterShape().fill(stripe))
+                    .lineLimit(1)
+                    // (The corner is for the stamp.)
+                    .frame(maxWidth: 56, alignment: .leading)
                 Line()
                     .stroke(Ink.print.opacity(0.3), style: StrokeStyle(lineWidth: 0.8, dash: [2, 2]))
                     .frame(height: 1)
@@ -319,7 +314,7 @@ struct SpikeSlipFace: View {
             if stamped {
                 // (In a chef's kitchen there's only one answer.)
                 RubberStamp(text: look == .kitchen ? "DONE" : "OUI, CHEF", angle: -12, size: look == .kitchen ? 9 : 7.5)
-                    .position(x: SpikeView.slip.width - (look == .kitchen ? 26 : 34), y: SpikeView.slip.height - 16)
+                    .position(x: SpikeView.slip.width - (look == .kitchen ? 26 : 36), y: SpikeView.holeY + (look == .kitchen ? 5 : 7))
             }
         }
         .clipShape(ReceiptShape(seed: seed, tooth: 3))
@@ -358,6 +353,14 @@ struct KitchenPass: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.railLook) private var look
 
+    /// A lamp's light: it falls off quickly and then trails away.
+    private static let glow: [Gradient.Stop] = [
+        .init(color: Color(hex: 0xFFB45C).opacity(0.17), location: 0),
+        .init(color: Color(hex: 0xFFB45C).opacity(0.08), location: 0.4),
+        .init(color: Color(hex: 0xFFB45C).opacity(0.02), location: 0.75),
+        .init(color: Color(hex: 0xFFB45C).opacity(0), location: 1)
+    ]
+
     private func shelf(dark: Bool) -> [Color] {
         switch look {
         case .kitchen: return dark ? [Color(hex: 0x2A2E33), Color(hex: 0x1E2125)] : [Color(hex: 0xF3F4F6), Color(hex: 0xE3E6E9)]
@@ -382,9 +385,9 @@ struct KitchenPass: View {
                 GeometryReader { geo in
                     HStack(spacing: 0) {
                         ForEach(0..<3, id: \.self) { _ in
-                            Ellipse()
-                                .fill(RadialGradient(colors: [Color(hex: 0xFFB45C).opacity(0.16), Color.clear],
-                                                     center: .center, startRadius: 4, endRadius: geo.size.width / 6))
+                            // (As wide and as high as its room, so it's faded out before it gets to the edge.)
+                            Rectangle()
+                                .fill(EllipticalGradient(stops: Self.glow, center: .center, startRadiusFraction: 0, endRadiusFraction: 0.5))
                                 .frame(width: geo.size.width / 3, height: min(260, geo.size.height * 0.6))
                         }
                     }

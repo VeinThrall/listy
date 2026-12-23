@@ -84,6 +84,61 @@ extension ListyUnitTests {
             #expect(g[0].conflict != nil, "different dates are flagged")
         }
 
+        // MARK: One task never hides another
+
+        @Test func testQuizzesWithOtherNumbersStaySeparate() {
+            let four = entry("canvas:1", .canvas, "Quiz 4: Ratio Analysis", at(2026, 12, 18, 15), course: "FDNACCT", kind: "Quiz")
+            func together(_ title: String, _ source: SourceKind = .manual, hour: Int = 15) -> Bool {
+                Grouper.group([four, entry("x", source, title, at(2026, 12, 18, hour), course: "FDNACCT", kind: "Quiz")], cal: cal).count == 1
+            }
+            #expect(!together("Quiz 3"))
+            #expect(!together("Quiz No. 3: Ratio Analysis"), "however alike the rest is")
+            #expect(!together("FDNACCT long quiz #5", .google))
+            #expect(!together("Quiz: Journal entries"), "it says what it's about, and that's something else")
+            // The same one, found somewhere else.
+            #expect(together("FDNACCT quiz", .google))
+            #expect(together("Quiz", .manual, hour: 16))
+            #expect(together("Quiz 4"))
+            #expect(together("Quiz #04 (Chapters 5-6)", .gmail))
+            #expect(together("Ratio analysis quiz", .apple))
+        }
+
+        @Test func testWorkWithOtherNumbersStaysSeparate() {
+            let ten = entry("canvas:1", .canvas, "Reflection Journal: Week 10", at(2026, 12, 18, 23, 59), course: "FDNECON")
+            let nine = entry("gmail:1", .gmail, "Reflection Journal: Week 9", at(2026, 12, 18, 23, 59), course: "FDNECON")
+            #expect(Grouper.group([ten, nine], cal: cal).count == 2)
+            #expect(Grouper.sameNumber("Problem set 2", "Problem Set 2 (due 11:59 PM)") == true)
+            #expect(Grouper.sameNumber("Quizzes 3 & 4", "Quiz 4") == true)
+            #expect(Grouper.sameNumber("Quiz 4", "Quiz on Dec 18") == nil, "a date isn't which quiz it is")
+            #expect(Grouper.sameNumber("Essay due 11:59 PM", "Essay due 5:00 PM") == nil, "and neither is a time")
+            #expect(Grouper.sameNumber("Quiz 4 - 45 points", "Quiz 5") == false)
+            #expect(Grouper.numbers("Quiz No. 4 (Chapters 5-7)") == ["quiz": ["4"], "chapter": ["5", "6", "7"]])
+        }
+
+        /// Everything AnimoSpace lists is its own task, and so is everything you type in.
+        @Test func testTwoTasksFromOnePlaceAreTwoTasks() {
+            func two(_ source: SourceKind, _ a: String, _ b: String) -> [DeadlineGroup] {
+                Grouper.group([entry("\(source):1", source, a, at(2026, 12, 18, 23, 59), course: "FDNACCT", kind: "Quiz"),
+                               entry("\(source):2", source, b, at(2026, 12, 18, 23, 59), course: "FDNACCT", kind: "Quiz")], cal: cal)
+            }
+            #expect(two(.canvas, "Quiz: Ratios", "Quiz: Ledgers").count == 2)
+            #expect(two(.manual, "Quiz", "Quiz").count == 2)
+            #expect(two(.gmail, "Quiz: Ratios", "Reminder: Quiz Ratios").count == 1, "two emails about one quiz")
+            // An email goes with the one it's about, whichever comes first.
+            let mail = entry("gmail:1", .gmail, "Quiz: Ledgers", at(2026, 12, 18, 23, 0), course: "FDNACCT", kind: "Quiz")
+            let all = Grouper.group([mail] + two(.canvas, "Quiz: Ratios", "Quiz: Ledgers").flatMap(\.entries), cal: cal)
+            #expect(all.count == 2)
+            #expect(all.first { $0.entries.contains(mail) }?.title == "Quiz: Ledgers")
+        }
+
+        @Test func testOneThatStandsApartIsNeverTakenForAnother() {
+            var mine = entry("manual:1", .manual, "Quiz 4", at(2026, 12, 18, 15), course: "FDNACCT", kind: "Quiz")
+            let four = entry("canvas:1", .canvas, "Quiz 4", at(2026, 12, 18, 15), course: "FDNACCT", kind: "Quiz")
+            #expect(Grouper.group([mine, four], cal: cal).count == 1)
+            mine.apart = true
+            #expect(Grouper.group([mine, four], cal: cal).count == 2)
+        }
+
         @Test func testSimilarityIgnoresFillerWords() {
             #expect(Grouper.similarity("Reminder: the Reflection Paper", "Reflection paper") == 1.0)
             #expect(Grouper.similarity("", "Reflection") == 0)

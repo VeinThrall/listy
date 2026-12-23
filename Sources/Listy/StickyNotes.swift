@@ -412,6 +412,16 @@ final class NotePanel: NSPanel {
 
     /// The empty room around what it shows, for shadows and swinging.
     var room = NSEdgeInsets()
+    /// What the paper on it moves it by.
+    weak var handle: WindowRef?
+
+    /// It won't be used again. What was on it may go on listening for a while, so that loses hold of it as well, or it
+    /// could bring the window back.
+    func discard() {
+        orderOut(nil)
+        handle?.window = nil
+    }
+
     /// Where its paper is on the screen.
     var paper: NSRect {
         NSRect(x: frame.minX + room.left, y: frame.minY + room.bottom,
@@ -523,7 +533,7 @@ final class NoteWindows {
     func stop() {
         watch = nil
         screens = nil
-        for (_, p) in panels { p.orderOut(nil) }
+        for (_, p) in panels { p.discard() }
         panels = [:]
         placements = [:]
     }
@@ -561,7 +571,7 @@ final class NoteWindows {
         let wanted = enabled ? list.filter(\.onDesktop) : []
         let ids = Set(wanted.map(\.id))
         for (id, panel) in panels where !ids.contains(id) {
-            panel.orderOut(nil)
+            panel.discard()
             panels[id] = nil
             placements[id] = nil
         }
@@ -631,6 +641,7 @@ final class NoteWindows {
         p.room = NSEdgeInsets(top: around, left: around, bottom: around, right: around)
         let ref = WindowRef()
         ref.window = p
+        p.handle = ref
         p.contentView = DeskHosting(rootView: wrap(AnyView(DesktopNote(id: note.id, window: ref))))
         p.orderFrontRegardless()
         panels[note.id] = p

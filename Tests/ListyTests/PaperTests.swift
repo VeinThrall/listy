@@ -99,6 +99,24 @@ extension ListyUnitTests {
             #expect(SpikeView.rodX + SpikeView.slip.width / 2 <= SpikeView.size.width)
         }
 
+        /// The spike turns see-through for a ticket behind it, and only where its papers hide it.
+        @Test func testTheSpikeStandsAsideForTheTicketBehindIt() {
+            let page = CGSize(width: 960, height: 620)
+            let papers = SpikeAside.papers(on: page)
+            #expect(CGRect(origin: .zero, size: page).contains(papers))
+            let aside = SpikeAside()
+            aside.page = page
+            aside.point(.active(CGPoint(x: papers.midX, y: papers.midY)))
+            #expect(aside.on)
+            aside.point(.active(CGPoint(x: papers.minX - 40, y: papers.midY)))
+            #expect(!aside.on, "beside it")
+            aside.point(.active(CGPoint(x: papers.midX, y: papers.minY - 20)))
+            #expect(!aside.on, "only the rod is there")
+            aside.point(.active(CGPoint(x: papers.midX, y: papers.midY)))
+            aside.point(.ended)
+            #expect(!aside.on, "you left the ticket")
+        }
+
         // MARK: Edges
 
         @Test func testANotesEdgeStaysWithThePaperWhenItBends() {

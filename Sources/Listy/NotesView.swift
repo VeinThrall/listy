@@ -182,7 +182,8 @@ struct NoteInspector: View {
         .padding(.horizontal, Space.xl)
         .padding(.vertical, Space.m)
         .background(.bar)
-        .overlay(alignment: .top) { Divider() }
+        // (Not a Divider: over a row that's one that stands up.)
+        .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1) }
         .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: Radius.l, bottomTrailingRadius: Radius.l, style: .continuous))
     }
 

@@ -110,7 +110,9 @@ enum PrepBuilder {
         if let q = quizzes.first(where: { q in links.contains { l in q.url.map { l.hasPrefix($0.absoluteString) } ?? false } }) {
             return q
         }
-        return quizzes.max { Grouper.similarity($0.title, g.title) < Grouper.similarity($1.title, g.title) }
+        // (Quiz 4's details are no use for Quiz 3.)
+        return quizzes.filter { Grouper.sameNumber($0.title, g.title) != false }
+            .max { Grouper.similarity($0.title, g.title) < Grouper.similarity($1.title, g.title) }
             .flatMap { Grouper.similarity($0.title, g.title) >= 0.6 ? $0 : nil }
     }
 
