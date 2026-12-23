@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   opens:
-    if: ${{ !contains(github.event.head_commit.message, '[pictures only]') }}
+    if: ${{ !contains(github.event.head_commit.message, 'only]') }}
     runs-on: macos-26-intel
     timeout-minutes: 50
     env:
@@ -31,8 +31,18 @@ jobs:
           VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Support/Info.plist)"
           ./scripts/make-installer.sh "$VERSION"
           ./scripts/verify-mac.sh build/Listy.dmg "build/Install Listy.command" "$VERSION"
+  settings:
+    if: ${{ contains(github.event.head_commit.message, '[settings only]') }}
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Settings opens
+        run: |
+          ./scripts/build-app.sh > build.log 2>&1 || { grep -E "error:" build.log | sort -u | head -60; tail -20 build.log; exit 1; }
+          ./scripts/why-no-settings.sh "build/Listy.app"
   tests:
-    if: ${{ !contains(github.event.head_commit.message, '[pictures only]') }}
+    if: ${{ !contains(github.event.head_commit.message, 'only]') }}
     runs-on: macos-26-intel
     timeout-minutes: 20
     steps:
