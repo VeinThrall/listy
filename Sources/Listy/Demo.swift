@@ -20,12 +20,6 @@ enum Demo {
 
     /// Screenshot helpers: open the New Task sheet or Settings a moment after the window appears.
     /// Demo mode only: notes what happened (for example the spike burning) in a small log the Mac checks can read.
-    /// Temporary: an event with the time since Listy started.
-    static func trace(_ event: String) {
-        log(String(format: "%.2f ", ProcessInfo.processInfo.systemUptime - began) + event)
-    }
-    private static let began = ProcessInfo.processInfo.systemUptime
-
     static func log(_ event: String) {
         guard CommandLine.arguments.contains("--demo") else { return }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("listy-demo-events.log")
@@ -109,20 +103,9 @@ enum Demo {
                 try? await Task.sleep(nanoseconds: 1_800_000_000)
                 PrinterWindows.shared?.demoBurn()
             }
-            if argument("--demo-settings") != nil {
-                let items = NSApp.mainMenu?.items.first?.submenu?.items ?? []
-                log("app menu: " + items.map { "[\($0.title)|\($0.isEnabled)|\($0.action.map(NSStringFromSelector) ?? "-")]" }.joined())
-                log("active \(NSApp.isActive) key \(NSApp.keyWindow?.title ?? "-") policy \(NSApp.activationPolicy().rawValue) way \(AppModel.shared.openSettings != nil)")
-                if argument("--demo-settings-by") == "app" {
-                    AppModel.shared.settings()
-                } else if let appMenu = NSApp.mainMenu?.items.first?.submenu,
-                          let i = appMenu.items.firstIndex(where: { $0.title.hasPrefix("Settings") || $0.title.hasPrefix("Preferences") }) {
-                    appMenu.performActionForItem(at: i)
-                }
-                trace("asked for Settings")
-                for wait in [0.1, 0.5, 1, 2, 4] {
-                    runAfter(wait) { trace("after \(wait): in \(NSApp.keyWindow?.title ?? "-")") }
-                }
+            if argument("--demo-settings") != nil, let appMenu = NSApp.mainMenu?.items.first?.submenu,
+               let i = appMenu.items.firstIndex(where: { $0.title.hasPrefix("Settings") || $0.title.hasPrefix("Preferences") }) {
+                appMenu.performActionForItem(at: i)
             }
         }
     }

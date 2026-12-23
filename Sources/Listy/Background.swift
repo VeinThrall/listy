@@ -26,7 +26,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let config = AppModel.shared.store?.config ?? Config.stored()
         // Opened by macOS, when you logged in or for a button on a notice: your paper and the menu bar are enough.
         let byNotice = notification.userInfo?[NSApplication.launchUserNotificationUserInfoKey] != nil
-        Demo.trace("finished launching")
         let quiet = QuietStart.isDue(byMacOS: BackgroundMode.openedAtLogin || byNotice, menuBar: config.keepInMenuBar)
         if quiet { QuietStart.shared.begin() }
         DockIcon.shared.start()
@@ -52,7 +51,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             try? await Task.sleep(nanoseconds: 800_000_000)
             let shown = NSApp.windows.contains { $0.isVisible && $0.styleMask.contains(.titled) && !($0 is NSPanel) }
             // (As it was: Siri may just have opened the timer.)
-            Demo.trace("the window is there: \(shown)")
             if !shown { AppModel.shared.open() }
         }
     }
@@ -221,7 +219,6 @@ final class DockIcon {
         center.publisher(for: NSWindow.didBecomeKeyNotification)
             .sink { [weak self] note in
                 guard let w = note.object as? NSWindow, OwnWindows.shared.owns(w) else { return }
-                Demo.trace("key: \(w.title)")
                 QuietStart.shared.cameUp(w)
                 self?.update()
             }
