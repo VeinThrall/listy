@@ -713,6 +713,7 @@ final class SyncEngine: ObservableObject {
     func saveManual(_ t: ManualTask) {
         catchUp()
         let isNew = !manualTasks.contains { $0.id == t.id }
+        let waiting = isNew || !isTakenAsDone(t.id)
         if let i = manualTasks.firstIndex(where: { $0.id == t.id }) {
             manualTasks[i] = t
         } else {
@@ -720,7 +721,20 @@ final class SyncEngine: ObservableObject {
         }
         ManualTaskFile.save(manualTasks)
         regroup()
+        if waiting, isTakenAsDone(t.id), let i = manualTasks.firstIndex(where: { $0.id == t.id }) {
+            manualTasks[i].apart = true
+            ManualTaskFile.save(manualTasks)
+            regroup()
+        }
         if isNew { Sounds.play(.add) }
+    }
+
+    /// Whether your own task went with another that's done, which would hide it.
+    private func isTakenAsDone(_ id: String) -> Bool {
+        guard let completions else { return false }
+        return groups.contains { g in
+            g.entries.count > 1 && g.entries.contains { $0.source == .manual && $0.externalID == id } && completions.isDone(g)
+        }
     }
 
     func deleteManual(id: String) {

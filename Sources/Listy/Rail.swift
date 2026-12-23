@@ -151,6 +151,7 @@ struct RailView: View {
     @State private var station = "All"
     @State private var toast: RailToast?
     @State private var moves = RailMoves()
+    @State private var aside = SpikeAside()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -165,9 +166,19 @@ struct RailView: View {
 
         let view = store.config.tasksView
         VStack(alignment: .leading, spacing: 0) {
-            StationBar(list: list, open: kitchen.open + kitchen.anytime, current: current) { station = $0?.id ?? "All" }
-                .padding(.horizontal, Space.page)
-                .padding(.top, Space.xl)
+            HStack(spacing: Space.m) {
+                StationBar(list: list, open: kitchen.open + kitchen.anytime, current: current) { station = $0?.id ?? "All" }
+                CounterBar(
+                    served: completions.servedCount(engine.groups + engine.anytime),
+                    held: kitchen.heldCount,
+                    missed: kitchen.missed.count,
+                    openServed: { taskList = .completed },
+                    openHeld: { taskList = .held },
+                    openMissed: { taskList = .missing }
+                )
+            }
+            .padding(.horizontal, Space.page)
+            .padding(.top, Space.xl)
             switch view {
             case .rail:
                 // (Room at the bottom to scroll the last rail clear of the spike.)
@@ -193,26 +204,17 @@ struct RailView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         // (Done tickets find the spike by it.)
         .coordinateSpace(.named(SpikeFlight.page))
+        .background(SpikePage(aside: aside))
         .overlay(alignment: .bottomLeading) {
-            VStack(alignment: .leading, spacing: Space.s) {
-                if let t = toast {
-                    UndoSlip(text: t.text, symbol: t.symbol, label: t.label) { undo(t) }
-                        .frame(maxWidth: 280, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-                CounterBar(
-                    served: completions.servedCount(engine.groups + engine.anytime),
-                    held: kitchen.heldCount,
-                    missed: kitchen.missed.count,
-                    openServed: { taskList = .completed },
-                    openHeld: { taskList = .held },
-                    openMissed: { taskList = .missing }
-                )
+            if let t = toast {
+                UndoSlip(text: t.text, symbol: t.symbol, label: t.label) { undo(t) }
+                    .frame(maxWidth: 280, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .padding(.leading, Space.page)
+                    .padding(.trailing, Space.page + SpikeView.size.width * 0.75)
+                    .padding(.bottom, Space.l)
             }
-            .padding(.leading, Space.page)
-            .padding(.trailing, Space.page + SpikeView.size.width * 0.75)
-            .padding(.bottom, Space.l)
         }
         .onReceive(NotificationCenter.default.publisher(for: .listyDemoServe)) { _ in
             // Demo screenshots only: the same Done as the button on a ticket.
@@ -225,6 +227,7 @@ struct RailView: View {
             if view != .notes {
             SpikeView(slips: completions.spike, stripe: { Rail.slipStripe($0, engine: engine, list: list) }, onBurned: { completions.burnSpike() },
                       wait: reduceMotion ? 0 : SpikeFlight.lands)
+                .modifier(StandAside(aside: aside))
                 .padding(.trailing, SpikeFlight.corner.width)
                 .padding(.bottom, SpikeFlight.corner.height)
             }
@@ -279,6 +282,7 @@ struct RailView: View {
                                     HStack(alignment: .top, spacing: fit.gap) {
                                         ForEach(Array(row.tickets.enumerated()), id: \.element.id) { i, g in
                                             ticket(g, list: list, now: now, cal: cal, fmt: fmt)
+                                                .onContinuousHover(coordinateSpace: .named(SpikeFlight.page)) { aside.point($0) }
                                                 .transition(PaperMove(key: g.taskKey, moves: moves, completions: completions,
                                                                       step: TicketView.width + fit.gap, calm: reduceMotion))
                                                 // (On its way to the spike it passes in front of the ones after it.)
@@ -935,7 +939,7 @@ struct EmptyRail: View {
     }
 }
 
-/// The counter at the bottom of the Tasks page: how many are done, held and missed. Only what there is any of.
+/// The counter at the top of the Tasks page: how many are done, held and missed. Only what there is any of.
 struct CounterBar: View {
     let served: Int
     let held: Int
@@ -951,11 +955,10 @@ struct CounterBar: View {
                 counter("held", held, "pause.circle.fill", Theme.gold, action: openHeld)
                 counter("missed", missed, "exclamationmark.circle.fill", Theme.late, action: openMissed)
             }
-            .padding(.horizontal, Space.s)
-            .frame(height: 38)
-            .background(.regularMaterial, in: Capsule())
-            .overlay(Capsule().strokeBorder(Theme.hairline))
-            .shadow(color: .black.opacity(0.08), radius: 10, y: 3)
+            .padding(.horizontal, Space.xs)
+            .frame(height: 28)
+            .background(Theme.fill, in: Capsule())
+            .fixedSize()
         }
     }
 
@@ -964,11 +967,11 @@ struct CounterBar: View {
         if n > 0 {
             Button(action: action) {
                 HStack(spacing: 5) {
-                    Image(systemName: symbol).font(.system(size: 14)).foregroundStyle(color)
-                    Text("\(n)").font(.system(size: 13, weight: .semibold).monospacedDigit())
+                    Image(systemName: symbol).font(.system(size: 13)).foregroundStyle(color)
+                    Text("\(n)").font(.system(size: 12, weight: .semibold).monospacedDigit())
                 }
                 .padding(.horizontal, Space.s)
-                .frame(height: 38)
+                .frame(height: 28)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

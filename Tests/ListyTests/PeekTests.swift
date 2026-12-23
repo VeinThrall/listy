@@ -131,6 +131,36 @@ extension ListyUnitTests {
             #expect(BarLayout.frame(screen: notched, visible: notched, notch: 32).maxY <= 982 - 32)
         }
 
+        /// Peek is for seeing your paper, so the bar doesn't hang over it.
+        @Test func testTheBarStaysClearOfYourPaper() {
+            let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+            let visible = CGRect(x: 0, y: 80, width: 1512, height: 864)
+            func seen(_ paper: [CGRect]) -> CGRect {
+                let w = BarLayout.frame(screen: screen, visible: visible, notch: 32, paper: paper)
+                return CGRect(x: w.midX - BarLayout.seen.width / 2, y: w.maxY - BarLayout.seen.height,
+                              width: BarLayout.seen.width, height: BarLayout.seen.height)
+            }
+            func note(_ x: CGFloat, _ y: CGFloat) -> CGRect { CGRect(x: x, y: y, width: 206, height: 206) }
+            let usual = seen([])
+            #expect(abs(usual.midX - screen.midX) < 0.5)
+            // Four notes along the top right, the rail along the bottom and the spike in its corner, where they go at first.
+            let four = [note(1260, 720), note(1006, 712), note(752, 728), note(498, 716)]
+            let rail = CGRect(x: 160, y: 150, width: 1040, height: 200), spike = CGRect(x: 1290, y: 84, width: 200, height: 282)
+            let paper = four + [rail, spike]
+            #expect(paper.contains { $0.intersects(usual) })
+            let bar = seen(paper)
+            #expect(!paper.contains { $0.intersects(bar) }, "\(bar)")
+            #expect(visible.contains(bar), "\(bar)")
+            // Only one in the way: it moves aside no further than it has to.
+            #expect(abs(seen([note(1000, 720)]).midX - usual.midX) < 120)
+            #expect(seen([note(1290, 720)]) == usual, "nothing's in the way")
+            // Another screen's paper isn't.
+            #expect(seen([note(1512 + 700, 720)]) == usual)
+            // Paper everywhere: still on the screen, over as little of it as can be.
+            let wall = (0..<8).flatMap { x in (0..<5).map { y in note(CGFloat(x) * 190, 80 + CGFloat(y) * 180) } }
+            #expect(visible.contains(seen(wall)))
+        }
+
         // MARK: The tab
 
         let desk = CGRect(x: 0, y: 70, width: 1440, height: 805)

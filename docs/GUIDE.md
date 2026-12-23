@@ -43,8 +43,8 @@ The picture button at the top right changes how your tasks look: **Rail**, **Sti
 - **The pan** starts cooking it, which marks it as in progress. The pan then turns into a timer that opens the focus timer for it.
 - **⋯** has the rest: details, hold it until later, pin your own task to Today's sticky board, or "Not for me" for things you don't need to do.
 - **Steps** break a task into parts. Add them in Details or on the task's card, and tick them on the ticket.
-- **The spike** holds seven done tickets. At seven, a lighter comes in and burns them. The flame beside it burns them sooner. Your tasks stay done; only the paper burns.
-- **The tick at the bottom left**, in your school's color, opens everything you've finished. Held and missed tasks show beside it when there are any.
+- **The spike** holds seven done tickets. It turns see-through when you point at a ticket behind it. At seven, a lighter comes in and burns them. The flame beside it burns them sooner. Your tasks stay done; only the paper burns.
+- **The tick at the top**, beside the stations, opens everything you've finished. Held and missed tasks show beside it when there are any.
 - **Work with no due date** hangs on its own rail at the end. AnimoSpace's own calendar never shows it.
 - **Work you've turned in** on AnimoSpace or Classroom is marked done for you.
 
