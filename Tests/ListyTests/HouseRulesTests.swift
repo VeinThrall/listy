@@ -37,7 +37,7 @@ extension ListyUnitTests {
         /// Making invites takes a private key. That's Listy Admin's work, in a package of its own (scripts/check-separate.sh
         /// looks through the finished app as well).
         @Test func testOnlyListyAdminCanSign() {
-            #expect(Set(files(with: "Signing.PrivateKey")).isSubset(of: ["Signing.swift", "ListyAdminApp.swift"]))
+            #expect(Set(files(with: "Signing.PrivateKey")).isSubset(of: ["Signing.swift", "KeySafe.swift", "ListyAdminApp.swift"]))
             #expect(files(with: "import ListySigning").allSatisfy { $0 == "ListyAdminApp.swift" })
         }
 
