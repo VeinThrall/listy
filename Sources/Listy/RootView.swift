@@ -93,7 +93,6 @@ struct RootView: View {
     @EnvironmentObject var google: GoogleAuth
     @EnvironmentObject var apple: AppleCalendarService
     @EnvironmentObject var completions: CompletionStore
-    @EnvironmentObject var cook: CookTimer
     @EnvironmentObject var session: CanvasSession
     @EnvironmentObject var kitchen: Kitchen
     @Environment(\.openWindow) private var openWindow
@@ -107,6 +106,9 @@ struct RootView: View {
     @State private var day = Date()
     /// New courses to ask about (your first sync, or a new term).
     @State private var askCourses: CourseAsk?
+    /// The focus timer fills the window. (Only this, not the timer itself: that changes every second, and the whole window
+    /// would be drawn again each time.)
+    @State private var timerUp = false
     /// Asked once after this update: how your desktop should look.
     @State private var askDesk = false
 
@@ -196,20 +198,21 @@ struct RootView: View {
         // Your school's colors: redraw the window's content when they change (open sheets stay as they are).
         .id(store.config.school)
         // (What's under the timer isn't there for VoiceOver either.)
-        .accessibilityHidden(cook.showing)
+        .accessibilityHidden(timerUp)
         .overlay {
-            if cook.showing {
+            if timerUp {
                 CookView().transition(.opacity)
             }
         }
-        .animation(.easeInOut(duration: 0.2), value: cook.showing)
+        .animation(.easeInOut(duration: 0.2), value: timerUp)
         .frame(minWidth: 900, minHeight: 680)
-        .navigationTitle(cook.showing ? "" : page.title)
-        .navigationSubtitle(cook.showing ? "" : underTitle)
+        .navigationTitle(timerUp ? "" : page.title)
+        .navigationSubtitle(timerUp ? "" : underTitle)
         .preferredColorScheme(store.config.appearance.scheme)
         .toolbar { toolbar }
-        .toolbar(cook.showing ? .hidden : .visible, for: .windowToolbar)
-        .background(BareTitleBar(on: cook.showing))
+        .toolbar(timerUp ? .hidden : .visible, for: .windowToolbar)
+        .background(BareTitleBar(on: timerUp))
+        .background(TimerWatch(up: $timerUp))
         .sheet(item: $taskList) { k in
             TaskListSheet(kind: k)
                 .environmentObject(engine)
@@ -302,7 +305,7 @@ struct RootView: View {
         case .today:
             TodayView(page: $page, selection: $selection, taskList: $taskList, day: $day)
         case .orders:
-            RailView(selection: $selection, taskList: $taskList) { g in cook.open(for: g) }
+            RailView(selection: $selection, taskList: $taskList) { g in AppModel.shared.cook?.open(for: g) }
         case .calendar:
             CalendarPane(groups: visibleGroups, selection: $selection, day: $day)
         case .prep:
@@ -332,32 +335,55 @@ struct RootView: View {
             }
             Button(action: newTask) { Label("New task", systemImage: "plus") }
                 .instantName("New task", keys: "⌘N")
-            Button {
-                let g = engine.groups.first { completions.isFired($0) && !completions.isDone($0) }
-                cook.open(for: g)
-            } label: {
-                if cook.running {
-                    Label(CookTimer.clock(cook.left), systemImage: "timer")
-                        .labelStyle(.titleAndIcon)
-                        .monospacedDigit()
-                        .foregroundStyle(Theme.ink)
-                } else {
-                    Label("Focus timer", systemImage: "timer")
-                }
-            }
-            .instantName(timerName, keys: "⌘K")
+            FocusTimerButton()
             SyncStatusButton()
         }
-    }
-
-    private var timerName: String {
-        cook.running ? "Focus timer, \(CookTimer.clock(cook.left)) left" : "Focus timer"
     }
 
     func newTask() {
         AppModel.shared.wantsNewTask = false
         guard taskEdit == nil else { return }
         taskEdit = TaskEdit(task: ManualTask.blank(cal: store.calendar), isNew: true)
+    }
+}
+
+/// Tells the window when the focus timer opens and closes, so the window needn't follow the timer itself.
+private struct TimerWatch: View {
+    @Binding var up: Bool
+    @EnvironmentObject var cook: CookTimer
+
+    var body: some View {
+        Color.clear
+            .onChange(of: cook.showing, initial: true) { _, now in up = now }
+            .accessibilityHidden(true)
+    }
+}
+
+/// The focus timer in the toolbar, with the time that's left while it runs.
+private struct FocusTimerButton: View {
+    @EnvironmentObject var cook: CookTimer
+    @EnvironmentObject var engine: SyncEngine
+    @EnvironmentObject var completions: CompletionStore
+
+    var body: some View {
+        Button {
+            let g = engine.groups.first { completions.isFired($0) && !completions.isDone($0) }
+            cook.open(for: g)
+        } label: {
+            if cook.running {
+                Label(CookTimer.clock(cook.left), systemImage: "timer")
+                    .labelStyle(.titleAndIcon)
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.ink)
+            } else {
+                Label("Focus timer", systemImage: "timer")
+            }
+        }
+        .instantName(name, keys: "⌘K")
+    }
+
+    private var name: String {
+        cook.running ? "Focus timer, \(CookTimer.clock(cook.left)) left" : "Focus timer"
     }
 }
 

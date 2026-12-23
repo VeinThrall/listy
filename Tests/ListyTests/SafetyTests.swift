@@ -36,6 +36,28 @@ extension ListyUnitTests {
             }
         }
 
+        // MARK: Saying what went wrong
+
+        @Test func testAFileThatCantBeReadIsSaidOutLoud() throws {
+            try withFolder { dir in
+                defer { Storage.deleteAllData(includingPrep: false) }
+                #expect(Storage.load([StickyNote].self, from: "notes.json") == nil)
+                #expect(Storage.trouble == nil, "no file yet is nothing wrong")
+                try Data("not a list".utf8).write(to: dir.appendingPathComponent("notes.json"))
+                #expect(Storage.load([StickyNote].self, from: "notes.json") == nil)
+                #expect(Storage.trouble?.contains("couldn't read your sticky notes") == true)
+                #expect(Storage.save([StickyNote](), to: "notes.json"))
+                #expect(Storage.trouble?.contains(".kept") == true, "the old one was set aside, which is still said")
+                #expect(Storage.save([StickyNote](), to: "notes.json"))
+                #expect(Storage.trouble?.contains(".kept") == true)
+                #expect(Storage.load([StickyNote].self, from: "notes.json") != nil)
+                #expect(Storage.trouble == nil)
+                try Data("junk".utf8).write(to: dir.appendingPathComponent(SourceCache.file))
+                #expect(Storage.load(SourceCache.self, from: SourceCache.file) == nil)
+                #expect(Storage.trouble == nil, "what was read from school is only read again")
+            }
+        }
+
         // MARK: Signing in to Google
 
         @Test func testOnlyGooglesOwnAnswerEndsTheSignIn() {

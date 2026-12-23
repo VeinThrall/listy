@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import Combine
 
 /// Where your own data is kept. It never leaves your Mac except through your own iCloud Drive, if you choose it.
 /// Nothing is ever sent to GitHub, Anthropic, or any server other than the school and Google services you connect.
@@ -21,6 +22,13 @@ enum DataLocation: String, Codable, CaseIterable, Identifiable {
         case .iCloud: return "Kept in your own iCloud Drive, so your other Macs signed in to the same Apple ID see the same tasks and notes."
         }
     }
+}
+
+/// What's wrong with your files, for showing: nil when all is well.
+@MainActor
+final class StorageTrouble: ObservableObject {
+    static let shared = StorageTrouble()
+    @Published fileprivate(set) var words: String?
 }
 
 enum Storage {
@@ -103,6 +111,49 @@ enum Storage {
     /// Files that are there but couldn't be read: damaged, or not here from iCloud yet.
     private static var unread: Set<String> = []
 
+    // MARK: Saying what went wrong
+
+    private enum Trouble: Equatable { case unread, setAside, unsaved }
+    private static var troubles: [String: Trouble] = [:]
+
+    /// What's in a file, in your words.
+    private static func contents(of file: String) -> String {
+        switch file {
+        case "completed.json": return "what you finished"
+        case "tickets.json": return "the steps and words on your tasks"
+        case "manual-tasks.json": return "the tasks you added"
+        case "notes.json": return "your sticky notes"
+        case "receipt.json": return "your receipts"
+        default: return "some of your data"
+        }
+    }
+
+    /// The first thing that's wrong with your files, or nil. A file that can't be read must never look like an empty list.
+    static var trouble: String? {
+        for file in dataFiles {
+            guard let t = troubles[file] else { continue }
+            let what = contents(of: file)
+            switch t {
+            case .unread: return "Listy couldn't read \(what)." + (current == .iCloud ? " It may still be coming from iCloud Drive." : "")
+            case .setAside: return "Listy couldn't read \(what). The old file is kept beside the new one, with .kept in its name."
+            case .unsaved: return "Listy couldn't save \(what). Check that this Mac has room."
+            }
+        }
+        return nil
+    }
+
+    private static func note(_ t: Trouble?, _ file: String) {
+        // (What was read from school and mail is only read again.)
+        guard file != SourceCache.file, troubles[file] != t else { return }
+        troubles[file] = t
+        tellTrouble()
+    }
+
+    private static func tellTrouble() {
+        let words = trouble
+        DispatchQueue.main.async { StorageTrouble.shared.words = words }
+    }
+
     private static func modified(_ file: String) -> Date? {
         (try? FileManager.default.attributesOfItem(atPath: url(file).path))?[.modificationDate] as? Date
     }
@@ -123,14 +174,17 @@ enum Storage {
             // (Not marked as seen, so it's read as soon as it can be.)
             seen[file] = nil
             if date == nil { unread.remove(file) } else { unread.insert(file) }
+            if date != nil { note(.unread, file) }
             return nil
         }
         seen[file] = date
         guard let value = try? dec.decode(T.self, from: d) else {
             if d.isEmpty { unread.remove(file) } else { unread.insert(file) }
+            if !d.isEmpty { note(.unread, file) }
             return nil
         }
         unread.remove(file)
+        note(nil, file)
         return value
     }
 
@@ -150,14 +204,18 @@ enum Storage {
             // One that couldn't be read is kept, not replaced. (The last update's tasks are only read again.)
             if unread.contains(file), file != SourceCache.file, FileManager.default.fileExists(atPath: url(file).path) {
                 try FileManager.default.moveItem(at: url(file), to: keptURL(for: url(file)))
+                note(.setAside, file)
             }
             unread.remove(file)
             try data.write(to: url(file), options: [.atomic])
             try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url(file).path)
             seen[file] = modified(file)
             if file == SourceCache.file { forgetSharedCache() }
+            // (That an old one had to be set aside is still worth knowing.)
+            if troubles[file] != .setAside { note(nil, file) }
             return true
         } catch {
+            note(.unsaved, file)
             return false
         }
     }
@@ -199,6 +257,8 @@ enum Storage {
         }
         seen = [:]
         unread = []
+        troubles = [:]
+        tellTrouble()
         if includingPrep { try? fm.removeItem(at: prepFolder) }
     }
 
