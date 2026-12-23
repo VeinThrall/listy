@@ -103,9 +103,22 @@ enum Demo {
                 try? await Task.sleep(nanoseconds: 1_800_000_000)
                 PrinterWindows.shared?.demoBurn()
             }
-            if argument("--demo-settings") != nil, let appMenu = NSApp.mainMenu?.items.first?.submenu,
-               let i = appMenu.items.firstIndex(where: { $0.title.hasPrefix("Settings") || $0.title.hasPrefix("Preferences") }) {
-                appMenu.performActionForItem(at: i)
+            if argument("--demo-settings") != nil {
+                let items = NSApp.mainMenu?.items.first?.submenu?.items ?? []
+                log("app menu: " + items.map { "[\($0.title)|\($0.isEnabled)|\($0.action.map(NSStringFromSelector) ?? "-")]" }.joined())
+                log("active \(NSApp.isActive) key \(NSApp.keyWindow?.title ?? "-") policy \(NSApp.activationPolicy().rawValue) way \(AppModel.shared.openSettings != nil)")
+                if argument("--demo-settings-by") == "app" {
+                    AppModel.shared.settings()
+                } else if let appMenu = NSApp.mainMenu?.items.first?.submenu,
+                          let i = appMenu.items.firstIndex(where: { $0.title.hasPrefix("Settings") || $0.title.hasPrefix("Preferences") }) {
+                    appMenu.performActionForItem(at: i)
+                }
+                log("asked for Settings")
+                for wait in [0.1, 0.5, 1, 2, 4] {
+                    runAfter(wait) {
+                        log("after \(wait): " + NSApp.windows.map { "[\($0.title)|\(type(of: $0))|\($0.isVisible)|\($0.isKeyWindow)|\(Int($0.frame.width))x\(Int($0.frame.height))]" }.joined())
+                    }
+                }
             }
         }
     }
