@@ -682,8 +682,7 @@ struct HandCheckButton: View {
         }
         .buttonStyle(.plain)
         .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
-        .help(help)
-        .accessibilityLabel(help)
+        .instantName(help)
     }
 }
 

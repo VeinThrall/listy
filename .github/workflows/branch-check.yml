@@ -1,4 +1,4 @@
-# Temporary: finds out why the sign-in window doesn't open on macOS 26, and compiles the work in progress.
+# Temporary: finds out why the sign-in window doesn't open on macOS 26, and tests the work in progress.
 name: Branch check
 
 on:
@@ -10,51 +10,31 @@ permissions:
 
 jobs:
   sign-in:
+    strategy:
+      fail-fast: false
+      matrix:
+        icon: ["as it is", "without the app icon"]
     runs-on: macos-26-intel
-    timeout-minutes: 40
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Sample the app while its window is missing
+      - name: What the app is waiting for
         run: |
-          set +e
-          cp scripts/why-no-window.sh /tmp/why.sh
-          git checkout -q b5b2fd5c7416d3db8e7028003a122f1fed67a3ad
-          ./scripts/build-app.sh > build.log 2>&1 || tail -40 build.log
-          echo "##### AS IT WAS"
-          bash /tmp/why.sh build/Listy.app
-          # The same app with an ordinary button where macOS's own Paste button is.
-          python3 - <<'P'
-          p = 'Sources/Listy/Access.swift'
-          s = open(p).read()
-          old = '''PasteButton(payloadType: String.self) { pasted in
-                          Task { @MainActor in
-                              text = pasted.first ?? ""
-                              useInvite(text)
-                          }
-                      }'''
-          import re
-          new, n = re.subn(r'PasteButton\(payloadType: String\.self\) \{ pasted in\s+Task \{ @MainActor in\s+text = pasted\.first \?\? ""\s+useInvite\(text\)\s+\}\s+\}', 'Button("Paste") { useInvite(text) }', s)
-          print('replaced', n)
-          open(p, 'w').write(new)
-          P
-          ./scripts/build-app.sh > build.log 2>&1 || tail -40 build.log
-          echo "##### WITHOUT PASTEBUTTON"
-          bash /tmp/why.sh build/Listy.app
-  compile:
+          if [ "${{ matrix.icon }}" != "as it is" ]; then
+            sed -i '' 's/Image(nsImage: NSApp.applicationIconImage ?? NSImage())/Image(systemName: "list.bullet")/' Sources/Listy/Access.swift
+            git diff --stat
+          fi
+          ./scripts/build-app.sh > build.log 2>&1 || { tail -40 build.log; exit 1; }
+          ./scripts/why-no-window.sh build/Listy.app
+  tests:
     runs-on: macos-26-intel
-    timeout-minutes: 40
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Compile the app and its tests
-        run: |
-          set -o pipefail
-          swift build --build-tests 2>&1 | grep -vE '^\[[0-9]+/[0-9]+\]' | tee compile.log | grep -E 'error|warning: var|Compiling|Build' | sort -u | head -150
       - name: Unit tests
         run: |
           set +e
           swift test > tests.log 2>&1; code=$?
           grep -E "error: |✘|recorded an issue" tests.log | head -80
-          tail -15 tests.log
+          tail -5 tests.log
           exit $code

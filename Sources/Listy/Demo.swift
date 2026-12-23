@@ -63,7 +63,7 @@ enum Demo {
                 NotificationCenter.default.post(name: .listyDemoFinish, object: nil)
                 // Checks of Undo: press Undo on the slip that comes up after Done, like a person would.
                 if CommandLine.arguments.contains("--demo-undo") {
-                    try? await Task.sleep(nanoseconds: 3_000_000_000)
+                    try? await Task.sleep(nanoseconds: 4_500_000_000)
                     DeskUndo.shared.undoNow()
                     log("undo pressed")
                 }
