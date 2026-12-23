@@ -8,6 +8,10 @@
     <string>6.0</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
+    <key>NSPrincipalClass</key>
+    <string>NSApplication</string>
+    <key>NSHumanReadableCopyright</key>
+    <string>© 2026 VeinThrall. All rights reserved. Beta for invited testers only.</string>
     <key>CFBundleExecutable</key>
     <string>$(EXECUTABLE_NAME)</string>
     <key>CFBundleIdentifier</key>
@@ -22,6 +26,17 @@
     <string>$(MARKETING_VERSION)</string>
     <key>CFBundleVersion</key>
     <string>$(CURRENT_PROJECT_VERSION)</string>
+    <!-- The same as in Info.plist (the key is the one in access-public-key.txt); a test compares them. -->
+    <key>ListyRelease</key>
+    <string>1.2.0-beta.1</string>
+    <key>ListyAlsoOpensWith</key>
+    <array>
+        <string>1.2.0-alpha.1</string>
+    </array>
+    <key>ListyStatusURL</key>
+    <string>https://github.com/VeinThrall/listy/releases/download/access/status.json</string>
+    <key>ListyAccessKey</key>
+    <string>kD3l3u+F1iDZBfrgB2+9HjaTO2yjVYwwr6VMyZ7n9WY=</string>
     <key>LSMinimumSystemVersion</key>
     <string>$(MACOSX_DEPLOYMENT_TARGET)</string>
     <key>LSApplicationCategoryType</key>

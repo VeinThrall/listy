@@ -394,12 +394,13 @@ final class ConfigStore: ObservableObject {
         apply()
     }
 
-    /// Settings that the rest of the app reads directly: where data lives, school colors and sounds.
+    /// Settings that the rest of the app reads directly: where data lives, school colors, sounds and the time zone.
     private func apply() {
         Storage.current = config.dataLocation
         Theme.school = config.school
         Sounds.enabled = config.soundEffects
         Sounds.volume = Float(config.soundVolume)
+        Countdown.calendar = calendar
     }
 
     private func save() {
