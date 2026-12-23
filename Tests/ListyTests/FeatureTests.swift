@@ -156,6 +156,7 @@ extension ListyUnitTests {
             }
             let four = quiz("4", "Quiz 4: Ratio Analysis"), three = quiz("3", "Quiz 3: Ratio Analysis")
             #expect(PrepBuilder.matchQuiz(ticket("Quiz 3"), in: [four]) == nil)
+            #expect(PrepBuilder.matchQuiz(ticket("Quiz 3: Ratio Analysis"), in: [four]) == nil, "only the number tells them apart")
             #expect(PrepBuilder.matchQuiz(ticket("Quiz 3"), in: [four, three])?.id == "3")
             #expect(PrepBuilder.matchQuiz(ticket("Ratio analysis quiz 4"), in: [three, four])?.id == "4")
         }
