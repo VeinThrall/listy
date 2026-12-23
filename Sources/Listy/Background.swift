@@ -13,8 +13,11 @@ import WidgetKit
 // MARK: - Starting, the Dock and the notices
 
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
-    /// The focus timer's minutes so far are kept when Listy quits.
+    /// The focus timer's minutes so far are kept when Listy quits, and so is whatever you're writing. (Notes on the board and
+    /// the desktop listen for it themselves.)
     func applicationWillTerminate(_ notification: Notification) {
+        TaskCard.shared.close()
+        NotificationCenter.default.post(name: .listyStopWriting, object: nil)
         AppModel.shared.cook?.putAway()
         AppModel.shared.notes?.save()
     }

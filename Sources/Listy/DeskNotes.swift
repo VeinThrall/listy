@@ -63,6 +63,14 @@ enum TaskNotes {
         return DeadlineGroup(entries: [t.entry(stations: Stations.list(config), at: t.due, id: t.id)])
     }
 
+    /// The task with the day that counts now: a repeating one's next open date.
+    static func dated(_ t: ManualTask, engine: SyncEngine, completions: CompletionStore, config: Config) -> ManualTask {
+        guard t.repeatRule != nil, !t.isUndated else { return t }
+        var t = t
+        t.due = group(for: t, engine: engine, completions: completions, config: config).start
+        return t
+    }
+
     static func isFinished(_ t: ManualTask, engine: SyncEngine, completions: CompletionStore) -> Bool {
         let gs = groups(for: t, engine: engine)
         if gs.isEmpty { return completions.isDone(key: t.id) }
@@ -190,6 +198,23 @@ struct NoteTextEditor: View {
         .onAppear { runAfter(0.05) { focused = true } }
         .onChange(of: focused) { _, now in if !now { onSave() } }
         .onExitCommand(perform: onSave)
+    }
+}
+
+// MARK: - Picking a day
+
+/// The day (and time) a task is due, in your time zone in Listy. An all-day task has only a day.
+struct DuePicker: View {
+    @Binding var due: Date
+    let dayOnly: Bool
+    @EnvironmentObject var store: ConfigStore
+
+    var body: some View {
+        DatePicker("Due", selection: $due, displayedComponents: dayOnly ? [.date] : [.date, .hourAndMinute])
+            .datePickerStyle(.field)
+            .labelsHidden()
+            .environment(\.timeZone, store.timeZone)
+            .environment(\.calendar, store.calendar)
     }
 }
 

@@ -135,6 +135,14 @@ struct TodayBoard: View {
         }
         .card()
         .animation(.easeOut(duration: 0.2), value: finishedKey)
+        // (You went to another page, or Listy is closing: what you wrote is kept, and what burns is done.)
+        .onDisappear(perform: commit)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            commit()
+            for id in burning.keys {
+                if let t = engine.manualTask(id: id) { _ = TaskNotes.finish(t, engine: engine, completions: completions, store: store) }
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .listyDemoFinish)) { _ in
             // (With the desktop on, the demo's Done is for the desktop's first note instead.)
             if engine.demo, !store.config.taskNotesOnDesktop, let first = notes.first { finish(first) }
@@ -146,7 +154,9 @@ struct TodayBoard: View {
     }
 
     func note(_ t: ManualTask, board: CGSize) -> some View {
-        BoardNoteView(
+        // (A repeating task shows its next open date, not its very first.)
+        let t = TaskNotes.dated(t, engine: engine, completions: completions, config: store.config)
+        return BoardNoteView(
             task: t, board: board, look: .sticky, station: TaskNotes.station(for: t, config: store.config),
             editing: editing == t.id, crumpling: crumpling.contains(t.id), burn: burning[t.id] ?? 0,
             dueText: TaskNotes.dueText(t, tz: store.timeZone), text: $text,
@@ -213,15 +223,8 @@ struct TodayBoard: View {
     }
 
     func setDue(_ t: ManualTask, _ date: Date?) {
-        guard var task = engine.manualTask(id: t.id) else { return }
-        if let date {
-            task.noDueDate = false
-            task.allDay = false
-            task.due = date
-        } else {
-            task.noDueDate = true
-        }
-        engine.saveManual(task)
+        guard engine.manualTask(id: t.id) != nil else { return }
+        CardState.move(TaskNotes.group(for: t, engine: engine, completions: completions, config: store.config).taskKey, to: date)
     }
 
     /// Done: the note burns away.
@@ -381,9 +384,7 @@ struct BoardNoteView: View {
 
     var duePicker: some View {
         HStack(spacing: Space.s) {
-            DatePicker("Due", selection: $dueDraft, displayedComponents: [.date, .hourAndMinute])
-                .datePickerStyle(.field)
-                .labelsHidden()
+            DuePicker(due: $dueDraft, dayOnly: task.allDay && !task.isUndated)
             if !task.isUndated {
                 IconButton(symbol: "infinity", name: "No due date", size: 28) {
                     onDue(nil)

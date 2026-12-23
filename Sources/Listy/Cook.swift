@@ -21,7 +21,15 @@ final class CookTimer: ObservableObject {
 
     private var endAt: Date?
     private var ticker: Timer?
-    weak var completions: CompletionStore?
+    weak var completions: CompletionStore? {
+        didSet {
+            // However a task is finished, its timer stops first: its minutes print on the receipt, and no notice says
+            // "Mark it done" about it later.
+            completions?.finishing = { [weak self] key in
+                if let self, self.ticketKey == key { self.putAway() }
+            }
+        }
+    }
     /// What time it is. (The tests move it along by hand.)
     var now: () -> Date = { Date() }
 

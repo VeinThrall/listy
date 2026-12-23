@@ -876,6 +876,7 @@ struct DesktopNote: View {
     @GestureState private var dragging = false
     /// Dragging the corner to resize it.
     @State private var resizeStart: (mouse: NSPoint, frame: NSRect)?
+    @GestureState private var resizing = false
 
     var body: some View {
         if let note = notes.notes.first(where: { $0.id == id }) {
@@ -982,14 +983,19 @@ struct DesktopNote: View {
             .opacity(lifted ? 0 : (hovering ? 1 : 0.35))
             .gesture(
                 DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                    .updating($resizing) { _, down, _ in down = true }
                     .onChanged { _ in resize() }
-                    .onEnded { _ in
-                        resizeStart = nil
-                        NoteWindows.resizing.remove(id)
-                        if let w = window?.window { notes.setFrame(id, NoteWindows.noteFrame(for: w.frame)) }
-                    }
+                    .onEnded { _ in resized() }
             )
+            .onChange(of: resizing) { _, down in if !down { resized() } }
             .accessibilityHidden(true)
+    }
+
+    private func resized() {
+        guard resizeStart != nil else { return }
+        resizeStart = nil
+        NoteWindows.resizing.remove(id)
+        if let w = window?.window { notes.setFrame(id, NoteWindows.noteFrame(for: w.frame)) }
     }
 
     private func resize() {

@@ -253,7 +253,7 @@ final class PrepDownloader: ObservableObject {
         let client = session.client()
         for f in p.files {
             do {
-                let name = try await save(f, to: dir, client: client)
+                let name = try await save(f, to: dir, client: client, beside: saved)
                 saved.append(name)
             } catch {
                 job.problems.append("\(f.name): \(error.localizedDescription)")
@@ -261,14 +261,43 @@ final class PrepDownloader: ObservableObject {
             job.done += 1
             jobs[p.id] = job
         }
-        let sheet = PrepBuilder.sheet(p, fmt: fmt, savedFiles: saved)
-        try? sheet.write(to: dir.appendingPathComponent("Prep sheet.md"), atomically: true, encoding: .utf8)
+        // (With none of its files here, it isn't ready: without the sheet, it's tried again later.)
+        if p.files.isEmpty || !saved.isEmpty {
+            let sheet = PrepBuilder.sheet(p, fmt: fmt, savedFiles: saved)
+            let target = dir.appendingPathComponent(Self.sheetName)
+            if (try? String(contentsOf: target, encoding: .utf8)) != sheet {
+                Self.makeRoom(at: target)
+                try? sheet.write(to: target, atomically: true, encoding: .utf8)
+            }
+        }
         job.finished = true
         jobs[p.id] = job
     }
 
+    static let sheetName = "Prep sheet.md"
+
+    /// A name that no other file of the pack has: two that are called "Notes.pdf" become "Notes.pdf" and "Notes 2.pdf".
+    /// (The Mac doesn't tell capitals apart in file names.)
+    static func freeName(_ name: String, beside others: [String]) -> String {
+        let taken = Set((others + [sheetName]).map { $0.lowercased() })
+        guard taken.contains(name.lowercased()) else { return name }
+        let ext = (name as NSString).pathExtension, base = (name as NSString).deletingPathExtension
+        var n = 2
+        while true {
+            let next = "\(base) \(n)" + (ext.isEmpty ? "" : "." + ext)
+            if !taken.contains(next.lowercased()) { return next }
+            n += 1
+        }
+    }
+
+    /// The file that was there from last time goes to the Trash: you may have written on it.
+    static func makeRoom(at target: URL) {
+        let fm = FileManager.default
+        if fm.fileExists(atPath: target.path) { try? fm.trashItem(at: target, resultingItemURL: nil) }
+    }
+
     /// Downloads one file. AnimoSpace file records are asked for their download link first.
-    private func save(_ f: StudyFile, to dir: URL, client: CanvasClient?) async throws -> String {
+    private func save(_ f: StudyFile, to dir: URL, client: CanvasClient?, beside others: [String]) async throws -> String {
         var link = f.directURL
         var name = f.name
         if link == nil, let api = f.apiURL, let client, client.owns(api) {
@@ -285,9 +314,10 @@ final class PrepDownloader: ObservableObject {
         if let h = resp as? HTTPURLResponse, !(200..<300).contains(h.statusCode) {
             throw HTTPError(status: h.statusCode, body: "")
         }
-        let safe = Storage.safeName(name, fallback: "file")
+        let safe = Self.freeName(Storage.safeName(name, fallback: "file"), beside: others)
         let target = dir.appendingPathComponent(safe)
-        if FileManager.default.fileExists(atPath: target.path) { try FileManager.default.removeItem(at: target) }
+        guard !FileManager.default.contentsEqual(atPath: tmp.path, andPath: target.path) else { return safe }
+        Self.makeRoom(at: target)
         try FileManager.default.moveItem(at: tmp, to: target)
         return safe
     }
@@ -310,6 +340,9 @@ enum AutoPrep {
         }
     }
 
+    /// How often each pack was tried since Listy opened. (The internet may have gone halfway.)
+    private static var tries: [String: Int] = [:]
+
     static func run(exams: [DeadlineGroup], library: LibraryStore, session: CanvasSession, downloader: PrepDownloader,
                     store: ConfigStore, mail: [SourceEntry]) async {
         guard store.config.autoPrep, session.isSignedIn, !session.demo else { return }
@@ -317,9 +350,10 @@ enum AutoPrep {
         for g in due(exams, headsUpDays: store.config.examHeadsUpDays, cal: store.calendar) {
             let p = PrepBuilder.build(group: g, library: library.library(for: g.course), mail: mail,
                                       headsUpDays: store.config.examHeadsUpDays, cal: store.calendar)
-            guard p.hasMaterials, downloader.jobs[p.id] == nil else { continue }
-            let sheet = downloader.folder(for: p, fmt: fmt).appendingPathComponent("Prep sheet.md")
+            guard p.hasMaterials, tries[p.id, default: 0] < 3, downloader.jobs[p.id]?.finished ?? true else { continue }
+            let sheet = downloader.folder(for: p, fmt: fmt).appendingPathComponent(PrepDownloader.sheetName)
             if FileManager.default.fileExists(atPath: sheet.path) { continue }
+            tries[p.id, default: 0] += 1
             await downloader.download(p, session: session, fmt: fmt)
         }
     }
