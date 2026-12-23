@@ -176,7 +176,7 @@ enum PrepBuilder {
     }
 
     /// The one-page prep sheet saved next to the downloaded files (Markdown, readable in any text app).
-    static func sheet(_ p: PrepPack, fmt: Fmt, savedFiles: [String]) -> String {
+    static func sheet(_ p: PrepPack, fmt: Fmt, savedFiles: [String], missing: [String] = []) -> String {
         let g = p.group
         var s = "# \(g.title)\n\n"
         s += "- **Course:** \(g.course ?? "—")\n"
@@ -205,6 +205,10 @@ enum PrepBuilder {
             s += "\n## Files in this folder\n\n"
             for f in savedFiles { s += "- \(f)\n" }
         }
+        if !missing.isEmpty {
+            s += "\n## Not here yet\n\nThese couldn't be downloaded. Try again on the Exam Prep page, or open them in AnimoSpace.\n\n"
+            for f in missing { s += "- \(f)\n" }
+        }
         s += "\n---\nMade by Listy on this Mac from your AnimoSpace\(p.news.contains { $0.from == "Gmail" } ? " and Gmail" : "").\n"
         return s
     }
@@ -224,6 +228,8 @@ final class PrepDownloader: ObservableObject {
     }
 
     @Published private(set) var jobs: [String: Job] = [:]
+    /// What each pack's files are called in its folder, for the ones that were downloaded since Listy opened.
+    private var here: [String: [String: String]] = [:]
 
     struct FileInfo: Decodable {
         let display_name: String?
@@ -237,7 +243,8 @@ final class PrepDownloader: ObservableObject {
         return Storage.prepFolder.appendingPathComponent(course, isDirectory: true).appendingPathComponent(title, isDirectory: true)
     }
 
-    func download(_ p: PrepPack, session: CanvasSession, fmt: Fmt) async {
+    /// With `onlyMissing`, the files that are there already are left alone. (You may have written on them.)
+    func download(_ p: PrepPack, session: CanvasSession, fmt: Fmt, onlyMissing: Bool = false) async {
         let dir = folder(for: p, fmt: fmt)
         var job = Job(done: 0, total: p.files.count, finished: false, folder: dir)
         jobs[p.id] = job
@@ -249,13 +256,22 @@ final class PrepDownloader: ObservableObject {
             jobs[p.id] = job
             return
         }
-        var saved: [String] = []
+        var saved: [String] = [], missing: [String] = []
+        // (Two files with one name are never mixed up: the names that are kept are taken from the start.)
+        let kept = onlyMissing ? (here[p.id] ?? [:]).filter { FileManager.default.fileExists(atPath: dir.appendingPathComponent($0.value).path) } : [:]
+        here[p.id] = kept
         let client = session.client()
         for f in p.files {
             do {
-                let name = try await save(f, to: dir, client: client, beside: saved)
-                saved.append(name)
+                if let name = kept[f.id] {
+                    saved.append(name)
+                } else {
+                    let name = try await save(f, to: dir, client: client, beside: saved + kept.values)
+                    saved.append(name)
+                    here[p.id, default: [:]][f.id] = name
+                }
             } catch {
+                missing.append(f.name)
                 job.problems.append("\(f.name): \(error.localizedDescription)")
             }
             job.done += 1
@@ -263,7 +279,7 @@ final class PrepDownloader: ObservableObject {
         }
         // (With none of its files here, it isn't ready: without the sheet, it's tried again later.)
         if p.files.isEmpty || !saved.isEmpty {
-            let sheet = PrepBuilder.sheet(p, fmt: fmt, savedFiles: saved)
+            let sheet = PrepBuilder.sheet(p, fmt: fmt, savedFiles: saved, missing: missing)
             let target = dir.appendingPathComponent(Self.sheetName)
             if (try? String(contentsOf: target, encoding: .utf8)) != sheet {
                 Self.makeRoom(at: target)
@@ -352,9 +368,10 @@ enum AutoPrep {
                                       headsUpDays: store.config.examHeadsUpDays, cal: store.calendar)
             guard p.hasMaterials, tries[p.id, default: 0] < 3, downloader.jobs[p.id]?.finished ?? true else { continue }
             let sheet = downloader.folder(for: p, fmt: fmt).appendingPathComponent(PrepDownloader.sheetName)
-            if FileManager.default.fileExists(atPath: sheet.path) { continue }
+            // (One that came without some of its files is tried again, for only those.)
+            if FileManager.default.fileExists(atPath: sheet.path), downloader.jobs[p.id]?.problems.isEmpty ?? true { continue }
             tries[p.id, default: 0] += 1
-            await downloader.download(p, session: session, fmt: fmt)
+            await downloader.download(p, session: session, fmt: fmt, onlyMissing: true)
         }
     }
 }

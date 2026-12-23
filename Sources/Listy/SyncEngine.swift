@@ -342,11 +342,12 @@ final class SyncEngine: ObservableObject {
         if canvasOK {
             let upcoming = canvasEntries.filter { $0.start > now && !$0.done }
             if cfg.googleWriteEnabled, google.canWrite, let calID = cfg.googleMirrorCalendarID, let t = gToken {
-                if let m = await Self.mirrorToGoogle(token: t, calendarID: calID, items: upcoming, tz: tz, cal: cal, from: now, to: to) {
+                if let m = await Self.mirrorToGoogle(token: t, calendarID: calID, items: upcoming, tz: tz, cal: cal, from: now, to: to,
+                                                      wanted: { [weak self] in self?.isStillWanted(school) ?? false }) {
                     messages.append(m)
                 }
             }
-            if cfg.appleWriteEnabled, apple.hasAccess, let calID = cfg.appleMirrorCalendarID {
+            if cfg.appleWriteEnabled, apple.hasAccess, isStillWanted(school), let calID = cfg.appleMirrorCalendarID {
                 if let m = apple.mirror(items: upcoming, calendarID: calID, from: now, to: to) {
                     messages.append(m)
                 }
@@ -607,7 +608,9 @@ final class SyncEngine: ObservableObject {
         }
     }
 
-    nonisolated static func mirrorToGoogle(token: String, calendarID: String, items: [SourceEntry], tz: TimeZone, cal: Calendar, from: Date, to: Date) async -> String? {
+    /// (`wanted` is asked before each change: when you sign out, no more of your school tasks are copied.)
+    nonisolated static func mirrorToGoogle(token: String, calendarID: String, items: [SourceEntry], tz: TimeZone, cal: Calendar, from: Date, to: Date,
+                                           wanted: @MainActor @Sendable () -> Bool) async -> String? {
         let client = GoogleCalendarClient(token: token)
         do {
             let existing = try await client.events(calendarID: calendarID, from: from.addingTimeInterval(-86_400), to: to,
@@ -618,6 +621,7 @@ final class SyncEngine: ObservableObject {
             }
             var seen = Set<String>()
             for item in items {
+                guard await wanted() else { return nil }
                 let key = CanvasCopy.key(item)
                 seen.insert(key)
                 let w = GoogleCalendarClient.mirrorWrite(for: item, key: key, tz: tz, cal: cal)
@@ -631,6 +635,7 @@ final class SyncEngine: ObservableObject {
             }
             let now = Date()
             for (k, ev) in byKey where !seen.contains(k) {
+                guard await wanted() else { return nil }
                 let start = ISO.parse(ev.start?.dateTime) ?? ev.start?.date.flatMap { DayDate.parse($0, tz) } ?? .distantPast
                 if start > now { try await client.delete(calendarID, ev.id) }
             }

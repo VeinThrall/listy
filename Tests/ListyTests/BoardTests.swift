@@ -246,7 +246,7 @@ extension ListyUnitTests {
 
         /// However a task is finished, the timer on it stops first, so its minutes are on the receipt.
         @Test func testFinishingATaskStopsItsTimer() throws {
-            final class Heard { var minutes: Int? }
+            final class Heard: @unchecked Sendable { var minutes: Int? }
             try withFolder {
                 let done = CompletionStore(demo: true)
                 let timer = CookTimer(minutes: 50)
