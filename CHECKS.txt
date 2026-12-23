@@ -1,5 +1,5 @@
 Listy 1.2.0-beta.1: the checks run on the code before it's packed.
-Then the app is built, and its 317 built-in checks and 432 unit tests run on a Mac. Before a release, GitHub's Macs also
+Then the app is built, and its 310 built-in checks and 436 unit tests run on a Mac. Before a release, GitHub's Macs also
 open every screen with sample data, and install, update and remove the .dmg. See docs/ADMIN.md and scripts/verify-mac.sh.
 
   #  Result  Group            Check
@@ -202,12 +202,12 @@ open every screen with sample data, and install, update and remove the .dmg. See
 197  PASS    Scripts          Uninstall Listy.command is executable
 198  PASS    Scripts          build/Install Listy.command has valid shell syntax
 199  PASS    Scripts          build/Install Listy.command is executable
-200  PASS    Scripts          scripts/build-admin.sh has valid shell syntax
-201  PASS    Scripts          scripts/build-admin.sh is executable
-202  PASS    Scripts          scripts/build-app.sh has valid shell syntax
-203  PASS    Scripts          scripts/build-app.sh is executable
-204  PASS    Scripts          scripts/check-private.sh has valid shell syntax
-205  PASS    Scripts          scripts/check-private.sh is executable
+200  PASS    Scripts          scripts/build-app.sh has valid shell syntax
+201  PASS    Scripts          scripts/build-app.sh is executable
+202  PASS    Scripts          scripts/check-private.sh has valid shell syntax
+203  PASS    Scripts          scripts/check-private.sh is executable
+204  PASS    Scripts          scripts/check-separate.sh has valid shell syntax
+205  PASS    Scripts          scripts/check-separate.sh is executable
 206  PASS    Scripts          scripts/installer-header.sh has valid shell syntax
 207  PASS    Scripts          scripts/installer-header.sh is executable
 208  PASS    Scripts          scripts/make-dmg.sh has valid shell syntax
@@ -218,30 +218,32 @@ open every screen with sample data, and install, update and remove the .dmg. See
 213  PASS    Scripts          scripts/open-every-page.sh is executable
 214  PASS    Scripts          scripts/screenshots.sh has valid shell syntax
 215  PASS    Scripts          scripts/screenshots.sh is executable
-216  PASS    Scripts          scripts/test-backtrace.sh has valid shell syntax
-217  PASS    Scripts          scripts/test-backtrace.sh is executable
-218  PASS    Scripts          scripts/verify-mac.sh has valid shell syntax
-219  PASS    Scripts          scripts/verify-mac.sh is executable
-220  PASS    Scripts          No $variable runs into a non-ASCII character (old macOS bash misreads it)
-221  PASS    Scripts          Installer body runs as one function
-222  PASS    Swift source     Every file that uses SwiftUI types imports SwiftUI
-223  PASS    Swift source     Objective-C classes don't reuse NSObject's method names (release, hash, copy…)
-224  PASS    Scripts          Every GitHub workflow is valid YAML, and its steps are valid shell
-225  PASS    Scripts          Release workflow runs the tests before building
-226  PASS    Scripts          App build verifies its own signature
-227  PASS    Scripts          Developer ID build signs with the hardened runtime and a timestamp
-228  PASS    Source readers   Canvas email: "has changed to: Dec 9 at 1pm"
-229  PASS    Source readers   Canvas email: "due: Dec 10 at 11:59pm"
-230  PASS    Source readers   Canvas email with no due line finds nothing
-231  PASS    Source readers   Course code from a Canvas sender
-232  PASS    Source readers   Course code with digits (NSTP101)
-233  PASS    Source readers   AnimoSpace assignment link found in an email
-234  PASS    Source readers   File preview links are not mistaken for assignments
-235  PASS    Source readers   Feed title split into task and course
-236  PASS    Source readers   Feed link turned into the assignment page
-237  PASS    Source readers   Calendar links: webcal:// is read over https
-238  PASS    Source readers   Calendar feed refuses plain http
-239  PASS    Source readers   Canvas copies are only changed when they carry the app's tag
-240  PASS    Source readers   Gmail is read-only (gmail.readonly scope only)
+216  PASS    Scripts          scripts/swift-release.sh has valid shell syntax
+217  PASS    Scripts          scripts/swift-release.sh is executable
+218  PASS    Scripts          scripts/test-backtrace.sh has valid shell syntax
+219  PASS    Scripts          scripts/test-backtrace.sh is executable
+220  PASS    Scripts          scripts/verify-mac.sh has valid shell syntax
+221  PASS    Scripts          scripts/verify-mac.sh is executable
+222  PASS    Scripts          No $variable runs into a non-ASCII character (old macOS bash misreads it)
+223  PASS    Scripts          Installer body runs as one function
+224  PASS    Swift source     Every file that uses SwiftUI types imports SwiftUI
+225  PASS    Swift source     Objective-C classes don't reuse NSObject's method names (release, hash, copy…)
+226  PASS    Scripts          Every GitHub workflow is valid YAML, and its steps are valid shell
+227  PASS    Scripts          Release workflow runs the tests before building
+228  PASS    Scripts          App build verifies its own signature
+229  PASS    Scripts          Developer ID build signs with the hardened runtime and a timestamp
+230  PASS    Source readers   Canvas email: "has changed to: Dec 9 at 1pm"
+231  PASS    Source readers   Canvas email: "due: Dec 10 at 11:59pm"
+232  PASS    Source readers   Canvas email with no due line finds nothing
+233  PASS    Source readers   Course code from a Canvas sender
+234  PASS    Source readers   Course code with digits (NSTP101)
+235  PASS    Source readers   AnimoSpace assignment link found in an email
+236  PASS    Source readers   File preview links are not mistaken for assignments
+237  PASS    Source readers   Feed title split into task and course
+238  PASS    Source readers   Feed link turned into the assignment page
+239  PASS    Source readers   Calendar links: webcal:// is read over https
+240  PASS    Source readers   Calendar feed refuses plain http
+241  PASS    Source readers   Canvas copies are only changed when they carry the app's tag
+242  PASS    Source readers   Gmail is read-only (gmail.readonly scope only)
 
-240 of 240 checks passed
+242 of 242 checks passed
