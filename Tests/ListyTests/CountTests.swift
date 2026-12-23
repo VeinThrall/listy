@@ -199,6 +199,13 @@ extension ListyUnitTests {
                 let moved = try #require(engine.manualTasks.first { $0.id == day.id }).due
                 #expect(there.dateComponents([.year, .month, .day, .hour], from: moved) == DateComponents(year: 2026, month: 12, day: 25, hour: 0))
                 #expect(engine.manualTasks.first { $0.id == time.id }?.due == at(2026, 12, 25, 15))
+                // With iCloud Drive, your other Mac is told the new time zone too, and finds the task moved already.
+                engine.keepAllDay(from: tz, to: york)
+                #expect(engine.manualTasks.first { $0.id == day.id }?.due == moved)
+                engine.keepAllDay(from: york, to: tz)
+                #expect(engine.manualTasks.first { $0.id == day.id }?.due == at(2026, 12, 25))
+                engine.keepAllDay(from: york, to: tz)
+                #expect(engine.manualTasks.first { $0.id == day.id }?.due == at(2026, 12, 25), "going east too")
             }
         }
 

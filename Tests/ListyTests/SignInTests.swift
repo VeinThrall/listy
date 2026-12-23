@@ -19,6 +19,11 @@ extension ListyUnitTests {
             #expect(site("http://dlsu.instructure.com") == nil)
             #expect(site("dlsu.instructure.com") == nil)
             #expect(site("") == nil)
+            // The way it's kept once you're done typing.
+            #expect(CanvasSession.address(typed: " dlsu.instructure.com/ ") == "https://dlsu.instructure.com")
+            #expect(CanvasSession.address(typed: "https://DLSU.instructure.com/login") == "https://dlsu.instructure.com")
+            #expect(CanvasSession.address(typed: "http://dlsu.instructure.com") == "http://dlsu.instructure.com", "it stays, to be put right")
+            #expect(CanvasSession.address(typed: "  ") == nil)
         }
 
         @Test func testASignInIsKeptWithItsSchool() {
