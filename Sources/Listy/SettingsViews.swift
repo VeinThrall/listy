@@ -97,6 +97,8 @@ struct GeneralSettings: View {
         .formStyle(.grouped)
         .environment(\.timeZone, store.timeZone)
         .onChange(of: store.config.refreshMinutes) { _, _ in engine.scheduleTimer() }
+        .onChange(of: store.config.daysBack) { _, _ in Task { await engine.refresh() } }
+        .onChange(of: store.config.daysAhead) { _, _ in Task { await engine.refresh() } }
     }
 
     /// On or off, and how loud, in one row.
@@ -453,11 +455,14 @@ struct PrivacySettings: View {
                     return
                 }
                 do {
+                    // (With the last words you typed on a note.)
+                    notes.save()
                     try Storage.move(from: old, to: new)
                     store.config.dataLocation = new
                     problem = nil
                     completions.reload()
                     notes.reload()
+                    AppModel.shared.receipts?.reload()
                     engine.reloadManual()
                 } catch {
                     problem = "Couldn't move your data: \(error.localizedDescription)"

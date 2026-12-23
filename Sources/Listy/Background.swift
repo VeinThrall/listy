@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// The focus timer's minutes so far are kept when Listy quits.
     func applicationWillTerminate(_ notification: Notification) {
         AppModel.shared.cook?.putAway()
+        AppModel.shared.notes?.save()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -554,7 +555,9 @@ enum Reminders {
     }
 
     /// Nobody's signed in to Listy: no notices about your tasks, waiting or on the screen.
-    static func clear() {
+    @MainActor static func clear() {
+        // (A list that's still being set isn't, any more.)
+        rounds += 1
         guard let center = Notice.center else { return }
         center.removeAllPendingNotificationRequests()
         center.removeAllDeliveredNotifications()

@@ -227,11 +227,22 @@ final class SecretVault: @unchecked Sendable {
     private var values: [String: String]?
     /// macOS didn't let Listy read it this time: don't ask again on every sync, and don't lose what's in there.
     private var refused = false
+    /// What you signed out of while Listy couldn't read them. They go as soon as it can. (Names only; remembered between
+    /// starts.)
+    private var leaving: Set<String> = []
+    private let leavingKey = "keychainLeaving"
 
     init(service: String, items: KeychainStore, build: String? = nil) {
         self.service = service
         self.items = items
         self.build = build
+        if build != nil { leaving = Set(UserDefaults.standard.stringArray(forKey: leavingKey) ?? []) }
+    }
+
+    private func leave(_ keys: Set<String>) {
+        guard keys != leaving else { return }
+        leaving = keys
+        if build != nil { UserDefaults.standard.set(keys.isEmpty ? nil : keys.sorted(), forKey: leavingKey) }
     }
 
     func get(_ key: String) -> String? {
@@ -277,6 +288,7 @@ final class SecretVault: @unchecked Sendable {
         }
         values = [:]
         refused = false
+        leave([])
     }
 
     /// Says whether it's kept.
@@ -287,14 +299,18 @@ final class SecretVault: @unchecked Sendable {
         let new = (value?.isEmpty ?? true) ? nil : value
         var all = loaded()
         if refused {
-            // Nothing to forget in something Listy can't read. To keep something new, ask once more, so what's
-            // already in there isn't lost.
-            guard new != nil else { return true }
+            // To forget it, Listy has to read the rest first: that's done the next time it may. To keep something new, ask
+            // once more, so what's already in there isn't lost.
+            guard new != nil else {
+                leave(leaving.union([key]))
+                return true
+            }
             values = nil
             refused = false
             all = loaded()
             refused = false
         }
+        if new != nil { leave(leaving.subtracting([key])) }
         guard all[key] != new else { return true }
         all[key] = new
         values = all
@@ -319,6 +335,11 @@ final class SecretVault: @unchecked Sendable {
             case .refused: refused = true
             case .missing: all = gathered()
             }
+        }
+        if !refused, !leaving.isEmpty {
+            let stay = all.filter { !leaving.contains($0.key) }
+            if stay.count == all.count || save(stay) { leave([]) }
+            all = stay
         }
         values = all
         return all

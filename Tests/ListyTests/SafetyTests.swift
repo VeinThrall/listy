@@ -113,6 +113,28 @@ extension ListyUnitTests {
             #expect(SecretVault(service: service, items: real).get("canvasSession") == nil)
         }
 
+        /// After Deny, Listy can't take one sign-in out of the item. It does as soon as it may read it.
+        @Test func testSigningOutAfterDenyStillCounts() {
+            let real = KeychainStore.memory([:], service: service)
+            let first = SecretVault(service: service, items: real)
+            first.set("cookies", for: "canvasSession")
+            first.set("token", for: "googleRefreshToken")
+            let asked = VaultTests.Asked()
+            asked.refusing = [SecretVault.account]
+            let shy = KeychainStore(exists: real.exists, read: { s, a in asked.refusing.contains(a) ? .refused : real.read(s, a) },
+                                    write: real.write, delete: real.delete)
+            let v = SecretVault(service: service, items: shy)
+            #expect(v.get("canvasSession") == nil)
+            v.set(nil, for: "canvasSession")
+            asked.refusing = []
+            v.forgetRefusal()
+            #expect(v.get("canvasSession") == nil)
+            #expect(v.get("googleRefreshToken") == "token", "the others stay")
+            #expect(SecretVault(service: service, items: real).get("canvasSession") == nil)
+            v.set("new cookies", for: "canvasSession")
+            #expect(SecretVault(service: service, items: real).get("canvasSession") == "new cookies")
+        }
+
         /// The old copy of a sign-in goes only once the new one is there.
         @Test func testAnEarlierSignInStaysUntilItsKept() throws {
             let name = "listy-safety-\(UUID().uuidString)"
@@ -164,13 +186,64 @@ extension ListyUnitTests {
                 let broken = Data("[{\"title\": \"Case stu".utf8)
                 try broken.write(to: dir.appendingPathComponent(ManualTaskFile.name))
                 #expect(ManualTaskFile.load().isEmpty)
+                let aside = dir.appendingPathComponent(ManualTaskFile.name + Storage.kept)
+                #expect(!FileManager.default.fileExists(atPath: aside.path), "nothing moves until something would replace it")
                 ManualTaskFile.save([])
-                let aside = dir.appendingPathComponent(ManualTaskFile.name + Storage.damaged)
                 let kept = try Data(contentsOf: aside)
                 #expect(kept == broken, "the save after it doesn't take it away")
+                ManualTaskFile.save([])
+                #expect(!FileManager.default.fileExists(atPath: aside.path + "-2"), "once is enough")
                 Storage.deleteAllData(includingPrep: false)
                 #expect(!FileManager.default.fileExists(atPath: aside.path), "unless you delete everything")
             }
+        }
+
+        @Test func testKeptFilesNeverReplaceEachOther() throws {
+            try withFolder { dir in
+                let file = dir.appendingPathComponent("notes.json")
+                let first = Storage.keptURL(for: file)
+                #expect(first.lastPathComponent == "notes.json.kept")
+                try Data("1".utf8).write(to: first)
+                #expect(Storage.keptURL(for: file).lastPathComponent == "notes.json.kept-2")
+            }
+        }
+
+        /// A tick on one Mac stays when you tick something else on the other.
+        @Test func testATickFromAnotherMacIsntLost() throws {
+            try withFolder { dir in
+                Sounds.enabled = false
+                defer { Sounds.enabled = true }
+                func done(_ id: String) -> CompletedTask {
+                    CompletedTask(id: id, title: id, course: nil, due: Date(), completedAt: Date())
+                }
+                Storage.save([done("here")], to: "completed.json")
+                let store = CompletionStore(demo: true)
+                #expect(store.isDone(key: "here"))
+                Storage.save([done("here"), done("there")], to: "completed.json")
+                let file = dir.appendingPathComponent("completed.json").path
+                try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(30)], ofItemAtPath: file)
+                store.undo("here")
+                #expect(!store.isDone(key: "here"))
+                #expect(store.isDone(key: "there"))
+                let saved = (Storage.load([CompletedTask].self, from: "completed.json") ?? []).map { $0.id }
+                #expect(saved == ["there"])
+            }
+        }
+
+        @Test func testNotesFromTwoMacsComeTogether() {
+            func note(_ id: String, _ text: String) -> StickyNote {
+                var n = StickyNote(content: .text, style: NoteStyle(paper: 0xFFF1B8), text: text)
+                n.id = id
+                return n
+            }
+            let base = [note("a", "a"), note("b", "b"), note("c", "c"), note("d", "d")]
+            // Here: a is rewritten, b thrown away, e is new. There: c is rewritten, d thrown away, f is new.
+            let mine = [note("a", "a here"), note("c", "c"), note("d", "d"), note("e", "e")]
+            let theirs = [note("a", "a"), note("b", "b"), note("c", "c there"), note("f", "f")]
+            let both = StickyNote.merged(base: base, mine: mine, theirs: theirs).map { $0.text }
+            #expect(both == ["a here", "c there", "f", "e"])
+            let same = StickyNote.merged(base: base, mine: base, theirs: base)
+            #expect(same == base)
         }
 
         /// Two Macs with one iCloud Drive: what you add on one is still there after you change something on the other.

@@ -35,6 +35,8 @@ final class SyncEngine: ObservableObject {
     private var retried = false
     /// A refresh asked for while one is running runs right after it, so no change is missed.
     private var again = false
+    /// Counts the times you signed out of AnimoSpace, so a read that was under way then isn't kept.
+    private var schoolSignOuts = 0
     /// The last good read of each source, kept while a source can't be reached.
     private var lastGood: [SourceKind: [SourceEntry]] = [:]
     private var lastGoodUndated: [SourceKind: [SourceEntry]] = [:]
@@ -167,6 +169,8 @@ final class SyncEngine: ObservableObject {
         if demo { return }
         guard started else { return }
         await SignIns.shared.open()
+        // (macOS may have kept it waiting for your password. Locked meanwhile, Listy reads nothing.)
+        guard started else { return }
         google.wake()
         session.wake()
         if syncing {
@@ -183,6 +187,7 @@ final class SyncEngine: ObservableObject {
         }
 
         let cfg = store.config
+        let school = schoolSignOuts
         let tz = store.timeZone
         let cal = store.calendar
         let now = Date()
@@ -223,6 +228,7 @@ final class SyncEngine: ObservableObject {
         async let googleRead = Self.readGoogle(cfg.googleCalendarEnabled, fallback: cfg.googleICSFallback, feed: googleFeed,
                                                token: token, ids: cfg.googleCalendarIDs, write: write, from: from, to: to, tz: tz)
         let (r1, r2, r5, r4) = await (canvasRead, gmailRead, classroomRead, googleRead)
+        guard isStillWanted(school) else { return }
 
         // Canvas. If a read fails, the tasks from the last good read stay on the rail (a hiccup never empties it).
         var canvasEntries: [SourceEntry] = []
@@ -357,11 +363,12 @@ final class SyncEngine: ObservableObject {
         if cfg.canvasEnabled, cfg.canvasMode == .signIn, session.isSignedIn {
             await library.refresh(session: session)
         }
+        guard isStillWanted(school) else { return }
         var starred = undatedMail
         for i in starred.indices { starred[i].undated = true }
 
-        // (Until AnimoSpace has been read, the ones from last time stay.)
-        if !cfg.canvasEnabled {
+        // (Until AnimoSpace has been read, the ones from last time stay. A token or a calendar link never brings any.)
+        if !cfg.wantsSchoolSignIn {
             lastGoodUndated[.canvas] = nil
         } else if library.updated != nil {
             lastGoodUndated[.canvas] = library.undated
@@ -387,6 +394,17 @@ final class SyncEngine: ObservableObject {
         } else {
             retried = false
         }
+    }
+
+    /// While your tasks were being read, Listy was locked, or you signed out of AnimoSpace: what was read isn't kept. (After
+    /// a sign-out, the rest is read again.)
+    private func isStillWanted(_ school: Int) -> Bool {
+        guard started else { return false }
+        guard school == schoolSignOuts else {
+            again = true
+            return false
+        }
+        return true
     }
 
     /// AnimoSpace doesn't accept your sign-in any more.
@@ -686,8 +704,8 @@ final class SyncEngine: ObservableObject {
     /// puts the old ones back. Says whether they had.
     @discardableResult
     private func catchUp() -> Bool {
-        guard !demo, ManualTaskFile.changedElsewhere, let latest = Storage.load([ManualTask].self, from: ManualTaskFile.name) else { return false }
-        ManualTaskFile.lastSeen = ManualTaskFile.modified
+        guard !demo, Storage.changedElsewhere(ManualTaskFile.name),
+              let latest = Storage.load([ManualTask].self, from: ManualTaskFile.name) else { return false }
         manualTasks = latest
         return true
     }
@@ -779,8 +797,9 @@ final class SyncEngine: ObservableObject {
         wake.append(NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
-                // Your own tasks changed on another Mac (iCloud Drive): read them again.
-                if self.catchUp() { self.regroup() }
+                // Your own tasks or ticks changed on another Mac (iCloud Drive): read them again.
+                let tasks = self.catchUp(), ticks = self.completions?.catchUp() ?? false
+                if tasks || ticks { self.regroup() }
                 guard let last = self.lastSync, Date().timeIntervalSince(last) > 10 * 60 else { return }
                 await self.refresh()
             }
@@ -819,6 +838,7 @@ final class SyncEngine: ObservableObject {
 
     /// You signed out of AnimoSpace: its tasks go too. (They're back when you sign in.)
     func forgetSchool() {
+        schoolSignOuts += 1
         lastGood[.canvas] = nil
         lastGoodUndated[.canvas] = nil
         fetched.removeAll { $0.source == .canvas }
