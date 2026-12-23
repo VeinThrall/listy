@@ -39,7 +39,7 @@ struct ListyCommands: Commands {
             Button { AppModel.shared.openTimer() } label: { MenuLabel("Focus Timer", "timer") }
                 .keyboardShortcut("k")
                 .disabled(!gate.isOpen)
-            BurnCommand(completions: completions)
+            BurnCommand(completions: completions, store: store)
                 .disabled(!gate.isOpen)
             Divider()
             PeekCommand()
@@ -129,10 +129,11 @@ enum DemoMotion: String, CaseIterable {
 /// Lights the lighter now, if there's anything on the spike. (A view of its own, so only this follows the spike.)
 private struct BurnCommand: View {
     @ObservedObject var completions: CompletionStore
+    @ObservedObject var store: ConfigStore
 
     var body: some View {
         Button { AppModel.shared.burnSpike() } label: { MenuLabel("Burn the Done Tickets", "flame") }
-            .disabled(completions.spike.isEmpty)
+            .disabled(completions.spike.isEmpty || !store.config.hasSpike)
     }
 }
 

@@ -10,7 +10,7 @@ struct TasksViewPicker: View {
     var body: some View {
         let now = store.config.paper
         Button { open.toggle() } label: { Label("How your tasks look", systemImage: now.symbol) }
-            .help("Change how your tasks look")
+            .instantName("How your tasks look")
             .accessibilityValue(now.short)
             .popover(isPresented: $open, arrowEdge: .bottom) {
                 LookPicker(size: .compact)
@@ -259,7 +259,7 @@ struct CoursesMenu: View {
             Label("Courses", systemImage: hidden.isEmpty ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
         }
         .fixedSize()
-        .help(hidden.isEmpty ? "Choose which courses show" : "\(hidden.count) of your courses hidden")
+        .instantName(hidden.isEmpty ? "Courses" : "Courses, \(hidden.count) hidden")
     }
 }
 

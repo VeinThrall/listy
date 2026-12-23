@@ -206,6 +206,22 @@ extension ListyUnitTests {
             #expect(PrinterLayout.window == NSSize(width: 520, height: 690))
         }
 
+        /// Paper on the desktop hears about every window, and listens only for its own.
+        @Test func testAWindowsOwnNotices() {
+            func panel() -> NotePanel {
+                let p = NotePanel(contentRect: NSRect(x: 0, y: 0, width: 100, height: 100), styleMask: [.borderless], backing: .buffered, defer: true)
+                p.isReleasedWhenClosed = false
+                return p
+            }
+            let mine = panel(), other = panel()
+            let ref = WindowRef()
+            let notice = Notification(name: NSWindow.didResignKeyNotification, object: mine)
+            #expect(!ref.sent(notice), "it has no window yet")
+            ref.window = mine
+            #expect(ref.sent(notice))
+            #expect(!ref.sent(Notification(name: NSWindow.didResignKeyNotification, object: other)))
+        }
+
         @Test func testAPanelKnowsWhereItsPaperIs() {
             let p = NotePanel(contentRect: NSRect(x: 100, y: 200, width: 400, height: 300), styleMask: [.borderless], backing: .buffered, defer: true)
             p.isReleasedWhenClosed = false

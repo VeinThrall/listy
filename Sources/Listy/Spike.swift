@@ -81,6 +81,8 @@ struct SpikeView: View {
         .task(id: full) {
             guard full else { return }
             try? await Task.sleep(nanoseconds: 700_000_000)
+            // (Undo took one off meanwhile, so it isn't full any more.)
+            guard !Task.isCancelled else { return }
             startBurn()
         }
         .onReceive(NotificationCenter.default.publisher(for: .listyBurnSpike)) { _ in startBurn() }
@@ -188,8 +190,7 @@ struct SpikeView: View {
                     .background(Color(hex: 0x2C3237).opacity(0.08), in: Circle())
             }
             .buttonStyle(.plain)
-            .help("Burn the done tickets now")
-            .accessibilityLabel("Burn the done tickets now")
+            .instantName("Burn the done tickets now")
             .position(x: rodX + 54, y: baseY + 4)
         }
     }

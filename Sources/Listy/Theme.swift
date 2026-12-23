@@ -3,7 +3,7 @@ import AppKit
 
 // MARK: - School colors
 
-/// Your school's colors, used for every accent in the app. Pick one in Settings → General.
+/// Your school's colors, used for every accent in the app. Pick one in Settings → Look.
 enum SchoolTheme: String, Codable, CaseIterable, Identifiable {
     /// De La Salle University: La Salle green and gold.
     case dlsu
@@ -314,6 +314,90 @@ struct EmptyState: View {
         }
         .padding(Space.xl)
         .frame(maxWidth: .infinity)
+    }
+}
+
+/// What to do when a list is empty only because your tasks couldn't be read.
+enum EmptyFix {
+    /// What its button says. Nothing, when there's nothing for you to do.
+    static func name(_ why: EmptyReason) -> String? {
+        switch why {
+        case .clear, .reading: return nil
+        case .signIn: return "Sign in"
+        case .trouble: return "Try again"
+        }
+    }
+
+    static func symbol(_ why: EmptyReason) -> String {
+        switch why {
+        case .clear: return "checkmark"
+        case .reading: return "ellipsis"
+        case .signIn: return "key.fill"
+        case .trouble: return "exclamationmark.triangle"
+        }
+    }
+
+    @MainActor static func run(_ why: EmptyReason) {
+        let app = AppModel.shared
+        switch why {
+        case .clear, .reading: break
+        case .signIn:
+            app.engine?.session.showingSignIn = true
+            // (The sign-in is a sheet in Listy's own window.)
+            if !OwnWindows.shared.mainIsKey { app.open() }
+        case .trouble: app.refresh()
+        }
+    }
+}
+
+/// A list with nothing on it. When that's only because your tasks couldn't be read, it says so, with the button for it.
+struct WhyEmpty: View {
+    let why: EmptyReason
+    /// What it says when there really is nothing.
+    let symbol: String
+    let title: String
+    var message: String = ""
+    /// What its button does here. (Left out, what it does everywhere.)
+    var fix: ((EmptyReason) -> Void)?
+
+    var body: some View {
+        switch why {
+        case .clear:
+            EmptyState(symbol: symbol, title: title, message: message)
+        case .reading:
+            WaitingLine(text: why.title).padding(Space.xl).frame(maxWidth: .infinity)
+        case .signIn, .trouble:
+            EmptyState(symbol: EmptyFix.symbol(why), title: why.title, message: why.detail, actionTitle: EmptyFix.name(why)) {
+                if let fix { fix(why) } else { EmptyFix.run(why) }
+            }
+        }
+    }
+}
+
+/// The same, printed small on paper. (What a paper says when there really is nothing is its own.)
+struct PaperWhy: View {
+    let why: EmptyReason
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                Image(systemName: EmptyFix.symbol(why))
+                    .font(.system(size: 11, weight: .heavy))
+                    .foregroundStyle(Ink.red)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(why.title).font(.receipt(12, weight: .semibold))
+                    if !why.detail.isEmpty { Text(why.detail).font(.receipt(10.5)).opacity(0.7).lineLimit(4) }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            if let name = EmptyFix.name(why) {
+                Button(name) { EmptyFix.run(why) }.buttonStyle(PillButtonStyle(prominent: true))
+            }
+        }
+        .foregroundStyle(Ink.print)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 4)
     }
 }
 
@@ -812,6 +896,7 @@ extension View {
 
 private struct UndoTray: ViewModifier {
     @Binding var offer: UndoOffer?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content
@@ -826,7 +911,7 @@ private struct UndoTray: ViewModifier {
                     .padding(.leading, Space.xl)
                     .padding(.bottom, Space.l)
                     .id(o.id)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.move(edge: .bottom).combined(with: .opacity))
                 }
             }
             .animation(.easeOut(duration: 0.2), value: offer)

@@ -17,8 +17,24 @@ struct HTTPError: LocalizedError {
 }
 
 enum HTTP {
+    /// Every request goes through this one. It writes nothing to disk: no copies of replies (your courses, your mail, a
+    /// sign-in's token), and no cookies of its own.
+    static let session: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.urlCache = nil
+        c.httpCookieStorage = nil
+        c.httpShouldSetCookies = false
+        c.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: c)
+    }()
+
+    /// Builds before 1.2.0 could leave copies of replies in Listy's cache folder. They go.
+    static func forgetOldReplies() {
+        DispatchQueue.global(qos: .utility).async { URLCache.shared.removeAllCachedResponses() }
+    }
+
     static func data(_ req: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        let (d, r) = try await URLSession.shared.data(for: req, delegate: SafeRedirects.shared)
+        let (d, r) = try await session.data(for: req, delegate: SafeRedirects.shared)
         guard let h = r as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         guard (200..<300).contains(h.statusCode) else {
             throw HTTPError(status: h.statusCode, body: String(decoding: d, as: UTF8.self))
@@ -51,6 +67,8 @@ final class SafeRedirects: NSObject, URLSessionTaskDelegate, Sendable {
     static func next(_ request: URLRequest, from: URL?) -> URLRequest? {
         guard let to = request.url, to.scheme?.lowercased() == "https", let host = to.host?.lowercased() else { return nil }
         guard host != from?.host?.lowercased() else { return request }
+        // (What a request carries in its body, like a token, never goes to another address.)
+        guard ["GET", "HEAD"].contains(request.httpMethod ?? "GET") else { return nil }
         var clean = request
         for header in ["Authorization", "Cookie"] { clean.setValue(nil, forHTTPHeaderField: header) }
         return clean

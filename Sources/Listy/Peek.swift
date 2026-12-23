@@ -615,7 +615,7 @@ struct PeekBar: View {
                 list(rows)
             } else if line.text.trimmed.isEmpty {
                 DashedRule()
-                clean
+                PeekNothing()
             }
         }
         .padding(EdgeInsets(top: 24, leading: 20, bottom: 24, trailing: 20))
@@ -636,15 +636,26 @@ struct PeekBar: View {
         // (The boxes line up with the plus above them.)
         .padding(.horizontal, -4)
     }
+}
 
-    /// Nothing at all to do.
-    private var clean: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(Ink.red)
-            Text("Kitchen's clean. Nothing cooking.").font(.receipt(12))
+/// Nothing at all to do, or why your tasks aren't here.
+private struct PeekNothing: View {
+    @EnvironmentObject var engine: SyncEngine
+    @EnvironmentObject var store: ConfigStore
+    @EnvironmentObject var session: CanvasSession
+
+    var body: some View {
+        let why = EmptyReason.now(engine: engine, store: store, session: session)
+        if why == .clear {
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(Ink.red)
+                Text("Kitchen's clean. Nothing cooking.").font(.receipt(12))
+            }
+            .foregroundStyle(Ink.print)
+            .padding(.vertical, 4)
+        } else {
+            PaperWhy(why: why)
         }
-        .foregroundStyle(Ink.print)
-        .padding(.vertical, 4)
     }
 }
 
@@ -982,6 +993,8 @@ struct EdgeTabView: View {
     @ObservedObject var tab: EdgeTab
     @EnvironmentObject var kitchen: Kitchen
     @EnvironmentObject var store: ConfigStore
+    @EnvironmentObject var engine: SyncEngine
+    @EnvironmentObject var session: CanvasSession
     @ObservedObject private var peek = Peek.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Whether the mouse is down on it. (It goes back to false even if the drag is cut short.)
@@ -990,12 +1003,13 @@ struct EdgeTabView: View {
     var body: some View {
         let right = tab.side == .right
         let next = PeekList.next(open: kitchen.open, anytime: [], now: Date(), cal: store.calendar, limit: 1).first
+        let why: EmptyReason = next == nil ? EmptyReason.now(engine: engine, store: store, session: session) : .clear
         let away: CGFloat = (TabLayout.slip.width - TabLayout.shows) * (right ? 1 : -1)
         ZStack(alignment: right ? .trailing : .leading) {
             // Easy to catch: a little wider than the paper that shows.
             Color.black.opacity(0.012)
                 .frame(width: TabLayout.catches, height: TabLayout.slip.height + 8)
-            TabSlip(group: next, right: right)
+            TabSlip(group: next, why: why, right: right)
                 .offset(x: tab.out ? 0 : away)
                 // (With Reduce Motion it fades from one to the other instead of sliding.)
                 .id(reduceMotion && tab.out)
@@ -1038,6 +1052,8 @@ struct EdgeTabView: View {
 /// there is. The box is at the far end, so it's never under the pointer as the slip slides out.
 private struct TabSlip: View {
     let group: DeadlineGroup?
+    /// Why there's no task on it. (A click on the tab brings up the quick bar, and what to do about it is there.)
+    let why: EmptyReason
     /// Whether it comes out of the right edge.
     let right: Bool
     @EnvironmentObject var store: ConfigStore
@@ -1064,8 +1080,8 @@ private struct TabSlip: View {
         .animation(.easeOut(duration: 0.18), value: group?.id)
     }
 
-    /// The end that shows: its class's color, with a red dot when it's due within a day (or late), or a check mark when
-    /// nothing's due.
+    /// The end that shows: its class's color, with a red dot when it's due within a day (or late). With no task, a check mark
+    /// when nothing's due, or a mark that your tasks aren't here.
     private var band: some View {
         ZStack {
             Rectangle().fill(color)
@@ -1074,11 +1090,19 @@ private struct TabSlip: View {
                     Circle().fill(Ink.red).frame(width: 6, height: 6)
                 }
             } else {
-                Image(systemName: "checkmark").font(.system(size: 8.5, weight: .heavy)).foregroundStyle(Theme.accent)
+                Image(systemName: mark).font(.system(size: 8.5, weight: .heavy)).foregroundStyle(why == .clear ? Theme.accent : Ink.red)
             }
         }
         .frame(width: TabLayout.shows)
         .accessibilityHidden(true)
+    }
+
+    private var mark: String {
+        switch why {
+        case .clear: return "checkmark"
+        case .reading: return "ellipsis"
+        case .signIn, .trouble: return "exclamationmark"
+        }
     }
 
     private var color: Color {
@@ -1092,7 +1116,13 @@ private struct TabSlip: View {
                 .id(group.id)
                 .transition(arrival)
         } else {
-            Text("Nothing due").font(.receipt(12, weight: .semibold)).opacity(0.75).transition(.opacity)
+            Text(why == .clear ? "Nothing due" : why.title)
+                .font(.receipt(12, weight: .semibold))
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 6)
+                .opacity(0.75)
+                .transition(.opacity)
         }
     }
 

@@ -147,6 +147,16 @@ extension ListyUnitTests {
             #expect(RailStretch.fits(w.frame.width) == max(1, RailStretch.fits(s.width) - 1))
         }
 
+        /// Double-click an end on your second screen, twice: the rail is back to its usual length, on that screen.
+        @Test func testTheUsualRailIsOnTheScreenItsOn() {
+            let second = NSRect(x: 1800, y: 40, width: 1440, height: 860)
+            let usual = DeskWindows.railFrame(on: second)
+            #expect(second.minX <= usual.minX && usual.maxX <= second.maxX)
+            let whole = NSRect(x: second.minX, y: 300, width: second.width, height: 410)
+            let back = RailStretch.toggled(whole, usual: usual, screen: second)
+            #expect(back == NSRect(x: usual.minX, y: 300, width: usual.width, height: 410))
+        }
+
         @Test func testTheUsualRailShowsWholeTickets() {
             let usual = DeskWindows.railFrame()
             let n = RailStretch.fits(usual.width)

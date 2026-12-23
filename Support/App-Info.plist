@@ -28,6 +28,8 @@
     <string>public.app-category.education</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>LSFileQuarantineEnabled</key>
+    <true/>
     <key>AnimoAppGroup</key>
     <string>$(TeamIdentifierPrefix)listy</string>
     <key>CFBundleURLTypes</key>

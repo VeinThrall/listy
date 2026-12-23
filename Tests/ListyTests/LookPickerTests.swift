@@ -87,6 +87,18 @@ extension ListyUnitTests {
             #expect(!c.hasRail, "a rail that isn't up doesn't")
         }
 
+        @Test func testThereIsASpikeToBurnWithARailOrThePrinter() {
+            var c = Config()
+            c.paper = .notes
+            c.deskPrinter = false
+            #expect(!c.hasSpike, "sticky notes alone have none")
+            c.deskPrinter = true
+            #expect(c.hasSpike)
+            c.deskPrinter = false
+            c.paper = .rail
+            #expect(c.hasSpike)
+        }
+
         // MARK: Asked once
 
         @Test func testAskedOnceInTotal() throws {

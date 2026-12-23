@@ -85,6 +85,7 @@ struct TicketToolStyle: ButtonStyle {
         let configuration: ButtonStyleConfiguration
         let tint: Color
         @State private var hovering = false
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
         var body: some View {
             let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -94,7 +95,7 @@ struct TicketToolStyle: ButtonStyle {
                 .foregroundStyle(tint.opacity(0.9))
                 .frame(width: 32, height: 28)
                 .background(shape.fill(tint.opacity(ink)))
-                .scaleEffect(configuration.isPressed ? 0.94 : 1)
+                .scaleEffect(configuration.isPressed && !reduceMotion ? 0.94 : 1)
                 .contentShape(Rectangle())
                 .onHover { hovering = $0 }
                 .animation(.easeOut(duration: 0.12), value: hovering)
@@ -181,6 +182,7 @@ struct TaskTools: View {
     let act: (TaskTool) -> Void
     @EnvironmentObject var completions: CompletionStore
     @Environment(\.onPaper) private var onPaper
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let row = TaskTool.row(TaskTool.moment(group, completions), editable: editable)
@@ -189,7 +191,7 @@ struct TaskTools: View {
             Spacer(minLength: 0)
             ForEach(row.dropFirst()) { tool in other(tool) }
         }
-        .animation(.easeOut(duration: 0.15), value: row)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: row)
     }
 
     @ViewBuilder private func first(_ tool: TaskTool) -> some View {
@@ -487,6 +489,7 @@ struct TaskSteps: View {
     var tallest: CGFloat = 190
     @EnvironmentObject var completions: CompletionStore
     @Environment(\.onPaper) private var onPaper
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var typing: Bool
 
     var body: some View {
@@ -510,7 +513,7 @@ struct TaskSteps: View {
             }
             if adds { line }
         }
-        .animation(.easeOut(duration: 0.15), value: steps)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: steps)
     }
 
     private var line: some View {
@@ -694,16 +697,21 @@ struct DetailSheet: View {
         }
     }
 
-    /// Where it came from. (Nothing for a task you made yourself: it's all on this sheet already.)
+    /// What gets a card under "where it came from". Nothing for a task you made yourself: it's all on this sheet already.
+    /// But when your school has it too, yours is there next to the school's, with its own Edit and Delete.
+    static func sourceCards(_ g: DeadlineGroup) -> [SourceEntry] {
+        g.isTask && DeskPick.isMine(g) ? [] : g.entries
+    }
+
     @ViewBuilder private func sources(_ g: DeadlineGroup, _ fmt: Fmt) -> some View {
-        let shown = g.entries.filter { $0.source != .manual || !g.isTask }
+        let shown = Self.sourceCards(g)
         if !shown.isEmpty {
             UpTo(height: g.isTask ? 260 : 380) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: Space.s) {
                         ForEach(shown) { e in
                             EntryCard(entry: e, fmt: fmt, showsWhen: g.conflict != nil,
-                                      onEdit: { onEdit(e) }, onDelete: { pendingDelete = e })
+                                      onEdit: { onEdit(e) }, onDelete: { remove(e) })
                         }
                     }
                 }
@@ -759,6 +767,17 @@ struct DetailSheet: View {
         guard !newStep.trimmed.isEmpty else { return }
         completions.addStep(live, newStep)
         newStep = ""
+    }
+
+    /// Something of your own goes at once, with a slip to take it back (what your school has of it stays). An event in a
+    /// calendar asks first.
+    private func remove(_ e: SourceEntry) {
+        guard e.source == .manual else {
+            pendingDelete = e
+            return
+        }
+        dismiss()
+        AppModel.shared.delete(DeadlineGroup(entries: [e]))
     }
 
     /// An event in one of your calendars.

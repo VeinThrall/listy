@@ -45,8 +45,22 @@ final class CookTimer: ObservableObject {
 
     func pick(key: String?, title: String?) {
         guard !running else { return }
+        // Paused, and on to another ticket: the minutes so far are the old one's, and the new one gets the time that's left.
+        if started, let old = ticketKey, old != key {
+            let cooked = (total - left) / 60
+            completions?.logCooked(key: old, minutes: cooked)
+            total -= cooked * 60
+        }
         ticketKey = key
         ticketTitle = title
+    }
+
+    /// The task it's on goes by another key now (a repeating one that moved to another day).
+    func follow(_ old: String, to new: String) {
+        guard ticketKey == old, old != new else { return }
+        ticketKey = new
+        // (The notice for when the time is up has the key in it.)
+        if running { scheduleEndNotice() }
     }
 
     /// Starts on a task straight away, wherever you pressed it (nil: on nothing in particular). A timer that's going for

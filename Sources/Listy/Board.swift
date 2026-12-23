@@ -228,6 +228,9 @@ struct TodayBoard: View {
     func finish(_ t: ManualTask) {
         guard !crumpling.contains(t.id), burning[t.id] == nil else { return }
         if editing == t.id { commit() }
+        // As it is now, with what you've just written. (A new note with no words is gone, so there's nothing to be done with.)
+        guard let now = engine.manualTask(id: t.id) else { return }
+        guard !TaskNotes.isBlank(now) else { return engine.deleteManual(id: t.id) }
         Sounds.play(.lighter)
         burning[t.id] = 0.001
         runAfter(NoteFire.catches) {
@@ -235,10 +238,10 @@ struct TodayBoard: View {
             withAnimation(.easeIn(duration: NoteFire.seconds)) { burning[t.id] = 1 }
         }
         runAfter(NoteFire.all) {
-            let key = TaskNotes.finish(t, engine: engine, completions: completions, store: store)
+            let key = TaskNotes.finish(now, engine: engine, completions: completions, store: store)
             burning[t.id] = nil
             finishedKey = key
-            finishedText = t.title
+            finishedText = now.title
             runAfter(6) { if finishedKey == key { finishedKey = nil } }
         }
     }

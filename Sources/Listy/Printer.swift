@@ -450,8 +450,7 @@ struct PrinterBody: View {
         }
         .buttonStyle(MoldedButtonStyle())
         .disabled(onButton == nil)
-        .help("Print the totals")
-        .accessibilityLabel("Print the totals")
+        .instantName("Print the totals")
     }
 
     // MARK: The mouth

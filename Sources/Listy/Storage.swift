@@ -71,12 +71,23 @@ enum Storage {
 
     static func url(_ file: String) -> URL { folder.appendingPathComponent(file) }
 
+    /// What's added to the name of a file that couldn't be read.
+    static let damaged = ".damaged"
+
     /// Reads a JSON file from the data folder.
     static func load<T: Decodable>(_ type: T.Type, from file: String) -> T? {
         let dec = JSONDecoder()
         dec.dateDecodingStrategy = .iso8601
         guard let d = try? Data(contentsOf: url(file)) else { return nil }
-        return try? dec.decode(T.self, from: d)
+        if let value = try? dec.decode(T.self, from: d) { return value }
+        // It's there but can't be read. The next save would replace it, so a copy stays beside it. (The last update's tasks
+        // are only read again.)
+        if !d.isEmpty, file != SourceCache.file {
+            let copy = url(file + damaged)
+            try? d.write(to: copy, options: [.atomic])
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: copy.path)
+        }
+        return nil
     }
 
     /// Writes a JSON file to the data folder, atomically, readable only by you.
@@ -124,7 +135,9 @@ enum Storage {
     static func deleteAllData(includingPrep: Bool) {
         let fm = FileManager.default
         for loc in DataLocation.allCases {
-            for name in dataFiles { try? fm.removeItem(at: folder(for: loc).appendingPathComponent(name)) }
+            for name in dataFiles {
+                for file in [name, name + damaged] { try? fm.removeItem(at: folder(for: loc).appendingPathComponent(file)) }
+            }
         }
         if includingPrep { try? fm.removeItem(at: prepFolder) }
     }

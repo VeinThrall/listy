@@ -208,6 +208,42 @@ extension ListyUnitTests {
             }
         }
 
+        /// Done on a new note with no words on it doesn't leave an empty task behind.
+        @Test func testANoteNobodyWroteOnIsBlank() {
+            var t = ManualTask(due: Date())
+            t.title = "New note"
+            #expect(TaskNotes.isBlank(t))
+            t.note = "Bring the printed copy"
+            #expect(!TaskNotes.isBlank(t))
+            t.note = nil
+            t.title = "Print waiver"
+            #expect(!TaskNotes.isBlank(t))
+        }
+
+        // MARK: The focus timer
+
+        /// Paused, and on to another ticket: each keeps the minutes spent on it.
+        @Test func testMinutesStayWithTheirTicket() throws {
+            try withFolder {
+                let done = CompletionStore(demo: true)
+                let timer = CookTimer(minutes: 50)
+                timer.completions = done
+                var clock = Date(timeIntervalSince1970: 1_800_000_000)
+                timer.now = { clock }
+                timer.begin(key: "a", title: "Case study")
+                clock.addTimeInterval(20 * 60)
+                timer.pause()
+                timer.pick(key: "b", title: "Quiz")
+                #expect(done.cookedMinutes("a") == 20)
+                #expect(timer.left == 30 * 60, "the time that's left goes on")
+                timer.start()
+                clock.addTimeInterval(10 * 60)
+                timer.stop()
+                #expect(done.cookedMinutes("a") == 20)
+                #expect(done.cookedMinutes("b") == 10)
+            }
+        }
+
         // MARK: The spike
 
         @Test func testDoneTicketsGoOnTheSpikeAndBurnAtSeven() throws {

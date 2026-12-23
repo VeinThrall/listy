@@ -169,7 +169,8 @@ final class RailPuller: ObservableObject {
 
     /// Double-click an end: the whole screen, or back to its usual length.
     func toggle(window w: NSWindow) {
-        settle(RailStretch.toggled(w.frame, usual: DeskWindows.railFrame(), screen: Self.screen(of: w)), window: w)
+        let screen = Self.screen(of: w)
+        settle(RailStretch.toggled(w.frame, usual: DeskWindows.railFrame(on: screen), screen: screen), window: w)
     }
 
     /// VoiceOver and the keyboard: some tickets longer, or shorter.
@@ -245,6 +246,8 @@ struct RailCap: View {
     /// Swings the tickets while they move.
     let carrier: PaperCarrier
     @State private var hovering = false
+    /// Whether it's in your hand. (It goes back to false even if the drag is cut short.)
+    @GestureState private var pulling = false
 
     var body: some View {
         RailEndCap(hot: hovering || puller.held == end)
@@ -254,21 +257,27 @@ struct RailCap: View {
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                    .updating($pulling) { _, down, _ in down = true }
                     .onChanged { _ in if let w = window.window { puller.pull(end, window: w, carrier: carrier) } }
-                    .onEnded { _ in if let w = window.window { puller.letGo(window: w, carrier: carrier) } }
+                    .onEnded { _ in letGo() }
             )
+            .onChange(of: pulling) { _, down in if !down { letGo() } }
             .simultaneousGesture(TapGesture(count: 2).onEnded { if let w = window.window { puller.toggle(window: w) } })
             .onHover { h in
                 withAnimation(.easeOut(duration: 0.12)) { hovering = h }
                 let cursor: NSCursor = h ? .resizeLeftRight : .arrow
                 cursor.set()
             }
-            .help("Pull: longer or shorter. Double-click: the whole screen")
+            .instantName("Pull: longer or shorter. Double-click: the whole screen")
             .accessibilityElement()
             .accessibilityLabel(end == .left ? "Left end of the rail" : "Right end of the rail")
             .accessibilityAdjustableAction { way in
                 if let w = window.window { puller.nudge(end, by: way == .increment ? 1 : -1, window: w) }
             }
+    }
+
+    private func letGo() {
+        if let w = window.window { puller.letGo(window: w, carrier: carrier) }
     }
 }
 
@@ -284,6 +293,9 @@ struct RailCord: View {
     @State private var hovering = false
     /// This pull has already done its work.
     @State private var spent = false
+    /// Whether it's in your hand. (It goes back to false even if the drag is cut short.)
+    @GestureState private var pulling = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let length: CGFloat = 30
     /// How far you pull before the next rail lets go.
@@ -302,16 +314,18 @@ struct RailCord: View {
         .contentShape(Rectangle())
         .gesture(
             DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                .updating($pulling) { _, down, _ in down = true }
                 .onChanged { v in pulled(v.translation.height) }
                 .onEnded { _ in letGo() }
         )
+        .onChange(of: pulling) { _, down in if !down { letGo() } }
         .simultaneousGesture(TapGesture().onEnded { hang(full ? 1 : rows + 1) })
         .onHover { h in
             withAnimation(.easeOut(duration: 0.12)) { hovering = h }
             let cursor: NSCursor = h ? .resizeUpDown : .arrow
             cursor.set()
         }
-        .help(full ? "Push up: one rail fewer. Click: back to one" : "Pull down: another rail" + (rows > 1 ? ". Push up: one fewer" : ""))
+        .instantName(full ? "Push up: one rail fewer. Click: back to one" : "Pull down: another rail" + (rows > 1 ? ". Push up: one fewer" : ""))
         .accessibilityElement()
         .accessibilityLabel("Number of rails")
         .accessibilityValue("\(rows)")
@@ -337,7 +351,7 @@ struct RailCord: View {
 
     private func letGo(keep: Bool = false) {
         if !keep { spent = false }
-        withAnimation(.spring(response: 0.3, dampingFraction: 0.45)) { pull = 0 }
+        withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.3, dampingFraction: 0.45)) { pull = 0 }
     }
 }
 

@@ -140,7 +140,7 @@ final class GoogleAuth: ObservableObject {
         if let t = accessTokenValue, Date() < expiry { return t }
         await SignIns.shared.open()
         guard let refresh = Keychain.get(.googleRefreshToken) else {
-            throw AppError.setup("Connect your Google account in Settings → Google.")
+            throw AppError.setup("Connect your Google account in Connections.")
         }
         let clientID = store.config.googleClientID.trimmed
         let secret = Keychain.get(.googleClientSecret) ?? ""
@@ -157,7 +157,7 @@ final class GoogleAuth: ObservableObject {
         } catch let e as HTTPError where e.status == 400 || e.status == 401 {
             Keychain.set(nil, for: .googleRefreshToken)
             isConnected = false
-            throw AppError.auth("Google access expired or was removed. Reconnect in Settings → Google.")
+            throw AppError.auth("Google access expired or was removed. Reconnect in Connections.")
         }
     }
 
@@ -166,6 +166,7 @@ final class GoogleAuth: ObservableObject {
         if let refresh = Keychain.get(.googleRefreshToken) {
             var r = URLRequest(url: URL(string: "https://oauth2.googleapis.com/revoke")!)
             r.httpMethod = "POST"
+            r.timeoutInterval = 10
             r.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
             r.httpBody = FormEncoding.encode(["token": refresh]).data(using: .utf8)
             _ = try? await HTTP.data(r)

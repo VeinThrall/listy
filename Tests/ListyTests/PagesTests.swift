@@ -194,6 +194,47 @@ extension ListyUnitTests {
             #expect(Set(ReportDay.allCases.map { $0.span }).count == ReportDay.allCases.count)
         }
 
+        // MARK: Nothing there
+
+        @Test func testExamPrepSaysWhyItsEmpty() {
+            func why(_ tasks: EmptyReason = .clear, signedOut: Bool = false, gathering: Bool = false, read: Bool = false,
+                     problem: String? = nil) -> EmptyReason {
+                PrepEmpty.why(tasks: tasks, signedOut: signedOut, gathering: gathering, read: read, problem: problem)
+            }
+            #expect(why(.trouble("Offline"), signedOut: true) == .trouble("Offline"), "what keeps your tasks away comes first")
+            #expect(why(.signIn, gathering: true) == .signIn)
+            #expect(why(signedOut: true, gathering: true) == .signIn)
+            #expect(why(gathering: true, problem: "Offline") == .reading)
+            #expect(why(problem: "Offline") == .trouble("Offline"))
+            #expect(why(read: true, problem: "One course didn't load") == .clear, "the rest was read, and there was no exam in it")
+            #expect(why(read: true) == .clear)
+        }
+
+        @Test func testOnlyWhatYouCanFixHasAButton() {
+            #expect(EmptyFix.name(.clear) == nil)
+            #expect(EmptyFix.name(.reading) == nil)
+            #expect(EmptyFix.name(.signIn) == "Sign in")
+            #expect(EmptyFix.name(.trouble("Offline")) == "Try again")
+        }
+
+        @Test func testAWeekWithNothingOnItIsBare() {
+            let week = CalDays.week(of: now, cal: cal)
+            #expect(CalDays.areBare(week, [], cal: cal))
+            #expect(CalDays.areBare(week, [task("far", at(29, 9))], cal: cal), "next week's doesn't count")
+            #expect(!CalDays.areBare(week, [task("far", at(29, 9)), task("near", at(24, 9))], cal: cal))
+        }
+
+        // MARK: The details of a task
+
+        @Test func testYourOwnCopyOfASchoolTaskCanBeChanged() {
+            let mine = task("manual:essay", at(24, 9), title: "Essay")
+            #expect(DetailSheet.sourceCards(mine).isEmpty, "it's all on the sheet already")
+            var school = SourceEntry(id: "canvas:essay", source: .canvas, title: "Essay", start: at(24, 9))
+            school.kind = "Assignment"
+            let both = DeadlineGroup(entries: [school] + mine.entries)
+            #expect(DetailSheet.sourceCards(both) == both.entries, "yours is there too, with its own Edit and Delete")
+        }
+
         // MARK: Reading it
 
         /// How well two colors tell apart, from 1 to 21.

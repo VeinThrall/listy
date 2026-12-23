@@ -280,8 +280,9 @@ final class NotesStore: ObservableObject {
         selected = notes.first?.id
         // Once, so tape you take off afterwards stays off.
         let once = "starterNoteTaped"
-        guard !UserDefaults.standard.bool(forKey: once) else { return }
-        UserDefaults.standard.set(true, forKey: once)
+        let defaults = Demo.isOn ? Demo.defaults : UserDefaults.standard
+        guard !defaults.bool(forKey: once) else { return }
+        defaults.set(true, forKey: once)
         if let saved {
             let taped = StickyNote.taped(saved)
             if taped != saved {
@@ -914,9 +915,9 @@ struct DesktopNote: View {
             .frame(width: 24, height: 24)
             .ridesOnSheet()
             .contentShape(Rectangle())
+            .instantName("Drag to resize the note")
             .padding(14)
             .opacity(lifted ? 0 : (hovering ? 1 : 0.35))
-            .help("Drag to resize the note")
             .gesture(
                 DragGesture(minimumDistance: 1, coordinateSpace: .global)
                     .onChanged { _ in resize() }
@@ -1121,7 +1122,7 @@ struct NoteCard: View {
             ForEach(list) { g in
                 HStack(alignment: .firstTextBaseline, spacing: size * 0.4) {
                     if live {
-                        // On the desktop each task has a box to tick: Done, and it goes on the spike.
+                        // On the desktop each task has a box to tick: Done, and with a rail it goes on the spike.
                         HandCheckButton(ink: s.ink, tickInk: Ink.red, size: size * 1.05, help: "Done: \(g.title)", action: { finish(g) })
                             .padding(-6)
                             .alignmentGuide(.firstTextBaseline) { d in d.height * 0.78 }
@@ -1153,7 +1154,7 @@ struct NoteCard: View {
     /// Done from a note on the desktop.
     private func finish(_ g: DeadlineGroup) {
         guard let c = AppModel.shared.completions, !c.isDone(g) else { return }
-        c.toggle(g, cal: cal, spike: true)
+        c.toggle(g, cal: cal, spike: AppModel.shared.hasRail)
         let key = g.taskKey
         DeskUndo.shared.offer(g.title) { c.undo(key) }
     }

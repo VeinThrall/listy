@@ -110,8 +110,9 @@ final class CanvasSession: ObservableObject {
     }
 
     /// Takes over the sign-in made in the sign-in window. Only cookies for the AnimoSpace address are kept.
+    /// `still`: whether it's still wanted once AnimoSpace has answered.
     @discardableResult
-    func adopt(_ all: [HTTPCookie]) async -> Bool {
+    func adopt(_ all: [HTTPCookie], if still: () -> Bool = { true }) async -> Bool {
         guard let base, let host = base.host else { return false }
         let mine = all.filter { cookie in
             let domain = cookie.domain.hasPrefix(".") ? String(cookie.domain.dropFirst()) : cookie.domain
@@ -122,12 +123,14 @@ final class CanvasSession: ObservableObject {
         let c = CanvasClient(base: base, auth: .session(cookies: header))
         guard let me = try? await c.getOne(Me.self, path: "api/v1/users/self") else { return false }
         await SignIns.shared.openToKeep()
+        guard still() else { return false }
         cookies = header
-        Keychain.set(header, for: .canvasSession)
+        // (After Deny it works until Listy closes. Trying to keep it would only make macOS ask yet again.)
+        if SignIns.shared.ready { Keychain.set(header, for: .canvasSession) }
         state = .signedIn(me.short_name ?? me.name ?? "you")
         // Your calendar feed link, found for you: a backup if the sign-in ever ends.
         if let p = try? await c.getOne(Profile.self, path: "api/v1/users/self/profile"),
-           let ics = p.calendar?.ics, ics.hasPrefix("https://") {
+           let ics = p.calendar?.ics, ics.hasPrefix("https://"), cookies == header, SignIns.shared.ready {
             Keychain.set(ics, for: .canvasFeedURL)
         }
         if store.config.canvasMode != .signIn { store.config.canvasMode = .signIn }
@@ -135,17 +138,17 @@ final class CanvasSession: ObservableObject {
         return true
     }
 
-    /// Removes your AnimoSpace sign-in from this Mac, including the sign-in window's cookies.
+    /// Removes your AnimoSpace sign-in from this Mac: the calendar feed link that came with it, and everything the sign-in
+    /// window kept (your school's own sign-in page too, so the next person has to sign in).
     func signOut() async {
         await SignIns.shared.open()
         Keychain.set(nil, for: .canvasSession)
+        // (A link you pasted yourself, for reading only the calendar, stays.)
+        if store.config.canvasMode == .signIn { Keychain.set(nil, for: .canvasFeedURL) }
         cookies = nil
         state = .signedOut
-        let ds = WKWebsiteDataStore.default()
-        let records = await ds.dataRecords(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes())
-        let host = base?.host ?? "instructure.com"
-        let matching = records.filter { host.hasSuffix($0.displayName) || $0.displayName.hasSuffix("instructure.com") }
-        await ds.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), for: matching)
+        // (Listy shows no other website, so all of it is from signing in.)
+        await WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
     }
 }
 
@@ -269,9 +272,11 @@ final class SilentSignIn: NSObject, WKNavigationDelegate {
     }
 
     static func run(base: URL, session: CanvasSession) async -> Bool {
+        // (You may sign out, or in as someone else, while this is on its way. Then it mustn't undo that.)
+        let before = session.cookies
         let s = SilentSignIn(host: base.host ?? "")
-        guard let cookies = await s.load(base) else { return false }
-        return await session.adopt(cookies)
+        guard let cookies = await s.load(base), session.cookies == before else { return false }
+        return await session.adopt(cookies) { session.cookies == before }
     }
 
     private func load(_ url: URL) async -> [HTTPCookie]? {

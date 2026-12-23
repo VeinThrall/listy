@@ -143,6 +143,7 @@ struct RailView: View {
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var completions: CompletionStore
     @EnvironmentObject var kitchen: Kitchen
+    @EnvironmentObject var session: CanvasSession
     @Binding var selection: DeadlineGroup?
     @Binding var taskList: TaskListKind?
     /// Opens the Get cooking page for a ticket.
@@ -241,6 +242,17 @@ struct RailView: View {
     /// Your own tasks (made in Listy), as opposed to ones from school accounts.
     static func isMine(_ g: DeadlineGroup) -> Bool { g.entries.allSatisfy { $0.source == .manual } }
 
+    /// A bare rail: there's nothing, or this is why your tasks aren't on it.
+    @ViewBuilder private func emptyRail(_ current: StationDef?) -> some View {
+        let why = EmptyReason.now(engine: engine, store: store, session: session)
+        if why == .clear {
+            EmptyRail(text: emptyText(current))
+        } else {
+            WhyEmpty(why: why, symbol: "checkmark.seal", title: "")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
     /// The rails with every ticket hanging from them. They extend with the window: a wider one fits more tickets
     /// on each rail, and the rest hang on another rail below.
     func railArea(_ shown: [DeadlineGroup], _ anytime: [DeadlineGroup], current: StationDef?, list: [StationDef],
@@ -250,7 +262,7 @@ struct RailView: View {
                 VStack(spacing: 0) {
                     RailBar()
                         .padding(.top, Space.l)
-                    EmptyRail(text: emptyText(current))
+                    emptyRail(current)
                 }
             } else {
                 GeometryReader { geo in
@@ -361,6 +373,8 @@ struct RailView: View {
 
     /// Done: a ticket goes on the spike. (A sticky note has burned, so there's nothing to put there.)
     func serve(_ g: DeadlineGroup, cal: Calendar, spike: Bool = true) {
+        // (With the title it has now: you may have just changed it.)
+        let g = TaskFind.latest(g, in: engine.groups + engine.anytime)
         guard !completions.isDone(g) else { return }
         moves.back = nil
         completions.toggle(g, cal: cal, spike: spike)
@@ -380,6 +394,8 @@ struct RailView: View {
         case .served:
             moves.back = t.key
             completions.undo(t.key)
+            // (Only this once. If it leaves the rail later and returns, it doesn't come from the spike.)
+            runAfter(1) { if moves.back == t.key { moves.back = nil } }
         case .held, .voided: completions.release(t.key)
         case .added: engine.deleteManual(id: ManualTask.seriesID(of: t.key))
         }
@@ -491,13 +507,12 @@ private struct OnTheStove: View {
         } else if let since {
             HStack(spacing: Space.xs) {
                 FlickerFlame()
-                Text(since.uppercased())
+                Text(since.uppercased()).help("Cooking since \(since)")
                 Spacer(minLength: 0)
                 small("xmark", "Stop cooking", action: stop)
             }
             .font(.receipt(10, weight: .bold))
             .foregroundStyle(Ink.soon)
-            .help("Cooking since \(since)")
         }
     }
 
@@ -508,8 +523,7 @@ private struct OnTheStove: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(name)
-        .accessibilityLabel(name)
+        .instantName(name)
         // (Easy to hit, without making the line taller.)
         .padding(.vertical, -6)
     }
@@ -649,7 +663,7 @@ struct TicketView: View {
                         Image(systemName: "pin.fill")
                             .font(.system(size: 9, weight: .semibold))
                             .opacity(0.45)
-                            .help("On your sticky board on Today")
+                            .instantName("On your sticky board on Today")
                     }
                     Text(countdown.uppercased())
                         .font(.receipt(10.5, weight: .bold))
@@ -684,6 +698,8 @@ struct TicketView: View {
                         .opacity(0.62)
                         .lineLimit(2)
                 }
+                // (Only on its words: the symbols on the ticket have names of their own.)
+                .help(onRewrite != nil ? "Click to edit" : "Click to write a note")
 
                 Group {
                 if detailLine != nil || sourceNote != nil {
@@ -747,13 +763,11 @@ struct TicketView: View {
                     if fired == nil {
                         Button(action: onFire) { Image(systemName: "frying.pan") }
                             .buttonStyle(PrintedIconStyle())
-                            .help("Start cooking (you're working on it)")
-                            .accessibilityLabel("Start cooking")
+                            .instantName("Start cooking")
                     } else {
                         Button(action: onCook) { Image(systemName: "timer") }
                             .buttonStyle(PrintedIconStyle(tint: Ink.soon))
-                            .help("Focus timer")
-                            .accessibilityLabel("Focus timer")
+                            .instantName("Focus timer")
                     }
                     Menu {
                         Button { startWriting() } label: { Label(onRewrite != nil ? "Edit" : "Write on it", systemImage: "pencil") }
@@ -780,7 +794,7 @@ struct TicketView: View {
                     .buttonStyle(.plain)
                     .menuIndicator(.hidden)
                     .fixedSize()
-                    .help("More")
+                    .instantName("More")
                 }
             }
             .padding(EdgeInsets(top: 15, leading: 14, bottom: 17, trailing: 14))
@@ -790,7 +804,6 @@ struct TicketView: View {
             .contentShape(Rectangle())
             // One click on the ticket (anywhere but its buttons) to write on it.
             .gesture(TapGesture().onEnded { startWriting() }, including: writing ? .subviews : .all)
-            .help(writing ? "" : (onRewrite != nil ? "Click to edit" : "Click to write a note"))
             .onReceive(NotificationCenter.default.publisher(for: .listyStopWriting)) { _ in finishWriting() }
             .onReceive(NotificationCenter.default.publisher(for: .listyDemoWrite)) { _ in if writeOnSignal { startWriting() } }
             .padding(.top, -6)
@@ -958,8 +971,7 @@ struct CounterBar: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("\(n) \(label): see them")
-            .accessibilityLabel("\(n) \(label)")
+            .instantName("\(n) \(label): see them")
         }
     }
 }
@@ -984,7 +996,7 @@ struct SyncStatusButton: View {
                 Label("Refresh", systemImage: "arrow.clockwise")
             }
         }
-        .help(hasError ? "A source needs attention" : "Refresh (⌘R) · " + engine.subtitle)
+        .instantName(hasError ? "A source needs attention" : "Refresh · " + engine.subtitle, keys: hasError ? nil : "⌘R")
         .popover(isPresented: $showing, arrowEdge: .bottom) {
             VStack(spacing: 0) {
                 List {
@@ -1019,13 +1031,14 @@ struct SyncStatusButton: View {
 
 /// A small flame that flickers while a ticket is cooking.
 struct FlickerFlame: View {
+    @Environment(\.accessibilityReduceMotion) private var still
     @State private var on = false
 
     var body: some View {
         Image(systemName: "flame.fill")
             .scaleEffect(x: on ? 0.94 : 1.04, y: on ? 1.14 : 0.9, anchor: .bottom)
             .opacity(on ? 1 : 0.82)
-            .animation(.easeInOut(duration: 0.32).repeatForever(autoreverses: true), value: on)
-            .onAppear { on = true }
+            .animation(still ? nil : .easeInOut(duration: 0.32).repeatForever(autoreverses: true), value: on)
+            .onAppear { on = !still }
     }
 }
