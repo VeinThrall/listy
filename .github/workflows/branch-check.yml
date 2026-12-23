@@ -41,6 +41,8 @@ jobs:
         run: |
           ./scripts/build-app.sh > build.log 2>&1 || { grep -E "error:" build.log | sort -u | head -60; tail -20 build.log; exit 1; }
           ./scripts/why-no-settings.sh "build/Listy.app"
+          ONLY="settings-.*" ./scripts/screenshots.sh "build/Listy.app"
+          LOOK_WAIT=6 ONLY="--demo-settings" ./scripts/open-every-page.sh "build/Listy.app"
   tests:
     if: ${{ !contains(github.event.head_commit.message, 'only]') }}
     runs-on: macos-26-intel

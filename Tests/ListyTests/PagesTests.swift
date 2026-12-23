@@ -62,6 +62,18 @@ extension ListyUnitTests {
             #expect(Page.connections.along(-1) == .report)
         }
 
+        /// On a slow start the main window is asked for just before you open Settings, and it used to cover them.
+        @Test func testSettingsStayInFrontOnceYouOpenThem() {
+            func again(open: Bool = true, isKey: Bool = false, settings: Bool = false, before: Bool = false) -> Bool {
+                OwnWindows.comesForwardAgain(open: open, isKey: isKey, settingsIsKey: settings, settingsWasKey: before)
+            }
+            #expect(!again(settings: true), "Settings were opened after it")
+            #expect(again(), "another app took the keyboard while the Dock icon arrived")
+            #expect(again(settings: true, before: true), "asked for from Settings")
+            #expect(!again(isKey: true), "it's in front already")
+            #expect(!again(open: false), "it was closed meanwhile")
+        }
+
         @Test func testOnlyWhatNeedsYouHasANumber() {
             #expect(PageBadge.on(.today, dueToday: 3, late: 2) == PageBadge(count: 3, late: false))
             #expect(PageBadge.on(.orders, dueToday: 3, late: 2) == PageBadge(count: 2, late: true))

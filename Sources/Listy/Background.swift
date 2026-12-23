@@ -26,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let config = AppModel.shared.store?.config ?? Config.stored()
         // Opened by macOS, when you logged in or for a button on a notice: your paper and the menu bar are enough.
         let byNotice = notification.userInfo?[NSApplication.launchUserNotificationUserInfoKey] != nil
+        Demo.trace("finished launching")
         let quiet = QuietStart.isDue(byMacOS: BackgroundMode.openedAtLogin || byNotice, menuBar: config.keepInMenuBar)
         if quiet { QuietStart.shared.begin() }
         DockIcon.shared.start()
@@ -51,6 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             try? await Task.sleep(nanoseconds: 800_000_000)
             let shown = NSApp.windows.contains { $0.isVisible && $0.styleMask.contains(.titled) && !($0 is NSPanel) }
             // (As it was: Siri may just have opened the timer.)
+            Demo.trace("the window is there: \(shown)")
             if !shown { AppModel.shared.open() }
         }
     }
@@ -145,14 +147,24 @@ final class OwnWindows {
     }
 
     /// Whether you're in the main window, or in a sheet or a popover on it.
-    var mainIsKey: Bool {
-        guard let main, main.isVisible else { return false }
+    var mainIsKey: Bool { isKey(main) }
+    /// The same, for Settings.
+    var settingsIsKey: Bool { isKey(settings) }
+
+    private func isKey(_ home: NSWindow?) -> Bool {
+        guard let home, home.isVisible else { return false }
         var at: NSWindow? = NSApp.keyWindow
         while let w = at {
-            if w === main { return true }
+            if w === home { return true }
             at = w.sheetParent ?? w.parent
         }
         return false
+    }
+
+    /// Whether the main window, asked for a moment ago, should be brought forward once more: it's open, and you're not in
+    /// it. Settings you've opened since stays in front of it.
+    nonisolated static func comesForwardAgain(open: Bool, isKey: Bool, settingsIsKey: Bool, settingsWasKey: Bool) -> Bool {
+        open && !isKey && (settingsWasKey || !settingsIsKey)
     }
 }
 
@@ -209,6 +221,7 @@ final class DockIcon {
         center.publisher(for: NSWindow.didBecomeKeyNotification)
             .sink { [weak self] note in
                 guard let w = note.object as? NSWindow, OwnWindows.shared.owns(w) else { return }
+                Demo.trace("key: \(w.title)")
                 QuietStart.shared.cameUp(w)
                 self?.update()
             }

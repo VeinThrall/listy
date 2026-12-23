@@ -745,7 +745,9 @@ enum TabLayout {
         let x: CGFloat = spot.side == .right ? screen.maxX + room.width - window.width : screen.minX - room.width
         let travel: CGFloat = max(0, screen.height - window.height)
         let down = CGFloat(min(1, max(0, spot.down)))
-        return CGRect(x: x, y: screen.maxY - window.height - travel * down, width: window.width, height: window.height)
+        // (On a whole point: between two of them macOS makes the window bigger, and its edges blur.)
+        let y: CGFloat = (screen.maxY - window.height - travel * down).rounded()
+        return CGRect(x: x, y: y, width: window.width, height: window.height)
     }
 
     /// Where it lands when you let go of it: at the nearer edge, as far down as you dropped it.

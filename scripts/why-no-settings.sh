@@ -24,26 +24,14 @@ look() {
     echo "=== $*"
     rm -f "$EVENTS"
     open -n "$APP" --args -ApplePersistenceIgnoreState YES --demo --demo-page today "$@"
-    sleep 4
-    local pid; pid="$(pgrep -nx Listy)"
-    [ -n "$pid" ] || { echo "it isn't running"; return; }
-    for t in 5 9 15; do
-        echo "- about $t seconds in:"; "$W/wins" "$pid"
-        what "$pid" 22
-        sleep 4
-    done
-    echo "- what the app says:"; cat "$EVENTS"
-    kill "$pid"; sleep 1
+    sleep "${WAIT:-14}"
+    cat "$EVENTS"
+    kill "$(pgrep -nx Listy)"; sleep 1
 }
-look --demo-settings general
-look --demo-settings privacy
-look --demo-settings general --demo-settings-by app
-echo "=== keys, as a person would"
-rm -f "$EVENTS"
-open -n "$APP" --args -ApplePersistenceIgnoreState YES --demo --demo-page today
-sleep 9
-osascript -e 'tell application "System Events" to keystroke "," using command down' 2>&1 | head -3
-sleep 4
-"$W/wins" "$(pgrep -nx Listy)"
-pkill -x Listy
+for round in 1 2; do
+    look --demo-settings general --demo-old
+    look --demo-settings general
+    look --demo-settings general --demo-settings-by app
+done
+WAIT=20 look --demo-settings privacy --demo-wait 6 --demo-old
 exit 0

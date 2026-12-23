@@ -179,6 +179,17 @@ extension ListyUnitTests {
             #expect(TabLayout.landing(start.offsetBy(dx: 0, dy: -5000), on: desk, name: nil).down == 1)
         }
 
+        /// Between two points macOS makes its window a point bigger, and blurs its edges.
+        @Test func testTheTabSitsOnWholePoints() {
+            for tall in [800.0, 805, 973, 1050] {
+                for down in [0.0, 0.33, 0.5, 0.71, 1] {
+                    let window = TabLayout.frame(TabSpot(down: down), on: CGRect(x: 0, y: 70, width: 1440, height: tall))
+                    #expect(window == window.integral, "\(tall) \(down)")
+                    #expect(window.size == TabLayout.window)
+                }
+            }
+        }
+
         @Test func testTheTabsPlaceIsKept() throws {
             let spot = TabSpot(side: .left, down: 0.71, screen: "Built-in Display")
             let back = try JSONDecoder().decode(TabSpot.self, from: JSONEncoder().encode(spot))
