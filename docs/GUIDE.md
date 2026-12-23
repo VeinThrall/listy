@@ -93,7 +93,7 @@ Everything is in **Connections**, at the bottom of the sidebar.
 
 Press **Sign in** and use AnimoSpace's own page, two-step sign-in included. Listy only reads it: it never submits, posts or changes anything. When your sign-in runs out, Listy renews it if AnimoSpace allows, or asks you to sign in again. **Sign out** forgets the sign-in and takes AnimoSpace's tasks off your list until you sign in again; your own tasks, ticks and notes stay.
 
-Another school on Canvas? Put its address under **Options** and sign in the same way. You can also use a calendar feed link or an access token there, but those only bring work with a due date: Exam Prep's news, files and recordings, and activities with no due date, need the school sign-in.
+Another school on Canvas? Put its address under **Options** and sign in the same way. (A sign-in is only ever used with the address it was made for, so after changing the address you sign in again.) You can also use a calendar feed link or an access token there, but those only bring work with a due date: Exam Prep's news, files and recordings, and activities with no due date, need the school sign-in.
 
 ### Calendars
 
