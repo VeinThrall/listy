@@ -158,6 +158,7 @@ macOS only loads these from an app signed in Xcode, so the .dmg doesn't have the
 | What | Where |
 |---|---|
 | Tasks, notes, receipts, reports | `~/Library/Application Support/Listy`, in a folder only you can open, or `iCloud Drive/Listy` |
+| What was last read from school, mail and calendars | `~/Library/Application Support/Listy`, always on this Mac only |
 | Exam Prep downloads | `Documents/Listy Prep`, or `iCloud Drive/Listy/Prep packs` |
 | Sign-ins, tokens and feed links | One item in your Mac's Keychain. After an update, macOS may ask once for your Mac's password: press **Always Allow** |
 

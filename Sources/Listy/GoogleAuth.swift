@@ -84,7 +84,7 @@ final class GoogleAuth: ObservableObject {
 
         let verifier = PKCE.verifier()
         let state = UUID().uuidString
-        let server = LoopbackServer()
+        let server = LoopbackServer(state: state)
         self.server = server
         let port = try await server.start()
         let redirect = "http://127.0.0.1:\(port)"
@@ -206,6 +206,20 @@ final class LoopbackServer: @unchecked Sendable {
     private var listener: NWListener?
     private var continuation: CheckedContinuation<[String: String], Error>?
     private var pending: [String: String]?
+    /// What Google sends back with its answer, so nothing else on this Mac (or a web page) can answer for it.
+    private let state: String
+
+    init(state: String) { self.state = state }
+
+    /// What a request says, when it's Google's answer to this sign-in. Anything else is nil and changes nothing.
+    static func answer(_ request: String, state: String) -> [String: String]? {
+        let parts = (request.components(separatedBy: "\r\n").first ?? "").split(separator: " ")
+        guard parts.count >= 2, parts[0] == "GET", let link = URLComponents(string: "http://127.0.0.1" + String(parts[1])) else { return nil }
+        var said: [String: String] = [:]
+        for q in link.queryItems ?? [] { said[q.name] = q.value ?? "" }
+        guard said["state"] == state, said["code"] != nil || said["error"] != nil else { return nil }
+        return said
+    }
 
     func start() async throws -> UInt16 {
         let params = NWParameters.tcp
@@ -254,13 +268,7 @@ final class LoopbackServer: @unchecked Sendable {
         conn.receive(minimumIncompleteLength: 1, maximumLength: 16_384) { [weak self] data, _, _, _ in
             guard let self else { conn.cancel(); return }
             let text = data.map { String(decoding: $0, as: UTF8.self) } ?? ""
-            let firstLine = text.components(separatedBy: "\r\n").first ?? ""
-            let parts = firstLine.split(separator: " ")
-            var result: [String: String] = [:]
-            if parts.count >= 2, let comps = URLComponents(string: "http://127.0.0.1" + String(parts[1])) {
-                for q in comps.queryItems ?? [] { result[q.name] = q.value ?? "" }
-            }
-            guard result["code"] != nil || result["error"] != nil else {
+            guard let result = Self.answer(text, state: self.state) else {
                 let resp = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                 conn.send(content: resp.data(using: .utf8), completion: .contentProcessed { _ in conn.cancel() })
                 return

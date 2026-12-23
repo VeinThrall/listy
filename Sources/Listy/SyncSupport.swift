@@ -42,7 +42,7 @@ struct CourseInfo: Identifiable, Hashable {
 // MARK: - The last update, kept on this Mac
 
 /// What the sources sent last time, so Listy shows your tasks the moment it opens (and while offline) instead of
-/// an empty rail. Saved in your data folder (on this Mac or in your iCloud Drive), never anywhere else.
+/// an empty rail. Always on this Mac, also when your own tasks and notes are in iCloud Drive.
 struct SourceCache: Codable {
     var dated: [SourceEntry]
     var undated: [SourceEntry]

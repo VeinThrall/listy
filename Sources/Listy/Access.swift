@@ -45,6 +45,7 @@ final class AccessGate: ObservableObject {
     private let statusKey = "accessStatus"
     private let checkedKey = "accessChecked"
     private let testerKey = "testerCode"
+    private let clockKey = "accessClockOff"
 
     init(bundle: Bundle = .main, bypass: Bool, defaults: UserDefaults = .standard) {
         let info = bundle.infoDictionary ?? [:]
@@ -102,7 +103,7 @@ final class AccessGate: ObservableObject {
         guard let key = publicKey else { return AccessCodes.Problem.noKey.message }
         do {
             let c = try AccessCodes.read(text, publicKey: key)
-            if let p = AccessCodes.problem(with: c, release: release, alsoOpens: alsoOpens, mac: mac, status: cachedStatus) { return p.message }
+            if let p = AccessCodes.problem(with: c, release: release, alsoOpens: alsoOpens, mac: mac, status: cachedStatus, now: time) { return p.message }
             // (Not a password: it only opens this release, and only for this tester. Your sign-ins are in the Keychain.)
             defaults.set(AccessCodes.find(in: text), forKey: testerKey)
             evaluate()
@@ -144,8 +145,9 @@ final class AccessGate: ObservableObject {
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         req.setValue("Listy/\(release)", forHTTPHeaderField: "User-Agent")
         if let reply = try? await HTTP.session.data(for: req, delegate: SafeRedirects.shared),
-           (reply.1 as? HTTPURLResponse)?.statusCode == 200 {
-            keep(notice: reply.0, key: key)
+           let answer = reply.1 as? HTTPURLResponse, answer.statusCode == 200 {
+            setClock(by: answer.value(forHTTPHeaderField: "Date"))
+            keep(notice: reply.0, key: key, now: time)
         }
         // (No longer checking, so if that failed it says to go online instead of checking forever.)
         busy = false
@@ -171,10 +173,32 @@ final class AccessGate: ObservableObject {
         return t > 0 ? Date(timeIntervalSince1970: t) : nil
     }
 
+    // MARK: The time
+
+    /// The time by GitHub's clock, so an invite that ran out can't be brought back by setting this Mac's clock back.
+    var time: Date { Date().addingTimeInterval(defaults.double(forKey: clockKey)) }
+
+    /// Compares this Mac's clock with the date GitHub answered with. (An hour either way is nothing to worry about.)
+    func setClock(by header: String?, now: Date = Date()) {
+        guard let header, let there = Self.webDate.date(from: header) else { return }
+        let off = there.timeIntervalSince(now)
+        defaults.set(abs(off) > 3600 ? off : 0, forKey: clockKey)
+    }
+
+    /// Dates as web servers write them, like "Wed, 23 Dec 2026 12:00:00 GMT".
+    private static let webDate: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "GMT")
+        f.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        return f
+    }()
+
     // MARK: Deciding
 
     /// Decides what the window shows.
-    func evaluate(now: Date = Date()) {
+    func evaluate(now at: Date? = nil) {
+        let now = at ?? time
         if bypass { setOpen(); return }
         guard let key = publicKey else { close(.signedOut(AccessCodes.Problem.noKey.message)); return }
         let status = cachedStatus

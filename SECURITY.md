@@ -19,7 +19,7 @@ Listy runs on your Mac and has no server. This page says what it protects, from 
 ## How it's protected
 
 - **Sign-ins** are one item in the macOS Keychain, on this Mac only. Your school password is typed into the school's own page.
-- **Files** are in a folder only your user can open. Nothing from AnimoSpace or Google is left in the system's web cache, and downloads get macOS's "from the internet" mark.
+- **Files** are in a folder only your user can open. Nothing from AnimoSpace or Google is left in the system's web cache, and downloads get macOS's "from the internet" mark. What was read from your school and mail stays on this Mac, also when your own tasks and notes are in iCloud Drive.
 - **Reading, not changing.** AnimoSpace, Gmail and Classroom are read-only: Listy has no code that posts, submits, sends or deletes there. Calendar changes are off until you turn them on, and deleting asks first.
 - **Text from outside is data.** Emails, announcements, calendar entries and file names are searched for dates and shown. They are never run, never opened by themselves, and never treated as instructions.
 - **Addresses** are checked before anything is fetched or opened: `https` only, and your school sign-in or access token is sent only to your school's own address. Sent on to another address, a request leaves your sign-in behind.
