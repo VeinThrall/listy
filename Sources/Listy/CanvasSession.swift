@@ -142,9 +142,9 @@ final class CanvasSession: ObservableObject {
     /// window kept (your school's own sign-in page too, so the next person has to sign in).
     func signOut() async {
         await SignIns.shared.open()
-        Keychain.set(nil, for: .canvasSession)
+        Keychain.forget(.canvasSession)
         // (A link you pasted yourself, for reading only the calendar, stays.)
-        if store.config.canvasMode != .icsFeed { Keychain.set(nil, for: .canvasFeedURL) }
+        if store.config.canvasMode != .icsFeed { Keychain.forget(.canvasFeedURL) }
         cookies = nil
         state = .signedOut
         // (Listy shows no other website, so all of it is from signing in.)

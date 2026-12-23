@@ -125,7 +125,7 @@ extension ListyUnitTests {
                                     write: real.write, delete: real.delete)
             let v = SecretVault(service: service, items: shy)
             #expect(v.get("canvasSession") == nil)
-            v.set(nil, for: "canvasSession")
+            v.forget("canvasSession")
             asked.refusing = []
             v.forgetRefusal()
             #expect(v.get("canvasSession") == nil)

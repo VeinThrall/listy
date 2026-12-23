@@ -38,6 +38,8 @@ enum Keychain {
 
     static func get(_ key: SecretKey) -> String? { vault.get(key.rawValue) }
     static func set(_ value: String?, for key: SecretKey) { vault.set(value, for: key.rawValue) }
+    /// You signed out.
+    static func forget(_ key: SecretKey) { vault.forget(key.rawValue) }
 
     // MARK: Separate items, the way earlier builds kept them
 
@@ -299,12 +301,9 @@ final class SecretVault: @unchecked Sendable {
         let new = (value?.isEmpty ?? true) ? nil : value
         var all = loaded()
         if refused {
-            // To forget it, Listy has to read the rest first: that's done the next time it may. To keep something new, ask
+            // Nothing to forget in something Listy can't read. (Signing out does: see `forget`.) To keep something new, ask
             // once more, so what's already in there isn't lost.
-            guard new != nil else {
-                leave(leaving.union([key]))
-                return true
-            }
+            guard new != nil else { return true }
             values = nil
             refused = false
             all = loaded()
@@ -315,6 +314,14 @@ final class SecretVault: @unchecked Sendable {
         all[key] = new
         values = all
         return save(all)
+    }
+
+    /// You signed out. One that Listy may not read now goes the next time it may.
+    func forget(_ key: String) {
+        set(nil, for: key)
+        lock.lock()
+        defer { lock.unlock() }
+        if refused { leave(leaving.union([key])) }
     }
 
     private func loaded() -> [String: String] {
