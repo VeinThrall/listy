@@ -171,7 +171,7 @@ final class GoogleAuth: ObservableObject {
             r.httpBody = FormEncoding.encode(["token": refresh]).data(using: .utf8)
             _ = try? await HTTP.data(r)
         }
-        Keychain.set(nil, for: .googleRefreshToken)
+        Keychain.forget(.googleRefreshToken)
         accessTokenValue = nil
         expiry = .distantPast
         isConnected = false
