@@ -576,6 +576,12 @@ enum PrinterLayout {
     static let paperWidth: CGFloat = 186
     /// The part of the window with something in it (y going up): the printer, its pad and a few lines of paper.
     static let seen = CGRect(x: 12, y: window.height - 290, width: 496, height: 280)
+
+    /// Whether you can get at the printer itself with its window there. (Most of the window is room for paper below it.)
+    static func isInReach(_ origin: NSPoint, screens: [NSRect]) -> Bool {
+        let printer = NSRect(x: origin.x + bodyOrigin.x, y: origin.y + window.height - bodyOrigin.y - body.height, width: body.width, height: body.height)
+        return screens.contains { $0.intersects(printer.insetBy(dx: body.width * 0.3, dy: body.height * 0.3)) }
+    }
     /// How far you pull before it rips.
     static let tearPull: CGFloat = 34
     /// When each line of the totals is printed, from the start of its sound (the same recording: scripts/make-sounds.py,
@@ -734,6 +740,9 @@ struct DeskPrinterView: View {
     @EnvironmentObject var receipts: ReceiptStore
     @EnvironmentObject var store: ConfigStore
     @State private var dragStart: (mouse: NSPoint, origin: NSPoint)?
+    /// Whether the mouse is down on the printer, or on its paper. (They go back to false even if the drag is cut short.)
+    @GestureState private var moving = false
+    @GestureState private var ripping = false
     /// How far the paper's being pulled (before it rips).
     @State private var pull: CGFloat = 0
     /// After it rips: the receipt that's in your hand.
@@ -753,6 +762,7 @@ struct DeskPrinterView: View {
             PrinterBody(printing: printing, onButton: book.current.isEmpty || book.finished ? nil : { receipts.printReceipt() })
                 .contentShape(Rectangle())
                 .gesture(move)
+                .onChange(of: moving) { _, down in if !down { putPrinterDown() } }
                 .help("Drag to move the printer")
                 .contextMenu {
                     Button { store.config.deskPrinter = false } label: { Label("Hide", systemImage: "eye.slash") }
@@ -807,6 +817,7 @@ struct DeskPrinterView: View {
             }
             .contentShape(Rectangle())
             .gesture(rip)
+            .onChange(of: ripping) { _, down in if !down { letGoOfPaper() } }
             .contextMenu {
                 if !book.finished { Button { receipts.printReceipt() } label: { Label("Print the totals", systemImage: "printer") } }
                 Button { ripOffAndDrop() } label: { Label("Rip it off", systemImage: "scissors") }
@@ -865,12 +876,16 @@ struct DeskPrinterView: View {
 
     var move: some Gesture {
         DragGesture(minimumDistance: 2, coordinateSpace: .global)
+            .updating($moving) { _, down, _ in down = true }
             .onChanged { _ in WindowDrag(window: window, place: "printer").changed(&dragStart) }
-            .onEnded { _ in
-                dragStart = nil
-                WindowDrag(window: window, place: "printer").ended()
-                Sounds.play(.stick)
-            }
+            .onEnded { _ in putPrinterDown() }
+    }
+
+    private func putPrinterDown() {
+        guard dragStart != nil else { return }
+        dragStart = nil
+        WindowDrag(window: window, place: "printer").ended()
+        Sounds.play(.stick)
     }
 
     // MARK: Ripping it off
@@ -878,6 +893,7 @@ struct DeskPrinterView: View {
     /// Pull the paper: it gives a little, then rips and comes away in your hand.
     var rip: some Gesture {
         DragGesture(minimumDistance: 2, coordinateSpace: .global)
+            .updating($ripping) { _, down, _ in down = true }
             .onChanged { v in
                 if let id = torn {
                     // Torn off: it hangs from your hand now.
@@ -890,15 +906,17 @@ struct DeskPrinterView: View {
                 pull = max(0.01, max(0, v.translation.height) + abs(v.translation.width) * 0.3)
                 if pull > PrinterLayout.tearPull { ripOff() }
             }
-            .onEnded { _ in
-                if let id = torn {
-                    torn = nil
-                    PrinterWindows.shared?.putDown(id)
-                } else {
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.55)) { pull = 0 }
-                    PrinterWindows.shared?.forgetReady()
-                }
-            }
+            .onEnded { _ in letGoOfPaper() }
+    }
+
+    private func letGoOfPaper() {
+        if let id = torn {
+            torn = nil
+            PrinterWindows.shared?.putDown(id)
+        } else if pull > 0 {
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.55)) { pull = 0 }
+            PrinterWindows.shared?.forgetReady()
+        }
     }
 
     /// Where the paper's top-left corner is on the screen right now.
@@ -1152,7 +1170,7 @@ final class PrinterWindows {
 
     /// After a screen is unplugged or changes size, the printer and receipts come back where they can be seen.
     func rescue() {
-        if let p = printer, DeskWindows.onScreen(DeskSpot(x: Double(p.frame.minX), y: Double(p.frame.minY)), size: p.frame.size) == nil {
+        if let p = printer, !PrinterLayout.isInReach(p.frame.origin, screens: NSScreen.screens.map(\.visibleFrame)) {
             p.setFrameOrigin(Self.printerOrigin())
             DeskPlaces.shared.set("printer", DeskSpot(x: Double(p.frame.minX), y: Double(p.frame.minY)))
         }
@@ -1219,7 +1237,9 @@ final class PrinterWindows {
 
     private func openPrinter() {
         let size = PrinterLayout.window
-        let origin = DeskWindows.onScreen(DeskPlaces.shared.spot("printer"), size: size) ?? Self.printerOrigin()
+        let saved = DeskPlaces.shared.spot("printer").map { NSPoint(x: $0.x, y: $0.y) }
+        let screens = NSScreen.screens.map(\.visibleFrame)
+        let origin = saved.flatMap { PrinterLayout.isInReach($0, screens: screens) ? $0 : nil } ?? Self.printerOrigin()
         let p = panel(NSRect(origin: origin, size: size), title: "Listy receipt printer")
         let seen = PrinterLayout.seen
         p.room = NSEdgeInsets(top: size.height - seen.maxY, left: seen.minX, bottom: seen.minY, right: size.width - seen.maxX)
@@ -1327,8 +1347,9 @@ final class PrinterWindows {
         guard let l = loose[id], !leaving.contains(id) else { return }
         l.carrier.letGo()
         let p = l.panel
-        guard let to = SpikeTrip.landing(for: p.frame.size, room: l.carrier.room) else {
-            // No spike on the desktop to watch it land on: the click plays here (and only once).
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+              let to = SpikeTrip.landing(for: p.frame.size, room: l.carrier.room) else {
+            // No spike on the desktop to watch it land on (or you'd rather not watch things fly): the click plays here (and only once).
             l.carrier.stop()
             p.orderOut(nil)
             loose[id] = nil

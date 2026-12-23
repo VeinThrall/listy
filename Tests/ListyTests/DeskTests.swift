@@ -234,6 +234,16 @@ extension ListyUnitTests {
             #expect(ref.window == nil)
         }
 
+        /// The printer is at the top of a tall window. On a lower screen, its paper's room alone isn't enough to find it by.
+        @Test func testThePrinterIsInReach() {
+            let big = NSRect(x: 0, y: 0, width: 1920, height: 1055), laptop = NSRect(x: 0, y: 70, width: 1512, height: 874)
+            let origin = NSPoint(x: 40, y: 361)
+            #expect(PrinterLayout.isInReach(origin, screens: [big]))
+            #expect(!PrinterLayout.isInReach(origin, screens: [laptop]))
+            #expect(PrinterLayout.isInReach(origin, screens: [laptop, big]))
+            #expect(PrinterLayout.isInReach(NSPoint(x: 40, y: -300), screens: [big]), "its paper may hang below the screen")
+        }
+
         @Test func testAPanelKnowsWhereItsPaperIs() {
             let p = NotePanel(contentRect: NSRect(x: 100, y: 200, width: 400, height: 300), styleMask: [.borderless], backing: .buffered, defer: true)
             p.isReleasedWhenClosed = false
