@@ -242,26 +242,27 @@ struct OnboardingView: View {
 
 /// The setup's own piece of rail, with a ticket for each thing on it.
 private struct SetupRail<Tickets: View>: View {
-    @ViewBuilder let hanging: () -> Tickets
+    @ViewBuilder let pair: () -> Tickets
 
     var body: some View {
         VStack(spacing: 0) {
             RailBar(inset: Space.xl).frame(height: 24)
-            HStack(alignment: .top, spacing: Space.xxl) { hanging() }
+            HStack(alignment: .top, spacing: Space.xxl) { pair() }
                 // (Their clips sit in the rail's groove.)
                 .padding(.top, -14)
         }
     }
 }
 
-private struct SetupTicket<Content: View>: View {
+/// One of its tickets, in its clip.
+private struct SetupTicket<Words: View>: View {
     let seed: Int
-    @ViewBuilder let content: () -> Content
+    @ViewBuilder let words: () -> Words
 
     var body: some View {
         VStack(spacing: 0) {
             RailClip().zIndex(1)
-            VStack(spacing: Space.m) { content() }
+            VStack(spacing: Space.m) { words() }
                 .padding(EdgeInsets(top: Space.xl, leading: Space.l, bottom: Space.xl, trailing: Space.l))
                 .frame(width: 250)
                 .foregroundStyle(Ink.print)

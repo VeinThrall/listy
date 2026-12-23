@@ -49,12 +49,39 @@ jobs:
         run: ./scripts/build-app.sh
       - name: Self-test
         run: '"build/Listy.app/Contents/MacOS/Listy" --self-test | tail -3'
-      - name: Open the sticky notes screens and report any crash
+      - name: Open the screens with paper on them and report any crash
         run: |
           set +e
           APP="build/Listy.app"
           bad=0
-          for args in "--demo --demo-page notes" "--demo --demo-page notes --demo-notes" "--demo --demo-page today" "--demo --demo-page notes --demo-note 1" "--demo --demo-page today --demo-desk" "--demo --demo-page today --demo-desk --demo-look ticket --demo-finish" "--demo --demo-page today --demo-desk --demo-desk-view rail --demo-finish" "--demo --demo-page today --demo-desk --demo-desk-view both --demo-desk-spike" "--demo --demo-page today --demo-ask-desk" "--demo --demo-page today --demo-printer --demo-receipt --demo-print --demo-tear --demo-spike-receipt" "--demo --demo-page today --demo-printer --demo-desk --demo-desk-view both --demo-finish" "--demo --demo-page today --demo-printer --demo-receipt --demo-print --demo-tear --demo-burn-receipt" "--demo --demo-page today --demo-desk --demo-desk-count 2 --demo-spike 5 --demo-finish" "--demo --demo-page today --demo-sign-in tester" "--demo --demo-page today --demo-onboarding choices" "--demo --demo-page today --demo-desk-only --demo-paper-sheet" "--demo --demo-page today --demo-desk-only --demo-printer --demo-receipt --demo-carry-receipt" "--demo --demo-page today --demo-desk-only --demo-desk --demo-desk-count 2 --demo-carry-note" "--demo --demo-page today --demo-desk-only --demo-desk --demo-desk-view rail --demo-stretch-rail"; do
+          for args in \
+            "--demo --demo-page notes" \
+            "--demo --demo-page notes --demo-notes" \
+            "--demo --demo-page notes --demo-note 1" \
+            "--demo --demo-page today" \
+            "--demo --demo-page today --demo-today trouble" \
+            "--demo --demo-page orders --demo-tasks-view both --demo-rail-look board" \
+            "--demo --demo-page orders --demo-tasks-view both --demo-rail-look whites" \
+            "--demo --demo-page orders --demo-look-picker" \
+            "--demo --demo-page connections --demo-keychain refused" \
+            "--demo --demo-page today --demo-sign-in tester" \
+            "--demo --demo-page today --demo-onboarding look" \
+            "--demo --demo-page today --demo-desk --demo-finish --demo-undo" \
+            "--demo --demo-page today --demo-desk --demo-desk-view rail --demo-finish" \
+            "--demo --demo-page today --demo-desk --demo-desk-view rail --demo-spike 5 --demo-finish" \
+            "--demo --demo-page today --demo-desk --demo-desk-view rail --demo-rails 2 --demo-rail-look whites" \
+            "--demo --demo-page today --demo-desk-only --demo-desk --demo-desk-view rail --demo-stretch-rail" \
+            "--demo --demo-page today --demo-desk-only --demo-desk --demo-desk-count 2 --demo-carry-note" \
+            "--demo --demo-page today --demo-desk --demo-desk-view both --demo-peek" \
+            "--demo --demo-page today --demo-desk-only --demo-peek-tab" \
+            "--demo --demo-page today --demo-desk-only --demo-card quiz" \
+            "--demo --demo-page today --demo-desk-only --demo-card timer" \
+            "--demo --demo-page today --demo-quiet --demo-desk" \
+            "--demo --demo-page today --demo-desk-only --demo-paper-sheet" \
+            "--demo --demo-page today --demo-printer --demo-desk --demo-desk-view both --demo-finish" \
+            "--demo --demo-page today --demo-printer --demo-receipt --demo-print --demo-tear --demo-spike-receipt" \
+            "--demo --demo-page today --demo-printer --demo-receipt --demo-print --demo-tear --demo-burn-receipt" \
+            "--demo --demo-page today --demo-desk-only --demo-printer --demo-receipt --demo-carry-receipt"; do
             rm -f "$(getconf DARWIN_USER_TEMP_DIR)listy-demo-events.log"
             open -n "$APP" --args $args
             sleep 12

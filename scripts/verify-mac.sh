@@ -65,6 +65,7 @@ print(n)
 SWIFT
 swiftc -O "$OUT/wincount.swift" -o "$WINCOUNT" >/dev/null 2>&1
 window_shown() { [ "$("$WINCOUNT" 2>/dev/null || echo 0)" -ge 1 ]; }
+no_window() { [ "$("$WINCOUNT" 2>/dev/null || echo x)" = "0" ]; }
 wait_for() { # wait_for seconds command…
     local s="$1"; shift
     for _ in $(seq 1 "$s"); do "$@" && return 0; sleep 1; done
@@ -196,11 +197,13 @@ import Foundation
 // app's windows that aren't on the normal window layer and are at least note-sized (the menu bar icon is much shorter).
 // With an argument, counts one kind, told apart by size: "notes" (tasks on the desktop, 404 x 412 with the room they
 // swing in), "printers" (the receipt printer, 520 x 690), "rails" (wider than 600; "tall" ones hold two rails or more),
-// "spikes" (about 200 wide) and "receipts" (torn-off receipts, and Sticky Notes: anything in between). With the shortcut
-// everything comes in front: "front" counts the paper that did, "bars" the quick bar (680 x 500). "tabs" is the paper tab
-// at the screen's edge (250 x 114). DeskTests keeps the exact sizes honest.
+// "spikes" (about 200 wide) and "receipts" (torn-off receipts, Sticky Notes and a task's card: anything in between). With
+// the shortcut everything comes in front: "front" counts the paper that did, "bars" the quick bar (680 x 500). "tabs" is the
+// paper tab at the screen's edge (250 x 114). DeskTests keeps the exact sizes honest.
 let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-let screen = CGDisplayBounds(CGMainDisplayID())
+var ids = [CGDirectDisplayID](repeating: 0, count: 8), found: UInt32 = 0
+CGGetActiveDisplayList(8, &ids, &found)
+let screens = ids.prefix(Int(found)).map { CGDisplayBounds($0) }
 var notes = 0, rails = 0, tall = 0, spikes = 0, slips = 0, printers = 0, receipts = 0, bars = 0, tabs = 0, front = 0
 for w in list {
     let owner = w[kCGWindowOwnerName as String] as? String ?? ""
@@ -213,8 +216,8 @@ for w in list {
     if height >= 50, height < 110, width >= 200, width <= 300 { slips += 1; continue }
     if abs(width - 250) < 1, abs(height - 114) < 1 { tabs += 1; continue }
     guard width >= 150, height >= 120 else { continue }
-    // (What dims everything else while the paper's in front.)
-    if width >= screen.width, height >= screen.height { continue }
+    // (What dims everything else on a screen while the paper's in front.)
+    if screens.contains(where: { width >= $0.width && height >= $0.height }) { continue }
     if abs(width - 680) < 1, abs(height - 500) < 1 { bars += 1; continue }
     if inFront { front += 1 }
     if abs(width - 404) < 1, abs(height - 412) < 1 { notes += 1 }
@@ -351,7 +354,7 @@ snap "desk-rail-writing"
 t "Desktop, rail: quits cleanly (2)" stop_app
 # Two rails, one under the other, in the two chef's looks. (They share one window.)
 for look in board whites; do
-    open -n "$DEST" --args --demo --demo-page orders --demo-desk --demo-desk-view rail --demo-rails 2 --demo-rail-look "$look"
+    open -n "$DEST" --args --demo --demo-page orders --demo-desk --demo-desk-view rail --demo-desk-only --demo-rails 2 --demo-rail-look "$look"
     t "Rail look '$look': two rails on the desktop, one under the other" wait_for 30 there_are tall 1
     t "Rail look '$look': with the spike" desk_is 0 1 1
     sleep 2
@@ -370,8 +373,16 @@ t "Desktop off: the app starts" wait_for 30 window_shown
 sleep 3
 t "Desktop off: nothing on the desktop" desk_is 0 0 0
 t "Desktop off: no receipt printer either" printer_is 0 0 0
-t "Desktop off: the paper tab is at the screen's edge" there_are tabs 1
 t "Desktop off: quits cleanly" stop_app
+# Without opening Listy: the paper tab at the screen's edge slides out with the next task.
+rm -f "$EVENTS"
+open -n "$DEST" --args --demo --demo-page today --demo-desk-only --demo-peek-tab
+t "Paper tab: it's at the screen's edge" wait_for 30 there_are tabs 1
+t "Paper tab: it slides out" wait_for 10 events_have "peek tab out"
+t "Paper tab: the shortcut has keys of its own" events_have "peek shortcut [ls]"
+sleep 1
+snap "peek-tab"
+t "Paper tab: quits cleanly" stop_app
 # The shortcut (the demo presses it by itself): every note, the rail and the spike come in front, with the quick bar.
 rm -f "$EVENTS"
 open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-view both --demo-desk-only --demo-peek
@@ -383,6 +394,22 @@ sleep 1
 snap "peek"
 t "Everything in front: still running" app_running
 t "Everything in front: quits cleanly" stop_app
+# One task on a card of its own.
+rm -f "$EVENTS"
+open -n "$DEST" --args --demo --demo-page today --demo-desk-only --demo-card quiz
+t "Task card: it opens by itself, without the window" wait_for 30 events_have "task card open"
+t "Task card: it's in front (1 card)" wait_for 10 there_are front 1
+sleep 1
+snap "task-card"
+t "Task card: still running" app_running
+t "Task card: quits cleanly" stop_app
+# Opened by macOS when you log in: the paper is up, and no window is in your way.
+open -n "$DEST" --args --demo --demo-quiet --demo-desk --demo-desk-view rail
+t "Opened at login: the rail is on the desktop" wait_for 30 desk_is 0 1 1
+sleep 3
+t "Opened at login: no window in your way" no_window
+t "Opened at login: still running" app_running
+t "Opened at login: quits cleanly" stop_app
 # The receipt printer: today's receipt with four lines, PRINT for the totals, rip it off, spike it.
 rm -f "$EVENTS"
 open -n "$DEST" --args --demo --demo-page today --demo-printer --demo-receipt --demo-desk-only

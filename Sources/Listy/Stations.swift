@@ -345,7 +345,7 @@ struct ColorChooser: View {
                 }
                 if showCustom {
                     Divider()
-                    custom
+                    anyOther
                 }
             }
             .frame(width: 290)
@@ -381,7 +381,7 @@ struct ColorChooser: View {
     }
 
     /// Any other color: its hue, how deep it is, and its code.
-    private var custom: some View {
+    private var anyOther: some View {
         Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: Space.m) {
             GridRow {
                 Text("Hue").font(.caption)

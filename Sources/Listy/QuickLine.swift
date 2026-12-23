@@ -122,13 +122,14 @@ struct QuickLine: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(ready ? "Add it (Return)" : "New task")
-        .accessibilityLabel(ready ? "Add it" : "New task")
+        .instantName(ready ? "Add it" : "New task", keys: ready ? "↩" : nil)
     }
 
     private var field: some View {
         TextField("New task", text: text, prompt: Text("Quiz 3 FDNACCT fri 3pm").foregroundStyle(Ink.print.opacity(0.42)))
             .textFieldStyle(.plain)
+            // (Class codes aren't spelling mistakes.)
+            .autocorrectionDisabled()
             .font(.receipt(size, weight: .semibold))
             .foregroundStyle(Ink.print)
             .focused($focused)
@@ -170,8 +171,7 @@ struct QuickLine: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Undo")
-            .accessibilityLabel("Undo")
+            .instantName("Undo")
             Spacer(minLength: 0)
         }
         .frame(height: 20)

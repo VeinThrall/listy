@@ -609,14 +609,14 @@ private struct WhoButton: View {
     @State private var showing = false
 
     var body: some View {
-        if let tag {
+        if let release {
             Button { showing.toggle() } label: {
                 VStack(spacing: 1) {
                     Image(systemName: gate.isAdmin ? "person.badge.key" : "person.crop.circle")
                         .font(.system(size: 16, weight: .medium))
                         .foregroundStyle(Color.primary.opacity(0.78))
                         .frame(height: 22)
-                    Text(tag)
+                    Text(release)
                         .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(gate.isAdmin ? Theme.ink : Theme.soon)
                         .lineLimit(1)
@@ -625,7 +625,7 @@ private struct WhoButton: View {
                 .frame(width: SideRail.width - 8, height: 42)
             }
             .buttonStyle(RowStyle())
-            .instantName(tag + ", who's signed in", side: .right, wait: 0)
+            .instantName(release + ", who's signed in", side: .right, wait: 0)
             .popover(isPresented: $showing, arrowEdge: .trailing) {
                 AccessCard(gate: gate)
                     .padding(Space.l)
@@ -635,7 +635,7 @@ private struct WhoButton: View {
     }
 
     /// "Admin", "Beta 1", or nothing at all.
-    private var tag: String? {
+    private var release: String? {
         if gate.isAdmin { return "Admin" }
         return ReleaseBadge(release: gate.release).label?.capitalized
     }

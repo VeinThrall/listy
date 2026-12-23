@@ -23,6 +23,15 @@ enum ReportDay: String, Codable, CaseIterable, Identifiable {
         }
     }
 
+    /// Which days it's about.
+    var span: String {
+        switch self {
+        case .friday: return "School week"
+        case .sunday: return "Whole week"
+        case .monday: return "Week ahead"
+        }
+    }
+
     var blurb: String {
         switch self {
         case .friday: return "A look back on the work week: what you finished and missed Monday to Friday, before the weekend starts."
@@ -266,182 +275,263 @@ enum Report {
             caption: caption,
             tiles: tiles,
             barsTitle: "Done by station", bars: bars(served),
-            listTitle: missed.isEmpty ? "Still due this week" : "Missed — worth a follow-up",
+            listTitle: missed.isEmpty ? "Still due this week" : "Missed: worth a follow-up",
             list: Array(leftover.prefix(6)), listIsBad: !missed.isEmpty,
             notes: notes)
     }
 }
 
-// MARK: - The Report tab
+// MARK: - The Report page
 
+/// Your day and your week, printed on two receipts like a till's at the end of a shift.
 struct ReportView: View {
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var completions: CompletionStore
     @Binding var selection: DeadlineGroup?
-    @State private var peek: ReportDay?
+    /// The week you're looking at, when it isn't the one your report comes for.
+    @State private var other: ReportDay?
+
+    var body: some View {
+        let cal = store.calendar
+        let mode: ReportDay = other ?? store.config.reportDay
+        ScrollView {
+            HStack(alignment: .top, spacing: Space.xl) {
+                DaySlip(daily: Report.daily(groups: engine.groups, completions: completions, cal: cal), selection: $selection)
+                    .frame(minWidth: 280, idealWidth: 330, maxWidth: 360)
+                VStack(alignment: .trailing, spacing: Space.m) {
+                    Picker("Which week", selection: Binding(get: { mode }, set: { other = $0 })) {
+                        ForEach(ReportDay.allCases) { d in Text(d.span).tag(d) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                    WeekSlip(weekly: Report.weekly(mode, groups: engine.groups, completions: completions, config: store.config, cal: cal),
+                             selection: $selection)
+                }
+                .frame(minWidth: 420, idealWidth: 540, maxWidth: 620)
+            }
+            .padding(Space.page)
+            .frame(maxWidth: .infinity)
+        }
+    }
+}
+
+/// Today: what you did, what's left, and what tomorrow brings.
+private struct DaySlip: View {
+    let daily: Report.Daily
+    @Binding var selection: DeadlineGroup?
+    @EnvironmentObject var store: ConfigStore
 
     var body: some View {
         let cal = store.calendar
         let fmt = Fmt(tz: store.timeZone)
-        let mode = peek ?? store.config.reportDay
-        let daily = Report.daily(groups: engine.groups, completions: completions, cal: cal)
-        let weekly = Report.weekly(mode, groups: engine.groups, completions: completions, config: store.config, cal: cal)
-        let stations = Stations.list(store.config)
-
-        ScrollView {
-            VStack(alignment: .leading, spacing: Space.xl) {
-                dailyCard(daily, stations: stations, fmt: fmt, cal: cal)
-                weeklyCard(weekly, mode: mode, stations: stations, fmt: fmt)
+        let now = Date()
+        ReportPaper(seed: 31, title: "Today", dates: fmt.string(daily.date, "EEE MMM d")) {
+            VStack(spacing: 6) {
+                ReportLine(name: "Done", value: "\(daily.served.count)", ink: Ink.print)
+                if !daily.stillDue.isEmpty { ReportLine(name: "Still due", value: "\(daily.stillDue.count)", ink: Ink.soon) }
+                if daily.missedCount > 0 { ReportLine(name: "Missed", value: "\(daily.missedCount)", ink: Ink.red) }
+                if daily.cookedMinutes > 0 { ReportLine(name: "Focused", value: Report.duration(daily.cookedMinutes), ink: Ink.print) }
             }
-            .padding(Space.page)
-            .frame(maxWidth: 920, alignment: .leading)
-            .frame(maxWidth: .infinity)
-        }
-    }
-
-    func dailyCard(_ daily: Report.Daily, stations: [StationDef], fmt: Fmt, cal: Calendar) -> some View {
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Today").font(.system(size: 17, weight: .semibold))
-                Spacer()
-                Text(fmt.string(daily.date, "EEEE, MMM d")).font(.caption).foregroundStyle(.secondary)
+            DashedRule()
+            if daily.served.isEmpty && daily.stillDue.isEmpty && daily.slipped.isEmpty {
+                Text("Nothing due today.").font(.hand(16)).foregroundStyle(Ink.blue)
             }
-            HStack(spacing: 8) {
-                tile("Done", "\(daily.served.count)", Theme.accent, small: true)
-                tile("Still due", "\(daily.stillDue.count)", Theme.second, small: true)
-                if daily.missedCount > 0 { tile("Missed", "\(daily.missedCount)", Theme.late, small: true) }
-                if daily.cookedMinutes > 0 { tile("Focused", Report.duration(daily.cookedMinutes), Theme.soon, small: true) }
-            }
-            section("Today") {
-                ForEach(daily.served) { g in line(g, stations, meta: "", bad: false, struck: true, fmt: fmt) }
+            VStack(alignment: .leading, spacing: 1) {
+                ForEach(daily.served) { g in ReportTask(group: g, when: "", ticked: true) { selection = g } }
                 ForEach(daily.stillDue + daily.slipped) { g in
-                    line(g, stations, meta: g.allDay ? "Today" : fmt.time(g.start), bad: g.due(cal: cal) < Date(), struck: false, fmt: fmt)
-                }
-                if daily.served.isEmpty && daily.stillDue.isEmpty && daily.slipped.isEmpty {
-                    Text("Nothing due today.").foregroundStyle(.secondary)
+                    ReportTask(group: g, when: g.allDay ? "" : fmt.time(g.start), late: g.due(cal: cal) < now) { selection = g }
                 }
             }
             if !daily.tomorrow.isEmpty {
-                section("Tomorrow") {
-                    ForEach(daily.tomorrow.prefix(4)) { g in line(g, stations, meta: g.allDay ? "All day" : fmt.time(g.start), bad: false, struck: false, fmt: fmt) }
-                }
-            }
-        }
-        .card(padding: Space.xl)
-    }
-
-    func weeklyCard(_ weekly: Report.Weekly, mode: ReportDay, stations: [StationDef], fmt: Fmt) -> some View {
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .center, spacing: Space.l) {
-                Text(weekly.heading).font(.system(size: 17, weight: .semibold))
-                    .lineLimit(1)
-                    .layoutPriority(1)
-                    .help(weekly.caption)
-                Spacer(minLength: Space.l)
-                Picker("Report day", selection: Binding(get: { peek ?? store.config.reportDay }, set: { peek = $0 })) {
-                    ForEach(ReportDay.allCases) { d in
-                        Text(d.short).tag(d)
+                ReportHeading(text: "Tomorrow")
+                VStack(alignment: .leading, spacing: 1) {
+                    ForEach(daily.tomorrow.prefix(5)) { g in
+                        ReportTask(group: g, when: g.allDay ? "" : fmt.time(g.start)) { selection = g }
                     }
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-                .help("See your week as each day's report tells it")
-            }
-            HStack(spacing: 10) {
-                ForEach(weekly.tiles.filter { !["0", "0m", "—"].contains($0.value) || $0.label == "Done" }) { t in
-                    tile(t.label, t.value, t.color, small: false)
-                }
-            }
-            HStack(alignment: .top, spacing: 18) {
-                section(weekly.barsTitle) {
-                    let maxN: Int = max(1, weekly.bars.map { $0.count }.max() ?? 1)
-                    ForEach(weekly.bars) { b in
-                        StationBarRow(bar: b, maxCount: maxN)
-                    }
-                    if weekly.bars.isEmpty { Text(weekly.mode.looksAhead ? "Nothing due this week." : "Nothing done this week yet.").foregroundStyle(.secondary) }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                section(weekly.listTitle) {
-                    ForEach(weekly.list) { g in
-                        line(g, stations, meta: fmt.string(g.start, g.allDay ? "EEE MMM d" : "EEE MMM d, h:mm a"), bad: weekly.listIsBad, struck: false, fmt: fmt)
-                    }
-                    if weekly.list.isEmpty { Text(weekly.mode.looksAhead ? "A quiet week." : "Nothing left over. Clean kitchen.").foregroundStyle(.secondary) }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            ForEach(weekly.notes) { n in
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(n.label).bold().foregroundStyle(n.color)
-                    Text(n.text).fixedSize(horizontal: false, vertical: true)
-                }
-                .font(.callout)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(n.color.opacity(0.09), in: RoundedRectangle(cornerRadius: 8))
             }
         }
-        .card(padding: Space.xl)
-    }
-
-    func tile(_ label: String, _ value: String, _ color: Color, small: Bool) -> some View {
-        VStack(spacing: 2) {
-            Text(value).font(.system(size: small ? 20 : 26, weight: .semibold, design: .rounded)).foregroundStyle(color).lineLimit(1).minimumScaleFactor(0.7)
-            Text(label).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, small ? 10 : 14)
-        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
-    }
-
-    func section<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            content()
-        }
-    }
-
-    func line(_ g: DeadlineGroup, _ stations: [StationDef], meta: String, bad: Bool, struck: Bool, fmt: Fmt) -> some View {
-        let st = Rail.station(g, stations)
-        return Button { selection = g } label: {
-            HStack(spacing: 8) {
-                RoundedRectangle(cornerRadius: 2).fill(st.paper)
-                    .overlay(RoundedRectangle(cornerRadius: 2).stroke(st.ink))
-                    .frame(width: 10, height: 10)
-                Text(metaLine(g.course, g.title))
-                    .strikethrough(struck)
-                    .lineLimit(1)
-                Spacer(minLength: 6)
-                Text(meta).font(.caption).foregroundStyle(bad ? Theme.red : Color.secondary).lineLimit(1)
-            }
-            .font(.callout)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 }
 
-/// One bar in the weekly report: a station's name, a bar in its paper color and the count.
+/// A week: its numbers, how it splits over your stations, what's left of it, and a word of advice.
+private struct WeekSlip: View {
+    let weekly: Report.Weekly
+    @Binding var selection: DeadlineGroup?
+    @EnvironmentObject var store: ConfigStore
+
+    var body: some View {
+        let fmt = Fmt(tz: store.timeZone)
+        ReportPaper(seed: 57, title: weekly.mode.span, dates: dates(fmt)) {
+            VStack(spacing: 6) {
+                ForEach(numbers) { t in ReportLine(name: t.label, value: t.value, ink: t.label == "Missed" ? Ink.red : Ink.print) }
+            }
+            DashedRule()
+            ReportHeading(text: weekly.barsTitle)
+            if weekly.bars.isEmpty {
+                Text(weekly.mode.looksAhead ? "Nothing due that week." : "Nothing done yet this week.").font(.hand(16)).foregroundStyle(Ink.blue)
+            }
+            VStack(spacing: 5) {
+                let most: Int = weekly.bars.map { $0.count }.max() ?? 1
+                ForEach(weekly.bars) { b in StationBarRow(bar: b, maxCount: most) }
+            }
+            ReportHeading(text: weekly.listTitle)
+            if weekly.list.isEmpty {
+                Text(weekly.mode.looksAhead ? "A quiet week." : "Nothing left over. Clean kitchen.").font(.hand(16)).foregroundStyle(Ink.blue)
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                ForEach(weekly.list) { g in
+                    ReportTask(group: g, when: fmt.string(g.start, g.allDay ? "EEE MMM d" : "EEE h:mm a"), late: weekly.listIsBad) { selection = g }
+                }
+            }
+            if !weekly.notes.isEmpty { advice }
+        }
+    }
+
+    /// Only the numbers that say something. (Done always does.)
+    private var numbers: [Report.Tile] {
+        weekly.tiles.filter { $0.label == "Done" || !["0", "0m", "—"].contains($0.value) }
+    }
+
+    /// Written on it by hand.
+    private var advice: some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            DashedRule().padding(.bottom, Space.xs)
+            ForEach(weekly.notes) { n in
+                Text(n.label + ": " + n.text)
+                    .font(.hand(15))
+                    .foregroundStyle(Ink.blue)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func dates(_ fmt: Fmt) -> String {
+        let last = store.calendar.date(byAdding: .day, value: -1, to: weekly.end) ?? weekly.end
+        return fmt.string(weekly.start, "EEE MMM d") + " – " + fmt.string(last, "EEE MMM d")
+    }
+}
+
+// MARK: - What a report's receipt is printed with
+
+/// The receipt: its name and dates at the top, a thank-you and a barcode at the bottom. (Paper is light in Dark Mode too.)
+private struct ReportPaper<Contents: View>: View {
+    let seed: Int
+    let title: String
+    let dates: String
+    @ViewBuilder let contents: () -> Contents
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.m) {
+            VStack(spacing: 3) {
+                Text(title.uppercased()).font(.receipt(20, weight: .bold)).accessibilityAddTraits(.isHeader)
+                Text(dates.uppercased()).font(.receipt(11)).foregroundStyle(Ink.print.opacity(0.72))
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.bottom, Space.xs)
+            DashedRule()
+            contents()
+            DashedRule()
+            VStack(spacing: Space.s) {
+                Text("THANK YOU FOR SHOWING UP").font(.receipt(10, weight: .bold)).tracking(0.6)
+                ReceiptBarcode(seed: seed &* 7919 &+ PaperTone.seed(dates), height: 26, scale: 1).accessibilityHidden(true)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, Space.xs)
+        }
+        .padding(EdgeInsets(top: 26, leading: 22, bottom: 30, trailing: 22))
+        .foregroundStyle(Ink.print)
+        .background(ReceiptPaper(seed: seed))
+        .environment(\.colorScheme, .light)
+    }
+}
+
+/// "DONE ........ 3"
+private struct ReportLine: View {
+    let name: String
+    let value: String
+    let ink: Color
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+            Text(name.uppercased()).font(.receipt(12, weight: .semibold)).lineLimit(1)
+            DotLeader()
+            Text(value).font(.receipt(17, weight: .bold)).foregroundStyle(ink).lineLimit(1).fixedSize()
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(name + ", " + value)
+    }
+}
+
+private struct ReportHeading: View {
+    let text: String
+
+    var body: some View {
+        Text(text.uppercased())
+            .font(.receipt(10.5, weight: .bold))
+            .foregroundStyle(Ink.print.opacity(0.72))
+            .padding(.top, Space.xs)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// A task on a report: a box (ticked when it's done), what it is, and when. Click it for its details.
+private struct ReportTask: View {
+    let group: DeadlineGroup
+    let when: String
+    var ticked = false
+    var late = false
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: Space.s) {
+                ZStack {
+                    HandBox().stroke(Ink.print.opacity(0.6), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
+                    if ticked { HandTick().stroke(Ink.red, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round)) }
+                }
+                .frame(width: 11, height: 11)
+                Text(metaLine(group.course, group.title))
+                    .font(.receipt(12))
+                    .strikethrough(ticked)
+                    .foregroundStyle(Ink.print.opacity(ticked ? 0.68 : 1))
+                    .lineLimit(1)
+                Spacer(minLength: Space.xs)
+                Text(when.uppercased())
+                    .font(.receipt(10.5, weight: late ? .bold : .regular))
+                    .foregroundStyle(late ? Ink.red : Ink.print.opacity(0.72))
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .padding(.vertical, Space.xs)
+            .padding(.horizontal, Space.xs)
+        }
+        .buttonStyle(RowStyle(radius: Radius.s))
+        .padding(.horizontal, -Space.xs)
+        .accessibilityLabel(metaLine(ticked ? "Done" : nil, group.title, group.course, when))
+    }
+}
+
+/// One bar in the weekly report: a station's name, a swipe of its highlighter, and the count.
 struct StationBarRow: View {
     let bar: Report.Bar
     let maxCount: Int
 
     var body: some View {
-        HStack(spacing: 8) {
-            Text(bar.station.name).font(.caption).frame(width: 88, alignment: .leading).lineLimit(1)
+        HStack(spacing: Space.s) {
+            Text(bar.station.name).font(.receipt(11.5)).lineLimit(1).frame(width: 96, alignment: .leading)
             GeometryReader { geo in
-                let fraction: CGFloat = CGFloat(bar.count) / CGFloat(max(maxCount, 1))
-                ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 3).fill(Color.primary.opacity(0.08))
-                    RoundedRectangle(cornerRadius: 3).fill(bar.station.paper)
-                        .overlay(alignment: .trailing) { Rectangle().fill(bar.station.ink).frame(width: 2) }
-                        .frame(width: geo.size.width * fraction)
-                }
+                let share: CGFloat = CGFloat(bar.count) / CGFloat(max(maxCount, 1))
+                HighlighterShape()
+                    .fill(bar.station.marker)
+                    .frame(width: max(8, geo.size.width * share))
             }
-            .frame(height: 12)
-            Text("\(bar.count)").font(.caption.bold()).frame(width: 22, alignment: .trailing)
+            .frame(height: 14)
+            Text("\(bar.count)").font(.receipt(11.5, weight: .bold)).frame(width: 24, alignment: .trailing)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(bar.station.name + ", \(bar.count)")
     }
 }

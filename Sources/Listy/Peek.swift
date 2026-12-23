@@ -191,6 +191,10 @@ final class Peek: ObservableObject {
     /// The app you were in, and Listy's own window with the keyboard, if you were in that.
     private var over: pid_t?
     private weak var before: NSWindow?
+    private var raised = Date.distantPast
+    private var dropped = Date.distantPast
+    /// Still coming up. The menu it was picked from may be closing, and pass the keyboard around while it does.
+    private var opening: Bool { Date().timeIntervalSince(raised) < 0.6 }
 
     // MARK: Starting and stopping
 
@@ -278,14 +282,18 @@ final class Peek: ObservableObject {
     /// Everything in front: your paper where it lies, the rest dimmed behind it, and the quick bar with the keyboard.
     /// `typing` is for a new task: the line gets the keyboard even when it's all up already.
     func raise(typing: Bool = false) {
-        guard store != nil else { return }
+        // (Not over a question Listy is waiting on: nothing else would answer to a click.)
+        guard store != nil, NSApp?.modalWindow == nil else { return }
         guard !up else {
             if typing { bar?.makeKey() }
             return
         }
         before = NSApp?.isActive == true ? NSApp?.keyWindow : nil
         over = NSWorkspace.shared.frontmostApplication?.processIdentifier
-        line.text = ""
+        raised = Date()
+        // What you were typing is still there if you only looked away.
+        if raised.timeIntervalSince(dropped) > 60 { line.text = "" }
+        line.picked = nil
         up = true
         tab?.tuck()
         dims = NSScreen.screens.map { dim($0) }
@@ -299,7 +307,9 @@ final class Peek: ObservableObject {
     func drop() {
         guard up else { return }
         up = false
+        dropped = Date()
         guards = []
+        TaskCard.shared.close()
         // (What you were writing on a note is kept when something else gets the keyboard.)
         if NotePanel.all.contains(where: { $0.isKeyWindow }) { bar?.makeKey() }
         bar?.orderOut(nil)
@@ -381,33 +391,44 @@ final class Peek: ObservableObject {
 
     private func keepWatch() {
         let center = NotificationCenter.default
-        // You're done on a note, or an Undo slip went away: the line gets the keyboard again.
         center.publisher(for: NSWindow.didResignKeyNotification)
-            .sink { [weak self] _ in runAfter(0.08) { [weak self] in self?.takeKeyboard() } }
+            .sink { [weak self] note in self?.lostKeyboard(note.object as? NSWindow) }
             .store(in: &guards)
-        // One of Listy's ordinary windows was opened from a menu: it's what you want to see now, and it's behind all this.
         center.publisher(for: NSWindow.didBecomeKeyNotification)
             .sink { [weak self] note in
-                if let w = note.object as? NSWindow { self?.opened(w) }
+                if let w = note.object as? NSWindow { self?.gotKeyboard(w) }
             }
             .store(in: &guards)
     }
 
-    private func takeKeyboard() {
-        guard up, let bar, NSWorkspace.shared.frontmostApplication?.processIdentifier == over,
-              NSApp?.windows.contains(where: { $0.isKeyWindow }) != true else { return }
-        bar.makeKey()
+    /// The line gets the keyboard back when what had it is gone (an Undo slip, a task's card).
+    private func lostKeyboard(_ w: NSWindow?) {
+        runAfter(0.1) { [weak self, weak w] in
+            guard let self, self.up, let bar = self.bar, NSApp?.windows.contains(where: { $0.isKeyWindow }) != true else { return }
+            if self.opening || (w !== bar && w?.isVisible != true) { bar.makeKey() }
+        }
     }
 
-    private func opened(_ w: NSWindow) {
-        guard up, w !== bar, w.parent == nil, w.level.rawValue < Self.front.rawValue else { return }
-        before = w
-        drop()
+    private func gotKeyboard(_ w: NSWindow) {
+        guard up, w !== bar, w.parent == nil else { return }
+        if w is NotePanel {
+            // You ticked or moved something on the paper. Unless you're writing there, you can go on typing on the line.
+            runAfter(0.5) { [weak self, weak w] in
+                guard let self, self.up, let w, w.isKeyWindow, !(w.firstResponder is NSText), w.childWindows?.isEmpty != false else { return }
+                self.bar?.makeKey()
+            }
+        } else if w.level.rawValue < Self.front.rawValue {
+            // One of Listy's ordinary windows was opened: it's what you want to see now, and it's behind all this.
+            before = w
+            drop()
+        }
     }
 
     /// Another app is in front now.
     private func switched(to app: pid_t?) {
-        if up, app != over { drop() }
+        if up, app != over {
+            if opening { over = app } else { drop() }
+        }
         tab?.mind()
     }
 
@@ -456,9 +477,16 @@ final class Peek: ObservableObject {
 
     private func pick(_ way: Int) {
         guard let store, let kitchen else { return }
-        let keys = Self.rows(line.text, kitchen: kitchen, store: store).map { $0.taskKey }
+        let rows = Self.rows(line.text, kitchen: kitchen, store: store)
+        let keys = rows.map { $0.taskKey }
         let at = line.picked.flatMap { keys.firstIndex(of: $0) }
-        line.picked = PeekList.step(at, by: way, of: keys.count).map { keys[$0] }
+        let to = PeekList.step(at, by: way, of: keys.count)
+        line.picked = to.map { keys[$0] }
+        if let to, let bar {
+            // (The keyboard stays on the line, so VoiceOver has to be told.)
+            NSAccessibility.post(element: bar, notification: .announcementRequested,
+                                 userInfo: [.announcement: rows[to].title, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+        }
     }
 
     /// The tasks under the line: what's next, or the ones like what you're typing.
@@ -631,9 +659,10 @@ private struct PeekRow: View {
     var body: some View {
         let shade: Double = picked ? 0.1 : (hovering ? 0.05 : 0)
         HStack(spacing: 2) {
-            HandCheckButton(ink: Ink.print, tickInk: Ink.red, size: 17, help: "Done") { PeekDone.finish(group) }
+            HandCheckButton(ink: Ink.print, tickInk: Ink.red, size: 17, help: "Done") { AppModel.shared.finish(group) }
             Button { TaskCard.shared.open(group.taskKey) } label: { words }
                 .buttonStyle(.plain)
+                .help(group.title)
                 .accessibilityAddTraits(picked ? .isSelected : [])
         }
         .padding(.trailing, 8)
@@ -669,24 +698,6 @@ private struct PeekRow: View {
         .foregroundStyle(Ink.print)
         .frame(height: 40)
         .contentShape(Rectangle())
-    }
-}
-
-// MARK: - Done, from in front
-
-/// Done from the quick bar or the tab, with a way back.
-@MainActor
-enum PeekDone {
-    static func finish(_ g: DeadlineGroup) {
-        guard let completions = AppModel.shared.completions, let store = AppModel.shared.store, !completions.isDone(g) else { return }
-        let key = g.taskKey, now = store.config
-        // (The spike belongs to the rail. With notes only, a done task just goes.)
-        let rail = now.tasksView != .notes || (now.taskNotesOnDesktop && now.deskView != .notes)
-        completions.toggle(g, cal: store.calendar, spike: rail)
-        DeskUndo.shared.offer(g.title) { completions.undo(key) }
-        // The slip has to come up in front of what you ticked it on, and stay there when the paper goes back.
-        let high = NSWindow.Level(rawValue: Peek.front.rawValue + 2)
-        for p in NotePanel.all where p.isVisible && p.title == "Listy: Undo" && p.level.rawValue < high.rawValue { p.level = high }
     }
 }
 
@@ -778,7 +789,7 @@ final class EdgeTab: ObservableObject {
                            backing: .buffered, defer: false)
         Peek.dress(p, level: .floating, title: "Listy tab")
         // (On every space, but not over a full-screen app.)
-        p.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        p.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
         let host = DeskHosting(rootView: view)
         host.frame = CGRect(origin: .zero, size: TabLayout.window)
         host.autoresizingMask = [.width, .height]
@@ -798,6 +809,7 @@ final class EdgeTab: ObservableObject {
         look = nil
         panel?.orderOut(nil)
         panel = nil
+        for v in catcher.subviews { v.removeFromSuperview() }
     }
 
     // MARK: Out and in
@@ -1115,6 +1127,6 @@ private struct TabSlip: View {
     }
 
     private func box(_ g: DeadlineGroup) -> some View {
-        HandCheckButton(ink: Ink.print, tickInk: Ink.red, size: 17, help: "Done") { PeekDone.finish(g) }
+        HandCheckButton(ink: Ink.print, tickInk: Ink.red, size: 17, help: "Done") { AppModel.shared.finish(g) }
     }
 }

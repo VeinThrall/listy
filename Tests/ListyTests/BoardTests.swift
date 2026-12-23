@@ -186,7 +186,7 @@ extension ListyUnitTests {
                 var ticket = ManualTask(due: Date().addingTimeInterval(2 * 86_400))
                 ticket.title = "Case study"
                 engine.loadDemoBoard([note, ticket])
-                func onTheBoard() -> [String] { TaskNotes.open(engine: engine, completions: done).map { $0.id } }
+                @MainActor func onTheBoard() -> [String] { TaskNotes.open(engine: engine, completions: done).map { $0.id } }
                 #expect(onTheBoard() == [note.id])
 
                 let key = TaskNotes.finish(note, engine: engine, completions: done, store: settings)
