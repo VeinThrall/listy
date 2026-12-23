@@ -18,16 +18,15 @@ swiftc -O "$W/wins.swift" -o "$W/wins"
 look() {
     echo "=== ${*:-normal start}"
     if [ $# -gt 0 ]; then open -n "$APP" --args -ApplePersistenceIgnoreState YES "$@"; else open -n "$APP"; fi
-    sleep 10
+    sleep 7
     local pid; pid="$(pgrep -nx Listy)"
     [ -n "$pid" ] || { echo "it isn't running"; return; }
     ps -o pid,%cpu,state,etime -p "$pid"
     "$W/wins"
-    sample "$pid" 2 -mayDie -file "$W/s.txt" >/dev/null 2>&1
-    grep -n -m1 -A 90 'main-thread' "$W/s.txt" | cut -c1-230
+    sample "$pid" 1 -mayDie -file "$W/s.txt" >/dev/null 2>&1
+    # The innermost calls of the main thread (what it's waiting for), without the indentation.
+    awk '/main-thread/ {on = 1; next} on && /Thread_/ {exit} on' "$W/s.txt" | sed -E 's/^[ +!:|]*[0-9]+ //' | cut -c1-200 | tail -45
     pkill -x Listy; sleep 1
 }
-look --demo --demo-page today
 look --demo --demo-page today --demo-sign-in tester
-look --demo --demo-page today --demo-sign-in admin
 look
