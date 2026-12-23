@@ -663,6 +663,11 @@ struct DeskNoteView: View {
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { notice in
                 if editing, window.sent(notice) { save(g) }
             }
+            // A sync took it off the desktop, or Listy is closing: what you wrote is kept, and what burns is done.
+            .onDisappear { save(g) }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+                if finishing { done(g) } else { save(g) }
+            }
             .onAppear {
                 if fresh, peel > 0 { withAnimation(.easeOut(duration: 0.34).delay(0.12)) { peel = 0 } }
                 if DeskWindows.editOnOpen.remove(key) != nil {
@@ -846,7 +851,7 @@ struct DeskNoteView: View {
         } label: { Label("Hold until", systemImage: "pause") }
         if let t = mine {
             Button {
-                dueDraft = t.isUndated ? Date().addingTimeInterval(3600) : t.due
+                dueDraft = t.isUndated ? Date().addingTimeInterval(3600) : g.start
                 pickingDue = true
             } label: { Label("Due…", systemImage: "calendar") }
             Menu {
@@ -874,16 +879,9 @@ struct DeskNoteView: View {
 
     var duePicker: some View {
         HStack(spacing: Space.s) {
-            DatePicker("Due", selection: $dueDraft, displayedComponents: [.date, .hourAndMinute])
-                .datePickerStyle(.field)
-                .labelsHidden()
+            DuePicker(due: $dueDraft, dayOnly: group.map { $0.allDay && !$0.undated } ?? false)
             IconButton(symbol: "checkmark", name: "Save", prominent: true, size: 28) {
-                if let g = group, var t = engine.manualTask(for: g) {
-                    t.noDueDate = false
-                    t.allDay = false
-                    t.due = dueDraft
-                    engine.saveManual(t)
-                }
+                CardState.move(key, to: dueDraft)
                 pickingDue = false
             }
             .keyboardShortcut(.defaultAction)
@@ -902,6 +900,15 @@ struct DeskSpikeView: View {
     /// Whether you're holding paper over it.
     @ObservedObject private var aim = SpikeAim.shared
     @State private var dragStart: (mouse: NSPoint, origin: NSPoint)?
+    /// Whether the mouse is down on its base. (It goes back to false even if the drag is cut short.)
+    @GestureState private var dragging = false
+
+    private func putDown() {
+        guard dragStart != nil else { return }
+        dragStart = nil
+        WindowDrag(window: window, place: "spike").ended()
+        Sounds.play(.stick)
+    }
 
     var body: some View {
         let list = Stations.list(store.config)
@@ -920,13 +927,11 @@ struct DeskSpikeView: View {
                 .position(x: SpikeView.rodX, y: SpikeView.size.height - 20)
                 .gesture(
                     DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                        .updating($dragging) { _, down, _ in down = true }
                         .onChanged { _ in WindowDrag(window: window, place: "spike").changed(&dragStart) }
-                        .onEnded { _ in
-                            dragStart = nil
-                            WindowDrag(window: window, place: "spike").ended()
-                            Sounds.play(.stick)
-                        }
+                        .onEnded { _ in putDown() }
                 )
+                .onChange(of: dragging) { _, down in if !down { putDown() } }
                 .contextMenu {
                     Button { NotificationCenter.default.post(name: .listyBurnSpike, object: nil) } label: { Label("Burn now", systemImage: "flame.fill") }
                     Divider()

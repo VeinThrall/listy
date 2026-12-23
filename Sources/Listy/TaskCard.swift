@@ -160,6 +160,9 @@ final class CardState: ObservableObject {
         move(to: picked)
     }
 
+    /// Another day and time for a task (nil: no due date), picked somewhere else than on its card.
+    static func move(_ key: String, to date: Date?) { CardState(key: key).move(to: date) }
+
     func dropDue() {
         due = nil
         move(to: nil)
@@ -382,23 +385,24 @@ final class TaskCard {
 
     // MARK: What its symbols do
 
-    func use(_ tool: TaskTool) {
-        guard let card else { return }
+    /// `on` is the card it was pressed on. (The tick takes a moment to draw. By then that card may be away, or another one up.)
+    func use(_ tool: TaskTool, on card: CardState) {
         card.keepAll()
         guard let g = card.group else { return }
         let app = AppModel.shared
+        func away() { if self.card === card { close() } }
         switch tool {
         case .done:
-            close()
+            away()
             app.finish(g)
         case .tomorrow:
-            close()
+            away()
             app.putOff(g)
         case .trash:
-            close()
+            away()
             app.delete(g)
         case .notForMe:
-            close()
+            away()
             app.notForMe(g)
         case .timer: app.focus(on: g)
         case .undone: app.completions?.undo(g.taskKey)
@@ -524,7 +528,7 @@ struct TaskCardView: View {
             if closed { stamp }
             if !tools.isEmpty {
                 DashedRule()
-                TaskTools(group: g) { TaskCard.shared.use($0) }
+                TaskTools(group: g) { [card] tool in TaskCard.shared.use(tool, on: card) }
             }
         }
         .accessibilityElement(children: .contain)

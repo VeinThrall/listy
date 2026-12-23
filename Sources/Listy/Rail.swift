@@ -815,6 +815,8 @@ struct TicketView: View {
             // One click on the ticket (anywhere but its buttons) to write on it.
             .gesture(TapGesture().onEnded { startWriting() }, including: writing ? .subviews : .all)
             .onReceive(NotificationCenter.default.publisher(for: .listyStopWriting)) { _ in finishWriting() }
+            // (You went to another page, or a sync moved it: what you wrote is kept all the same.)
+            .onDisappear(perform: finishWriting)
             .onReceive(NotificationCenter.default.publisher(for: .listyDemoWrite)) { _ in if writeOnSignal { startWriting() } }
             .padding(.top, -6)
         }
