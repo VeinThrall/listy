@@ -295,7 +295,7 @@ final class NotesStore: ObservableObject {
     private static let file = "notes.json"
 
     init() {
-        let saved = Storage.load([StickyNote].self, from: Self.file)
+        let saved = Storage.load([StickyNote].self, from: NotesStore.file)
         let first = saved ?? StickyNote.starters
         base = first
         notes = first
@@ -310,13 +310,13 @@ final class NotesStore: ObservableObject {
             if taped != saved {
                 notes = taped
                 base = taped
-                Storage.save(taped, to: Self.file)
+                Storage.save(taped, to: NotesStore.file)
             }
         }
     }
 
     func reload() {
-        notes = Storage.load([StickyNote].self, from: Self.file) ?? notes
+        notes = Storage.load([StickyNote].self, from: NotesStore.file) ?? notes
         base = notes
     }
 
@@ -395,11 +395,11 @@ final class NotesStore: ObservableObject {
     /// Writes down what changed. (Also as Listy quits, so the last words you typed are in it.)
     func save() {
         guard notes != base else { return }
-        if Storage.changedElsewhere(Self.file), let theirs = Storage.load([StickyNote].self, from: Self.file) {
+        if Storage.changedElsewhere(NotesStore.file), let theirs = Storage.load([StickyNote].self, from: NotesStore.file) {
             let both = StickyNote.merged(base: base, mine: notes, theirs: theirs)
             if both != notes { notes = both }
         }
-        if Storage.save(notes, to: Self.file) { base = notes }
+        if Storage.save(notes, to: NotesStore.file) { base = notes }
     }
 }
 

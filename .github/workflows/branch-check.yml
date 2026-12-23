@@ -23,7 +23,7 @@ jobs:
           ./scripts/build-admin.sh > admin.log 2>&1 || { grep -E "error:" admin.log | sort -u | head -60; tail -20 admin.log; exit 1; }
           ./scripts/why-no-window.sh "build/Listy.app" "build/Listy Admin.app"
       - name: The app checks itself
-        run: '"build/Listy.app/Contents/MacOS/Listy" --self-test > self.log 2>&1; code=$?; grep -v "^PASS" self.log | tail -40; exit $code'
+        run: '"build/Listy.app/Contents/MacOS/Listy" --self-test > self.log 2>&1 && code=0 || code=$?; grep -v "^PASS" self.log | tail -40; exit $code'
       - name: The same checks as before a release (publishes nothing)
         if: ${{ contains(github.event.head_commit.message, '[release checks]') }}
         run: |
