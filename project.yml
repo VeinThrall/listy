@@ -15,7 +15,7 @@ settings:
     CODE_SIGN_STYLE: Automatic
     # (The same as in Support/Info.plist; a test compares them.)
     MARKETING_VERSION: "1.2.0"
-    CURRENT_PROJECT_VERSION: "13"
+    CURRENT_PROJECT_VERSION: "14"
 targets:
   Listy:
     type: application
