@@ -12,9 +12,15 @@ extension DeadlineGroup {
         return lead.id
     }
 
-    /// All-day items are due at the end of their day.
-    func due(cal: Calendar) -> Date {
-        allDay ? (cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: start)) ?? start) : start
+    /// All-day items are due at the end of their day. One of several days ("Final exams, Dec 14 to 18") is due on its first,
+    /// and once that's over, on its last.
+    func due(cal: Calendar, now: Date = Date()) -> Date {
+        guard allDay else { return start }
+        let first = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: start)) ?? start
+        guard let end, first <= now else { return first }
+        // (Some calendars end it at midnight, and some a second before.)
+        let last = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: end.addingTimeInterval(-1))) ?? first
+        return max(first, last)
     }
 }
 
@@ -108,7 +114,9 @@ final class CompletionStore: ObservableObject {
     func reload() {
         items = [:]
         for t in Storage.load([CompletedTask].self, from: "completed.json") ?? [] { items[t.id] = t }
-        if !demo, let raw = UserDefaults.standard.dictionary(forKey: firedKey) as? [String: Double] {
+        if !demo {
+            // (None saved is none: after "Delete everything", nothing of what you'd started is left.)
+            let raw = UserDefaults.standard.dictionary(forKey: firedKey) as? [String: Double] ?? [:]
             fired = raw.mapValues { Date(timeIntervalSince1970: $0) }
         }
         extras = Storage.load(TicketExtras.self, from: "tickets.json") ?? TicketExtras()
@@ -406,7 +414,7 @@ enum Overview {
         let w = window(config, cal: cal, now: now)
         var r = OverviewResult(window: w)
         for g in groups where g.isTask && !completions.isVoided(g) {
-            let due = g.due(cal: cal)
+            let due = g.due(cal: cal, now: now)
             guard due > w.start, due <= w.end else { continue }
             if completions.isDone(g) {
                 r.completed.append(g)
@@ -519,8 +527,18 @@ struct TaskListSheet: View {
     }
 
     /// The done tasks a source reported by itself.
-    var auto: [DeadlineGroup] { engine.groups.filter { $0.isTask && completions.isAutoDone($0) } }
-    var parked: [DeadlineGroup] { engine.groups.filter { $0.isTask && !completions.isDone($0) && completions.isParked($0) } }
+    var auto: [DeadlineGroup] { (engine.groups + engine.anytime).filter { $0.isTask && completions.isAutoDone($0) } }
+    var parked: [DeadlineGroup] { Self.parked(groups: engine.groups, anytime: engine.anytime, completions: completions) }
+
+    /// What you've put aside, with or without a due date. (Kitchen counts it here too, so the number and the list agree.)
+    static func parked(groups: [DeadlineGroup], anytime: [DeadlineGroup], completions: CompletionStore, now: Date = Date()) -> [DeadlineGroup] {
+        (groups.filter { $0.isTask } + anytime).filter { !completions.isDone($0) && completions.isParked($0, now: now) }
+    }
+
+    /// (Without a due date, its `start` only says when it was found.)
+    private func dueWords(_ g: DeadlineGroup, _ fmt: Fmt, _ pattern: String) -> String {
+        g.undated ? "No due date" : "Due " + fmt.string(g.start, pattern)
+    }
 
     func count(_ o: OverviewResult, _ cal: Calendar) -> Int {
         switch kind {
@@ -546,7 +564,7 @@ struct TaskListSheet: View {
             }
             ForEach(auto) { g in
                 TaskListRow(symbol: "checkmark.circle.fill", tint: Theme.ink, title: g.title, struck: true,
-                            meta: metaLine(g.course, "Due " + fmt.string(g.start, "MMM d"), "Turned in on " + g.lead.source.shortLabel)) {
+                            meta: metaLine(g.course, dueWords(g, fmt, "MMM d"), "Turned in on " + g.lead.source.shortLabel)) {
                     EmptyView()
                 }
             }
@@ -558,7 +576,7 @@ struct TaskListSheet: View {
             ForEach(items) { g in
                 TaskListRow(symbol: completions.isVoided(g) ? "xmark.circle" : "pause.circle.fill",
                             tint: completions.isVoided(g) ? Theme.quiet : Theme.gold, title: g.title,
-                            meta: metaLine(g.course, "Due " + fmt.string(g.start, g.allDay ? "EEE MMM d" : "EEE MMM d, h:mm a"), heldNote(g, fmt))) {
+                            meta: metaLine(g.course, dueWords(g, fmt, g.allDay ? "EEE MMM d" : "EEE MMM d, h:mm a"), heldNote(g, fmt))) {
                     IconButton(symbol: "arrow.uturn.backward", name: "Bring it back", size: 28) { completions.release(g.taskKey) }
                 }
             }

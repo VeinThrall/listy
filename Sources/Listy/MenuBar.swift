@@ -89,8 +89,13 @@ struct MenuBarLabel: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
 
+    /// How many are due today or late. (One whose time passed this afternoon is both, and counts once.)
+    static func soon(today: [DeadlineGroup], missed: [DeadlineGroup]) -> Int {
+        Set((today + missed).map(\.id)).count
+    }
+
     var body: some View {
-        let soon = kitchen.today.count + kitchen.missed.count
+        let soon = Self.soon(today: kitchen.today, missed: kitchen.missed)
         Group {
             if !gate.isOpen {
                 // (Signed out, it doesn't say anything about your tasks.)

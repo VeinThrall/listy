@@ -168,7 +168,7 @@ struct WeekGrid: View {
             .accessibilityAddTraits(.isHeader)
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.xs) {
-                    ForEach(items) { g in EventChip(group: g, fmt: fmt, wrap: true) { selection = g } }
+                    ForEach(items) { g in EventChip(group: g, fmt: fmt, wrap: true, begins: cal.isDate(g.start, inSameDayAs: day)) { selection = g } }
                 }
             }
             .scrollIndicators(.never)
@@ -226,7 +226,7 @@ struct MonthGrid: View {
             }
             .buttonStyle(RowStyle(radius: 11))
             .instantName(fmt.string(day, "EEE MMM d") + ", see its week")
-            ForEach(items.prefix(3)) { g in EventChip(group: g, fmt: fmt) { selection = g } }
+            ForEach(items.prefix(3)) { g in EventChip(group: g, fmt: fmt, begins: cal.isDate(g.start, inSameDayAs: day)) { selection = g } }
             if items.count > 3 {
                 Button { open(day) } label: {
                     Text("+\(items.count - 3)")
@@ -270,7 +270,11 @@ struct EventChip: View {
     let fmt: Fmt
     /// With its time and course on lines of their own (the week); otherwise one short line (the month).
     var wrap = false
+    /// Whether this is the day it begins. (An event of several days has its time only there.)
+    var begins = true
     let open: () -> Void
+
+    private var time: String? { group.allDay || !begins ? nil : fmt.time(group.start) }
 
     var body: some View {
         // Turned in at school, or done in Listy: crossed out either way.
@@ -287,16 +291,16 @@ struct EventChip: View {
         }
         .buttonStyle(RowStyle(radius: Radius.s))
         .help(from)
-        .accessibilityLabel(metaLine(group.title, group.course, group.allDay ? nil : fmt.time(group.start)))
+        .accessibilityLabel(metaLine(group.title, group.course, time))
         .accessibilityValue(done ? "Done" : "")
     }
 
     private func tall(_ done: Bool) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            if !group.allDay {
+            if let time {
                 HStack(spacing: Space.xs) {
                     Circle().fill(group.chipColor).frame(width: 6, height: 6)
-                    Text(fmt.time(group.start)).font(.system(size: 10.5, weight: .medium).monospacedDigit()).foregroundStyle(Theme.quiet)
+                    Text(time).font(.system(size: 10.5, weight: .medium).monospacedDigit()).foregroundStyle(Theme.quiet)
                 }
             }
             Text(title).font(.system(size: 12, weight: .semibold)).lineLimit(3).strikethrough(done).multilineTextAlignment(.leading)
@@ -319,7 +323,6 @@ struct EventChip: View {
 
     /// The whole title, when, and where it came from.
     private var from: String {
-        let when: String? = group.allDay ? nil : fmt.time(group.start)
-        return metaLine(group.title, group.course, when, group.sources.map { $0.label }.joined(separator: ", "))
+        metaLine(group.title, group.course, time, group.sources.map { $0.label }.joined(separator: ", "))
     }
 }

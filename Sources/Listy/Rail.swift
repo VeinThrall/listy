@@ -31,17 +31,17 @@ enum Rail {
         let open = groups
             .filter { g in
                 guard g.isTask, !completions.isDone(g), !completions.isParked(g, now: now) else { return false }
-                let due = g.due(cal: cal)
+                let due = g.due(cal: cal, now: now)
                 return due > now.addingTimeInterval(-lookBack) && due < horizon
             }
-            .sorted { $0.due(cal: cal) < $1.due(cal: cal) }
+            .sorted { $0.due(cal: cal, now: now) < $1.due(cal: cal, now: now) }
         var seenSeries = Set<String>()
         let firstOfEach = open.filter { g in
             guard let s = g.series else { return true }
-            return seenSeries.insert(g.due(cal: cal) < now ? s + "|late" : s).inserted
+            return seenSeries.insert(g.due(cal: cal, now: now) < now ? s + "|late" : s).inserted
         }
         return firstOfEach.sorted { a, b in
-            let da = a.due(cal: cal), db = b.due(cal: cal)
+            let da = a.due(cal: cal, now: now), db = b.due(cal: cal, now: now)
             if (da < now) != (db < now) { return da < now }
             return da < db
         }
@@ -53,10 +53,10 @@ enum Rail {
     static func missed(groups: [DeadlineGroup], completions: CompletionStore, cal: Calendar, now: Date = Date()) -> [DeadlineGroup] {
         groups.filter { g in
             guard g.isTask, !completions.isDone(g), !completions.isParked(g, now: now) else { return false }
-            let due = g.due(cal: cal)
+            let due = g.due(cal: cal, now: now)
             return due < now && (g.series == nil || due > now.addingTimeInterval(-lookBack))
         }
-            .sorted { $0.due(cal: cal) > $1.due(cal: cal) }
+            .sorted { $0.due(cal: cal, now: now) > $1.due(cal: cal, now: now) }
     }
 
     /// Which of your stations (Settings → Stations) a task goes to.

@@ -62,6 +62,8 @@ struct SourceEntry: Identifiable, Hashable {
     var undated: Bool = false
     /// Your own task that stands by itself, however much it looks like another. (Optional so older caches still load.)
     var apart: Bool?
+    /// The station you picked for a task of your own. (Optional so older caches still load.)
+    var station: String?
 
     init(id: String, source: SourceKind, title: String, start: Date) {
         self.id = id
@@ -113,6 +115,10 @@ struct DeadlineGroup: Identifiable, Hashable {
             var endExclusive = end ?? fallbackEnd
             if endExclusive <= s { endExclusive = fallbackEnd }
             return day >= s && day < endExclusive
+        }
+        // An event from Friday evening to Sunday noon is on all three. (A task is on the day it's due.)
+        if !isTask, let end, end > start {
+            return cal.startOfDay(for: day) >= s && cal.startOfDay(for: day) < end
         }
         return cal.isDate(start, inSameDayAs: day)
     }
