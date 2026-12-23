@@ -72,6 +72,7 @@ struct ManualTask: Codable, Identifiable, Hashable {
         e.course = course
         // A station's name is what sends a task to it, so use the current name of the one you picked.
         e.kind = stations.first { $0.id == stationID }?.name ?? kind
+        e.station = stationID
         e.note = note
         e.detail = "Added by you"
         // Lets the details window show Edit and Delete.
@@ -195,6 +196,7 @@ struct NewTaskSheet: View {
     private func save(_ cal: Calendar) {
         var t = task
         t.title = t.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        t.course = t.course.map { $0.trimmingCharacters(in: .whitespaces) }.flatMap { $0.isEmpty ? nil : $0 }
         if t.allDay { t.due = cal.startOfDay(for: t.due) }
         engine.saveManual(t)
         if isNew {
@@ -247,8 +249,8 @@ struct NewTaskSheet: View {
 
     private var courseBinding: Binding<String> {
         Binding(get: { task.course ?? "" }, set: { v in
-            let t = v.trimmingCharacters(in: .whitespaces).uppercased()
-            task.course = t.isEmpty ? nil : t
+            // (Trimmed when it's saved: the space in "MATH 101" is typed before the 1.)
+            task.course = v.isEmpty ? nil : v.uppercased()
         })
     }
 

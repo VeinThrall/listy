@@ -676,7 +676,7 @@ struct DetailSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
                 HStack(spacing: Space.s) {
-                    if let w = when(g, fmt) { Text(w) }
+                    if let w = Self.when(g, fmt, cal: store.calendar) { Text(w) }
                     if let r = g.repeatRule { Label(r.label, systemImage: "repeat").help("Edit and Delete change every date") }
                 }
                 .font(.callout)
@@ -720,12 +720,17 @@ struct DetailSheet: View {
         }
     }
 
-    private func when(_ g: DeadlineGroup, _ fmt: Fmt) -> String? {
+    /// Its day and time, and when it ends if that's another day.
+    static func when(_ g: DeadlineGroup, _ fmt: Fmt, cal: Calendar) -> String? {
         if g.undated { return nil }
-        if g.allDay { return fmt.string(g.start, "EEEE, MMMM d") + " · All day" }
-        var s = fmt.string(g.start, "EEEE, MMMM d · h:mm a")
-        if let e = g.end { s += " – " + fmt.time(e) }
-        return s
+        if g.allDay {
+            let first: String = fmt.string(g.start, "EEEE, MMMM d")
+            guard let end = g.end?.addingTimeInterval(-1), end > g.start, !cal.isDate(end, inSameDayAs: g.start) else { return first + " · All day" }
+            return first + " – " + fmt.string(end, "EEEE, MMMM d") + " · All day"
+        }
+        let first: String = fmt.string(g.start, "EEEE, MMMM d · h:mm a")
+        guard let end = g.end else { return first }
+        return first + " – " + (cal.isDate(end, inSameDayAs: g.start) ? fmt.time(end) : fmt.string(end, "EEEE, MMMM d · h:mm a"))
     }
 
     // MARK: What its symbols do

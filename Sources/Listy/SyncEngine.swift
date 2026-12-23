@@ -69,7 +69,7 @@ final class SyncEngine: ObservableObject {
         SharedContainer.write(SnapshotBuilder.build(groups: groups, completions: completions, config: store.config, cal: cal))
         WidgetCenter.shared.reloadAllTimelines()
         let missing = EmptyReason.now(engine: self, store: store, session: session)
-        Reminders.schedule(groups: groups, completions: completions, config: store.config, cal: cal, tz: store.timeZone,
+        Reminders.schedule(groups: groups, anytime: anytime, completions: completions, config: store.config, cal: cal, tz: store.timeZone,
                            incomplete: missing != .clear && missing != .reading)
     }
 
@@ -741,6 +741,19 @@ final class SyncEngine: ObservableObject {
               let latest = Storage.load([ManualTask].self, from: ManualTaskFile.name) else { return false }
         manualTasks = latest
         return true
+    }
+
+    /// Another time zone in Settings: your all-day tasks stay on their day. (They're saved as the moment it begins, which is
+    /// the day before in a zone further west.)
+    func keepAllDay(from old: TimeZone, to new: TimeZone) {
+        guard old != new else { return }
+        catchUp()
+        guard manualTasks.contains(where: { $0.allDay }) else { return }
+        for i in manualTasks.indices where manualTasks[i].allDay {
+            manualTasks[i].due = AppleCalendarService.sameClock(manualTasks[i].due, from: old, in: new)
+        }
+        ManualTaskFile.save(manualTasks)
+        regroup()
     }
 
     func saveManual(_ t: ManualTask) {

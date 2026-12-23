@@ -158,6 +158,7 @@ extension PeekKey {
 /// Your time zone, how far ahead and back Listy looks, your term, and how often it reads your sources.
 private struct TimeSection: View {
     @EnvironmentObject var store: ConfigStore
+    @EnvironmentObject var engine: SyncEngine
 
     var body: some View {
         Section("Time") {
@@ -166,6 +167,10 @@ private struct TimeSection: View {
                 Divider()
                 ForEach(far, id: \.self) { Text($0).tag($0) }
             } label: { SettingLabel("Time zone", "globe") }
+            .onChange(of: store.config.timeZoneID) { old, new in
+                guard let from = TimeZone(identifier: old), let to = TimeZone(identifier: new) else { return }
+                engine.keepAllDay(from: from, to: to)
+            }
             Stepper(value: $store.config.daysAhead, in: 7...180, step: 7) {
                 SettingLabel("Look ahead \(store.config.daysAhead) days", "calendar")
             }
@@ -484,7 +489,7 @@ struct PrivacySettings: View {
         Storage.deleteAllData(includingPrep: deleteDownloads)
         // (With sample data, what's outside its own folder is yours.)
         if !Demo.isOn {
-            for key in ["firedTasks", "deskPlaces"] { UserDefaults.standard.removeObject(forKey: key) }
+            for key in ["firedTasks", "deskPlaces", "prepSelection"] { UserDefaults.standard.removeObject(forKey: key) }
         }
         completions.reload()
         notes.notes = StickyNote.starters

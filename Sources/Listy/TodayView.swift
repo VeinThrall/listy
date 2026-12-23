@@ -627,7 +627,7 @@ struct ExamRow: View {
                 VStack(spacing: -1) {
                     Text("\(days)")
                         .font(.system(size: 17, weight: .semibold, design: .rounded).monospacedDigit())
-                        .foregroundStyle(days <= 3 ? Countdown.color(to: group.start) : Color.primary)
+                        .foregroundStyle(days <= 3 ? Countdown.color(to: group.due(cal: cal)) : Color.primary)
                     Text(days == 1 ? "day" : "days").font(.system(size: 9.5, weight: .medium)).foregroundStyle(Theme.quiet)
                 }
                 .frame(width: 42, height: 42)
