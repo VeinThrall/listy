@@ -32,8 +32,9 @@ enum ICS {
             if line == "BEGIN:VEVENT" { cur = ICSEvent(); alarm = false; continue }
             if line == "BEGIN:VALARM" { alarm = true; continue }
             if line == "END:VALARM" { alarm = false; continue }
-            if alarm { continue }
+            if alarm && line != "END:VEVENT" { continue }
             if line == "END:VEVENT" {
+                alarm = false
                 if let c = cur, c.start != nil { out.append(c) }
                 cur = nil
                 continue

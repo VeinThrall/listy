@@ -217,6 +217,28 @@ enum GmailParser {
     /// "Tomorrow at 5:00 PM": macOS counts it from today too, but it's clear how far it is from the day the email was sent.
     static let nearDay = #"\b(?:today|tonight|tomorrow)\b.*\d|\d.*\b(?:today|tonight|tomorrow)\b"#
 
+    /// "Due January 8 at 5:00 PM" and "until January 8": macOS takes those for the time from now until then, and gives now. So
+    /// the day is read without the words before it.
+    static let upTo = #"^(?:(?:due|until|till|before|by|on|no later than|not later than)\b[\s:]*)+"#
+
+    /// The date macOS found in `text`, and the zone it says.
+    static func moment(_ m: NSTextCheckingResult, in text: String, with detector: NSDataDetector) -> (date: Date, zone: TimeZone?)? {
+        guard let first = m.date else { return nil }
+        if let words = text.range(of: upTo, options: [.regularExpression, .caseInsensitive]) {
+            let rest = String(text[words.upperBound...])
+            if let found = detector.firstMatch(in: rest, options: [], range: NSRange(location: 0, length: (rest as NSString).length)),
+               let day = found.date {
+                return (found.duration > 0 && isUpTo(rest) ? day.addingTimeInterval(found.duration) : day, found.timeZone ?? m.timeZone)
+            }
+        }
+        return (m.duration > 0 && isUpTo(text) ? first.addingTimeInterval(m.duration) : first, m.timeZone)
+    }
+
+    /// "January 8 by 5:00 PM" is one moment too. "January 8 from 2:00 to 3:00 PM" is when it starts.
+    static func isUpTo(_ text: String) -> Bool {
+        text.range(of: #"\b(?:due|until|till|before|by|no later than|not later than)\b"#, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
     /// Whether what's at `range` only says when another email was sent: "On Wed, Dec 23, 2026 at 9:12 AM Maria wrote:", or
     /// the lines at the top of a forwarded one.
     static func isQuoted(_ range: NSRange, in text: NSString) -> Bool {
@@ -254,15 +276,17 @@ enum GmailParser {
         for (index, text) in [subject, body].enumerated() {
             let ns = text as NSString
             for m in detector.matches(in: text, options: [], range: NSRange(location: 0, length: ns.length)) {
-                guard let day = m.date else { continue }
                 let matched = ns.substring(with: m.range)
+                guard let (day, zone) = moment(m, in: matched, with: detector) else { continue }
                 guard !isQuoted(m.range, in: ns) else { continue }
                 // Without a time zone it means yours, not the Mac's.
-                var date = m.timeZone != nil ? day : AppleCalendarService.sameClock(day, from: .current, in: tz)
+                var date = zone != nil ? day : AppleCalendarService.sameClock(day, from: .current, in: tz)
                 if matched.range(of: ownDay, options: [.regularExpression, .caseInsensitive]) != nil {
                     if matched.range(of: #"\d{4}"#, options: .regularExpression) == nil { date = nextYear(date, sent: sent, cal: cal) }
                 } else if matched.range(of: nearDay, options: [.regularExpression, .caseInsensitive]) != nil {
-                    let since = cal.dateComponents([.day], from: cal.startOfDay(for: Date()), to: cal.startOfDay(for: sent)).day ?? 0
+                    // (Today is the Mac's, which can be another day than where you are.)
+                    let today = AppleCalendarService.sameClock(Date(), from: .current, in: tz)
+                    let since = cal.dateComponents([.day], from: cal.startOfDay(for: today), to: cal.startOfDay(for: sent)).day ?? 0
                     date = cal.date(byAdding: .day, value: since, to: date) ?? date
                 } else {
                     continue
@@ -271,7 +295,7 @@ enum GmailParser {
                 let beforeStart = max(0, m.range.location - 50)
                 let before = ns.substring(with: NSRange(location: beforeStart, length: m.range.location - beforeStart)).lowercased()
                 var score = index == 0 ? 3 : 0
-                if cues.contains(where: { before.contains($0) }) { score += 2 }
+                if cues.contains(where: { before.contains($0) }) || isUpTo(matched) { score += 2 }
                 if before.contains("mon to fri") || before.contains("office hours") { score -= 3 }
                 let hasTime = matched.range(of: #"\d{1,2}(:\d{2})?\s*[ap]\.?m|\d{1,2}:\d{2}"#,
                                             options: [.regularExpression, .caseInsensitive]) != nil

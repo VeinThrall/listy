@@ -263,6 +263,16 @@ extension ListyUnitTests {
             #expect(same == base)
         }
 
+        /// A note you throw away here stays away, unless words were written on it on your other Mac.
+        @Test func testWordsWrittenOnAnotherMacAreNotThrownAway() {
+            let note = StickyNote(content: .text, style: NoteStyle(paper: 0xFFF1B8), text: "old words")
+            var moved = note, written = note
+            moved.frame = NoteFrame(NSRect(x: 500, y: 300, width: 260, height: 230))
+            written.text = "new words"
+            #expect(StickyNote.merged(base: [note], mine: [], theirs: [moved]).isEmpty)
+            #expect(StickyNote.merged(base: [note], mine: [], theirs: [written]) == [written])
+        }
+
         /// Moving a note on one Mac doesn't take back what you wrote on it on the other.
         @Test func testANotesPartsComeTogether() {
             var note = StickyNote(content: .text, style: NoteStyle(paper: 0xFFF1B8), text: "old words")

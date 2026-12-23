@@ -110,6 +110,14 @@ extension ListyUnitTests {
             #expect(Grouper.sameNumber("Problem set 2", "Problem Set 2 (due 11:59 PM)") == true)
             #expect(Grouper.sameNumber("Quizzes 3 & 4", "Quiz 4") == true)
             #expect(Grouper.sameNumber("Quiz 4", "Quiz on Dec 18") == nil, "a date isn't which quiz it is")
+            // Only "Quiz", and nothing says of which class.
+            let three = entry("canvas:3", .canvas, "Quiz 3", at(2026, 12, 18, 15), course: "FDNACCT", kind: "Quiz")
+            func tickets(_ title: String, _ course: String?) -> Int {
+                Grouper.group([three, entry("g", .google, title, at(2026, 12, 18, 15), course: course, kind: "Quiz")], cal: cal).count
+            }
+            #expect(tickets("Quiz", nil) == 2)
+            #expect(tickets("Quiz", "FDNACCT") == 1)
+            #expect(tickets("Quiz 3", nil) == 1)
             #expect(Grouper.sameNumber("Essay due 11:59 PM", "Essay due 5:00 PM") == nil, "and neither is a time")
             #expect(Grouper.sameNumber("Quiz 4 - 45 points", "Quiz 5") == false)
             #expect(Grouper.numbers("Quiz No. 4 (Chapters 5-7)") == ["quiz": ["4"], "chapter": ["5", "6", "7"]])
@@ -258,6 +266,25 @@ extension ListyUnitTests {
             #expect(found.first?.description == "Two pages")
         }
 
+        /// A reminder that's never closed doesn't take its event along.
+        @Test func testAnAlarmWithoutAnEnd() {
+            let feed = """
+            BEGIN:VCALENDAR
+            BEGIN:VEVENT
+            SUMMARY:Essay
+            DTSTART:20261218T150000Z
+            BEGIN:VALARM
+            DESCRIPTION:Reminder
+            END:VEVENT
+            BEGIN:VEVENT
+            SUMMARY:Quiz
+            DTSTART:20261219T150000Z
+            END:VEVENT
+            END:VCALENDAR
+            """
+            #expect(ICS.parse(feed, defaultTZ: tz).map(\.summary) == ["Essay", "Quiz"])
+        }
+
         /// A class that hides its classwork is left out. No internet, or too many requests, is never "nothing due".
         @Test func testWhatClassroomHides() {
             #expect(ClassroomClient.isHidden(HTTPError(status: 403, body: "")))
@@ -280,6 +307,16 @@ extension ListyUnitTests {
             #expect(GmailParser.nextYear(at(2030, 1, 8, 17), sent: at(2026, 12, 16), cal: cal) == at(2027, 1, 8, 17))
             #expect(GmailParser.nextYear(at(2030, 12, 16, 9), sent: at(2026, 12, 16, 10), cal: cal) == at(2026, 12, 16, 9))
             #expect(found("Essay due January 8 at 5:00 PM")?.date == at(2027, 1, 8, 17))
+            // (macOS takes "due January 8" for the time from now until then.)
+            for said in ["due January 8, 2027 at 5:00 PM", "due on January 8 at 5:00 PM", "due by January 8 at 5:00 PM",
+                         "open until January 8 at 5:00 PM", "Submit before January 8 at 5:00 PM", "Submit by January 8 at 5:00 PM",
+                         "Deadline: January 8 at 5:00 PM"] {
+                #expect(found("Essay", said) == FoundDate(date: at(2027, 1, 8, 17), allDay: false), "\(said)")
+            }
+            #expect(found("Essay due January 8") == FoundDate(date: at(2027, 1, 8), allDay: true))
+            #expect(found("Essay until January 8, 2027") == FoundDate(date: at(2027, 1, 8), allDay: true))
+            // From one hour to another it's when it starts.
+            #expect(found("Exam on January 8 from 2:00 PM to 3:00 PM")?.date == at(2027, 1, 8, 14))
             // Counted from today they'd be another day at every sync.
             #expect(found("Quiz Friday 5:00 PM") == nil)
             #expect(found("Submit until 5:00 PM") == nil)
