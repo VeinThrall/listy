@@ -7,51 +7,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-ARCH_FLAGS=()
-if [ "${UNIVERSAL:-0}" = "1" ]; then
-    ARCH_FLAGS=(--arch arm64 --arch x86_64)
-fi
-
-# The newest SDK older than the Mac's own (for the case below), from the same SDKs folder.
-older_sdk() {
-    local dir current best="" bestv=0 s v
-    dir="$(dirname "$(xcrun --sdk macosx --show-sdk-path 2>/dev/null)")"
-    current="$(xcrun --sdk macosx --show-sdk-version 2>/dev/null | cut -d. -f1)"
-    [ -n "$current" ] || return 1
-    for s in "$dir"/MacOSX[0-9]*.sdk; do
-        [ -d "$s" ] || continue
-        v="$(basename "$s" .sdk | sed 's/^MacOSX//' | cut -d. -f1)"
-        case "$v" in ''|*[!0-9]*) continue ;; esac
-        if [ "$v" -lt "$current" ] && [ "$v" -gt "$bestv" ]; then best="$s"; bestv="$v"; fi
-    done
-    [ -n "$best" ] && echo "$best"
-}
-
-BUILD_LOG="$(mktemp "${TMPDIR:-/tmp}/listy-build.XXXXXX")"
-trap 'rm -f "$BUILD_LOG"' EXIT
-build() {
-    swift build -c release ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"} 2>&1 | tee "$BUILD_LOG"
-    return "${PIPESTATUS[0]}"
-}
-
-echo "Building (release)… The first build takes a few minutes."
-if ! build; then
-    # macOS 27's SDK builds SwiftUI's @State with a macro whose plugin comes only with Xcode, not with the free
-    # Command Line Tools. Those tools still include the SDK before it, so build against that one instead.
-    grep -q "SwiftUIMacros" "$BUILD_LOG" || exit 1
-    if ! older="$(older_sdk)"; then
-        echo ""
-        echo "This Mac's newest SDK needs Xcode to build SwiftUI apps, and there's no older SDK beside it."
-        echo "Install Xcode from the App Store, or install Listy from Listy.dmg instead."
-        exit 1
-    fi
-    echo ""
-    echo "This Mac's newest SDK needs Xcode for SwiftUI. Building with $(basename "$older") instead…"
-    export SDKROOT="$older"
-    rm -rf .build
-    build || exit 1
-fi
-BIN_DIR="$(swift build -c release ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"} --show-bin-path)"
+. scripts/swift-release.sh
+build_release || exit 1
 
 APP="build/Listy.app"
 rm -rf "$APP"

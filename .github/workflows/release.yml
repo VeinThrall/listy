@@ -92,10 +92,14 @@ jobs:
           SIGN_IDENTITY: ${{ env.HAS_SIGNING == 'true' && secrets.MAC_SIGN_IDENTITY || '' }}
         run: ./scripts/build-app.sh
 
-      - name: Build Listy Admin (the admin's own app; never published)
-        env:
-          UNIVERSAL: "1"
-        run: ./scripts/build-admin.sh
+      - name: Nothing of Listy Admin is in the app
+        run: ./scripts/check-separate.sh build/Listy.app
+
+      # (Checked here, but never kept: anyone can download what a public repository's runs keep.)
+      - name: Listy Admin still builds, and Listy accepts what it signs
+        run: |
+          (cd Admin && swift test)
+          ./Admin/build.sh
 
       - name: Make the .dmg
         env:
@@ -122,7 +126,6 @@ jobs:
           path: |
             build/Listy.dmg
             build/Install Listy.command
-            build/Listy-Admin.zip
 
   # The same disk image, installed and opened on several real Macs before anything is published.
   verify:
@@ -217,7 +220,7 @@ jobs:
           target_commitish: ${{ github.sha }}
           make_latest: ${{ inputs.draft != true }}
           draft: ${{ inputs.draft == true }}
-          # Only the app goes out. The one-file installer carries the whole source code and Listy Admin is for the
-          # admin only, so both stay in this run's "Listy" artifact.
+          # Only the app goes out. The one-file installer carries Listy's source code, so it stays in this run's "Listy"
+          # artifact. Listy Admin is in neither: it's built on the admin's own Mac.
           files: build/Listy.dmg
           body_path: docs/WHATS-NEW.md

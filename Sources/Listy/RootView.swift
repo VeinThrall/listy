@@ -629,7 +629,7 @@ private struct ConnectionButton: View {
     }
 }
 
-/// Who's signed in. Testers see which release they're trying, the admin that they're the admin; a normal release has none.
+/// Who's signed in. Testers see which release they're trying; a normal release has none.
 private struct WhoButton: View {
     @ObservedObject var gate: AccessGate
     @State private var showing = false
@@ -638,13 +638,13 @@ private struct WhoButton: View {
         if let release {
             Button { showing.toggle() } label: {
                 VStack(spacing: 1) {
-                    Image(systemName: gate.isAdmin ? "person.badge.key" : "person.crop.circle")
+                    Image(systemName: "person.crop.circle")
                         .font(.system(size: 16, weight: .medium))
                         .foregroundStyle(Color.primary.opacity(0.78))
                         .frame(height: 22)
                     Text(release)
                         .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(gate.isAdmin ? Theme.ink : Theme.soon)
+                        .foregroundStyle(Theme.soon)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                 }
@@ -660,11 +660,8 @@ private struct WhoButton: View {
         }
     }
 
-    /// "Admin", "Beta 1", or nothing at all.
-    private var release: String? {
-        if gate.isAdmin { return "Admin" }
-        return ReleaseBadge(release: gate.release).label?.capitalized
-    }
+    /// "Beta 1", or nothing at all.
+    private var release: String? { ReleaseBadge(release: gate.release).label?.capitalized }
 }
 
 // MARK: - Small shared pieces

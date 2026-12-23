@@ -1,0 +1,74 @@
+# Temporary: checks the work in progress on this branch.
+name: Branch check
+
+on:
+  push:
+    branches: ["claude/project-thread-cqodfh"]
+
+permissions:
+  contents: read
+
+jobs:
+  apps:
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    env:
+      UNIVERSAL: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Repository checks
+        run: ./scripts/check-private.sh && ./scripts/check-separate.sh
+      - name: Listy Admin's tests
+        run: |
+          set -o pipefail
+          (cd Admin && UNIVERSAL= swift test 2>&1 | tail -40)
+      - name: Both apps build
+        run: |
+          ./scripts/build-app.sh > build.log 2>&1 || { grep -E "error:" build.log | sort -u | head -60; tail -20 build.log; exit 1; }
+          ./Admin/build.sh > admin.log 2>&1 || { grep -E "error:" admin.log | sort -u | head -60; tail -20 admin.log; exit 1; }
+          tail -3 admin.log
+      - name: Nothing of the admin's is in Listy (and the check does find it in Listy Admin)
+        run: |
+          ./scripts/check-separate.sh build/Listy.app
+          mkdir -p fake/Contents/MacOS && cp "build/Listy Admin.app/Contents/MacOS/ListyAdmin" fake/Contents/MacOS/Listy
+          if ./scripts/check-separate.sh fake; then echo "THE CHECK FINDS NOTHING"; exit 1; fi
+      - name: Listy Admin opens, locked and unlocked, with a real start too
+        run: |
+          for args in "" "--demo" "--demo --demo-locked"; do
+            open -n "build/Listy Admin.app" --args $args; sleep 8
+            pid="$(pgrep -x ListyAdmin)" || { echo "STOPPED: $args"; exit 1; }
+            swift - "$pid" <<'S'
+          import CoreGraphics
+          import Foundation
+          let pid = Int(CommandLine.arguments[1])!
+          let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+          let n = all.filter { ($0[kCGWindowOwnerPID as String] as? Int) == pid && ($0[kCGWindowLayer as String] as? Int) == 0 }.count
+          print("windows:", n)
+          exit(n > 0 ? 0 : 1)
+          S
+            pkill -x ListyAdmin; sleep 2
+          done
+      - name: The app checks itself
+        run: '"build/Listy.app/Contents/MacOS/Listy" --self-test > self.log 2>&1 && code=0 || code=$?; grep -v "^PASS" self.log | tail -40; exit $code'
+      - name: Pictures (sample data only)
+        env:
+          ONLY: "sign-in|admin-locked|admin-open|today"
+        run: ./scripts/screenshots.sh "build/Listy.app"
+      - name: The same checks as before a release (publishes nothing)
+        run: |
+          ./scripts/make-dmg.sh > dmg.log 2>&1 || { tail -30 dmg.log; exit 1; }
+          VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Support/Info.plist)"
+          ./scripts/make-installer.sh "$VERSION"
+          ./scripts/verify-mac.sh build/Listy.dmg "build/Install Listy.command" "$VERSION"
+  tests:
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unit tests
+        run: |
+          set +e
+          swift test > tests.log 2>&1; code=$?
+          grep -E "error: |✘|recorded an issue" tests.log | sort -u | head -80
+          tail -5 tests.log
+          exit $code

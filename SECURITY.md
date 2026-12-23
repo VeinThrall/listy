@@ -13,8 +13,8 @@ Listy runs on your Mac and has no server. This page says what it protects, from 
 | | Can | Can't |
 |---|---|---|
 | Someone without an invite | Open the sign-in screen | See or do anything else |
-| A tester | Use the version their invite is for | Make invites, sign in as the admin, or use a stopped version |
-| The admin | Open every version on their own Mac, make and stop invites | See testers' tasks or sign-ins: nothing is sent anywhere |
+| A tester | Use the version their invite is for | Make invites, or use a stopped version. There's no admin sign-in to try |
+| The admin | Make and stop invites, in Listy Admin on their own Mac | See testers' tasks or sign-ins: nothing is sent anywhere |
 
 ## How it's protected
 
@@ -23,7 +23,8 @@ Listy runs on your Mac and has no server. This page says what it protects, from 
 - **Reading, not changing.** AnimoSpace, Gmail and Classroom are read-only: Listy has no code that posts, submits, sends or deletes there. Calendar changes are off until you turn them on, and deleting asks first.
 - **Text from outside is data.** Emails, announcements, calendar entries and file names are searched for dates and shown. They are never run, never opened by themselves, and never treated as instructions.
 - **Addresses** are checked before anything is fetched or opened: `https` only, and your school sign-in or access token is sent only to your school's own address. Sent on to another address, a request leaves your sign-in behind.
-- **Invites and update notices** are signed (Curve25519). The app only holds the public half of the key. An invite opens one version, and the admin's pass is tied to one Mac.
+- **Invites and update notices** are signed (Curve25519). The app only holds the public half of the key. An invite opens one version.
+- **Listy Admin is another app.** It's built from its own folder, on the admin's Mac, and is never published. Every build of Listy is checked for anything of it, down to the words inside the program.
 - **No third-party code.** Listy uses only what comes with macOS, so there are no packages to trust.
 - **The repository** holds code only. `.gitignore` blocks data files, and a check fails the build if one is added.
 

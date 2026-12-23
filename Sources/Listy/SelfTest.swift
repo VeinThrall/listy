@@ -799,44 +799,30 @@ enum SelfTest {
         check("Old settings fill in, Listy's own settings win", (m["config"] as? String) == "new" && (m["page"] as? String) == "orders")
     }
 
-    /// Who may open Listy, with a throwaway key made just for this check (never the admin's real one).
+    /// Who may open Listy. Listy can only check signatures, so these were signed beforehand with a throwaway key that's gone.
     private static func testerCodes() {
-        let key = Curve25519.Signing.PrivateKey()
-        let other = Curve25519.Signing.PrivateKey()
-        let c = AccessCodes.Code(name: "Tester", release: "1.2.0-alpha.1")
-        guard let text = try? AccessCodes.make(c, key: key) else { check("A tester code can be made", false); return }
-        let back = try? AccessCodes.read(text, publicKey: key.publicKey)
-        same("A tester code reads back", back?.id, c.id)
-        check("A code made with another key is refused", (try? AccessCodes.read(text, publicKey: other.publicKey)) == nil)
+        guard let key = AccessCodes.publicKey(base64: "4i+rN7IvqNqi6a6DEjoSP9TO8SmaHfFcS+WfbjUL18o="),
+              let other = AccessCodes.publicKey(base64: "kD3l3u+F1iDZBfrgB2+9HjaTO2yjVYwwr6VMyZ7n9WY=") else { check("A public key can be read", false); return }
+        let text = AccessCodes.prefix + "eyJpIjoiQUJDMjM0IiwibiI6IlRlc3RlciIsInQiOjE3NjYwMDAwMDAsInYiOiIxLjIuMC1hbHBoYS4xIn0"
+            + "." + "l8nbRDGtey-0BkM80dhakmU5SMBhmdVw9lWN5QY58sH4QoCHMOkF97SKqOwUEGARkpV5jAQFiwvs8XLb2F2FBg"
+        guard let c = try? AccessCodes.read(text, publicKey: key) else { check("An invite's code can be read", false); return }
+        check("An invite's code says who it's for and what it opens", c.id == "ABC234" && c.name == "Tester" && c.release == "1.2.0-alpha.1")
+        check("A code made with another key is refused", (try? AccessCodes.read(text, publicKey: other)) == nil)
         var bent = Array(text)
         bent[AccessCodes.prefix.count + 3] = bent[AccessCodes.prefix.count + 3] == "a" ? "b" : "a"
-        check("A changed code is refused", (try? AccessCodes.read(String(bent), publicKey: key.publicKey)) == nil)
+        check("A changed code is refused", (try? AccessCodes.read(String(bent), publicKey: key)) == nil)
         same("A code only opens its own release", AccessCodes.problem(with: c, release: "1.2.0-alpha.2", status: nil), .wrongRelease("1.2.0-alpha.1"))
-        let s = AccessCodes.Status(latest: "1.2.0-alpha.2", minimum: "1.2.0-alpha.2", download: "https://example.com", revoked: [c.id])
+        let notice = Data(("{\"status\":\"eyJkb3dubG9hZCI6Imh0dHBzOi8vZXhhbXBsZS5jb20iLCJpc3N1ZWQiOjE3NjYwMDAwMDAsImxhdGVzdCI6IjEuMi4wLWFscGhhLjIiLCJtaW5pbXVtIjoiMS4yLjAtYWxwaGEuMiIsInJldm9rZWQiOlsiQUJDMjM0Il19\","
+            + "\"sig\":\"rXw0SmSuTdST9/sn/TJgWkjlxBjU2Q/4VbRehafKyQw17DaLN8OF61oct5l8SXkBGJiMxZjJdt6oYtLQtqHVDw==\"}").utf8)
+        let s = try? AccessCodes.readStatus(notice, publicKey: key)
+        check("The update notice checks out", s?.latest == "1.2.0-alpha.2" && s?.minimum == "1.2.0-alpha.2" && s?.revoked == [c.id])
         same("A switched-off code stops working", AccessCodes.problem(with: c, release: "1.2.0-alpha.1", status: s), .switchedOff)
-        let signed = try? AccessCodes.signedStatus(s, key: key)
-        let read = signed.flatMap { try? AccessCodes.readStatus($0, publicKey: key.publicKey) }
-        check("The update notice checks out", read?.latest == s.latest && read?.minimum == s.minimum && read?.revoked == s.revoked && read == s)
-        check("A notice signed by someone else is refused", signed.flatMap { try? AccessCodes.readStatus($0, publicKey: other.publicKey) } == nil)
+        check("A notice signed by someone else is refused", (try? AccessCodes.readStatus(notice, publicKey: other)) == nil)
         same("Older releases sort first", AccessCodes.compare("1.2.0-alpha.1", "1.2.0-alpha.2"), .orderedAscending)
         same("A full release comes after its alphas", AccessCodes.compare("1.2.0", "1.2.0-alpha.9"), .orderedDescending)
         same("The beta badge reads BETA 1", ReleaseBadge(release: "1.2.0-beta.1").label, "BETA 1")
         // The whole invite message can be pasted, not just the code.
-        let invite = AccessCodes.invite(name: "Juan Dela Cruz", code: text, release: "1.2.0-alpha.1", download: "https://example.com/listy")
-        same("Pasting the whole invite finds the code", AccessCodes.find(in: invite + "\n\nSee you!"), text)
-        check("An invite greets the tester by first name", invite.hasPrefix("Hi Juan!"))
-        // The admin's own way in is separate, and works on one Mac only.
-        let pass = AccessCodes.AdminPass(name: "Admin", mac: "this-mac")
-        if let made = try? AccessCodes.make(pass, key: key) {
-            check("An admin pass reads back", (try? AccessCodes.readAdmin(made, publicKey: key.publicKey)) == pass)
-            check("An admin pass isn't a tester's invite", (try? AccessCodes.read(made, publicKey: key.publicKey)) == nil)
-            check("A tester's invite isn't an admin pass", (try? AccessCodes.readAdmin(text, publicKey: key.publicKey)) == nil)
-            same("An admin pass works on its own Mac", AccessCodes.problem(with: pass, mac: "this-mac", status: nil), nil)
-            same("…and on no other", AccessCodes.problem(with: pass, mac: "another-mac", status: nil), .wrongMac)
-        } else {
-            check("An admin pass can be made", false)
-        }
-        check("This Mac has a fingerprint, and it isn't its hardware id", (AccessCodes.thisMac ?? "").count == 22)
+        same("Pasting the whole invite finds the code", AccessCodes.find(in: "Hi Juan!\n\nYour invite:\n" + text + "\n\nSee you!"), text)
         // Sign-ins are kept together in one Keychain item (a pretend Keychain here).
         let items = KeychainStore.memory(["canvasSession": "cookies", "googleRefreshToken": "token"])
         let vault = SecretVault(service: Keychain.service, items: items)

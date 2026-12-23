@@ -1,12 +1,16 @@
 # For the admin
 
-Listy is in beta, for invited testers. Testers and the admin sign in separately.
+Listy is in beta, for invited testers. There are two separate apps: **Listy**, which everyone uses, and **Listy Admin**, which is only for you. Listy has no admin sign-in and no code that can make an invite, so there is nothing of yours in it to find or break into.
 
-## Signing in as the admin
+## Opening Listy Admin
 
 Open **Listy Admin** with Touch ID or your Mac's password. It locks itself when your screen locks. Keep it on your own Mac.
 
-Press **Open Listy as admin**. You never need an invite: your pass opens every version, works offline, and is signed for your Mac only, so a copy of it is no use anywhere else. After that, **Admin sign-in** on Listy's first screen lets you back in with Touch ID.
+After you install a new build of it, macOS asks once for your Mac's password to use “Listy Codes signing key”. Press **Always Allow**.
+
+To use Listy yourself, press **Copy my own invite**, open Listy and press **Paste**. You need a new one for each version, like everyone else.
+
+It isn't published anywhere, so you build it on your own Mac: run `./Admin/build.sh`, then drag `build/Listy Admin.app` onto Applications.
 
 ## Inviting a tester
 
@@ -24,15 +28,15 @@ To look a release over before anyone else sees it, make these changes with `[ski
 1. Raise `ListyRelease` in `Support/Info.plist`, for example to `1.2.0-beta.2`, empty `ListyAlsoOpensWith`, and write what's new in [WHATS-NEW.md](WHATS-NEW.md).
 2. Run the **Build Mac app** workflow on GitHub with **draft** on. It builds the .dmg, then installs, opens, tests, updates and removes it on real Macs. Nothing is published unless everything passes.
 3. On **Releases**, press the pencil on the new draft, then **Publish release**. The bin beside an older one removes it.
-4. Get the new Listy Admin from the run's page: it's in the **Listy** artifact. In it, make new invites and press **Save update notice** with the newest version and the oldest one that may still open. Put the file in `access/status.json` and run **Publish access notice**.
+4. Build the new Listy Admin on your Mac with `./Admin/build.sh`. In it, make new invites and press **Save update notice** with the newest version and the oldest one that may still open. Put the file in `access/status.json` and run **Publish access notice**.
 
 Older versions then show **There's a new Listy** with a download button.
 
 ## Your signing key
 
-It's made on your Mac and stays in its Keychain. **Back up…** saves a copy: keep that file somewhere private, because anyone who has it can make invites. Listy only contains the public half (`Support/access-public-key.txt`), which can check an invite but can't make one.
+It's made on your Mac and stays in its Keychain. **Back up…** saves a copy: keep that file somewhere private, because anyone who has it can make invites. Listy only contains the public half (`Support/access-public-key.txt`), which can check an invite but can't make one. Listy Admin tells you if the key on your Mac isn't the one Listy trusts, before you send an invite that wouldn't work.
 
-What this protects: nobody can forge an invite without your key, an invite can't pass for the admin's, and old versions can be stopped. What it can't do: make an app on someone else's computer impossible to copy or crack. And while this repository is public, anyone can read the code.
+What this protects: nobody can forge an invite without your key, there's no admin's way into Listy to misuse, and old versions can be stopped. What it can't do: make an app on someone else's computer impossible to copy or crack. And while this repository is public, anyone can read the code.
 
 ## Building it yourself
 
@@ -40,10 +44,12 @@ You need macOS 14 or later and Apple's Command Line Tools (`xcode-select --insta
 
 ```bash
 ./scripts/build-app.sh          # build/Listy.app
-./scripts/build-admin.sh        # build/Listy Admin.app
+./Admin/build.sh                # build/Listy Admin.app
 ./scripts/make-dmg.sh           # build/Listy.dmg
 ./scripts/make-installer.sh     # build/Install Listy.command, the whole app in one file (only what's in git)
 swift test                      # unit tests
+(cd Admin && swift test)        # Listy Admin's, which check that Listy accepts what it signs
+./scripts/check-separate.sh build/Listy.app   # nothing of Listy Admin is in Listy
 ```
 
 Look around with sample data and no accounts. Nothing of yours is read or changed, and a **Demo** menu starts each motion on command:
@@ -78,10 +84,10 @@ Sources/Listy/
   Kitchen, Tasks, ManualTasks, Stations,
   QuickAdd, Prep, Cook                          tasks, stations, quick add, exam packs, the timer
   Storage, Vault, Migration                     where your data and sign-ins are kept
-  Access                                        invites and the admin's sign-in
+  Access                                        the lock: pasting an invite
   Demo, SelfTest                                sample data and the built-in checks
-Sources/ListyAccess/     invites, the admin's pass and the signed update notice
-Sources/ListyAdmin/      Listy Admin
+Sources/ListyAccess/     reads invites and the update notice, and checks their signatures
+Admin/                   Listy Admin, a separate app and package; it also uses ListyAccess
 Widget/                  the widgets
 Support/                 icon, property lists, entitlements, sounds
 Tests/                   unit tests
