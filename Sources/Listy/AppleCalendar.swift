@@ -10,6 +10,22 @@ final class AppleCalendarService: ObservableObject {
 
     var hasAccess: Bool { status == .fullAccess }
 
+    /// Your time zone in Listy. (An all-day event is a day, wherever you are, but macOS gives it as midnight where the Mac is.)
+    var zone: TimeZone = .current
+
+    /// The same time on the clock in another time zone.
+    nonisolated static func sameClock(_ date: Date, from: TimeZone, in to: TimeZone) -> Date {
+        guard from != to else { return date }
+        var there = Calendar(identifier: .gregorian), here = Calendar(identifier: .gregorian)
+        there.timeZone = from
+        here.timeZone = to
+        return here.date(from: there.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)) ?? date
+    }
+
+    /// When an event is, for Listy, and back again for the Mac's calendar.
+    private func here(_ date: Date, allDay: Bool) -> Date { allDay ? Self.sameClock(date, from: .current, in: zone) : date }
+    private func onTheMac(_ date: Date, allDay: Bool) -> Date { allDay ? Self.sameClock(date, from: zone, in: .current) : date }
+
     func requestAccess() async {
         do {
             _ = try await store.requestFullAccessToEvents()
@@ -30,11 +46,11 @@ final class AppleCalendarService: ObservableObject {
         guard !cals.isEmpty else { return [] }
         let pred = store.predicateForEvents(withStart: from, end: to, calendars: cals)
         return store.events(matching: pred).map { ev in
-            let start: Date = ev.startDate ?? from
+            let start: Date = here(ev.startDate ?? from, allDay: ev.isAllDay)
             let evCal: EKCalendar? = ev.calendar
             var e = SourceEntry(id: "apple:\(ev.calendarItemIdentifier):\(Int(start.timeIntervalSince1970))",
                                 source: .apple, title: ev.title ?? "(No title)", start: start)
-            e.end = ev.endDate
+            e.end = ev.endDate.map { here($0, allDay: ev.isAllDay) }
             e.allDay = ev.isAllDay
             e.detail = evCal?.title
             e.note = ev.notes
@@ -57,12 +73,19 @@ final class AppleCalendarService: ObservableObject {
         if let date {
             let pred = store.predicateForEvents(withStart: date.addingTimeInterval(-86_400),
                                                 end: date.addingTimeInterval(86_400), calendars: nil)
-            if let m = store.events(matching: pred).first(where: { $0.calendarItemIdentifier == id && $0.startDate == date }) {
+            if let m = store.events(matching: pred).first(where: { ev in
+                ev.calendarItemIdentifier == id && ev.startDate.map { here($0, allDay: ev.isAllDay) } == date
+            }) {
                 return m
             }
         }
-        return store.calendarItem(withIdentifier: id) as? EKEvent
+        guard let ev = store.calendarItem(withIdentifier: id) as? EKEvent else { return nil }
+        return Self.isTheOne(repeats: ev.hasRecurrenceRules || ev.isDetached, picked: date) ? ev : nil
     }
+
+    /// Whether an event found by its id alone is the one you picked. A repeating one is found by its very first date, and
+    /// that's never the one to change or delete when yours has gone.
+    nonisolated static func isTheOne(repeats: Bool, picked: Date?) -> Bool { !repeats || picked == nil }
 
     func save(_ d: EventDraft) throws {
         let ev: EKEvent
@@ -76,8 +99,8 @@ final class AppleCalendarService: ObservableObject {
         }
         ev.title = d.title.isEmpty ? "(No title)" : d.title
         ev.isAllDay = d.allDay
-        ev.startDate = d.start
-        ev.endDate = d.allDay ? max(d.end, d.start) : max(d.end, d.start.addingTimeInterval(300))
+        ev.startDate = onTheMac(d.start, allDay: d.allDay)
+        ev.endDate = d.allDay ? onTheMac(max(d.end, d.start), allDay: true) : max(d.end, d.start.addingTimeInterval(300))
         ev.notes = d.notes.isEmpty ? nil : d.notes
         try store.save(ev, span: .thisEvent, commit: true)
     }
@@ -103,13 +126,14 @@ final class AppleCalendarService: ObservableObject {
                 let key = CanvasCopy.key(item)
                 seen.insert(key)
                 let title = CanvasCopy.title(item)
-                let end = item.allDay ? item.start : item.start.addingTimeInterval(15 * 60)
-                if let ex = byKey[key], ex.title == title, ex.startDate == item.start, ex.isAllDay == item.allDay { continue }
+                let start = onTheMac(item.start, allDay: item.allDay)
+                let end = item.allDay ? start : start.addingTimeInterval(15 * 60)
+                if let ex = byKey[key], ex.title == title, ex.startDate == start, ex.isAllDay == item.allDay { continue }
                 let ev = byKey[key] ?? EKEvent(eventStore: store)
                 ev.calendar = cal
                 ev.title = title
                 ev.isAllDay = item.allDay
-                ev.startDate = item.start
+                ev.startDate = start
                 ev.endDate = end
                 ev.url = item.canvasURL
                 ev.notes = "Copied from AnimoSpace by Listy. Changes here are overwritten on the next sync.\n\(CanvasCopy.appleMarkerPrefix)\(key)"

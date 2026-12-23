@@ -263,6 +263,41 @@ extension ListyUnitTests {
             #expect(same == base)
         }
 
+        /// Moving a note on one Mac doesn't take back what you wrote on it on the other.
+        @Test func testANotesPartsComeTogether() {
+            var note = StickyNote(content: .text, style: NoteStyle(paper: 0xFFF1B8), text: "old words")
+            note.frame = NoteFrame(NSRect(x: 0, y: 0, width: 260, height: 230))
+            var moved = note, written = note
+            moved.frame = NoteFrame(NSRect(x: 500, y: 300, width: 260, height: 230))
+            moved.style.tilt = 2
+            written.text = "new words"
+            written.onDesktop = false
+            let both = StickyNote.merged(base: [note], mine: [moved], theirs: [written])
+            #expect(both.count == 1)
+            #expect(both.first?.text == "new words")
+            #expect(both.first?.onDesktop == false)
+            #expect(both.first?.frame == moved.frame)
+            #expect(both.first?.style == moved.style)
+        }
+
+        /// Disconnecting Google takes what came from it off the rail. The rest stays.
+        @Test func testDisconnectingGoogleTakesItsTasksAway() throws {
+            try withFolder { _ in
+                let settings = ConfigStore(demo: true, initial: Config())
+                let engine = SyncEngine(config: settings, google: GoogleAuth(config: settings), apple: AppleCalendarService(),
+                                        session: CanvasSession(store: settings, demo: true), library: LibraryStore(), demo: true)
+                let due = Date().addingTimeInterval(2 * 86_400)
+                let kinds: [SourceKind] = [.canvas, .gmail, .classroom, .google, .apple]
+                func all() -> [SourceEntry] {
+                    kinds.enumerated().map { SourceEntry(id: "\($1):1", source: $1, title: "Task number \($0)", start: due) }
+                }
+                engine.loadDemo(dated: all(), undated: all().filter { $0.source == .gmail })
+                engine.forgetGoogle()
+                #expect(Set(engine.groups.flatMap(\.sources)) == [.canvas, .apple])
+                #expect(engine.anytime.isEmpty)
+            }
+        }
+
         /// Two Macs with one iCloud Drive: what you add on one is still there after you change something on the other.
         @Test func testATaskFromAnotherMacIsntLost() throws {
             try withFolder { dir in
