@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import ListyAccess
 
 // The menus at the top of the screen, and the About window.
 
@@ -167,8 +168,11 @@ enum About {
     ]
 
     static func show() {
+        var options: [NSApplication.AboutPanelOptionKey: Any] = [.credits: credits]
+        // (Given the icon, it doesn't ask macOS for it. See BundledIcon.)
+        if let icon = BundledIcon.image { options[.applicationIcon] = icon }
         NSApp.activate()
-        NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
+        NSApp.orderFrontStandardAboutPanel(options: options)
     }
 
     /// Small centered lines, with a link on every name.

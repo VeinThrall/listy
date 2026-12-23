@@ -1,4 +1,4 @@
-# Temporary: finds out why the sign-in window doesn't open on macOS 26, and tests the work in progress.
+# Temporary: checks the work in progress on this branch.
 name: Branch check
 
 on:
@@ -9,23 +9,16 @@ permissions:
   contents: read
 
 jobs:
-  sign-in:
-    strategy:
-      fail-fast: false
-      matrix:
-        icon: ["as it is", "without the app icon"]
+  opens:
     runs-on: macos-26-intel
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: What the app is waiting for
+      - name: Both apps open
         run: |
-          if [ "${{ matrix.icon }}" != "as it is" ]; then
-            sed -i '' 's/Image(nsImage: NSApp.applicationIconImage ?? NSImage())/Image(systemName: "list.bullet")/' Sources/Listy/Access.swift
-            git diff --stat
-          fi
-          ./scripts/build-app.sh > build.log 2>&1 || { tail -40 build.log; exit 1; }
-          ./scripts/why-no-window.sh build/Listy.app
+          ./scripts/build-app.sh > build.log 2>&1 || { grep -E "error:" build.log | sort -u | head -60; tail -20 build.log; exit 1; }
+          ./scripts/build-admin.sh > admin.log 2>&1 || { grep -E "error:" admin.log | sort -u | head -60; tail -20 admin.log; exit 1; }
+          ./scripts/why-no-window.sh "build/Listy.app" "build/Listy Admin.app"
   tests:
     runs-on: macos-26-intel
     timeout-minutes: 20
@@ -35,6 +28,6 @@ jobs:
         run: |
           set +e
           swift test > tests.log 2>&1; code=$?
-          grep -E "error: |✘|recorded an issue" tests.log | head -80
+          grep -E "error: |✘|recorded an issue" tests.log | sort -u | head -80
           tail -5 tests.log
           exit $code

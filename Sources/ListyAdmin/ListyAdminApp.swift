@@ -455,7 +455,7 @@ struct LockView: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            Image(nsImage: NSApp.applicationIconImage ?? NSImage())
+            Image(nsImage: BundledIcon.image ?? NSImage())
                 .resizable()
                 .frame(width: 88, height: 88)
                 .accessibilityHidden(true)
