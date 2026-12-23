@@ -406,8 +406,11 @@ struct PrivacySettings: View {
             Section("What leaves this Mac") { promises }
             Section("Start fresh") {
                 Toggle(isOn: $deleteDownloads) { SettingLabel("Exam Prep downloads too", "graduationcap") }
-                Button(role: .destructive) { confirmDelete = true } label: { Label("Delete all my data from this Mac…", systemImage: "trash") }
-                    .foregroundStyle(Theme.late)
+                // (On the words themselves: macOS 26 gives a button's words your school's color.)
+                Button(role: .destructive) { confirmDelete = true } label: {
+                    Label("Delete all my data from this Mac…", systemImage: "trash").foregroundStyle(Theme.late)
+                }
+                .tint(Theme.late)
             }
         }
         .formStyle(.grouped)
