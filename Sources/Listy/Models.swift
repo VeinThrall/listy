@@ -262,7 +262,8 @@ enum Grouper {
             if let k = e.mirrorKey, k == CanvasCopy.key(x) { return .link }
         }
         let lead = g.entries[0]
-        guard cal.isDate(lead.start, inSameDayAs: e.start) else { return nil }
+        // (No day is longer than 25 hours, and that's much quicker to see than whether it's the same one.)
+        guard abs(lead.start.timeIntervalSince(e.start)) <= 25 * 3600, cal.isDate(lead.start, inSameDayAs: e.start) else { return nil }
         if let a = lead.course, let b = e.course, a != b { return nil }
         // An event never takes in a task ("Christmas" and "Buy Christmas gifts"): events aren't on any list of things to do.
         if e.isTask && !lead.isTask { return nil }
