@@ -69,7 +69,7 @@ final class AdminModel: ObservableObject {
     private var key: Curve25519.Signing.PrivateKey?
     private let service = "Listy Codes"
     private let account = "signing-key"
-    private var leftAt: Date?
+    private var away: AwayLock?
     private var watching: [NSObjectProtocol] = []
 
     init(demo: Bool) {
@@ -93,6 +93,8 @@ final class AdminModel: ObservableObject {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Listy Codes", isDirectory: true)
     }
     static var issuedFile: URL { folder.appendingPathComponent("issued.json") }
+    /// A copy of the last update notice you saved, which knows what was switched off even if the list gets lost.
+    static var noticeFile: URL { folder.appendingPathComponent("last-notice.json") }
     /// Your signing key, locked to this Mac.
     static var keyFile: URL { folder.appendingPathComponent("signing-key.sealed") }
 
@@ -126,6 +128,8 @@ final class AdminModel: ObservableObject {
         note = nil
         guard await loadKey(you) else { return }
         loadIssued()
+        // (Switched off last time, but not in a notice yet: that's said again.)
+        noticeIsStale = isNoticeStale
         // Earlier versions left a pass here that opened Listy by itself. Listy doesn't take it any more.
         try? FileManager.default.removeItem(at: Self.folder.appendingPathComponent("admin-pass.txt"))
         unlocked = true
@@ -157,15 +161,13 @@ final class AdminModel: ObservableObject {
     /// Locks when the screen locks, or when you've been in other apps for five minutes.
     private func lockWhenAway() {
         let center = NotificationCenter.default
+        // (At five minutes, not once you're back: the window with everyone's names may still be in sight.)
+        away = AwayLock(after: 300) { [weak self] in self?.lock() }
         watching.append(center.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.leftAt = Date() }
+            Task { @MainActor in self?.away?.left() }
         })
         watching.append(center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in
-                guard let self else { return }
-                if let left = self.leftAt, Date().timeIntervalSince(left) > 300 { self.lock() }
-                self.leftAt = nil
-            }
+            Task { @MainActor in self?.away?.back() }
         })
         watching.append(DistributedNotificationCenter.default().addObserver(forName: Notification.Name("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.lock() }
@@ -375,7 +377,10 @@ final class AdminModel: ObservableObject {
             }
         }
         use(k)
-        say("Signing key restored.")
+        noticeIsStale = isNoticeStale
+        say(lastNotice(documents: true) == nil
+            ? "Signing key restored. If you had switched invites off, put your last status.json in Documents, Project Listy, before you save a new notice. Without it they'd work again."
+            : "Signing key restored.")
     }
 
     private func newPassword() -> String? {
@@ -468,7 +473,7 @@ final class AdminModel: ObservableObject {
         guard let i = issued.firstIndex(where: { $0.id == id }), issued[i].switchedOff != off else { return }
         issued[i].switchedOff = off
         saveIssued()
-        noticeIsStale = true
+        noticeIsStale = isNoticeStale
         say(off ? "\(issued[i].name)'s invite is switched off. It counts once you save and upload the update notice below."
                 : "\(issued[i].name)'s invite is back on once you save and upload the update notice below.")
     }
@@ -508,6 +513,25 @@ final class AdminModel: ObservableObject {
 
     // MARK: Update notice
 
+    /// The newest notice that's still here, if your key signed it. `documents`: looks in Documents, Project Listy too (which
+    /// may make macOS ask, so not each time you unlock).
+    private func lastNotice(documents: Bool) -> AccessCodes.Status? {
+        guard !demo, let key else { return nil }
+        return ([Self.noticeFile] + (documents ? [Self.projectFolder.appendingPathComponent("status.json")] : []))
+            .compactMap { try? AccessCodes.readStatus(Data(contentsOf: $0), publicKey: key.publicKey) }
+            .max { $0.issued < $1.issued }
+    }
+
+    private func switchedOff(since last: AccessCodes.Status?) -> [String] {
+        Signing.switchedOff(listed: Dictionary(issued.map { ($0.id, $0.switchedOff) }) { a, b in a || b }, last: last)
+    }
+
+    /// Whether the last notice says something else about who's switched off than your list does.
+    private var isNoticeStale: Bool {
+        let last = lastNotice(documents: false)
+        return Set(switchedOff(since: last)) != Set(last?.revoked ?? [])
+    }
+
     /// Saves a signed status.json in Documents → Project Listy. Upload it to the "access" release on GitHub.
     func saveNotice(latest: String, minimum: String, message: String) {
         guard let k = key else { say("Make your signing key first.", problem: true); return }
@@ -516,7 +540,7 @@ final class AdminModel: ObservableObject {
             latest: latest.trimmingCharacters(in: .whitespaces),
             minimum: minimum.trimmingCharacters(in: .whitespaces),
             download: download.trimmingCharacters(in: .whitespaces),
-            revoked: issued.filter(\.switchedOff).map(\.id),
+            revoked: switchedOff(since: lastNotice(documents: true)),
             message: message.isEmpty ? nil : message
         )
         guard s.download.hasPrefix("https://") else { say("The download link has to start with https://.", problem: true); return }
@@ -528,6 +552,7 @@ final class AdminModel: ObservableObject {
         do {
             let data = try Signing.notice(s, key: k)
             try data.write(to: Self.projectFolder.appendingPathComponent("status.json"), options: .atomic)
+            try writePrivately(data, to: Self.noticeFile)
             noticeIsStale = false
             say("Saved status.json in Documents, Project Listy. Upload it to the “access” release on GitHub, or ask Claude to.")
         } catch {

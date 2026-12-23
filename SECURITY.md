@@ -25,6 +25,8 @@ Listy runs on your Mac and has no server. This page says what it protects, from 
 - **Addresses** are checked before anything is fetched or opened: `https` only, and your school sign-in or access token is sent only to your school's own address. Sent on to another address, a request leaves your sign-in behind.
 - **Invites and update notices** are signed (Curve25519). The app only holds the public half of the key. An invite opens one version, on one Mac unless the admin chooses otherwise, and runs out. A Mac's ID is a one-way hash: it doesn't say anything about the Mac.
 - **The signing key** is locked to the admin's Mac's Secure Enclave and opens only after Touch ID or the Mac's password. Its backup is encrypted (AES-GCM) with a password, worked through 600,000 times (PBKDF2) to make guessing slow.
+- **While your Mac is locked,** Siri and the buttons on a reminder ask you to unlock it before they read or change a task.
+- **Stopping an invite** lasts: each new notice also stops everyone the last one did, even if the admin's list gets lost. Listy Admin locks itself after five minutes in other apps.
 - **Other programs** can't load code into Listy or Listy Admin or read their memory while they run: both use macOS's hardened runtime.
 - **Listy Admin is another app.** It's built from its own folder, on the admin's Mac, and is never published. Every build of Listy is checked for anything of it, down to the words inside the program.
 - **No third-party code.** Listy uses only what comes with macOS, so there are no packages to trust.

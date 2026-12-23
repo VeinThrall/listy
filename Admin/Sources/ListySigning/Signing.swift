@@ -20,6 +20,15 @@ public enum Signing {
         return try out.encode(["status": payload.base64EncodedString(), "sig": signature.base64EncodedString()])
     }
 
+    /// The invites a new notice switches off, by id: those switched off in your list, and those the last notice switched off
+    /// that aren't in the list any more. (Listy goes by the newest notice alone, so a lost list would let them all back in.)
+    /// `listed` says for each invite in your list whether it's off.
+    public static func switchedOff(listed: [String: Bool], last: AccessCodes.Status?) -> [String] {
+        let off = listed.filter(\.value).map(\.key)
+        let gone = (last?.revoked ?? []).filter { listed[$0] == nil }
+        return Set(off + gone).sorted()
+    }
+
     /// The message to send a tester: three steps and their code. Listy reads the whole message, so they can paste it all.
     public static func message(name: String, code: String, release: String, download: String) -> String {
         let first = name.split(separator: " ").first.map(String.init) ?? name
