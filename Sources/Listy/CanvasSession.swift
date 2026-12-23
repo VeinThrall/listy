@@ -20,6 +20,8 @@ final class CanvasSession: ObservableObject {
     let store: ConfigStore
     let demo: Bool
     private(set) var cookies: String?
+    /// The school the sign-in is for. It never goes to another address, whatever is typed in Options.
+    private(set) var site: URL?
 
     init(store: ConfigStore, demo: Bool = false) {
         self.store = store
@@ -35,7 +37,13 @@ final class CanvasSession: ObservableObject {
     /// Your sign-ins have been read.
     func wake() {
         guard !demo, cookies == nil else { return }
-        cookies = Keychain.get(.canvasSession)
+        if let saved = Keychain.get(.canvasSession) {
+            let kept = SavedSignIn(saved)
+            cookies = kept.cookies
+            site = kept.site ?? base
+            // (Saved before Listy wrote down which school it's for: that's the one in Options now.)
+            if kept.site == nil, let site { Keychain.set(SavedSignIn(site: site, cookies: kept.cookies).text, for: .canvasSession) }
+        }
         let now: State = cookies == nil ? .signedOut : .checking
         if state != now { state = now }
     }
@@ -44,9 +52,29 @@ final class CanvasSession: ObservableObject {
     /// opens.)
     var needsSignIn: Bool { state == .signedOut || state == .expired }
 
-    var base: URL? {
-        guard let u = URL(string: store.config.canvasBaseURL.trimmed), u.scheme == "https", u.host != nil else { return nil }
-        return u
+    var base: URL? { Self.site(store.config.canvasBaseURL) }
+
+    /// Only the site of an address: "https://DLSU.instructure.com/courses/12", copied from the browser, is
+    /// https://dlsu.instructure.com. Nil when it isn't an https one.
+    nonisolated static func site(_ typed: String) -> URL? {
+        guard let c = URLComponents(string: typed.trimmed), c.scheme?.lowercased() == "https", let host = c.host, !host.isEmpty else { return nil }
+        var site = URLComponents()
+        site.scheme = "https"
+        site.host = host.lowercased()
+        site.port = c.port
+        return site.url
+    }
+
+    /// Your sign-in, for the address in Options. Nil when it's for another school, or when you're signed out.
+    var signIn: SavedSignIn? {
+        guard let cookies, let site, site == base, state != .signedOut, state != .expired else { return nil }
+        return SavedSignIn(site: site, cookies: cookies)
+    }
+
+    /// The address in Options changed: a sign-in for another school doesn't count here. (It's back with its own address.)
+    func addressChanged() {
+        guard !demo, cookies != nil else { return }
+        state = site == base ? .checking : .signedOut
     }
 
     var isSignedIn: Bool {
@@ -70,8 +98,8 @@ final class CanvasSession: ObservableObject {
 
     /// A reader for AnimoSpace, while you're signed in.
     func client() -> CanvasClient? {
-        guard let base, let cookies, state != .signedOut, state != .expired else { return nil }
-        return CanvasClient(base: base, auth: .session(cookies: cookies))
+        guard let signIn, let site = signIn.site else { return nil }
+        return CanvasClient(base: site, auth: .session(cookies: signIn.cookies))
     }
 
     struct Me: Decodable {
@@ -88,7 +116,7 @@ final class CanvasSession: ObservableObject {
     /// (works when your school sign-in remembers you); otherwise asks you to sign in again.
     func verify() async {
         guard !demo else { return }
-        guard let base, let cookies else {
+        guard let base, let cookies, site == base else {
             state = .signedOut
             return
         }
@@ -98,7 +126,7 @@ final class CanvasSession: ObservableObject {
             // (You may have signed out, or in again, while this was on its way.)
             guard self.cookies == cookies else { return }
             state = .signedIn(me.short_name ?? me.name ?? "you")
-        } catch let e as HTTPError where e.status == 401 || e.status == 403 {
+        } catch let e as HTTPError where e.isRefused {
             guard self.cookies == cookies else { return }
             if await SilentSignIn.run(base: base, session: self) { return }
             guard self.cookies == cookies else { return }
@@ -125,8 +153,9 @@ final class CanvasSession: ObservableObject {
         await SignIns.shared.openToKeep()
         guard still() else { return false }
         cookies = header
+        site = base
         // (After Deny it works until Listy closes. Trying to keep it would only make macOS ask yet again.)
-        if SignIns.shared.ready { Keychain.set(header, for: .canvasSession) }
+        if SignIns.shared.ready { Keychain.set(SavedSignIn(site: base, cookies: header).text, for: .canvasSession) }
         state = .signedIn(me.short_name ?? me.name ?? "you")
         // Your calendar feed link, found for you: a backup if the sign-in ever ends.
         if let p = try? await c.getOne(Profile.self, path: "api/v1/users/self/profile"),
@@ -146,10 +175,34 @@ final class CanvasSession: ObservableObject {
         // (A link you pasted yourself, for reading only the calendar, stays.)
         if store.config.canvasMode != .icsFeed { Keychain.forget(.canvasFeedURL) }
         cookies = nil
+        site = nil
         state = .signedOut
         // (Listy shows no other website, so all of it is from signing in.)
         await WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
     }
+}
+
+/// A sign-in the way it's kept: the school it's for on the first line, and its cookies on the next. Before 1.2.0 it was only
+/// the cookies.
+struct SavedSignIn: Equatable, Sendable {
+    var site: URL?
+    var cookies: String
+
+    init(site: URL?, cookies: String) {
+        self.site = site
+        self.cookies = cookies
+    }
+
+    init(_ saved: String) {
+        let lines = saved.split(separator: "\n", maxSplits: 1).map(String.init)
+        if lines.count == 2, let site = CanvasSession.site(lines[0]) {
+            self.init(site: site, cookies: lines[1])
+        } else {
+            self.init(site: nil, cookies: saved)
+        }
+    }
+
+    var text: String { (site.map { $0.absoluteString + "\n" } ?? "") + cookies }
 }
 
 // MARK: - The sign-in window
@@ -161,13 +214,16 @@ struct CanvasSignInSheet: View {
     @State private var secure = true
     @State private var working = false
     @State private var note: String?
+    /// The page couldn't be loaded.
+    @State private var failed = false
+    @State private var attempt = 0
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: Space.s) {
                 Image(systemName: secure ? "lock.fill" : "lock.open")
                     .foregroundStyle(secure ? Theme.green : Theme.red)
-                Text(address.isEmpty ? "Loading…" : address)
+                Text(address.isEmpty ? (failed ? "Not loaded" : "Loading…") : address)
                     .font(.callout.monospaced())
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -181,7 +237,10 @@ struct CanvasSignInSheet: View {
             .frame(height: 44)
             Divider()
             if let base = session.base {
-                WebSignIn(start: base.appendingPathComponent("login"), host: base.host ?? "", address: $address, secure: $secure) { cookies in
+                WebSignIn(start: base.appendingPathComponent("login"), host: base.host ?? "", address: $address, secure: $secure, onFailed: { why in
+                    failed = true
+                    note = why
+                }) { cookies in
                     guard !working else { return }
                     working = true
                     Task {
@@ -189,11 +248,14 @@ struct CanvasSignInSheet: View {
                         working = false
                         if ok {
                             dismiss()
+                            // (Your tasks come now, not at the next sync.)
+                            AppModel.shared.refresh()
                         } else {
                             note = "Almost there: finish signing in on the page above."
                         }
                     }
                 }
+                .id(attempt)
             } else {
                 EmptyState(symbol: "exclamationmark.triangle", title: "Check the AnimoSpace address",
                            message: "It should start with https://, like https://dlsu.instructure.com. Fix it in Connections → Options.")
@@ -207,11 +269,24 @@ struct CanvasSignInSheet: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
+                if failed {
+                    Button("Try again") {
+                        failed = false
+                        note = nil
+                        attempt += 1
+                    }
+                    .buttonStyle(PillButtonStyle())
+                }
             }
             .padding(.horizontal, Space.l)
             .padding(.vertical, Space.m)
         }
         .frame(width: 600, height: 720)
+        // (Another page came up after all.)
+        .onChange(of: address) { _, _ in
+            failed = false
+            note = nil
+        }
     }
 }
 
@@ -221,7 +296,14 @@ struct WebSignIn: NSViewRepresentable {
     let host: String
     @Binding var address: String
     @Binding var secure: Bool
+    var onFailed: (String) -> Void = { _ in }
     let onSignedIn: ([HTTPCookie]) -> Void
+
+    /// Whether a page that stopped loading is the end of it. A page that sends you on before it's done is cut off too.
+    nonisolated static func isOver(_ error: Error) -> Bool {
+        let e = error as NSError
+        return !(e.domain == NSURLErrorDomain && e.code == NSURLErrorCancelled)
+    }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -256,6 +338,11 @@ struct WebSignIn: NSViewRepresentable {
                 let cookies = await store.allCookies()
                 report(cookies)
             }
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            guard WebSignIn.isOver(error) else { return }
+            parent.onFailed("The page didn't load. " + error.localizedDescription)
         }
     }
 }
@@ -312,10 +399,12 @@ final class SilentSignIn: NSObject, WKNavigationDelegate {
     }
 
     nonisolated func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        guard WebSignIn.isOver(error) else { return }
         Task { @MainActor [weak self] in self?.finish(nil) }
     }
 
     nonisolated func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        guard WebSignIn.isOver(error) else { return }
         Task { @MainActor [weak self] in self?.finish(nil) }
     }
 }

@@ -213,14 +213,14 @@ final class SyncEngine: ObservableObject {
         if cfg.canvasEnabled, cfg.canvasMode == .signIn, session.state == .checking { await session.verify() }
         let canvasToken = Keychain.get(.canvasToken)
         let canvasFeed = Keychain.get(.canvasFeedURL)
-        let cookies = session.client() == nil ? nil : session.cookies
+        let signIn = session.signIn
         let googleFeed = Keychain.get(.googleICSURL)
         let account = google.email
         let write = cfg.googleWriteEnabled && google.canWrite
         // A fixed copy for the reads that run at the same time (a var can't be shared between them safely).
         let token = gToken
 
-        async let canvasRead = Self.readCanvas(cfg.canvasEnabled, cfg: cfg, token: canvasToken, feed: canvasFeed, cookies: cookies,
+        async let canvasRead = Self.readCanvas(cfg.canvasEnabled, cfg: cfg, token: canvasToken, feed: canvasFeed, signIn: signIn,
                                                from: from, to: to, tz: tz)
         async let gmailRead = Self.readGmail(cfg.gmailEnabled ? token : nil, query: cfg.gmailQuery, max: cfg.gmailMax,
                                              from: from, to: to, tz: tz, account: account, school: cfg.canvasBaseURL)
@@ -249,9 +249,9 @@ final class SyncEngine: ObservableObject {
         }
         // AnimoSpace ended your sign-in. Listy tries once to sign in again quietly (and then reads it all again), or else every
         // page can say you're signed out.
-        if cfg.wantsSchoolSignIn, session.isSignedIn, cookies != nil, newStatus[.canvas]?.text.hasPrefix(Self.signedOut) == true {
+        if cfg.wantsSchoolSignIn, session.isSignedIn, let signIn, newStatus[.canvas]?.text.hasPrefix(Self.signedOut) == true {
             await session.verify()
-            if session.isSignedIn, session.cookies != cookies { again = true }
+            if session.isSignedIn, session.cookies != signIn.cookies { again = true }
         }
 
         // Gmail
@@ -445,10 +445,10 @@ final class SyncEngine: ObservableObject {
 
     // MARK: Readers (each one is skipped when its source is off; they all run at the same time)
 
-    nonisolated static func readCanvas(_ on: Bool, cfg: Config, token: String?, feed: String?, cookies: String?, from: Date, to: Date,
+    nonisolated static func readCanvas(_ on: Bool, cfg: Config, token: String?, feed: String?, signIn: SavedSignIn?, from: Date, to: Date,
                                        tz: TimeZone) async -> Result<(entries: [SourceEntry], note: String?), Error>? {
         guard on else { return nil }
-        return await fetchCanvas(cfg: cfg, token: token, feed: feed, cookies: cookies, from: from, to: to, tz: tz)
+        return await fetchCanvas(cfg: cfg, token: token, feed: feed, signIn: signIn, from: from, to: to, tz: tz)
     }
 
     nonisolated static func readGmail(_ token: String?, query: String, max: Int, from: Date, to: Date, tz: TimeZone,
@@ -503,7 +503,7 @@ final class SyncEngine: ObservableObject {
             .sorted { a, b in (a.course ?? "~", a.title) < (b.course ?? "~", b.title) }
     }
 
-    nonisolated static func fetchCanvas(cfg: Config, token: String?, feed: String?, cookies: String?, from: Date, to: Date,
+    nonisolated static func fetchCanvas(cfg: Config, token: String?, feed: String?, signIn: SavedSignIn?, from: Date, to: Date,
                                         tz: TimeZone) async -> Result<(entries: [SourceEntry], note: String?), Error> {
         func viaFeed(_ note: String?) async throws -> (entries: [SourceEntry], note: String?) {
             guard let feed else {
@@ -515,19 +515,19 @@ final class SyncEngine: ObservableObject {
         do {
             switch cfg.canvasMode {
             case .signIn:
-                guard let cookies, let base = URL(string: cfg.canvasBaseURL.trimmed), base.scheme == "https" else {
+                guard let signIn, let site = signIn.site else {
                     return .success(try await viaFeed("Showing the calendar feed. Sign in again for undated work and Exam Prep."))
                 }
                 do {
-                    let e = try await CanvasClient(base: base, auth: .session(cookies: cookies)).entries(from: from, to: to)
+                    let e = try await CanvasClient(base: site, auth: .session(cookies: signIn.cookies)).entries(from: from, to: to)
                     return .success((e, nil))
-                } catch let err as HTTPError where err.status == 401 || err.status == 403 {
+                } catch let err as HTTPError where err.isRefused {
                     let note = signedOut + " Sign in again in Connections."
                     guard feed != nil else { throw AppError.auth(note) }
                     return .success(try await viaFeed(note))
                 }
             case .apiToken:
-                guard let token, let base = URL(string: cfg.canvasBaseURL.trimmed), base.scheme == "https" else {
+                guard let token, let base = CanvasSession.site(cfg.canvasBaseURL) else {
                     throw AppError.setup("Add your Canvas address and access token in Connections.")
                 }
                 return .success((try await CanvasClient(base: base, token: token).entries(from: from, to: to), nil))
@@ -941,7 +941,7 @@ final class SyncEngine: ObservableObject {
         let cfg = store.config
         let now = Date()
         let r = await Self.fetchCanvas(cfg: cfg, token: Keychain.get(.canvasToken), feed: Keychain.get(.canvasFeedURL),
-                                       cookies: session.client() == nil ? nil : session.cookies,
+                                       signIn: session.signIn,
                                        from: now.addingTimeInterval(-7 * 86_400), to: now.addingTimeInterval(30 * 86_400), tz: store.timeZone)
         switch r {
         case .success(let res):
