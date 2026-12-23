@@ -28,6 +28,7 @@ For invited testers. You need the invite you were sent; invites for 1.2.0 alpha 
 - Your sign-ins and tasks are kept even if Listy is stopped while it's saving
 - Listy opens straight away after an update, while macOS is still asking for your password
 - With iCloud Drive, what Listy read from your school and mail stays on each Mac; only your own tasks and notes are shared
+- Siri and the buttons on a reminder wait until your Mac is unlocked
 - Finished tasks are crossed out in the calendar
 - Closing the window and opening Listy again always brings back the same window
 - Dragging a receipt no longer cuts it off

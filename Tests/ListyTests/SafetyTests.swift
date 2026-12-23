@@ -1,6 +1,8 @@
+import AppIntents
 import CryptoKit
 import Foundation
 import Testing
+import UserNotifications
 @testable import ListyAccess
 @testable import Listy
 
@@ -496,6 +498,15 @@ extension ListyUnitTests {
             #expect(why(everRead: false) == .reading)
             #expect(EmptyReason.trouble("Offline").detail == "Offline")
             #expect(TodayFirst.of(nil, nothingSetUp: false, signedOut: true, syncing: false, everRead: true, problem: nil) == .signIn)
+        }
+
+        /// macOS runs these from the lock screen too, unless they say not to.
+        @Test func testNothingAboutYourTasksWorksFromTheLockScreen() {
+            let intents: [any AppIntent.Type] = [AddTaskIntent.self, NextUpIntent.self, ServeNextIntent.self, GetCookingIntent.self]
+            for i in intents { #expect(i.authenticationPolicy == .requiresAuthentication, "\(i)") }
+            for b in Notice.Button.allCases {
+                #expect(Notice.options(b).contains(.authenticationRequired) == (b != .again), "\(b)")
+            }
         }
 
         @Test func testOnlyTheSchoolSignInNeedsOne() {
