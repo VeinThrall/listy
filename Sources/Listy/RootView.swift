@@ -367,7 +367,7 @@ private struct FocusTimerButton: View {
 
     var body: some View {
         Button {
-            let g = engine.groups.first { completions.isFired($0) && !completions.isDone($0) }
+            let g = (engine.groups + engine.anytime).first { completions.isFired($0) && !completions.isDone($0) }
             cook.open(for: g)
         } label: {
             if cook.running {

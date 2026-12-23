@@ -97,6 +97,8 @@ enum EmptyReason: Equatable {
     @MainActor static func now(engine: SyncEngine, store: ConfigStore, session: CanvasSession) -> EmptyReason {
         // (Sample data is always all there.)
         guard !engine.demo else { return .clear }
+        // (Your own tasks count too, also with nothing connected.)
+        if let why = StorageTrouble.shared.tasks { return .trouble(why) }
         let c = store.config
         if c.wantsSchoolSignIn, session.needsSignIn, SignIns.shared.state == .refused {
             return .trouble("Listy can't read your sign-ins. Try again, then press Always Allow.")

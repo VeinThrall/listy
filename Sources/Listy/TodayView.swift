@@ -113,6 +113,7 @@ struct TodayView: View {
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var session: CanvasSession
     @EnvironmentObject var completions: CompletionStore
+    @ObservedObject private var files = StorageTrouble.shared
     @AppStorage("prepSelection") private var prepSelection: String = ""
     @State private var undo: UndoOffer?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -168,6 +169,11 @@ struct TodayView: View {
     /// Something's in the way of your school tasks: said above whatever else there is. (With nothing else, the front ticket
     /// says it.)
     @ViewBuilder private var notice: some View {
+        if !engine.demo, let why = files.words {
+            strip("externaldrive.badge.exclamationmark", why) {
+                IconButton(symbol: "folder", name: "Show my data in Finder") { Storage.reveal(Storage.folder) }
+            }
+        }
         if case .task = first {
             if needsSignIn {
                 strip("graduationcap", "Sign in to AnimoSpace to see your school tasks") {

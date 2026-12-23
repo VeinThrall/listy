@@ -29,6 +29,8 @@ enum DataLocation: String, Codable, CaseIterable, Identifiable {
 final class StorageTrouble: ObservableObject {
     static let shared = StorageTrouble()
     @Published fileprivate(set) var words: String?
+    /// Only when the tasks you added couldn't be read: then a list without them isn't all there.
+    @Published fileprivate(set) var tasks: String?
 }
 
 enum Storage {
@@ -129,8 +131,11 @@ enum Storage {
     }
 
     /// The first thing that's wrong with your files, or nil. A file that can't be read must never look like an empty list.
-    static var trouble: String? {
-        for file in dataFiles {
+    static var trouble: String? { trouble(in: dataFiles) }
+
+    /// The same, for some of the files.
+    private static func trouble(in files: [String]) -> String? {
+        for file in files {
             guard let t = troubles[file] else { continue }
             let what = contents(of: file)
             switch t {
@@ -150,8 +155,12 @@ enum Storage {
     }
 
     private static func tellTrouble() {
-        let words = trouble
-        DispatchQueue.main.async { StorageTrouble.shared.words = words }
+        let words = trouble, added = "manual-tasks.json"
+        let tasks = troubles[added] == .unsaved ? nil : trouble(in: [added])
+        DispatchQueue.main.async {
+            StorageTrouble.shared.words = words
+            StorageTrouble.shared.tasks = tasks
+        }
     }
 
     private static func modified(_ file: String) -> Date? {
