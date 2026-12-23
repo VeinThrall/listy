@@ -1040,16 +1040,69 @@ struct SyncStatusButton: View {
     }
 }
 
-/// A small flame that flickers while a ticket is cooking.
+/// A small flame that flickers while a ticket is cooking. (Only where you can see it: in a covered window it would keep your
+/// Mac busy for nothing.)
 struct FlickerFlame: View {
     @Environment(\.accessibilityReduceMotion) private var still
-    @State private var on = false
+    @State private var seen = false
 
     var body: some View {
-        Image(systemName: "flame.fill")
-            .scaleEffect(x: on ? 0.94 : 1.04, y: on ? 1.14 : 0.9, anchor: .bottom)
-            .opacity(on ? 1 : 0.82)
-            .animation(still ? nil : .easeInOut(duration: 0.32).repeatForever(autoreverses: true), value: on)
-            .onAppear { on = !still }
+        ZStack {
+            if seen && !still { Flicker() } else { Image(systemName: "flame.fill") }
+        }
+        .background(WindowSight(seen: $seen))
+    }
+
+    private struct Flicker: View {
+        @State private var on = false
+
+        var body: some View {
+            Image(systemName: "flame.fill")
+                .scaleEffect(x: on ? 0.94 : 1.04, y: on ? 1.14 : 0.9, anchor: .bottom)
+                .opacity(on ? 1 : 0.82)
+                .animation(.easeInOut(duration: 0.32).repeatForever(autoreverses: true), value: on)
+                .onAppear { on = true }
+        }
+    }
+}
+
+/// Knows whether any of the window it's in can be seen. Nothing to see itself, and the mouse goes straight through it.
+struct WindowSight: NSViewRepresentable {
+    @Binding var seen: Bool
+
+    final class Watcher: NSView {
+        var tell: ((Bool) -> Void)?
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            let changed = NSWindow.didChangeOcclusionStateNotification
+            NotificationCenter.default.removeObserver(self, name: changed, object: nil)
+            if let window {
+                NotificationCenter.default.addObserver(self, selector: #selector(look), name: changed, object: window)
+            }
+            look()
+        }
+
+        @objc private func look() {
+            // (A moment later: SwiftUI may still be putting this in place.)
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.tell?(self.window?.occlusionState.contains(.visible) == true)
+            }
+        }
+    }
+
+    func makeNSView(context: Context) -> Watcher {
+        let v = Watcher()
+        v.tell = tell
+        return v
+    }
+
+    func updateNSView(_ view: Watcher, context: Context) { view.tell = tell }
+
+    private func tell(_ now: Bool) {
+        if seen != now { seen = now }
     }
 }
