@@ -272,6 +272,24 @@ extension ListyUnitTests {
             }
         }
 
+        // MARK: How long is left
+
+        @Test func testDaysLeftGoByTheCalendar() throws {
+            var cal = Calendar(identifier: .gregorian)
+            cal.timeZone = try #require(TimeZone(identifier: "Asia/Manila"))
+            func at(_ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+                cal.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour, minute: minute)) ?? Date()
+            }
+            let now = at(23, 11, 50)
+            func left(_ to: Date) -> String { Countdown.text(to: to, now: now, cal: cal) }
+            #expect(left(at(23, 23, 59)) == "in 12 hours")
+            #expect(left(at(24, 23, 59)) == "in 1 day", "tomorrow night")
+            #expect(left(at(27, 10)) == "in 4 days")
+            #expect(left(at(28, 23, 59)) == "in 5 days")
+            #expect(left(at(23, 10, 50)) == "1 hour late")
+            #expect(left(at(22, 9)) == "1 day late")
+        }
+
         // MARK: "All clear" only when it is
 
         @Test func testAFailedConnectionNeverLooksLikeNothingToDo() {

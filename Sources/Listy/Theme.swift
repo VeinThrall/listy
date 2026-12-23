@@ -932,7 +932,10 @@ private struct UndoTray: ViewModifier {
 
 /// "in 3 days", "in 5 hours", "2 days late".
 enum Countdown {
-    static func text(to date: Date, now: Date = Date()) -> String {
+    /// In the time zone you chose. Kept in step with Settings by ConfigStore.
+    static var calendar = Calendar.current
+
+    static func text(to date: Date, now: Date = Date(), cal: Calendar = Countdown.calendar) -> String {
         let seconds = date.timeIntervalSince(now)
         let hours = abs(seconds) / 3600
         let unit: String
@@ -942,7 +945,9 @@ enum Countdown {
             let h = Int(hours.rounded())
             unit = h == 1 ? "1 hour" : "\(h) hours"
         } else {
-            let d = Int((hours / 24).rounded())
+            // (What's ahead goes by the calendar, whatever the hour: what's due tomorrow night isn't 2 days away.)
+            let ahead = cal.dateComponents([.day], from: cal.startOfDay(for: now), to: cal.startOfDay(for: date)).day ?? 1
+            let d: Int = seconds > 0 ? max(1, ahead) : Int((hours / 24).rounded())
             unit = d == 1 ? "1 day" : "\(d) days"
         }
         return seconds >= 0 ? "in " + unit : unit + " late"

@@ -44,6 +44,19 @@ jobs:
           grep -E "error: |✘|recorded an issue" tests.log | sort -u | head -80
           tail -5 tests.log
           exit $code
+  xcode:
+    if: ${{ contains(github.event.head_commit.message, '[xcode]') }}
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: The Xcode project, with the widgets, builds
+        run: |
+          brew install xcodegen > brew.log 2>&1 || { tail -5 brew.log; exit 1; }
+          xcodegen generate
+          xcodebuild -project Listy.xcodeproj -target Listy -configuration Release ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build > xcode.log 2>&1 \
+            || { grep -E "error:" xcode.log | sort -u | head -40; tail -15 xcode.log; exit 1; }
+          ls build/Release build/Release/Listy.app/Contents build/Release/Listy.app/Contents/PlugIns
   pictures:
     if: ${{ contains(github.event.head_commit.message, '[pictures') }}
     strategy:
