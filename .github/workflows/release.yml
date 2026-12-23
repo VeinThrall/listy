@@ -49,7 +49,7 @@ jobs:
     env:
       HAS_SIGNING: ${{ secrets.MAC_CERT_P12 != '' }}
     steps:
-      # (Where a job has secrets or may write, actions are pinned to one exact commit, so nobody can swap them later.)
+      # (Actions are pinned to one exact commit, so nobody can swap them later.)
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: No data files, sign-ins or keys in the repository
@@ -137,8 +137,8 @@ jobs:
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: Listy
           path: build
@@ -161,7 +161,7 @@ jobs:
           pkill -x Listy || true
       - name: Keep the report and screenshots
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: verify-${{ matrix.mac }}
           path: build/verify

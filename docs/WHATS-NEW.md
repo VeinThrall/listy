@@ -17,7 +17,7 @@ For invited testers. You need the invite you were sent; invites for 1.2.0 alpha 
 - **Every sound is a real recording** now: paper, tape, bells, a till, a lighter.
 - **A ticket in the menu bar** with what's due, or the focus timer's time, and menus with keys for every page.
 - **Simpler everywhere:** a tick for done, a pan on each ticket to start cooking it, and fewer buttons and settings.
-- **One way in:** paste your invite. Everything for making invites is in a separate app that never leaves its maker's Mac.
+- **One way in:** paste your invite. New invites are made for your Mac: click **Copy this Mac's ID** and send it to the person who invites you. Everything for making invites is in a separate app that never leaves its maker's Mac.
 - **Lighter on your Mac:** when nothing's happening, Listy does nothing.
 
 ### Fixed

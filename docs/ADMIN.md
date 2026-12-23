@@ -6,7 +6,7 @@ Listy is in beta, for invited testers. There are two separate apps: **Listy**, w
 
 Open **Listy Admin** with Touch ID or your Mac's password. It locks itself when your screen locks. Keep it on your own Mac.
 
-After you install a new build of it, macOS asks once for your Mac's password to use “Listy Codes signing key”. Press **Always Allow**.
+The first time, macOS may also ask for your Mac's password to use “Listy Codes signing key”. Press **Always Allow**. After that your key is locked to your Mac itself, and updates don't ask again.
 
 To use Listy yourself, press **Copy my own invite**, open Listy and press **Paste**. You need a new one for each version, like everyone else.
 
@@ -14,8 +14,11 @@ It isn't published anywhere, so you build it on your own Mac: run `./Admin/build
 
 ## Inviting a tester
 
-1. Type their name and press **Make invite**. The whole message is copied: the download link, the steps and their invite.
-2. Paste it to them.
+1. Press **Copy how to get it** and send that to them. They download Listy, click **Copy this Mac's ID** at the bottom of its window, and send you the ID.
+2. Type their name, paste the ID and press **Make invite**. The whole message is copied: the download link, the steps and their invite.
+3. Paste it to them.
+
+The invite opens Listy on that one Mac only, so passing it on is no use, and it stops after 60 days. Under **Options** you can change the date, or turn off **Works on one Mac only** for someone you'd rather not ask.
 
 An invite opens one version of Listy. The switch beside a name turns it off; save and publish the update notice for that to take effect.
 
@@ -34,7 +37,9 @@ Older versions then show **There's a new Listy** with a download button.
 
 ## Your signing key
 
-It's made on your Mac and stays in its Keychain. **Back up…** saves a copy: keep that file somewhere private, because anyone who has it can make invites. Listy only contains the public half (`Support/access-public-key.txt`), which can check an invite but can't make one. Listy Admin tells you if the key on your Mac isn't the one Listy trusts, before you send an invite that wouldn't work.
+It's made on your Mac and locked to its Secure Enclave, the chip that also guards Touch ID. The file it's kept in only opens on that Mac, after Touch ID or your password. (On a Mac without that chip it stays in the Keychain.)
+
+**Back up…** saves a copy that only opens with a password you choose. Keep it away from your Mac, like on a USB stick. Nobody can recover that password. Until you've made a backup, the older copy in your Keychain stays, so the key can't get lost; after it, that copy goes. Listy only contains the public half (`Support/access-public-key.txt`), which can check an invite but can't make one. Listy Admin tells you if the key on your Mac isn't the one Listy trusts, before you send an invite that wouldn't work.
 
 What this protects: nobody can forge an invite without your key, there's no admin's way into Listy to misuse, and old versions can be stopped. What it can't do: make an app on someone else's computer impossible to copy or crack. And while this repository is public, anyone can read the code.
 

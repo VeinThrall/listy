@@ -162,14 +162,47 @@ extension ListyUnitTests {
             #expect(AccessCodes.find(in: String(repeating: "LISTY1-", count: 2000)) == nil, "nonsense is turned away quickly")
         }
 
+        // MARK: One Mac
+
+        @Test func testAnInviteForOneMacOpensNoOther() throws {
+            let mine = "MAC-ABCD-EFGH-JKLM-NPQR", other = "MAC-2345-6789-ABCD-EFGH"
+            let c = AccessCodes.Code(name: "Ana", release: "1.2.0-beta.1", mac: mine)
+            let text = try Signed.invite(c, key: key)
+            #expect(try AccessCodes.read(text, publicKey: key.publicKey) == c)
+            for (mac, works) in [(mine, true), (other, false), (nil, false)] as [(String?, Bool)] {
+                try withGate(mac: mac) { gate, _ in
+                    gate.keep(notice: try notice(), key: key.publicKey)
+                    #expect(gate.submit(text) == (works ? nil : AccessCodes.Problem.anotherMac.message))
+                    #expect(gate.isOpen == works)
+                }
+            }
+            // The settings of a Mac it works on, copied to another one.
+            try withGate(mac: other) { gate, defaults in
+                gate.keep(notice: try notice(), key: key.publicKey)
+                defaults.set(text, forKey: "testerCode")
+                gate.evaluate()
+                #expect(gate.state == .signedOut(AccessCodes.Problem.anotherMac.message))
+            }
+        }
+
+        @Test func testAMacsIDHidesItsHardwareAndReadsBack() throws {
+            let id = AccessCodes.macID(hardware: "11111111-2222-3333-4444-555555555555")
+            #expect(id == AccessCodes.macID(hardware: "11111111-2222-3333-4444-555555555555"))
+            #expect(id != AccessCodes.macID(hardware: "11111111-2222-3333-4444-555555555556"))
+            #expect(id.count == 23)
+            #expect(AccessCodes.macID(in: "Here you go: \(id.lowercased())\n thanks!") == id)
+            #expect(AccessCodes.macID(in: String(id.dropLast())) == nil)
+            #expect(AccessCodes.macID(in: "hello") == nil)
+        }
+
         // MARK: The gate
 
         /// A gate with its own settings, thrown away afterwards.
-        func withGate(release: String = "1.2.0-beta.1", alsoOpens: [String] = [], _ body: (AccessGate, UserDefaults) throws -> Void) throws {
+        func withGate(release: String = "1.2.0-beta.1", alsoOpens: [String] = [], mac: String? = "MAC-TEST-TEST-TEST-TEST", _ body: (AccessGate, UserDefaults) throws -> Void) throws {
             let name = "listy-gate-\(UUID().uuidString)"
             let defaults = try #require(UserDefaults(suiteName: name))
             defer { defaults.removePersistentDomain(forName: name) }
-            try body(AccessGate(release: release, alsoOpens: alsoOpens, publicKey: key.publicKey, defaults: defaults), defaults)
+            try body(AccessGate(release: release, alsoOpens: alsoOpens, publicKey: key.publicKey, mac: mac, defaults: defaults), defaults)
         }
 
         func notice(latest: String = "1.2.0-beta.1", minimum: String = "1.2.0-beta.1", revoked: [String] = [], issued: Date = Date()) throws -> Data {
