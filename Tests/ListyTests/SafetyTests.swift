@@ -58,6 +58,29 @@ extension ListyUnitTests {
             }
         }
 
+        /// A damaged tasks file makes an empty list say so. One with only your receipts in it doesn't.
+        @Test func testOnlyTheTasksFileExplainsAnEmptyList() async throws {
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("listy-safety-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let before = Storage.demoFolder
+            Storage.demoFolder = dir
+            defer {
+                Storage.deleteAllData(includingPrep: false)
+                Storage.demoFolder = before
+                try? FileManager.default.removeItem(at: dir)
+            }
+            func told() async { await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } } }
+            try Data("junk".utf8).write(to: dir.appendingPathComponent("receipt.json"))
+            #expect(Storage.load(ReceiptBook.self, from: "receipt.json") == nil)
+            await told()
+            #expect(StorageTrouble.shared.words?.contains("receipts") == true)
+            #expect(StorageTrouble.shared.tasks == nil)
+            try Data("junk".utf8).write(to: dir.appendingPathComponent(ManualTaskFile.name))
+            #expect(Storage.load([ManualTask].self, from: ManualTaskFile.name) == nil)
+            await told()
+            #expect(StorageTrouble.shared.tasks?.contains("the tasks you added") == true)
+        }
+
         // MARK: Signing in to Google
 
         @Test func testOnlyGooglesOwnAnswerEndsTheSignIn() {
