@@ -137,6 +137,15 @@ extension ListyUnitTests {
             #expect(PrepBuilder.details(nil) == [])
         }
 
+        /// Two course files with one name are both kept, and neither takes the place of Listy's own sheet.
+        @Test func testStudyFilesWithOneName() {
+            #expect(PrepDownloader.freeName("Notes.pdf", beside: []) == "Notes.pdf")
+            #expect(PrepDownloader.freeName("notes.pdf", beside: ["Notes.pdf"]) == "notes 2.pdf")
+            #expect(PrepDownloader.freeName("Notes.pdf", beside: ["Notes.pdf", "Notes 2.pdf"]) == "Notes 3.pdf")
+            #expect(PrepDownloader.freeName("Prep sheet.md", beside: []) == "Prep sheet 2.md")
+            #expect(PrepDownloader.freeName("Syllabus", beside: ["Syllabus"]) == "Syllabus 2")
+        }
+
         /// The time limit on your card is this quiz's, never another's.
         @Test func testQuizDetailsAreFromTheSameQuiz() {
             func quiz(_ id: String, _ title: String) -> QuizInfo {

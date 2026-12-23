@@ -244,6 +244,36 @@ extension ListyUnitTests {
             }
         }
 
+        /// However a task is finished, the timer on it stops first, so its minutes are on the receipt.
+        @Test func testFinishingATaskStopsItsTimer() throws {
+            final class Heard { var minutes: Int? }
+            try withFolder {
+                let done = CompletionStore(demo: true)
+                let timer = CookTimer(minutes: 50)
+                timer.completions = done
+                var clock = Date(timeIntervalSince1970: 1_800_000_000)
+                timer.now = { clock }
+                let a = DeadlineGroup(entries: [SourceEntry(id: "manual:a", source: .manual, title: "Case study", start: clock)])
+                let b = DeadlineGroup(entries: [SourceEntry(id: "manual:b", source: .manual, title: "Quiz", start: clock)])
+                timer.begin(key: a.taskKey, title: a.title)
+                clock.addTimeInterval(25 * 60)
+                let heard = Heard()
+                let watch = NotificationCenter.default.addObserver(forName: .listyTaskFinished, object: nil, queue: nil) {
+                    if $0.userInfo?["key"] as? String == "manual:a" { heard.minutes = $0.userInfo?["minutes"] as? Int }
+                }
+                defer { NotificationCenter.default.removeObserver(watch) }
+                done.toggle(b, cal: Calendar(identifier: .gregorian), spike: false)
+                #expect(timer.running, "another task's")
+                done.toggle(a, cal: Calendar(identifier: .gregorian), spike: false)
+                #expect(!timer.running)
+                #expect(done.cookedMinutes("manual:a") == 25)
+                #expect(heard.minutes == 25)
+                // Taking it back starts nothing.
+                done.toggle(a, cal: Calendar(identifier: .gregorian), spike: false)
+                #expect(!timer.running)
+            }
+        }
+
         /// Started on nothing in particular: the ticket you pick while it's paused is what you were on, so it gets it all.
         @Test func testATimerOnNothingGoesToTheTicketYouPick() throws {
             try withFolder {

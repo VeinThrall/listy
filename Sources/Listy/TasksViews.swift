@@ -160,6 +160,11 @@ struct StickyTaskCard: View {
                 Button { onVoid() } label: { Label("Not for me", systemImage: "eye.slash") }
             }
             .padding(.top, 14)
+            // (You went to another page, or Listy is closing: what you wrote is kept, and what burns is done.)
+            .onDisappear(perform: save)
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+                if leaving { onDone() } else { save() }
+            }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("\(group.title), \(undated ? "anytime" : Countdown.text(to: due, now: now))")
     }

@@ -130,6 +130,9 @@ final class CompletionStore: ObservableObject {
         return changed
     }
 
+    /// Told just before a task is done, while its minutes can still be counted: the timer on it stops.
+    var finishing: ((String) -> Void)?
+
     // MARK: Steps
 
     func steps(_ g: DeadlineGroup) -> [TicketStep] { extras.steps[g.taskKey] ?? [] }
@@ -284,6 +287,7 @@ final class CompletionStore: ObservableObject {
     /// but it doesn't go on the spike.
     func toggle(_ g: DeadlineGroup, cal: Calendar, spike: Bool = true) {
         let key = g.taskKey
+        if items[key] == nil, !g.done { finishing?(key) }
         // (What you see is what changes: a task already done on another Mac stays done.)
         let undoing = items[key] != nil
         catchUp()
@@ -570,11 +574,19 @@ struct TaskListSheet: View {
                 TaskListRow(symbol: kind == .missing ? "exclamationmark.circle.fill" : "circle", tint: kind == .missing ? Theme.late : Theme.quiet,
                             title: g.title, metaTint: kind == .missing ? Theme.late : nil,
                             meta: metaLine(g.course, "Due " + fmt.string(g.start, g.allDay ? "EEE MMM d" : "EEE MMM d, h:mm a"))) {
-                    IconButton(symbol: "checkmark", name: "Done", prominent: true, size: 28) { completions.toggle(g, cal: cal) }
+                    IconButton(symbol: "checkmark", name: "Done", prominent: true, size: 28) {
+                        // (The next one moves up under your pointer, and a second click isn't meant for it.)
+                        let click = NSApp.currentEvent
+                        guard !Self.isSecondClick(click?.type, count: click?.type == .leftMouseUp ? click?.clickCount ?? 1 : 1) else { return }
+                        completions.toggle(g, cal: cal)
+                    }
                 }
             }
         }
     }
+
+    /// Half of a double click. (Pressed with the keyboard or by VoiceOver, it never is.)
+    static func isSecondClick(_ type: NSEvent.EventType?, count: Int) -> Bool { type == .leftMouseUp && count > 1 }
 
     /// (The sign-in is a sheet too, and the window has one at a time: this one goes first.)
     private func fix(_ why: EmptyReason) {

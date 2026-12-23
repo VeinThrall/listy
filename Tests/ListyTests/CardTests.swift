@@ -101,6 +101,14 @@ extension ListyUnitTests {
             #expect(TaskFind.latest(before, in: []).title == "Old title", "it has gone, so it's the one we had")
         }
 
+        /// A double click on Done in a list is for one task, not for the next one that moves up under it.
+        @Test func testASecondClickIsForNothing() {
+            #expect(TaskListSheet.isSecondClick(.leftMouseUp, count: 2))
+            #expect(!TaskListSheet.isSecondClick(.leftMouseUp, count: 1))
+            #expect(!TaskListSheet.isSecondClick(.keyDown, count: 1))
+            #expect(!TaskListSheet.isSecondClick(nil, count: 1))
+        }
+
         // MARK: Moving it
 
         /// The second date's card gets another time: the first date is still there, and they all have the new time.
