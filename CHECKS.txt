@@ -1,5 +1,5 @@
 Listy 1.2.0-beta.1: the checks run on the code before it's packed.
-Then the app is built, and its 311 built-in checks and 447 unit tests run on a Mac. Before a release, GitHub's Macs also
+Then the app is built, and its 311 built-in checks and 449 unit tests run on a Mac. Before a release, GitHub's Macs also
 open every screen with sample data, and install, update and remove the .dmg. See docs/ADMIN.md and scripts/verify-mac.sh.
 
   #  Result  Group            Check
