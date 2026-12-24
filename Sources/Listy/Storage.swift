@@ -18,7 +18,7 @@ enum DataLocation: String, Codable, CaseIterable, Identifiable {
 
     var blurb: String {
         switch self {
-        case .thisMac: return "Kept in your user folder on this Mac. Nothing is synced or uploaded."
+        case .thisMac: return "Kept in your user folder on this Mac. Nothing is synced or uploaded. (If it was in iCloud Drive before, that copy stays there for your other Macs.)"
         case .iCloud: return "Kept in your own iCloud Drive, so your other Macs signed in to the same Apple ID see the same tasks and notes."
         }
     }
@@ -48,12 +48,19 @@ enum Storage {
         return base.appendingPathComponent("Listy", isDirectory: true)
     }
 
+    /// Where macOS keeps iCloud Drive. (The tests use another folder.)
+    static var drivePlace = URL(fileURLWithPath: NSHomeDirectory())
+        .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
+
     /// Your iCloud Drive folder, when iCloud Drive is turned on for this Mac.
     static var iCloudDrive: URL? {
-        let u = URL(fileURLWithPath: NSHomeDirectory())
-            .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
-        return FileManager.default.fileExists(atPath: u.path) ? u : nil
+        FileManager.default.fileExists(atPath: drivePlace.path) ? drivePlace : nil
     }
+
+    /// Your data is in iCloud Drive, and that has been turned off on this Mac: your lists look empty, but aren't.
+    static var driveIsOff: Bool { demoFolder == nil && current == .iCloud && !iCloudAvailable }
+    /// Whether that has been said.
+    private static var saidDriveIsOff = false
 
     static var iCloudAvailable: Bool { iCloudDrive != nil }
 
@@ -135,6 +142,9 @@ enum Storage {
 
     /// The same, for some of the files.
     private static func trouble(in files: [String]) -> String? {
+        if driveIsOff {
+            return "Your tasks and notes are in iCloud Drive, which is turned off on this Mac. Turn it on in System Settings, or choose This Mac only in Listy's Settings."
+        }
         for file in files {
             guard let t = troubles[file] else { continue }
             let what = contents(of: file)
@@ -178,6 +188,10 @@ enum Storage {
     static func load<T: Decodable>(_ type: T.Type, from file: String) -> T? {
         let dec = JSONDecoder()
         dec.dateDecodingStrategy = .iso8601
+        if driveIsOff != saidDriveIsOff {
+            saidDriveIsOff = driveIsOff
+            tellTrouble()
+        }
         let date = modified(file)
         guard let d = try? Data(contentsOf: url(file)) else {
             // (Not marked as seen, so it's read as soon as it can be.)
@@ -229,28 +243,47 @@ enum Storage {
         }
     }
 
-    /// Moves your data files to the other location (what was read from your school and mail stays on this
-    /// Mac). When there's one there already, the newer one is used and the other is kept beside it.
+    /// Takes your data files to the other location (what was read from your school and mail stays on this Mac). When there's
+    /// one there already, the newer one is used and the other is kept beside it. A copy stays in iCloud Drive: your other
+    /// Macs may be using it.
     static func move(from old: DataLocation, to new: DataLocation) throws {
         let src = folder(for: old), dst = folder(for: new)
         guard src != dst else { return }
+        try bring(dataFiles.filter { $0 != SourceCache.file }, from: src, to: dst, leaving: old == .iCloud)
+        forgetSharedCache()
+    }
+
+    /// Copies files to another folder, and takes the old ones away once all of them are there (unless they're `leaving` a
+    /// copy). If one can't be copied, everything is put back as it was.
+    static func bring(_ files: [String], from src: URL, to dst: URL, leaving: Bool) throws {
         let fm = FileManager.default
         try fm.createDirectory(at: dst, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        for name in dataFiles where name != SourceCache.file {
-            let a = src.appendingPathComponent(name), b = dst.appendingPathComponent(name)
-            guard fm.fileExists(atPath: a.path) else { continue }
-            if fm.fileExists(atPath: b.path) {
-                let da = (try? fm.attributesOfItem(atPath: a.path)[.modificationDate] as? Date) ?? .distantPast
-                let db = (try? fm.attributesOfItem(atPath: b.path)[.modificationDate] as? Date) ?? .distantPast
-                if db >= da {
-                    try fm.moveItem(at: a, to: keptURL(for: b))
-                    continue
+        func date(_ u: URL) -> Date { (try? fm.attributesOfItem(atPath: u.path)[.modificationDate] as? Date) ?? .distantPast }
+        let there = files.filter { fm.fileExists(atPath: src.appendingPathComponent($0).path) }
+        var undo: [() -> Void] = []
+        do {
+            for name in there {
+                let a = src.appendingPathComponent(name), b = dst.appendingPathComponent(name)
+                var target = b
+                if fm.fileExists(atPath: b.path) {
+                    let kept = keptURL(for: b)
+                    if date(b) >= date(a) {
+                        target = kept
+                    } else {
+                        try fm.moveItem(at: b, to: kept)
+                        undo.append { try? fm.moveItem(at: kept, to: b) }
+                    }
                 }
-                try fm.moveItem(at: b, to: keptURL(for: b))
+                let made = target
+                undo.append { try? fm.removeItem(at: made) }
+                try fm.copyItem(at: a, to: made)
             }
-            try fm.moveItem(at: a, to: b)
+        } catch {
+            for step in undo.reversed() { step() }
+            throw error
         }
-        forgetSharedCache()
+        guard !leaving else { return }
+        for name in there { try? fm.removeItem(at: src.appendingPathComponent(name)) }
     }
 
     /// Deletes everything this app saved on this Mac (and in iCloud Drive): tasks, ticks, notes, downloads stay unless asked.

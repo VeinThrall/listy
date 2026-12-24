@@ -116,7 +116,8 @@ struct RootView: View {
     func openPendingTask() {
         guard let key = AppModel.shared.pendingTask else { return }
         AppModel.shared.pendingTask = nil
-        guard let g = (engine.groups + engine.anytime).first(where: { $0.taskKey == key }) else { return }
+        // (Also when it was joined with another task since.)
+        guard let g = AppModel.shared.task(key) else { return }
         selection = g
     }
 
@@ -136,10 +137,14 @@ struct RootView: View {
         }
     }
 
+    /// Something is open in front of the pages.
+    private var sheetIsOpen: Bool {
+        !store.config.onboardingDone || askDesk || askCourses != nil || selection != nil || taskEdit != nil || draft != nil || taskList != nil
+    }
+
     /// The courses to ask about now. None while something else is open.
     private var newCourses: [CourseInfo] {
-        guard store.config.onboardingDone, !askDesk, askCourses == nil, selection == nil,
-              taskEdit == nil, draft == nil, taskList == nil else { return [] }
+        guard !sheetIsOpen else { return [] }
         if engine.demo && !CommandLine.arguments.contains("--demo-ask-courses") { return [] }
         let known = Set(store.config.knownCourses)
         return engine.courses.filter { !known.contains($0.name) }
@@ -342,7 +347,8 @@ struct RootView: View {
 
     func newTask() {
         AppModel.shared.wantsNewTask = false
-        guard taskEdit == nil else { return }
+        // (In front of something else it can't open, and would only turn up once that closes.)
+        guard !sheetIsOpen else { return }
         taskEdit = TaskEdit(task: ManualTask.blank(cal: store.calendar), isNew: true)
     }
 }
