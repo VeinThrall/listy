@@ -34,5 +34,11 @@ For invited testers. You need the invite you were sent; invites for 1.2.0 alpha 
 - Closing the window and opening Listy again always brings back the same window
 - Dragging a receipt no longer cuts it off
 - Listy opens on macOS 27 even if you quit it on the Tasks page
+- The line you type a task on understands more: "Quiz 3 jan 15" is quiz 3, "Review monday lecture by friday" is due on Friday, and "every other monday" and "jan 5 2028" work
+- Two different tasks on the same day aren't taken for one, and neither are two events in one calendar
+- Your ticks, steps, notes and minutes stay with a task when another email about it comes, or when you make it repeat or stop repeating
+- What you put on hold isn't counted as missed
+- Cancelled events are left out, and a calendar that only came in halfway is read again instead of looking empty
+- Copies of school deadlines in your own calendar: never twice, nothing from courses you hid, and they move along when a due date does
 
 Your tasks, notes and settings carry over. Nothing about you leaves your Mac: see Settings → Privacy.
