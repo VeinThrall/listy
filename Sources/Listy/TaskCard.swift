@@ -687,7 +687,7 @@ struct TaskCardView: View {
 /// For the release checks only: `--demo --demo-card-sheet` shows a school task with steps, your own, one with no date, a
 /// done one and one that went away, side by side, in Light and Dark Mode.
 struct CardFrames: View {
-    private static let keys = ["url:https://dlsu.instructure.com/courses/1/quizzes/44", "manual:demo-email", "manual:demo-waiver", "demo:8", "manual:demo-none"]
+    static let keys = ["url:https://dlsu.instructure.com/courses/1/assignments/44", "manual:demo-email", "manual:demo-waiver", "demo:8", "manual:demo-none"]
 
     var body: some View {
         VStack(spacing: 0) {

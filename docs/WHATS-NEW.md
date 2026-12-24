@@ -40,6 +40,7 @@ For invited testers. You need the invite you were sent; invites for 1.2.0 alpha 
 - What you put on hold isn't counted as missed
 - With Google Calendar's secret address, what repeats is there on each of its dates
 - Tasks that repeat keep their ticks when you pick another time zone
+- A link in your teacher's instructions is shown by its name, and an email in Exam Prep has the day it came
 - Cancelled events are left out, and a calendar that only came in halfway is read again instead of looking empty
 - Copies of school deadlines in your own calendar: never twice, nothing from courses you hid, and they move along when a due date does
 

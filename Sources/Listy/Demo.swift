@@ -148,6 +148,10 @@ enum Demo {
         e.kind = kind
         e.allDay = allDay
         e.detail = source == .canvas ? "AnimoSpace" : source.label
+        if source == .gmail {
+            e.sent = Date().addingTimeInterval(-3 * 86_400)
+            if link != nil { e.detail = "Canvas notification" }
+        }
         e.note = note
         if let link {
             e.canvasURL = URL(string: "https://dlsu.instructure.com/courses/1/" + link)

@@ -135,6 +135,7 @@ enum GmailParser {
         let isCanvas = isInstructure(senderHost(fromHeader))
 
         var e = SourceEntry(id: "gmail:\(m.id)", source: .gmail, title: cleanTitle(subject), start: sent)
+        e.sent = sent
         e.webURL = webURL(thread: m.threadId, account: account)
         e.detail = isCanvas ? "Canvas notification" : displayName(fromHeader)
         e.kind = kind(for: subject, fallback: isCanvas ? "Assignment" : "Deadline")
