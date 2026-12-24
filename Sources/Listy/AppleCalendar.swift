@@ -3,6 +3,16 @@ import EventKit
 import AppKit
 import Combine
 
+/// Where Listy's copies are changed: your Mac's calendars. (Tests have one that isn't real.)
+protocol EventBox {
+    func save(_ event: EKEvent, span: EKSpan, commit: Bool) throws
+    func remove(_ event: EKEvent, span: EKSpan, commit: Bool) throws
+    func commit() throws
+    func reset()
+}
+
+extension EKEventStore: EventBox {}
+
 /// Apple Calendar through EventKit. Includes every account added to macOS Calendar (iCloud, Exchange, subscriptions).
 @MainActor
 final class AppleCalendarService: ObservableObject {
@@ -146,6 +156,10 @@ final class AppleCalendarService: ObservableObject {
         }
         let existing = store.events(matching: store.predicateForEvents(withStart: from.addingTimeInterval(-CanvasCopy.reach), end: to,
                                                                        calendars: [cal]))
+        return mirror(items: items, over: existing, in: cal, of: store)
+    }
+
+    func mirror(items: [SourceEntry], over existing: [EKEvent], in cal: EKCalendar?, of box: EventBox) -> String? {
         var found: [(key: String, copy: EKEvent)] = []
         for ev in existing {
             if let key = CanvasCopy.appleMarker(in: ev.notes) { found.append((key: key, copy: ev)) }
@@ -153,7 +167,7 @@ final class AppleCalendarService: ObservableObject {
         let (byKey, twice) = CanvasCopy.sorted(found)
         var seen = Set<String>()
         do {
-            for ev in twice { try store.remove(ev, span: .thisEvent, commit: false) }
+            for ev in twice { try box.remove(ev, span: .thisEvent, commit: false) }
             for item in items {
                 let key = CanvasCopy.key(item)
                 seen.insert(key)
@@ -168,17 +182,17 @@ final class AppleCalendarService: ObservableObject {
                 ev.startDate = start
                 ev.endDate = end
                 ev.url = item.canvasURL
-                ev.notes = "Copied from AnimoSpace by Listy. Changes here are overwritten on the next sync.\n\(CanvasCopy.appleMarkerPrefix)\(key)"
-                try store.save(ev, span: .thisEvent, commit: false)
+                ev.notes = CanvasCopy.appleNotes(key)
+                try box.save(ev, span: .thisEvent, commit: false)
             }
             let now = Date()
             for (k, ev) in byKey where !seen.contains(k) && (ev.startDate ?? .distantPast) > now {
-                try store.remove(ev, span: .thisEvent, commit: false)
+                try box.remove(ev, span: .thisEvent, commit: false)
             }
-            try store.commit()
+            try box.commit()
             return nil
         } catch {
-            store.reset()
+            box.reset()
             return "Couldn't update Canvas copies in Apple Calendar: \(error.localizedDescription)"
         }
     }

@@ -362,6 +362,11 @@ enum CanvasCopy {
         [e.course, e.title].compactMap { $0 }.joined(separator: " · ") + " (due)"
     }
 
+    /// What's in the notes of a copy in Apple's calendar. (The last line says which task it's of, and that it's Listy's.)
+    static func appleNotes(_ key: String) -> String {
+        "Copied from AnimoSpace by Listy. Changes here are overwritten on the next sync.\n\(appleMarkerPrefix)\(key)"
+    }
+
     static func appleMarker(in notes: String?) -> String? {
         guard let notes, let r = notes.range(of: appleMarkerPrefix) else { return nil }
         return String(notes[r.upperBound...])

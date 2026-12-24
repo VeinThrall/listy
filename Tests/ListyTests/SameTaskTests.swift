@@ -1,6 +1,52 @@
+import EventKit
 import Foundation
 import Testing
 @testable import Listy
+
+/// Google calendars that aren't real, with everything in them. (It doesn't sort out Listy's own first, like Google does.)
+private actor PretendGoogle: GoogleCopies {
+    private(set) var there: [String: [GEvent]]
+    private var made = 0
+
+    init(_ there: [String: [GEvent]]) { self.there = there }
+
+    func names(_ calendar: String) -> [String] { (there[calendar] ?? []).compactMap(\.summary).sorted() }
+
+    func events(calendarID: String, from: Date, to: Date, extra: [URLQueryItem]) async throws -> [GEvent] { there[calendarID] ?? [] }
+
+    func insert(_ calendarID: String, _ ev: GEventWrite) async throws -> GEvent {
+        made += 1
+        let new = event("made \(made)", ev)
+        there[calendarID, default: []].append(new)
+        return new
+    }
+
+    func patch(_ calendarID: String, _ eventID: String, _ ev: GEventWrite) async throws -> GEvent {
+        let new = event(eventID, ev)
+        there[calendarID] = (there[calendarID] ?? []).map { $0.id == eventID ? new : $0 }
+        return new
+    }
+
+    func delete(_ calendarID: String, _ eventID: String) async throws { there[calendarID]?.removeAll { $0.id == eventID } }
+
+    private func event(_ id: String, _ ev: GEventWrite) -> GEvent {
+        GEvent(id: id, status: "confirmed", summary: ev.summary, description: ev.description, htmlLink: nil, start: ev.start, end: ev.end,
+               extendedProperties: ev.extendedProperties)
+    }
+}
+
+/// A calendar on the Mac that isn't real.
+private final class PretendCalendar: EventBox {
+    var events: [EKEvent]
+    var saved = 0
+
+    init(_ events: [EKEvent]) { self.events = events }
+
+    func save(_ event: EKEvent, span: EKSpan, commit: Bool) throws { saved += 1 }
+    func remove(_ event: EKEvent, span: EKSpan, commit: Bool) throws { events.removeAll { $0 === event } }
+    func commit() throws {}
+    func reset() {}
+}
 
 extension ListyUnitTests {
     /// A task stays one task, with everything you did with it: found in two places, emailed about twice, or changed by you.
@@ -285,6 +331,72 @@ extension ListyUnitTests {
             let (byKey, twice) = CanvasCopy.sorted([(key: "a", copy: 1), (key: "b", copy: 2), (key: "a", copy: 3), (key: "a", copy: 4)])
             #expect(byKey == ["a": 1, "b": 2])
             #expect(twice == [3, 4])
+        }
+
+        /// You pick another Google calendar for the copies. Listy's own leave the old one, and nothing else in it does.
+        @Test func testCopiesLeaveTheOldGoogleCalendar() async {
+            let now = Date(), soon = now.addingTimeInterval(5 * 86_400), over = now.addingTimeInterval(-5 * 86_400)
+            func event(_ name: String, _ start: GTime, _ mark: [String: String]? = nil) -> GEvent {
+                GEvent(id: name, status: "confirmed", summary: name, description: "Copied from AnimoSpace by Listy.", htmlLink: nil,
+                       start: start, end: start, extendedProperties: mark.map { GExtended(priv: $0) })
+            }
+            let yours = [
+                event("Dentist", GTime(dateTime: ISO.string(soon))),
+                event("Birthday", GTime(date: DayDate.string(soon, tz))),
+                event("From another app", GTime(dateTime: ISO.string(soon)), ["key": "canvas:1"]),
+                event("Copy that's over", GTime(dateTime: ISO.string(over)), ["animoSource": "canvas", "animoKey": "canvas:old"])
+            ]
+            let kept = yours.compactMap(\.summary).sorted()
+            let google = PretendGoogle(["old": yours, "new": yours])
+            var day = entry("2", .canvas, "Reading log", cal.startOfDay(for: soon))
+            day.allDay = true
+            let work = [entry("1", .canvas, "Quiz 3", soon), day]
+            func copy(_ items: [SourceEntry], to calendar: String, wanted: Bool = true) async -> String? {
+                await SyncEngine.mirrorToGoogle(google, calendarID: calendar, items: items, tz: tz, cal: cal, from: now,
+                                                to: now.addingTimeInterval(400 * 86_400), wanted: { wanted })
+            }
+            // Twice, and each copy is there once.
+            for _ in 1...2 { #expect(await copy(work, to: "old") == nil) }
+            let full = (kept + ["Quiz 3 (due)", "Reading log (due)"]).sorted()
+            #expect(await google.names("old") == full)
+            #expect(await copy(work, to: "new") == nil)
+            // You picked the old one again in the meantime.
+            #expect(await copy([], to: "old", wanted: false) == nil)
+            #expect(await google.names("old") == full)
+            #expect(await copy([], to: "old") == nil)
+            #expect(await google.names("old") == kept)
+            #expect(await google.names("new") == full, "only the old one")
+        }
+
+        /// The same with a calendar on your Mac.
+        @Test func testCopiesLeaveTheOldAppleCalendar() {
+            let mac = EKEventStore()
+            // (Whole seconds, like a deadline.)
+            let soon = Date(timeIntervalSince1970: (Date().timeIntervalSince1970 + 5 * 86_400).rounded())
+            func event(_ name: String, _ start: Date, _ notes: String?) -> EKEvent {
+                let ev = EKEvent(eventStore: mac)
+                ev.title = name
+                ev.startDate = start
+                ev.endDate = start.addingTimeInterval(900)
+                ev.notes = notes
+                return ev
+            }
+            let quiz = entry("1", .canvas, "Quiz 3", soon), log = entry("2", .canvas, "Reading log", soon)
+            let box = PretendCalendar([
+                event("Dentist", soon, nil),
+                event("Study for the quiz", soon, "Copied from AnimoSpace by me"),
+                event("Copy that's over", soon.addingTimeInterval(-10 * 86_400), CanvasCopy.appleNotes("canvas:old")),
+                event(CanvasCopy.title(quiz), soon, CanvasCopy.appleNotes(CanvasCopy.key(quiz))),
+                event(CanvasCopy.title(log), soon, CanvasCopy.appleNotes(CanvasCopy.key(log)))
+            ])
+            let apple = AppleCalendarService()
+            func names() -> [String] { box.events.compactMap(\.title) }
+            // One that's still due stays, and isn't written again.
+            #expect(apple.mirror(items: [quiz], over: box.events, in: nil, of: box) == nil)
+            #expect(names() == ["Dentist", "Study for the quiz", "Copy that's over", "Quiz 3 (due)"])
+            #expect(apple.mirror(items: [], over: box.events, in: nil, of: box) == nil)
+            #expect(names() == ["Dentist", "Study for the quiz", "Copy that's over"])
+            #expect(box.saved == 0)
         }
 
         // MARK: Updates
