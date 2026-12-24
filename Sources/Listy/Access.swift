@@ -45,6 +45,10 @@ final class AccessGate: ObservableObject {
     private var opened = false
     /// How many times the notice is being read right now (opening, the timer and Try again can come together).
     private var reading = 0
+    /// How often Listy looks for a newer notice while it's running, and how soon again when it got no answer.
+    static let lookEvery: TimeInterval = 6 * 3600, tryAgainAfter: TimeInterval = 600
+    /// When the next look is due.
+    private var nextLook = Date.distantPast
 
     private let defaults: UserDefaults
     /// This Mac's ID, for invites that open Listy on one Mac only.
@@ -110,8 +114,7 @@ final class AccessGate: ObservableObject {
                 // (An invite stops on time, not at the next look.)
                 if minutes % 30 == 0 || (self.inviteEnds.map { $0 < self.time } ?? false) { self.evaluate() }
                 // (Every minute while it's locked for want of the internet, so it opens by itself once you're back online.)
-                guard self.state == .mustGoOnline || minutes >= 6 * 60 else { continue }
-                minutes = 0
+                guard self.state == .mustGoOnline || self.lookIsDue() else { continue }
                 await self.refresh()
             }
         }
@@ -167,6 +170,7 @@ final class AccessGate: ObservableObject {
 
     /// Reads the update notice from GitHub. In a Listy without one, only asks the time, and only if this Mac's clock was changed.
     func refresh() async {
+        nextLook = Date().addingTimeInterval(Self.lookEvery)
         guard !bypass, let key = publicKey, let url = statusURL ?? (clockIsOff ? timeURL : nil) else { evaluate(); return }
         reading += 1
         busy = true
@@ -180,11 +184,19 @@ final class AccessGate: ObservableObject {
            let answer = reply.1 as? HTTPURLResponse, answer.statusCode == 200 {
             setClock(by: answer.value(forHTTPHeaderField: "Date"))
             if readsNotice { keep(notice: reply.0, key: key, now: time) }
+        } else {
+            nextLook = Date().addingTimeInterval(Self.tryAgainAfter)
         }
         // (No longer checking, so if that failed it says to go online instead of checking forever.)
         reading -= 1
         busy = reading > 0
         evaluate()
+    }
+
+    /// Whether it's time to look again. By the clock, not by counting minutes: those stand still while the Mac sleeps, so
+    /// on a laptop a switched-off invite could go on for days. (A clock that was set back doesn't put it off.)
+    func lookIsDue(_ now: Date = Date()) -> Bool {
+        now >= nextLook || nextLook.timeIntervalSince(now) > Self.lookEvery
     }
 
     /// Keeps a notice once its signature checks out, unless it's older than the one Listy already has (so nobody can
@@ -260,7 +272,8 @@ final class AccessGate: ObservableObject {
             return
         }
         person = c
-        if readsNotice ? !noticeIsRecent(now) : clockWentBack(now) {
+        // (Also with a notice: cut off from it, a clock set back every day would keep an invite going for good.)
+        if clockWentBack(now) || (readsNotice && !noticeIsRecent(now)) {
             close(busy ? .checking : .mustGoOnline, person: person)
             return
         }
@@ -433,7 +446,7 @@ struct TesterSignIn: View {
                         .buttonStyle(PillButtonStyle(prominent: true))
                 }
             case .mustGoOnline:
-                heading("Connect to the internet", gate.readsNotice
+                heading("Connect to the internet", gate.readsNotice && !gate.clockIsOff
                         ? "The Listy beta checks for updates at least every \(AccessGate.offlineDays) days. Connect, then try again."
                         : "This Mac's clock was set back, so Listy has to check the time. Connect, then try again.")
                 Button {
