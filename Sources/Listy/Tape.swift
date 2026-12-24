@@ -1,9 +1,36 @@
 import SwiftUI
 
 // The strip of clear tape that holds a sticky note up: half of it on the note, half on the wall.
-// Pull the note and the wall's half clings for a moment, then lets go all at once and comes along: it stays on the note,
-// its loose end curling up and fluttering above the paper while you carry it. Put the note down and it's pressed flat
-// again. Drawn with plain shapes, like the rest of the paper.
+// Pick the note up and the paper and its tape lift off together, as one piece. If you'd rather peel the tape, one of its
+// ends comes up first while the other clings for a moment; then it lets go and comes along, its loose half curling and
+// fluttering above the paper while you carry it. Put the note down and it's pressed flat again. Drawn with plain shapes,
+// like the rest of the paper.
+
+// MARK: - How it comes off
+
+/// What happens to the tape when you pick up a note. (What's saved is these words, so they can never change.)
+enum TapeWay: String, Codable, CaseIterable, Identifiable {
+    /// The paper and its tape lift off as one piece.
+    case together
+    /// The tape is peeled off the wall from one of its ends.
+    case right, left
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .together: return "With the paper"
+        case .right: return "From the right"
+        case .left: return "From the left"
+        }
+    }
+
+    var peels: Bool { self != .together }
+    /// How much the paper springs as the wall lets go. (Peeled tape snaps.)
+    var jolt: Double { peels ? PaperCarrier.glue : PaperCarrier.glue * 0.6 }
+    /// How far its end lifts under your pointer: only if that's how you take it off.
+    var hover: CGFloat { peels ? TapeSpot.hover : 0 }
+}
 
 // MARK: - Its shape
 
@@ -21,25 +48,40 @@ struct TapeSheet: Equatable {
     var pull: CGSize = .zero
     /// Where the paper's edge runs under it, from the tape's top.
     var edge: CGFloat = 11
-    /// The corner that comes up further: -1 the left one, 1 the right one.
-    var lead: CGFloat = 1
+    var way: TapeWay = .together
+    /// The loose half lagging behind as the note swings.
+    var flutter: CGFloat = 0
+    /// How far behind the first end the last one comes up.
+    static let lag: CGFloat = 1.3
 
-    var isFlat: Bool { abs(lift) < 0.004 && abs(pull.width) < 0.05 && abs(pull.height) < 0.05 }
+    /// Lying as straight as it was stuck on. (Lifted together with its paper, it always is.)
+    var isFlat: Bool { !way.peels || (abs(lift) < 0.004 && abs(pull.width) < 0.05 && abs(pull.height) < 0.05) }
     /// How tight it's stretched, from 0 to 1.
     var strain: CGFloat { min(1, hypot(pull.width, pull.height) / TapeSpot.reach) }
 
+    /// How far it's off the wall at `u` along the tape (0 to 1): the end you peel from first, the other one last.
+    func off(at u: CGFloat) -> CGFloat {
+        guard way.peels else { return 0 }
+        // The harder you pull, the further it's peeled.
+        let peeled = lift + max(0, 1 - lift) * 0.55 * strain
+        let behind = way == .right ? 1 - u : u
+        let here = peeled <= 0 ? peeled : min(max(1, peeled), max(0, peeled * (1 + Self.lag) - behind * Self.lag))
+        return here + flutter * min(1, max(0, here))
+    }
+
     /// How much the loose half is curled at `u` along the tape (0 to 1), in radians.
     func curl(at u: CGFloat) -> Double {
-        let across = Double(2 * u - 1)
-        let most = Double(min(1.45, max(-0.5, lift))) * Self.curl * .pi / 180
-        // The corners come up more than the middle, and one of them the most.
-        return most * (0.86 + 0.14 * across * across + 0.2 * Double(lead) * across)
+        guard way.peels else { return 0 }
+        let across = Double(2 * u - 1), side: Double = way == .right ? 1 : -1
+        let most = Double(min(1.45, max(-0.5, off(at: u)))) * Self.curl * .pi / 180
+        // The corners come up more than the middle, and the one you peeled from the most.
+        return most * (0.86 + 0.14 * across * across + 0.2 * side * across)
     }
 
     /// Where a point of the flat tape is now: `u` along it (0 to 1), `y` down it (0 to its height).
     func point(u: CGFloat, y: CGFloat) -> CGPoint {
         let w = Self.size.width
-        guard y < edge, edge > 0.1 else { return CGPoint(x: w * u, y: y) }
+        guard way.peels, y < edge, edge > 0.1 else { return CGPoint(x: w * u, y: y) }
         let s = Double((edge - y) / edge)
         let a = curl(at: u)
         // Bent into an arc that starts flat at the paper's edge: how far up it still reaches, and how far it stands out.
@@ -47,8 +89,10 @@ struct TapeSheet: Equatable {
         let out = abs(a) < 1e-4 ? 0 : (1 - cos(a * s)) / a
         // Nearer to you, so a little wider; stretched, so a little narrower in the middle.
         let near = 1 + 0.06 * CGFloat(out) - 0.05 * strain * CGFloat(sin(s * .pi))
-        return CGPoint(x: w / 2 + w * (u - 0.5) * near + pull.width * CGFloat(s),
-                       y: edge - edge * CGFloat(up) + pull.height * CGFloat(s))
+        // Only what's still on the wall is held back by it.
+        let stuck = CGFloat(s) * (1 - min(1, max(0, off(at: u))))
+        return CGPoint(x: w / 2 + w * (u - 0.5) * near + pull.width * stuck,
+                       y: edge - edge * CGFloat(up) + pull.height * stuck)
     }
 
     /// The highest point of the loose half.
@@ -129,6 +173,7 @@ struct TapeGleam: Shape {
 struct TapeStrip: View, Animatable {
     var lift: CGFloat
     var pull: CGSize = .zero
+    var way: TapeWay = .together
     /// The loose end lagging behind as the note swings. (Not part of the animation, so it never interrupts it.)
     var flutter: CGFloat = 0
     var seed: Int = 0
@@ -145,22 +190,22 @@ struct TapeStrip: View, Animatable {
     }
 
     var body: some View {
-        let sheet = TapeSheet(lift: lift + flutter * min(1, max(0, lift)), pull: pull, edge: over, lead: seed % 2 == 0 ? 1 : -1)
+        let sheet = TapeSheet(lift: lift, pull: pull, edge: over, way: way, flutter: flutter)
         let whole = TapeOutline(sheet: sheet)
         let loose = TapeOutline(sheet: sheet, looseOnly: true)
-        // How much of the look of loose tape to show.
-        let up = Double(min(1, max(0, abs(sheet.lift))))
+        // How far up it is, at its highest.
+        let up = Double(min(1, max(0, max(sheet.off(at: 0), sheet.off(at: 1)))))
         ZStack {
             if up > 0.02 {
                 // Off the wall, it throws a softer shadow further down, onto the top of the note.
-                loose.fill(Color.black.opacity(0.24 * up)).blur(radius: 2.2).offset(x: 1.4 * up, y: 1.5 + 4.5 * up)
+                loose.fill(along(sheet, .black, 0.24)).blur(radius: 2.2).offset(x: 1.4 * up, y: 1.5 + 4.5 * up)
             }
             // Where it presses on the paper. (Two soft edges instead of a blur: a page can have dozens of these.)
             whole.fill(Color.black.opacity(0.07)).offset(x: 0.3, y: 0.9)
             whole.fill(Color.black.opacity(0.05)).offset(x: 0.5, y: 1.9)
             whole.fill(Color.white.opacity(0.42))
             light(whole)
-            if up > 0.02 { curled(loose, sheet, up) }
+            if up > 0.02 { curled(loose, sheet) }
             if sheet.strain > 0.02 { tight(loose, Double(sheet.strain)) }
             whole.stroke(LinearGradient(colors: [Color.white.opacity(0.75), Color.white.opacity(0.18), Color.black.opacity(0.16)],
                                         startPoint: .top, endPoint: .bottom), lineWidth: 0.55)
@@ -202,20 +247,32 @@ struct TapeStrip: View, Animatable {
         .offset(y: over - TapeSheet.size.height / 2)
     }
 
+    /// A color along the tape, as strong as the tape is off the wall there.
+    private func along(_ sheet: TapeSheet, _ color: Color, _ most: Double) -> LinearGradient {
+        let stops: [Gradient.Stop] = (0...8).map { i in
+            let u = CGFloat(i) / 8
+            let off = Double(min(1, max(0, sheet.off(at: u))))
+            return Gradient.Stop(color: color.opacity(most * off), location: u)
+        }
+        return LinearGradient(stops: stops, startPoint: .leading, endPoint: .trailing)
+    }
+
     /// The loose half: milkier (its sticky side isn't pressed on anything), bright along the bend, darker toward its end.
-    private func curled(_ shape: TapeOutline, _ sheet: TapeSheet, _ up: Double) -> some View {
+    private func curled(_ shape: TapeOutline, _ sheet: TapeSheet) -> some View {
         let h = TapeSheet.size.height
         let from = UnitPoint(x: 0.5, y: sheet.edge / h), to = UnitPoint(x: 0.5, y: min(sheet.edge - 0.5, sheet.top) / h)
         return ZStack {
-            shape.fill(Color.white.opacity(0.36 * up))
+            shape.fill(Color.white.opacity(0.36))
             shape.fill(LinearGradient(stops: [
-                .init(color: Color.black.opacity(0.17 * up), location: 0),
-                .init(color: Color.white.opacity(0.8 * up), location: 0.24),
-                .init(color: Color.white.opacity(0.1 * up), location: 0.52),
-                .init(color: Color.black.opacity(0.13 * up), location: 0.93),
-                .init(color: Color.white.opacity(0.45 * up), location: 1)
+                .init(color: Color.black.opacity(0.17), location: 0),
+                .init(color: Color.white.opacity(0.8), location: 0.24),
+                .init(color: Color.white.opacity(0.1), location: 0.52),
+                .init(color: Color.black.opacity(0.13), location: 0.93),
+                .init(color: Color.white.opacity(0.45), location: 1)
             ], startPoint: from, endPoint: to))
         }
+        // Only where it's off the wall.
+        .mask(Rectangle().fill(along(sheet, .black, 1)).padding(-12))
     }
 
     /// Pulled tight: it goes pale along the pull, the way tape does just before it gives.
@@ -229,7 +286,7 @@ struct TapeStrip: View, Animatable {
 
 /// How a note's tape sits: a little off the middle and never quite level, the same way each time for the same note.
 enum TapeSpot {
-    /// Its end lifts a little under your pointer, and comes all the way off the wall in your hand.
+    /// The end you peel from lifts a little under your pointer, and it's all the way off the wall in your hand.
     static let hover: CGFloat = 0.36
     static let held: CGFloat = 1
     /// How far you pull before the wall lets go.
@@ -247,6 +304,7 @@ struct NoteTape: View {
     let seed: Int
     /// 0: pressed on. 1: off the wall, with the note.
     var lift: CGFloat = 0
+    var way: TapeWay = .together
     var pull: CGSize = .zero
     var flutter: CGFloat = 0
     var scale: CGFloat = 1
@@ -254,7 +312,7 @@ struct NoteTape: View {
     var drop: CGFloat = 1
 
     var body: some View {
-        TapeStrip(lift: lift, pull: pull, flutter: flutter, seed: seed,
+        TapeStrip(lift: lift, pull: pull, way: way, flutter: flutter, seed: seed,
                   over: TapeSheet.size.height / 2 - drop / max(scale, 0.1), overTurn: -TapeSpot.turn(seed))
             .scaleEffect(scale)
             .rotationEffect(.degrees(TapeSpot.turn(seed)))
@@ -264,18 +322,19 @@ struct NoteTape: View {
     }
 }
 
-/// A note's tape on paper you can pick up: it clings while you start to pull, and flutters while you carry it.
+/// A note's tape on paper you can pick up. Peeled, it clings while you start to pull, and flutters while you carry it.
 struct CarriedTape: View {
     @ObservedObject var carrier: PaperCarrier
     let seed: Int
     let lift: CGFloat
+    let way: TapeWay
     var scale: CGFloat = 1
     var drop: CGFloat = 1
 
     var body: some View {
         let flutter: CGFloat = carrier.held ? CGFloat(max(-0.34, min(0.34, carrier.bend.lean * 0.034 + carrier.bend.curl * 0.012))) : 0
         // The end that's still on the wall stays where it was, while the note moves away under it.
-        NoteTape(seed: seed, lift: lift, pull: CGSize(width: -carrier.cling.dx / scale, height: -carrier.cling.dy / scale),
+        NoteTape(seed: seed, lift: lift, way: way, pull: CGSize(width: -carrier.cling.dx / scale, height: -carrier.cling.dy / scale),
                  flutter: flutter, scale: scale, drop: drop)
     }
 }

@@ -216,7 +216,7 @@ final class PrepSaver: ObservableObject {
     /// Why a sheet didn't save, by its pack.
     @Published private(set) var problems: [String: String] = [:]
 
-    static let sheetName = "Prep sheet.md"
+    nonisolated static let sheetName = "Prep sheet.md"
 
     func folder(for p: PrepPack, fmt: Fmt) -> URL {
         let course = Storage.safeName(p.group.course ?? "Other")

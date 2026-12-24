@@ -943,7 +943,8 @@ struct DesktopNote: View {
         // (The paper is 14 points inside that frame, which leaves the rest for its shadow.)
         carrier.keep = 6
         carrier.tilt = notes.notes.first { $0.id == id }?.style.tilt ?? 0
-        carrier.grab(window: w, jolt: PaperCarrier.glue) {
+        let way = store.config.tapeWay
+        carrier.grab(window: w, jolt: way.jolt, clings: way.peels) {
             Sounds.play(.peel)
             peel = TapeSpot.held
         }
@@ -1114,7 +1115,7 @@ struct NoteCard: View {
             if s.tape {
                 let seed = PaperTone.seed(note.id)
                 if let carrier {
-                    CarriedTape(carrier: carrier, seed: seed, lift: peel, drop: 2)
+                    CarriedTape(carrier: carrier, seed: seed, lift: peel, way: store.config.tapeWay, drop: 2)
                 } else {
                     NoteTape(seed: seed, drop: 2)
                 }

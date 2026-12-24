@@ -41,7 +41,7 @@ Your tasks can sit on your Mac's desktop too, behind your windows. Choose what's
 | Do this | And |
 |---|---|
 | **Tick** a note or a ticket | It's done. A note burns; a ticket flies from the rail onto the spike |
-| **Drag** a note | The tape comes off with it, the paper bends and swings from your hand, and it sticks where you let go |
+| **Drag** a note | The paper and its tape lift off together, the paper bends and swings from your hand, and it sticks where you let go |
 | **Drop** a receipt on the spike | Down the rod it goes, on top of your done tickets. At seven papers, a lighter comes in and burns the stack |
 | **Pull an end** of the rail | It gets longer or shorter. Double-click an end for the whole width of the screen. The cord adds rails underneath, up to four |
 | **Drag** the rail, the spike or the printer | They stay where you put them |
