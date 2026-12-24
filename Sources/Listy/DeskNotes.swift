@@ -6,9 +6,9 @@ import Combine
 
 /// How task notes look, on the Today board and on your Mac's desktop.
 enum TaskNoteLook: String, Codable, CaseIterable, Identifiable {
-    /// A sticky note: Done crumples it, and its ticket goes on the spike.
+    /// A sticky note, taped up.
     case sticky
-    /// An order ticket: Done burns it away.
+    /// An order ticket on its clip.
     case ticket
 
     var id: String { rawValue }
@@ -63,6 +63,14 @@ enum TaskNotes {
         return DeadlineGroup(entries: [t.entry(stations: Stations.list(config), at: t.due, id: t.id)])
     }
 
+    /// The task with the day that counts now: a repeating one's next open date.
+    static func dated(_ t: ManualTask, engine: SyncEngine, completions: CompletionStore, config: Config) -> ManualTask {
+        guard t.repeatRule != nil, !t.isUndated else { return t }
+        var t = t
+        t.due = group(for: t, engine: engine, completions: completions, config: config).start
+        return t
+    }
+
     static func isFinished(_ t: ManualTask, engine: SyncEngine, completions: CompletionStore) -> Bool {
         let gs = groups(for: t, engine: engine)
         if gs.isEmpty { return completions.isDone(key: t.id) }
@@ -84,12 +92,15 @@ enum TaskNotes {
         return t.allDay || !soon ? day : day + " " + fmt.time(t.due)
     }
 
-    /// Marks the note's task done. A sticky note's ticket goes on the spike; a burned ticket is already gone.
-    static func finish(_ t: ManualTask, look: TaskNoteLook, engine: SyncEngine, completions: CompletionStore, store: ConfigStore) -> String {
+    /// Marks the note's task done. (Its note has burned, so there's nothing for the spike.)
+    static func finish(_ t: ManualTask, engine: SyncEngine, completions: CompletionStore, store: ConfigStore) -> String {
         let g = group(for: t, engine: engine, completions: completions, config: store.config)
-        if !completions.isDone(g) { completions.toggle(g, cal: store.calendar, spike: look == .sticky) }
+        if !completions.isDone(g) { completions.toggle(g, cal: store.calendar, spike: false) }
         return g.taskKey
     }
+
+    /// A new note nobody has written on: there's nothing on it to do, or to be done with.
+    static func isBlank(_ t: ManualTask) -> Bool { t.title == "New note" && (t.note ?? "").isEmpty }
 
     /// A new note, pinned to the board (and so on the desktop, if that's on).
     static func newTask(engine: SyncEngine, cal: Calendar, title: String = "New note", desk: DeskSpot? = nil) -> ManualTask {
@@ -115,10 +126,8 @@ struct TaskNoteFace: View {
     let countdown: String?
     let editing: Bool
     @Binding var text: String
-    let hovering: Bool
     let lifted: Bool
     let onSave: () -> Void
-    let onEdit: () -> Void
     let onDone: () -> Void
 
     var body: some View {
@@ -127,14 +136,14 @@ struct TaskNoteFace: View {
         if look == .sticky {
             StickyFace(paper: task.board?.paper ?? PostIt.canary, header: task.course, title: task.title, note: task.note,
                        due: dueText, dueUrgent: !undated && task.due.timeIntervalSince(now) < 86_400,
-                       lifted: lifted, hovering: hovering, editing: editing, text: $text,
-                       onSave: onSave, onEdit: onEdit, compact: true, onDone: onDone)
+                       lifted: lifted, editing: editing, text: $text,
+                       onSave: onSave, compact: true, onDone: onDone)
         } else {
             ReceiptNoteFace(seed: PaperTone.seed(task.id), station: station, title: task.title, note: task.note,
                             countdown: countdown, countdownInk: PaperDue.ink(due: task.due, undated: undated, now: now),
                             stamp: PaperDue.stamp(due: task.due, undated: undated, now: now),
-                            hovering: hovering, editing: editing, text: $text,
-                            onSave: onSave, onEdit: onEdit, onDone: onDone)
+                            editing: editing, text: $text,
+                            onSave: onSave, onDone: onDone)
         }
     }
 }
@@ -165,17 +174,23 @@ struct NoteTextEditor: View {
                 .font(font)
                 .foregroundStyle(ink)
                 .scrollContentBackground(.hidden)
+                // (With a mouse plugged in, macOS would keep a scroll bar on a white strip here.)
+                .scrollIndicators(.never)
                 .focused($focused)
                 .padding(EdgeInsets(top: 12, leading: 7, bottom: 0, trailing: 7))
             HStack {
-                Text(hint).font(.system(size: 9.5)).foregroundStyle(ink.opacity(0.45))
+                if text.isEmpty { Text(hint).font(.system(size: 9.5)).foregroundStyle(ink.opacity(0.45)) }
                 Spacer(minLength: 0)
-                Button("Save", action: onSave)
-                    .buttonStyle(.plain)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(ink)
-                    .keyboardShortcut(.return, modifiers: [.command])
-                    .help("Save (⌘Return)")
+                Button(action: onSave) {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(ink)
+                        .frame(width: 24, height: 20)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.return, modifiers: [.command])
+                .instantName("Keep it, or just click away", keys: "⌘↩")
             }
             .padding(.horizontal, 10)
             .padding(.bottom, bottom)
@@ -186,87 +201,20 @@ struct NoteTextEditor: View {
     }
 }
 
-// MARK: - Burning a ticket
+// MARK: - Picking a day
 
-/// Burns a view away from the bottom up: the paper chars, a line of flame climbs, and the burnt part falls away.
-/// `progress` goes from 0 (whole) to 1 (gone).
-struct BurnAway: ViewModifier, Animatable {
-    var progress: CGFloat
-    /// Sparks rising from the flames (left off for all but one slip on the spike).
-    var embers: Bool = true
-
-    var animatableData: CGFloat {
-        get { progress }
-        set { progress = newValue }
-    }
-
-    func body(content: Content) -> some View {
-        let charred: CGFloat = min(1, progress * 1.3)
-        let eaten: CGFloat = max(0, (progress - 0.3) / 0.7)
-        let lit: Bool = progress > 0.01 && progress < 0.97
-        return content
-            .overlay {
-                GeometryReader { geo in
-                    VStack(spacing: 0) {
-                        Spacer(minLength: 0)
-                        LinearGradient(colors: [Color(hex: 0xFFC46B).opacity(0.95), Color(hex: 0x5A3A22), Color.black.opacity(0.92)],
-                                       startPoint: .top, endPoint: .bottom)
-                            .frame(height: geo.size.height * charred)
-                    }
-                }
-                .allowsHitTesting(false)
-            }
-            .mask {
-                GeometryReader { geo in
-                    VStack(spacing: 0) {
-                        Rectangle().frame(height: geo.size.height * (1 - eaten))
-                        Spacer(minLength: 0)
-                    }
-                }
-            }
-            .overlay(alignment: .topLeading) {
-                GeometryReader { geo in
-                    if lit {
-                        FlameRow()
-                            .frame(width: geo.size.width, height: 22)
-                            .offset(y: geo.size.height * (1 - charred) - 18)
-                        if embers {
-                            Embers(active: true)
-                                .offset(x: geo.size.width / 2 - 40, y: geo.size.height * (1 - charred) - 140)
-                        }
-                    }
-                }
-                .allowsHitTesting(false)
-            }
-    }
-}
-
-/// A row of little flames along the burning edge.
-struct FlameRow: View {
-    @State private var flicker = false
+/// The day (and time) a task is due, in your time zone in Listy. An all-day task has only a day.
+struct DuePicker: View {
+    @Binding var due: Date
+    let dayOnly: Bool
+    @EnvironmentObject var store: ConfigStore
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 2) {
-            ForEach(0..<7, id: \.self) { i in
-                flame(i)
-            }
-        }
-        .onAppear {
-            withAnimation(.easeInOut(duration: 0.14).repeatForever(autoreverses: true)) { flicker = true }
-        }
-    }
-
-    func flame(_ i: Int) -> some View {
-        let tall: Bool = (i % 2 == 0) == flicker
-        let h: CGFloat = tall ? 20 : 13
-        let w: CGFloat = i % 3 == 0 ? 12 : 9
-        return Flame()
-            .fill(RadialGradient(colors: [Color(hex: 0xFFF4C2), Color(hex: 0xFFB13B), Color(hex: 0xFF5E1A).opacity(0.8)],
-                                 center: UnitPoint(x: 0.5, y: 0.8), startRadius: 1, endRadius: 14))
-            .frame(width: w, height: h)
-            .shadow(color: Color(hex: 0xFF8A2A).opacity(0.6), radius: 5)
-            .frame(maxWidth: .infinity, alignment: .bottom)
-            .frame(height: 22, alignment: .bottom)
+        DatePicker("Due", selection: $due, displayedComponents: dayOnly ? [.date] : [.date, .hourAndMinute])
+            .datePickerStyle(.field)
+            .labelsHidden()
+            .environment(\.timeZone, store.timeZone)
+            .environment(\.calendar, store.calendar)
     }
 }
 
@@ -282,4 +230,11 @@ extension Notification.Name {
 /// Lets a view on the desktop move its own window.
 final class WindowRef {
     weak var window: NSWindow?
+
+    /// Whether a notice is about this window. (Listening for the window itself, as `object:`, would keep it in memory, and
+    /// everything on it going, long after it's closed.)
+    func sent(_ notice: Notification) -> Bool {
+        guard let window else { return false }
+        return (notice.object as? NSWindow) === window
+    }
 }

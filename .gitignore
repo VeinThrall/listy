@@ -1,6 +1,7 @@
 .build/
 build/
 .swiftpm/
+__pycache__/
 *.xcodeproj
 DerivedData/
 
@@ -13,6 +14,7 @@ manual-tasks.json
 notes.json
 sources-cache.json
 receipt.json
+*.json.kept*
 config.json
 *.ics
 *.ical
@@ -23,3 +25,8 @@ Prep sheet.md
 *.cookies
 .env
 .env.*
+# Listy Admin's list of invites, its pass, and the signing key's backup.
+issued.json
+admin-pass.txt
+Listy signing key*
+signing-key.sealed*

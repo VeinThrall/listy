@@ -13,6 +13,9 @@ enum Demo {
         return args[i + 1]
     }
 
+    /// Slow motion, for looking closely at how things move (`--demo-slow 8`): 1 is as fast as always.
+    static let slow: Double = isOn ? max(1, min(20, argument("--demo-slow").flatMap(Double.init) ?? 1)) : 1
+
     static let defaults: UserDefaults = UserDefaults(suiteName: "local.listy.demo") ?? .standard
 
     /// Screenshot helpers: open the New Task sheet or Settings a moment after the window appears.
@@ -33,6 +36,8 @@ enum Demo {
     @MainActor static func afterLaunch() {
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 1_500_000_000)
+            // `--demo-wait 8`: time to get ready before anything moves.
+            if let more = argument("--demo-wait").flatMap(Double.init) { try? await Task.sleep(nanoseconds: UInt64(max(0, min(60, more)) * 1_000_000_000)) }
             if CommandLine.arguments.contains("--demo-newtask") {
                 NotificationCenter.default.post(name: .animoNewTask, object: nil)
             }
@@ -52,13 +57,13 @@ enum Demo {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 NotificationCenter.default.post(name: .listyDemoWrite, object: nil)
             }
-            // Screenshots of Done: the first task note crumples or burns.
+            // Screenshots of Done: the first sticky note burns, or the first ticket on the rail flies to the spike.
             if CommandLine.arguments.contains("--demo-finish") {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 NotificationCenter.default.post(name: .listyDemoFinish, object: nil)
                 // Checks of Undo: press Undo on the slip that comes up after Done, like a person would.
                 if CommandLine.arguments.contains("--demo-undo") {
-                    try? await Task.sleep(nanoseconds: 3_000_000_000)
+                    try? await Task.sleep(nanoseconds: 4_500_000_000)
                     DeskUndo.shared.undoNow()
                     log("undo pressed")
                 }
@@ -69,12 +74,34 @@ enum Demo {
                 AppModel.shared.receipts?.printReceipt()
             }
             if CommandLine.arguments.contains("--demo-tear") {
-                try? await Task.sleep(nanoseconds: 2_200_000_000)
+                // (Printing takes about two seconds.)
+                try? await Task.sleep(nanoseconds: 2_700_000_000)
                 PrinterWindows.shared?.demoTear()
             }
             if CommandLine.arguments.contains("--demo-spike-receipt") {
                 try? await Task.sleep(nanoseconds: 1_800_000_000)
                 PrinterWindows.shared?.demoSpike()
+            }
+            // Release checks: every stage of a burn (or of paper being carried) at once, for one screenshot.
+            if CommandLine.arguments.contains("--demo-burn-sheet") { BurnFrames.show() }
+            if CommandLine.arguments.contains("--demo-paper-sheet") { PaperFrames.show() }
+            if CommandLine.arguments.contains("--demo-crumple-sheet") { PaperFrames.showCrumpling() }
+            // Rip the receipt off and carry it around, or carry the first sticky note, with a pretend hand.
+            if CommandLine.arguments.contains("--demo-carry-receipt") {
+                try? await Task.sleep(nanoseconds: 1_800_000_000)
+                PrinterWindows.shared?.demoCarry()
+            }
+            if CommandLine.arguments.contains("--demo-carry-note") {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                NotificationCenter.default.post(name: .listyDemoCarry, object: nil)
+            }
+            if CommandLine.arguments.contains("--demo-stretch-rail") {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                NotificationCenter.default.post(name: .listyDemoStretch, object: nil)
+            }
+            if CommandLine.arguments.contains("--demo-burn-receipt") {
+                try? await Task.sleep(nanoseconds: 1_800_000_000)
+                PrinterWindows.shared?.demoBurn()
             }
             if argument("--demo-settings") != nil, let appMenu = NSApp.mainMenu?.items.first?.submenu,
                let i = appMenu.items.firstIndex(where: { $0.title.hasPrefix("Settings") || $0.title.hasPrefix("Preferences") }) {
@@ -98,12 +125,12 @@ enum Demo {
         c.overviewRange = .week
         c.notesOnDesktop = CommandLine.arguments.contains("--demo-notes")
         c.taskNotesOnDesktop = CommandLine.arguments.contains("--demo-desk")
-        if let l = argument("--demo-look"), let look = TaskNoteLook(rawValue: l) { c.taskNoteLook = look }
         if let v = argument("--demo-tasks-view"), let view = TasksView(rawValue: v) { c.tasksView = view }
         if let h = argument("--demo-hide-course") { c.hiddenCourses = [h] }
         if let v = argument("--demo-desk-view"), let view = TasksView(rawValue: v) { c.deskView = view }
         if let n = argument("--demo-desk-count").flatMap(Int.init) { c.deskNoteCount = n }
-        c.deskDoneSpike = CommandLine.arguments.contains("--demo-desk-spike")
+        if let l = argument("--demo-rail-look"), let look = RailLook(rawValue: l) { c.railLook = look }
+        if let w = argument("--demo-tape"), let way = TapeWay(rawValue: w) { c.tapeWay = way }
         c.deskPrinter = CommandLine.arguments.contains("--demo-printer")
         if let a = argument("--demo-appearance"), let mode = AppearanceMode(rawValue: a) { c.appearance = mode }
         if let sch = argument("--demo-school"), let t = SchoolTheme(rawValue: sch) { c.school = t }

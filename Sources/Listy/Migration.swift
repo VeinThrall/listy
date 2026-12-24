@@ -8,6 +8,7 @@ enum LegacyMigration {
     static let oldFolderName = "AnimoDeadlines"
     static let oldKeychainService = "AnimoDeadlines"
     static let doneKey = "movedFromAnimoDeadlines"
+    static let signInsKey = "movedSignInsFromAnimoDeadlines"
 
     static func run() {
         let defaults = UserDefaults.standard
@@ -15,7 +16,7 @@ enum LegacyMigration {
         settings(defaults)
         let base = Storage.applicationSupport.deletingLastPathComponent()
         moveFolder(from: base.appendingPathComponent(oldFolderName, isDirectory: true), to: Storage.applicationSupport)
-        keychain()
+        // (Sign-ins follow once Listy is open: macOS may ask about them. See SignIns.)
         defaults.set(true, forKey: doneKey)
     }
 
@@ -52,13 +53,22 @@ enum LegacyMigration {
         return moved
     }
 
-    /// Sign-ins: copied from the old Keychain entry to Listy's. macOS may ask once to allow it.
-    static func keychain() {
-        for key in SecretKey.allCases where Keychain.get(key) == nil {
-            if let v = Keychain.get(key, service: oldKeychainService) {
-                Keychain.set(v, for: key)
-                Keychain.delete(key, service: oldKeychainService)
+    /// Sign-ins: moved from the old Keychain entry to Listy's. macOS may ask once to allow it, so never on the main
+    /// thread. (Looking whether there are any never makes it ask.) Only once: press Deny and it won't ask at every start.
+    static func signIns(into vault: SecretVault, defaults: UserDefaults = .standard) {
+        // (Sample data has nothing to move, and mustn't say it was done.)
+        guard !Demo.isOn, !defaults.bool(forKey: signInsKey) else { return }
+        var kept = true
+        for key in SecretKey.allCases where vault.items.exists(oldKeychainService, key.rawValue) && vault.get(key.rawValue) == nil {
+            guard case .value(let d) = vault.items.read(oldKeychainService, key.rawValue),
+                  let s = String(data: d, encoding: .utf8), !s.isEmpty else { continue }
+            // (The old one goes only once the new one is there.)
+            if vault.set(s, for: key.rawValue) {
+                vault.items.delete(oldKeychainService, key.rawValue)
+            } else {
+                kept = false
             }
         }
+        if kept { defaults.set(true, forKey: signInsKey) }
     }
 }

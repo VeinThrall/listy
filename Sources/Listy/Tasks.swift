@@ -4,8 +4,7 @@ import SwiftUI
 // MARK: - What counts as a task
 
 extension DeadlineGroup {
-    /// Events, holidays and birthdays are shown but aren't things to finish.
-    var isTask: Bool { !["Event", "Holiday", "Birthday"].contains(kind) }
+    var isTask: Bool { lead.isTask }
 
     /// Stable across refreshes: the AnimoSpace link when there is one, else the leading source's id.
     var taskKey: String {
@@ -13,9 +12,15 @@ extension DeadlineGroup {
         return lead.id
     }
 
-    /// All-day items are due at the end of their day.
-    func due(cal: Calendar) -> Date {
-        allDay ? (cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: start)) ?? start) : start
+    /// All-day items are due at the end of their day. One of several days ("Final exams, Dec 14 to 18") is due on its first,
+    /// and once that's over, on its last.
+    func due(cal: Calendar, now: Date = Date()) -> Date {
+        guard allDay else { return start }
+        let first = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: start)) ?? start
+        guard let end, first <= now else { return first }
+        // (Some calendars end it at midnight, and some a second before.)
+        let last = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: end.addingTimeInterval(-1))) ?? first
+        return max(first, last)
     }
 }
 
@@ -109,11 +114,32 @@ final class CompletionStore: ObservableObject {
     func reload() {
         items = [:]
         for t in Storage.load([CompletedTask].self, from: "completed.json") ?? [] { items[t.id] = t }
-        if !demo, let raw = UserDefaults.standard.dictionary(forKey: firedKey) as? [String: Double] {
+        if !demo {
+            // (None saved is none: after "Delete everything", nothing of what you'd started is left.)
+            let raw = UserDefaults.standard.dictionary(forKey: firedKey) as? [String: Double] ?? [:]
             fired = raw.mapValues { Date(timeIntervalSince1970: $0) }
         }
         extras = Storage.load(TicketExtras.self, from: "tickets.json") ?? TicketExtras()
     }
+
+    /// Ticked or written on another Mac since they were read here (iCloud Drive): start from that, so saving here never takes
+    /// it away. Says whether there was anything.
+    @discardableResult
+    func catchUp() -> Bool {
+        var changed = false
+        if Storage.changedElsewhere("completed.json"), let latest = Storage.load([CompletedTask].self, from: "completed.json") {
+            items = Dictionary(latest.map { ($0.id, $0) }, uniquingKeysWith: { _, new in new })
+            changed = true
+        }
+        if Storage.changedElsewhere("tickets.json"), let latest = Storage.load(TicketExtras.self, from: "tickets.json") {
+            extras = latest
+            changed = true
+        }
+        return changed
+    }
+
+    /// Told just before a task is done, while its minutes can still be counted: the timer on it stops.
+    var finishing: ((String) -> Void)?
 
     // MARK: Steps
 
@@ -125,6 +151,7 @@ final class CompletionStore: ObservableObject {
 
     func setNote(_ g: DeadlineGroup, _ text: String?) {
         let t = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        catchUp()
         if t.isEmpty { extras.notes.removeValue(forKey: g.taskKey) } else { extras.notes[g.taskKey] = t }
         saveExtras(notify: true)
     }
@@ -138,6 +165,7 @@ final class CompletionStore: ObservableObject {
 
     /// After the lighter has done its work.
     func burnSpike() {
+        catchUp()
         guard !extras.spike.isEmpty else { return }
         if demo { Demo.log("spike burned \(extras.spike.count)") }
         extras.burned += extras.spike.count
@@ -148,19 +176,24 @@ final class CompletionStore: ObservableObject {
     func addStep(_ g: DeadlineGroup, _ text: String) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
+        catchUp()
         extras.steps[g.taskKey, default: []].append(TicketStep(text: t))
         saveExtras()
     }
 
     func toggleStep(_ g: DeadlineGroup, _ id: String) {
+        // (What you see is what changes, whatever happened on another Mac.)
+        guard let done = extras.steps[g.taskKey]?.first(where: { $0.id == id })?.done else { return }
+        catchUp()
         guard var list = extras.steps[g.taskKey], let i = list.firstIndex(where: { $0.id == id }) else { return }
-        list[i].done.toggle()
+        list[i].done = !done
         extras.steps[g.taskKey] = list
         Sounds.play(.tap)
         saveExtras()
     }
 
     func removeStep(_ g: DeadlineGroup, _ id: String) {
+        catchUp()
         extras.steps[g.taskKey]?.removeAll { $0.id == id }
         if extras.steps[g.taskKey]?.isEmpty == true { extras.steps.removeValue(forKey: g.taskKey) }
         saveExtras()
@@ -175,6 +208,7 @@ final class CompletionStore: ObservableObject {
     func isParked(_ g: DeadlineGroup, now: Date = Date()) -> Bool { isVoided(g) || isHeld(g, now: now) }
 
     func hold(_ g: DeadlineGroup, until date: Date) {
+        catchUp()
         extras.held[g.taskKey] = date
         if fired.removeValue(forKey: g.taskKey) != nil { saveFired() }
         Sounds.play(.hold)
@@ -182,6 +216,7 @@ final class CompletionStore: ObservableObject {
     }
 
     func void(_ g: DeadlineGroup) {
+        catchUp()
         extras.voided[g.taskKey] = Date()
         if fired.removeValue(forKey: g.taskKey) != nil { saveFired() }
         Sounds.play(.void)
@@ -190,6 +225,7 @@ final class CompletionStore: ObservableObject {
 
     /// Puts a held or voided ticket back on the rail.
     func release(_ key: String) {
+        catchUp()
         extras.held.removeValue(forKey: key)
         extras.voided.removeValue(forKey: key)
         Sounds.play(.undo)
@@ -200,6 +236,7 @@ final class CompletionStore: ObservableObject {
 
     func logCooked(key: String?, minutes: Int, at date: Date = Date()) {
         guard minutes > 0 else { return }
+        catchUp()
         extras.cooked.append(CookEntry(key: key, day: date, minutes: minutes))
         // Keep about a term's worth.
         if extras.cooked.count > 2000 { extras.cooked.removeFirst(extras.cooked.count - 2000) }
@@ -258,11 +295,15 @@ final class CompletionStore: ObservableObject {
     /// but it doesn't go on the spike.
     func toggle(_ g: DeadlineGroup, cal: Calendar, spike: Bool = true) {
         let key = g.taskKey
-        if items[key] != nil {
+        if items[key] == nil, !g.done { finishing?(key) }
+        // (What you see is what changes: a task already done on another Mac stays done.)
+        let undoing = items[key] != nil
+        catchUp()
+        if undoing {
             items.removeValue(forKey: key)
             Sounds.play(.undo)
             NotificationCenter.default.post(name: .listyTaskUnfinished, object: nil, userInfo: ["key": key])
-        } else if !g.done {
+        } else if !g.done, items[key] == nil {
             items[key] = CompletedTask(id: key, title: g.title, course: g.course, due: g.due(cal: cal), completedAt: Date())
             if fired.removeValue(forKey: key) != nil { saveFired() }
             if spike {
@@ -282,6 +323,7 @@ final class CompletionStore: ObservableObject {
     }
 
     func undo(_ key: String) {
+        catchUp()
         if items.removeValue(forKey: key) != nil {
             Sounds.play(.undo)
             NotificationCenter.default.post(name: .listyTaskUnfinished, object: nil, userInfo: ["key": key])
@@ -293,6 +335,7 @@ final class CompletionStore: ObservableObject {
     /// A receipt from the printer, pushed onto the spike: it sits with the done tickets and burns with them.
     func spikeReceipt(id: String, title: String) {
         // (The spike plays its click as the receipt lands on it.)
+        catchUp()
         spikeIt(key: id, title: title, course: nil, kind: "Receipt")
     }
 
@@ -371,7 +414,7 @@ enum Overview {
         let w = window(config, cal: cal, now: now)
         var r = OverviewResult(window: w)
         for g in groups where g.isTask && !completions.isVoided(g) {
-            let due = g.due(cal: cal)
+            let due = g.due(cal: cal, now: now)
             guard due > w.start, due <= w.end else { continue }
             if completions.isDone(g) {
                 r.completed.append(g)
@@ -389,6 +432,7 @@ enum Overview {
 
 struct CheckButton: View {
     let done: Bool
+    /// Its source says it's done, so it can't be unticked here.
     let locked: Bool
     let action: () -> Void
 
@@ -396,18 +440,18 @@ struct CheckButton: View {
         Button(action: action) {
             Image(systemName: done ? "checkmark.circle.fill" : "circle")
                 .font(.system(size: 17, weight: .regular))
-                .foregroundStyle(done ? Theme.accent : Color.secondary.opacity(0.6))
-                .frame(width: 24, height: 24)
-                .contentShape(Rectangle())
+                .foregroundStyle(done ? Theme.ink : Theme.quiet)
+                .frame(width: 28, height: 28)
+                .contentTransition(.symbolEffect(.replace))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(RowStyle(radius: 14))
         .disabled(locked)
-        .help(locked ? "Marked done by its source" : (done ? "Mark as not done" : "Mark as done"))
-        .accessibilityLabel(done ? "Done" : "Not done")
+        .instantName(locked ? "Turned in" : (done ? "Not done after all" : "Done"))
+        .accessibilityValue(done ? "Done" : "Not done")
     }
 }
 
-/// One line in the Served, Held, Pending and Missed lists: a soft card with a symbol, the task, and one action.
+/// One line in the Done, To do, Missed and On hold lists: a symbol, the task, and one thing to do about it.
 struct TaskListRow<Action: View>: View {
     let symbol: String
     let tint: Color
@@ -419,17 +463,22 @@ struct TaskListRow<Action: View>: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: Space.m) {
-            Image(systemName: symbol).font(.system(size: 16, weight: .semibold)).foregroundStyle(tint).frame(width: 22)
+            Image(systemName: symbol)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(width: 22)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: Space.xxs) {
-                Text(title).font(.rounded(14, .semibold)).strikethrough(struck).lineLimit(2)
-                Text(meta).font(.caption).foregroundStyle(metaTint ?? Color.secondary).lineLimit(1)
+                Text(title).font(.system(size: 13.5, weight: .semibold)).strikethrough(struck).lineLimit(2)
+                Text(meta).font(.caption).foregroundStyle(metaTint ?? Theme.quiet).lineLimit(1)
             }
+            .accessibilityElement(children: .combine)
             Spacer(minLength: Space.s)
             action()
         }
         .padding(.horizontal, Space.m)
         .padding(.vertical, Space.s + 2)
-        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
+        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
     }
 }
 
@@ -438,70 +487,11 @@ enum TaskListKind: String, Identifiable {
     var id: String { rawValue }
 }
 
-struct OverviewCard: View {
-    @EnvironmentObject var engine: SyncEngine
-    @EnvironmentObject var store: ConfigStore
-    @EnvironmentObject var completions: CompletionStore
-    @Binding var showing: TaskListKind?
-
-    var body: some View {
-        let o = Overview.compute(groups: engine.groups, completions: completions, config: store.config, cal: store.calendar)
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(store.config.overviewRange.title).font(.headline)
-                Spacer()
-                Picker("Range", selection: $store.config.overviewRange) {
-                    ForEach(OverviewRange.allCases) { r in Text(r.short).tag(r) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 190)
-            }
-            HStack(spacing: 8) {
-                StatTile(label: "Done", count: o.completed.count, color: Theme.green) { showing = .completed }
-                StatTile(label: "Pending", count: o.pending.count, color: SourceKind.google.color) { showing = .pending }
-                StatTile(label: "Missed", count: o.missing.count, color: Theme.red) { showing = .missing }
-            }
-            ProgressView(value: Double(o.completed.count), total: Double(max(o.total, 1)))
-                .tint(Theme.green)
-            Text(o.total == 0 ? "No tasks due in this range." : "\(o.completed.count) of \(o.total) tasks done")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .padding(12)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
-        .padding(.horizontal, 10)
-        .padding(.top, 8)
-        .padding(.bottom, 4)
-    }
-}
-
-struct StatTile: View {
-    let label: String
-    let count: Int
-    let color: Color
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 2) {
-                Text("\(count)").font(.system(.title2, design: .rounded).weight(.bold)).foregroundStyle(color)
-                Text(label).font(.caption).foregroundStyle(.primary)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
-            .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help("Show \(label.lowercased()) tasks")
-    }
-}
-
 struct TaskListSheet: View {
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var completions: CompletionStore
+    @EnvironmentObject var session: CanvasSession
     @Environment(\.dismiss) private var dismiss
     let kind: TaskListKind
 
@@ -509,10 +499,19 @@ struct TaskListSheet: View {
         let cal = store.calendar
         let fmt = Fmt(tz: store.timeZone)
         let o = Overview.compute(groups: engine.groups, completions: completions, config: store.config, cal: cal)
+        let n: Int = count(o, cal)
         VStack(alignment: .leading, spacing: Space.l) {
-            VStack(alignment: .leading, spacing: Space.xs) {
-                Text(title).font(.rounded(22, .bold))
-                Text(subtitle(o, fmt)).font(.callout).foregroundStyle(.secondary)
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                        Text(title).font(.system(size: 20, weight: .bold)).accessibilityAddTraits(.isHeader)
+                        if n > 0 { Text("\(n)").font(.system(size: 15, weight: .semibold).monospacedDigit()).foregroundStyle(Theme.quiet) }
+                    }
+                    if let counted = dates(o, fmt) { Text(counted).font(.callout).foregroundStyle(Theme.quiet) }
+                }
+                Spacer()
+                IconButton(symbol: "xmark", name: "Close", keys: "esc") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Space.s) {
@@ -521,91 +520,120 @@ struct TaskListSheet: View {
                 .padding(.vertical, Space.xs)
             }
             .frame(maxHeight: .infinity)
-            HStack(spacing: Space.m) {
-                Label(store.config.dataLocation == .iCloud ? "Saved in your iCloud Drive. Nothing is changed in AnimoSpace or Classroom."
-                                                           : "Saved on this Mac. Nothing is changed in AnimoSpace or Classroom.",
-                      systemImage: "lock.fill")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Button("Done") { dismiss() }
-                    .buttonStyle(PillButtonStyle(prominent: true))
-                    .keyboardShortcut(.defaultAction)
-            }
         }
         .padding(Space.xl)
-        .frame(width: 540, height: 540)
+        // As tall as what's in it, up to a point (then it scrolls).
+        .frame(width: 540, height: min(600, 118 + CGFloat(max(3, n)) * 62))
+    }
+
+    /// The done tasks a source reported by itself.
+    var auto: [DeadlineGroup] { (engine.groups + engine.anytime).filter { $0.isTask && completions.isAutoDone($0) } }
+    var parked: [DeadlineGroup] { Self.parked(groups: engine.groups, anytime: engine.anytime, completions: completions) }
+
+    /// What you've put aside, with or without a due date. (Kitchen counts it here too, so the number and the list agree.)
+    static func parked(groups: [DeadlineGroup], anytime: [DeadlineGroup], completions: CompletionStore, now: Date = Date()) -> [DeadlineGroup] {
+        (groups.filter { $0.isTask } + anytime).filter { !completions.isDone($0) && completions.isParked($0, now: now) }
+    }
+
+    /// (Without a due date, its `start` only says when it was found.)
+    private func dueWords(_ g: DeadlineGroup, _ fmt: Fmt, _ pattern: String) -> String {
+        g.undated ? "No due date" : "Due " + fmt.string(g.start, pattern)
+    }
+
+    func count(_ o: OverviewResult, _ cal: Calendar) -> Int {
+        switch kind {
+        case .completed: return completions.history.count + auto.count
+        case .held: return parked.count
+        case .pending: return o.pending.count
+        case .missing: return Rail.missed(groups: engine.groups, completions: completions, cal: cal).count
+        }
     }
 
     @ViewBuilder
     func rows(o: OverviewResult, cal: Calendar, fmt: Fmt) -> some View {
         switch kind {
         case .completed:
-            let auto = engine.groups.filter { $0.isTask && completions.isAutoDone($0) }
             if completions.history.isEmpty && auto.isEmpty {
-                EmptyState(symbol: "checkmark.circle", title: "Nothing done yet", message: "Press Done on a ticket when you finish it.")
+                EmptyState(symbol: "checkmark.circle", title: "Nothing done yet", message: "Tick a task when you finish it.")
             }
             ForEach(completions.history) { t in
                 TaskListRow(symbol: "checkmark.circle.fill", tint: Theme.ink, title: t.title, struck: true,
                             meta: metaLine(t.course, "Due " + fmt.string(t.due, "MMM d"), "Done " + fmt.string(t.completedAt, "MMM d, h:mm a"))) {
-                    Button("Back to rail") { completions.undo(t.id) }.buttonStyle(PillButtonStyle())
+                    IconButton(symbol: "arrow.uturn.backward", name: "Bring it back", size: 28) { completions.undo(t.id) }
                 }
             }
             ForEach(auto) { g in
                 TaskListRow(symbol: "checkmark.circle.fill", tint: Theme.ink, title: g.title, struck: true,
-                            meta: metaLine(g.course, "Due " + fmt.string(g.start, "MMM d"), "Turned in on " + g.lead.source.shortLabel)) {
+                            meta: metaLine(g.course, dueWords(g, fmt, "MMM d"), "Turned in on " + g.lead.source.shortLabel)) {
                     EmptyView()
                 }
             }
         case .held:
-            let items = engine.groups.filter { $0.isTask && !completions.isDone($0) && completions.isParked($0) }
+            let items = parked
             if items.isEmpty {
-                EmptyState(symbol: "pause.circle", title: "Nothing on hold", message: "Use Hold or Void on a ticket to take it off the rail for a while.")
+                EmptyState(symbol: "pause.circle", title: "Nothing on hold", message: "Tasks you put off, or that aren't for you, wait here.")
             }
             ForEach(items) { g in
                 TaskListRow(symbol: completions.isVoided(g) ? "xmark.circle" : "pause.circle.fill",
-                            tint: completions.isVoided(g) ? Color.secondary : Theme.gold, title: g.title,
-                            meta: metaLine(g.course, "Due " + fmt.string(g.start, g.allDay ? "EEE MMM d" : "EEE MMM d, h:mm a"), heldNote(g, fmt))) {
-                    Button("Back to rail") { completions.release(g.taskKey) }.buttonStyle(PillButtonStyle())
+                            tint: completions.isVoided(g) ? Theme.quiet : Theme.gold, title: g.title,
+                            meta: metaLine(g.course, dueWords(g, fmt, g.allDay ? "EEE MMM d" : "EEE MMM d, h:mm a"), heldNote(g, fmt))) {
+                    IconButton(symbol: "arrow.uturn.backward", name: "Bring it back", size: 28) { completions.release(g.taskKey) }
                 }
             }
         case .pending, .missing:
             let items = kind == .pending ? o.pending : Rail.missed(groups: engine.groups, completions: completions, cal: cal)
             if items.isEmpty {
-                EmptyState(symbol: kind == .pending ? "tray" : "hand.thumbsup",
-                           title: kind == .pending ? "Nothing pending" : "Nothing missed",
-                           message: kind == .pending ? "Nothing is waiting in this range." : "Nice work. Everything past due is done.")
+                WhyEmpty(why: EmptyReason.now(engine: engine, store: store, session: session),
+                         symbol: kind == .pending ? "tray" : "hand.thumbsup",
+                         title: kind == .pending ? "Nothing to do" : "Nothing missed",
+                         message: kind == .pending ? "" : "Nice work.") { fix($0) }
             }
             ForEach(items) { g in
-                TaskListRow(symbol: kind == .missing ? "exclamationmark.circle.fill" : "circle", tint: kind == .missing ? Theme.red : Color.secondary,
-                            title: g.title, metaTint: kind == .missing ? Theme.red : nil,
+                TaskListRow(symbol: kind == .missing ? "exclamationmark.circle.fill" : "circle", tint: kind == .missing ? Theme.late : Theme.quiet,
+                            title: g.title, metaTint: kind == .missing ? Theme.late : nil,
                             meta: metaLine(g.course, "Due " + fmt.string(g.start, g.allDay ? "EEE MMM d" : "EEE MMM d, h:mm a"))) {
-                    Button("Done ✓") { completions.toggle(g, cal: cal) }.buttonStyle(PillButtonStyle(prominent: true))
+                    IconButton(symbol: "checkmark", name: "Done", prominent: true, size: 28) {
+                        // (The next one moves up under your pointer, and a second click isn't meant for it.)
+                        let click = NSApp.currentEvent
+                        guard !Self.isSecondClick(click?.type, count: click?.type == .leftMouseUp ? click?.clickCount ?? 1 : 1) else { return }
+                        completions.toggle(g, cal: cal)
+                    }
                 }
             }
         }
     }
 
+    /// Half of a double click. (Pressed with the keyboard or by VoiceOver, it never is.)
+    static func isSecondClick(_ type: NSEvent.EventType?, count: Int) -> Bool { type == .leftMouseUp && count > 1 }
+
+    /// (The sign-in is a sheet too, and the window has one at a time: this one goes first.)
+    private func fix(_ why: EmptyReason) {
+        guard why == .signIn else {
+            EmptyFix.run(why)
+            return
+        }
+        dismiss()
+        runAfter(0.35) { EmptyFix.run(why) }
+    }
+
     var title: String {
         switch kind {
-        case .completed: return "The spike"
-        case .pending: return "Pending tickets"
-        case .missing: return "Missed tickets"
-        case .held: return "Held & voided"
+        case .completed: return "Done"
+        case .pending: return "To do"
+        case .missing: return "Missed"
+        case .held: return "On hold"
         }
     }
 
     func heldNote(_ g: DeadlineGroup, _ fmt: Fmt) -> String {
-        if completions.isVoided(g) { return "Voided" }
+        if completions.isVoided(g) { return "Not for you" }
         if let until = completions.heldUntil(g) { return "On hold until " + fmt.string(until, "EEE MMM d") }
         return ""
     }
 
-    func subtitle(_ o: OverviewResult, _ fmt: Fmt) -> String {
-        if kind == .completed { return "Everything you've finished, newest first." }
-        if kind == .missing { return "Past due and not done. Mark anything you actually finished as done." }
-        if kind == .held { return "Held tickets come back on their date. Voided ones stay off the rail until you bring them back." }
-        let end = o.window.end.addingTimeInterval(-1)
-        return store.config.overviewRange.title + ": " + fmt.string(o.window.start, "MMM d") + " – " + fmt.string(end, "MMM d")
+    /// The dates being counted, for the list that has some.
+    func dates(_ o: OverviewResult, _ fmt: Fmt) -> String? {
+        guard kind == .pending else { return nil }
+        return fmt.string(o.window.start, "MMM d") + " – " + fmt.string(o.window.end.addingTimeInterval(-1), "MMM d")
     }
 }

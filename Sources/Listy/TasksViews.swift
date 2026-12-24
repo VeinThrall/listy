@@ -2,123 +2,32 @@ import SwiftUI
 
 // MARK: - Rail, sticky notes, or both
 
-/// The switch at the top of the Tasks page.
+/// The button at the top of the Tasks page: it shows how your tasks look now, and opens the pictures to pick another.
 struct TasksViewPicker: View {
     @EnvironmentObject var store: ConfigStore
+    @State private var open = false
 
     var body: some View {
-        Picker("View", selection: $store.config.tasksView) {
-            ForEach(TasksView.allCases) { v in
-                Label(v.title, systemImage: v.symbol).tag(v)
+        let now = store.config.paper
+        Button { open.toggle() } label: { Label("How your tasks look", systemImage: now.symbol) }
+            .instantName("How your tasks look")
+            .accessibilityValue(now.short)
+            .popover(isPresented: $open, arrowEdge: .bottom) {
+                LookPicker(size: .compact)
+                    .padding(Space.l)
+                    .frame(width: 360)
+                    .environmentObject(store)
             }
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .fixedSize()
-        .help("Show your tasks as a rail of tickets, sticky notes, or both")
-        .onChange(of: store.config.tasksView) { _, _ in Sounds.play(.toggleOn) }
-    }
-}
-
-/// Asked the first time you open Tasks: how should your tasks look?
-struct TasksViewChooser: View {
-    @EnvironmentObject var store: ConfigStore
-    @State private var pick: TasksView = .rail
-
-    var body: some View {
-        VStack(spacing: Space.l) {
-            VStack(spacing: Space.xs) {
-                Text("How should your tasks look?").font(.title2.weight(.semibold))
-                Text("You can switch any time with the buttons at the top of this page.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+            .onAppear {
+                // Screenshots of the small picker.
+                if Demo.isOn, CommandLine.arguments.contains("--demo-look-popover") { runAfter(1.2) { open = true } }
             }
-            HStack(spacing: Space.m) {
-                ForEach(TasksView.allCases) { v in
-                    Button { pick = v } label: { card(v) }
-                        .buttonStyle(.plain)
-                }
-            }
-            Button("Use \(pick.title)") {
-                Sounds.play(.serve)
-                store.config.tasksView = pick
-                store.config.tasksViewAsked = true
-            }
-            .buttonStyle(PillButtonStyle(prominent: true))
-            .keyboardShortcut(.defaultAction)
-        }
-        .padding(Space.xl)
-        .frame(maxWidth: 720)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
-        .shadow(color: Color.black.opacity(0.18), radius: 30, y: 12)
-        .padding(Space.page)
-        .onAppear { pick = store.config.tasksView }
-    }
-
-    func card(_ v: TasksView) -> some View {
-        let chosen = pick == v
-        return VStack(alignment: .leading, spacing: Space.s) {
-            ChooserSketch(view: v)
-                .frame(height: 96)
-                .frame(maxWidth: .infinity)
-                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
-            Label(v.title, systemImage: v.symbol).font(.headline)
-            Text(v.detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(Space.m)
-        .frame(width: 200, alignment: .topLeading)
-        .frame(minHeight: 200, alignment: .topLeading)
-        .background(Color.primary.opacity(chosen ? 0.06 : 0.02), in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Radius.m, style: .continuous)
-            .strokeBorder(chosen ? Theme.accent : Theme.hairline, lineWidth: chosen ? 2 : 1))
-        .contentShape(Rectangle())
-        .accessibilityAddTraits(chosen ? .isSelected : [])
-    }
-}
-
-/// A tiny drawing of each choice.
-struct ChooserSketch: View {
-    let view: TasksView
-
-    var body: some View {
-        switch view {
-        case .rail: rail
-        case .notes: notes
-        case .both: VStack(spacing: 6) { rail.frame(height: 44); notes.frame(height: 40) }
-        }
-    }
-
-    var rail: some View {
-        VStack(spacing: 4) {
-            Capsule().fill(Color.gray.opacity(0.5)).frame(height: 3)
-            HStack(alignment: .top, spacing: 6) {
-                ForEach(0..<4, id: \.self) { i in
-                    TicketShape(tooth: 3)
-                        .fill(Color(hex: [0xDCEFD9, 0xF9DCE1, 0xDCE8F7, 0xFBE1CC][i]))
-                        .frame(width: 26, height: i % 2 == 0 ? 40 : 32)
-                }
-            }
-        }
-        .padding(8)
-    }
-
-    var notes: some View {
-        HStack(spacing: 8) {
-            ForEach(0..<4, id: \.self) { i in
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(Color(hex: BoardLayout.papers[i]))
-                    .frame(width: 28, height: 26)
-                    .rotationEffect(.degrees(BoardLayout.tilts[i] * 2))
-                    .shadow(color: Color.black.opacity(0.12), radius: 1, y: 1)
-            }
-        }
-        .padding(8)
     }
 }
 
 // MARK: - Tasks as sticky notes
 
-/// A wall of sticky notes: one per task, soonest first. Done crumples a note onto the spike.
+/// A wall of sticky notes: one per task, soonest first. Done burns a note where it hangs.
 struct StickyWall: View {
     let groups: [DeadlineGroup]
     let stations: [StationDef]
@@ -132,39 +41,45 @@ struct StickyWall: View {
     var horizontal = false
     @EnvironmentObject var completions: CompletionStore
     @EnvironmentObject var engine: SyncEngine
+    @EnvironmentObject var store: ConfigStore
 
     var body: some View {
         if horizontal {
             ScrollView(.horizontal) {
-                LazyHStack(alignment: .top, spacing: Space.l) {
-                    ForEach(Array(groups.enumerated()), id: \.element.id) { i, g in card(g, index: i) }
-                }
-                .padding(.horizontal, Space.page)
+                LazyHStack(alignment: .top, spacing: Space.l) { cards }
+                .padding(.leading, Space.page)
+                // (So the last one can be scrolled clear of the rail's spike.)
+                .padding(.trailing, Space.page + RailRows.spike)
                 .padding(.vertical, Space.m)
             }
         } else {
             ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 176, maximum: 210), spacing: Space.l)], alignment: .leading, spacing: Space.l) {
-                    ForEach(Array(groups.enumerated()), id: \.element.id) { i, g in card(g, index: i) }
-                }
-                .padding(.horizontal, Space.page)
-                .padding(.top, Space.m)
-                .padding(.bottom, SpikeView.size.height + Space.l)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: Self.column, maximum: 210), spacing: Space.l)], alignment: .leading, spacing: Space.l) { cards }
+                    .padding(.horizontal, Space.page)
+                    .padding(.top, Space.m)
+                    .padding(.bottom, 84)
             }
         }
     }
 
-    func card(_ g: DeadlineGroup, index i: Int) -> some View {
+    var cards: some View {
+        ForEach(groups) { g in card(g) }
+    }
+
+    static let column: CGFloat = 176
+
+    func card(_ g: DeadlineGroup) -> some View {
         let mine = engine.manualTask(for: g)
-        return StickyTaskCard(group: g, station: Rail.station(g, stations), tilt: BoardLayout.tilts[i % BoardLayout.tilts.count],
-                              fired: completions.fired[g.taskKey] != nil, note: mine != nil ? mine?.note : completions.note(g),
+        return StickyTaskCard(group: g, station: Rail.station(g, stations), tilt: BoardLayout.tilts[PaperTone.seed(g.taskKey) % BoardLayout.tilts.count],
+                              way: store.config.tapeWay, fired: completions.fired[g.taskKey] != nil, note: mine != nil ? mine?.note : completions.note(g),
                               now: now, cal: cal,
                               onDone: { onDone(g) }, onOpen: { onOpen(g) }, onFire: { onFire(g) },
                               onHold: { onHold(g) }, onVoid: { onVoid(g) },
                               startText: mine.map { BoardText.join(title: $0.title, note: $0.note) } ?? (completions.note(g) ?? ""),
                               writeHint: mine != nil ? "First line is the title" : "Your note on this task",
                               onWrite: { text in write(text, on: g) })
-            .transition(.scale(scale: 0.2, anchor: .bottomTrailing).combined(with: .opacity))
+            // (By the time it's gone there's nothing left of it to see.)
+            .transition(.opacity)
     }
 
     /// What you wrote on a note: your own task's title and note, or your note on a task from school.
@@ -187,6 +102,8 @@ struct StickyTaskCard: View {
     let group: DeadlineGroup
     let station: StationDef
     let tilt: Double
+    /// How notes' tape comes off.
+    let way: TapeWay
     let fired: Bool
     let note: String?
     let now: Date
@@ -203,7 +120,9 @@ struct StickyTaskCard: View {
     var onWrite: (String) -> Void = { _ in }
 
     @State private var hovering = false
-    @State private var crumple = false
+    /// Done: it's burning (0 whole, 1 gone).
+    @State private var burn: CGFloat = 0
+    private var leaving: Bool { burn > 0 }
     @State private var editing = false
     @State private var text = ""
 
@@ -213,37 +132,48 @@ struct StickyTaskCard: View {
     var ink: Color { StationColor.isDark(station.color) ? Color.white : Color(hex: 0x2A2722) }
 
     var body: some View {
-        let scale: CGFloat = crumple ? 0.1 : (hovering ? 1.03 : 1)
-        let angle: Double = crumple ? tilt + 70 : (hovering ? tilt * 0.4 : tilt)
+        let scale: CGFloat = hovering ? 1.03 : 1
+        let angle: Double = hovering ? tilt * 0.4 : tilt
         let urgent: Bool = !undated && due.timeIntervalSince(now) < 86_400
-        StickyFace(paper: PostIt.paper(for: station.color), header: group.course ?? (DeskPick.isMine(group) ? nil : station.name), title: group.title, note: note,
+        let paper: UInt32 = PostIt.paper(for: station.color)
+        let seed: Int = PaperTone.seed(group.taskKey)
+        StickyFace(paper: paper, header: group.course ?? (DeskPick.isMine(group) ? nil : station.name), title: group.title, note: note,
                    due: undated ? "Anytime" : Countdown.text(to: due, now: now), dueUrgent: urgent, cooking: fired,
-                   lifted: hovering && !editing, hovering: hovering, editing: editing, text: $text, editHint: writeHint,
-                   onSave: save, onEdit: begin, titleWhileWriting: !DeskPick.isMine(group), onDone: finish)
+                   lifted: hovering && !editing, editing: editing, text: $text, editHint: writeHint,
+                   onSave: save, titleWhileWriting: !DeskPick.isMine(group), onDone: finish)
             .frame(width: 184, height: 176)
+            .overlay(alignment: .top) {
+                // (If you peel your tape, its end lifts a little under your pointer.)
+                NoteTape(seed: seed, lift: hovering && !editing ? way.hover : 0, way: way, scale: 0.88)
+            }
+            .modifier(BurnAway(progress: burn, seed: seed, slant: tilt < 0 ? -0.2 : 0.2))
             .scaleEffect(editing ? 1 : scale)
             .rotationEffect(.degrees(editing ? tilt * 0.3 : angle))
-            .opacity(crumple ? 0 : 1)
             .contentShape(Rectangle())
             // One click to write on it.
             .gesture(TapGesture().onEnded { begin() }, including: editing ? .subviews : .all)
             .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hovering = h } }
             .contextMenu {
-                Button("Done") { finish() }
-                Button("Edit") { begin() }
-                Button("Details") { onOpen() }
-                Button(fired ? "Stop cooking" : "Start cooking") { onFire() }
+                Button { finish() } label: { Label("Done", systemImage: "checkmark") }
+                Button { begin() } label: { Label("Edit", systemImage: "pencil") }
+                Button { onFire() } label: { Label(fired ? "Stop cooking" : "Start cooking", systemImage: "frying.pan") }
+                Button { onHold() } label: { Label("Hold until tomorrow", systemImage: "pause") }
+                Button { onOpen() } label: { Label("Details", systemImage: "info.circle") }
                 Divider()
-                Button("Hold until tomorrow") { onHold() }
-                Button("Void (not for me)") { onVoid() }
+                Button { onVoid() } label: { Label("Not for me", systemImage: "eye.slash") }
             }
-            .padding(.top, 10)
+            .padding(.top, 14)
+            // (You went to another page, or Listy is closing: what you wrote is kept, and what burns is done.)
+            .onDisappear(perform: save)
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+                if leaving { onDone() } else { save() }
+            }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("\(group.title), \(undated ? "anytime" : Countdown.text(to: due, now: now))")
     }
 
     func begin() {
-        guard !editing, !crumple else { return }
+        guard !editing, !leaving else { return }
         text = startText
         withAnimation(.easeOut(duration: 0.15)) { editing = true }
     }
@@ -255,11 +185,15 @@ struct StickyTaskCard: View {
     }
 
     func finish() {
-        guard !crumple else { return }
+        guard !leaving else { return }
         if editing { save() }
-        Sounds.play(.crumple)
-        withAnimation(.easeIn(duration: 0.36)) { crumple = true }
-        runAfter(0.38) { onDone() }
+        Sounds.play(.lighter)
+        burn = 0.001
+        runAfter(NoteFire.catches) {
+            Sounds.play(.burn)
+            withAnimation(.easeIn(duration: NoteFire.seconds)) { burn = 1 }
+        }
+        runAfter(NoteFire.all) { onDone() }
     }
 }
 
@@ -330,10 +264,10 @@ struct CoursesMenu: View {
                 }
             }
         } label: {
-            Label(hidden.isEmpty ? "Courses" : "Courses (\(hidden.count) hidden)", systemImage: "books.vertical")
+            Label("Courses", systemImage: hidden.isEmpty ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
         }
         .fixedSize()
-        .help("Choose which courses' tasks show up")
+        .instantName(hidden.isEmpty ? "Courses" : "Courses, \(hidden.count) hidden")
     }
 }
 
@@ -345,32 +279,24 @@ struct CourseAskSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
-            VStack(alignment: .leading, spacing: Space.xs) {
-                Label("Which courses should Listy show?", systemImage: "books.vertical")
+            HStack(alignment: .top) {
+                Text("Which courses should Listy show?")
                     .font(.title3.weight(.semibold))
-                Text("Listy found these in AnimoSpace and your other accounts. Untick any you don't want on your list. You can change this any time in Tasks → Courses.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                SheetButtons(save: "Done", onSave: {
+                    var known = Set(store.config.knownCourses)
+                    for c in courses { known.insert(c.name) }
+                    store.config.knownCourses = known.sorted()
+                    done()
+                })
             }
             ScrollView {
                 CourseToggles(only: courses)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxHeight: 320)
-            HStack {
-                Spacer()
-                Button("Done") {
-                    var known = Set(store.config.knownCourses)
-                    for c in courses { known.insert(c.name) }
-                    store.config.knownCourses = known.sorted()
-                    done()
-                }
-                .buttonStyle(PillButtonStyle(prominent: true))
-                .keyboardShortcut(.defaultAction)
-            }
         }
         .padding(Space.xl)
-        .frame(width: 460)
+        .frame(width: 420)
     }
 }

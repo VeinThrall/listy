@@ -2,51 +2,6 @@ import Foundation
 import Security
 import CryptoKit
 
-// MARK: - Keychain
-
-enum SecretKey: String, CaseIterable {
-    case canvasToken, canvasFeedURL, googleClientSecret, googleRefreshToken, googleICSURL
-    /// Your AnimoSpace sign-in, kept so you don't have to sign in every time. Only on this Mac.
-    case canvasSession
-    /// The alpha tester code for this release. Only on this Mac.
-    case accessCode
-}
-
-enum Keychain {
-    static let service = "Listy"
-
-    private static func base(_ key: SecretKey, service: String = Keychain.service) -> [String: Any] {
-        [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: key.rawValue
-        ]
-    }
-
-    static func set(_ value: String?, for key: SecretKey) {
-        SecItemDelete(base(key) as CFDictionary)
-        guard let value, !value.isEmpty, let data = value.data(using: .utf8) else { return }
-        var add = base(key)
-        add[kSecValueData as String] = data
-        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(add as CFDictionary, nil)
-    }
-
-    static func delete(_ key: SecretKey, service: String = Keychain.service) {
-        SecItemDelete(base(key, service: service) as CFDictionary)
-    }
-
-    static func get(_ key: SecretKey, service: String = Keychain.service) -> String? {
-        var q = base(key, service: service)
-        q[kSecReturnData as String] = true
-        q[kSecMatchLimit as String] = kSecMatchLimitOne
-        var out: AnyObject?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
-        let s = String(data: d, encoding: .utf8)
-        return (s?.isEmpty ?? true) ? nil : s
-    }
-}
-
 // MARK: - HTTP
 
 struct HTTPError: LocalizedError {
@@ -62,8 +17,24 @@ struct HTTPError: LocalizedError {
 }
 
 enum HTTP {
+    /// Every request goes through this one. It writes nothing to disk: no copies of replies (your courses, your mail, a
+    /// sign-in's token), and no cookies of its own.
+    static let session: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.urlCache = nil
+        c.httpCookieStorage = nil
+        c.httpShouldSetCookies = false
+        c.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: c)
+    }()
+
+    /// Builds before 1.2.0 could leave copies of replies in Listy's cache folder. They go.
+    static func forgetOldReplies() {
+        DispatchQueue.global(qos: .utility).async { URLCache.shared.removeAllCachedResponses() }
+    }
+
     static func data(_ req: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        let (d, r) = try await URLSession.shared.data(for: req)
+        let (d, r) = try await session.data(for: req, delegate: SafeRedirects.shared)
         guard let h = r as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         guard (200..<300).contains(h.statusCode) else {
             throw HTTPError(status: h.statusCode, body: String(decoding: d, as: UTF8.self))
@@ -79,6 +50,28 @@ enum HTTP {
     static func text(_ req: URLRequest) async throws -> String {
         let (d, _) = try await data(req)
         return String(decoding: d, as: UTF8.self)
+    }
+}
+
+/// Sent on to another address, a request leaves your sign-in behind, and it only ever goes on over https.
+/// (AnimoSpace keeps its files on another server, so this happens with every download.)
+final class SafeRedirects: NSObject, URLSessionTaskDelegate, Sendable {
+    static let shared = SafeRedirects()
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(Self.next(request, from: response.url))
+    }
+
+    /// The request to follow it with, or nil to stop there.
+    static func next(_ request: URLRequest, from: URL?) -> URLRequest? {
+        guard let to = request.url, to.scheme?.lowercased() == "https", let host = to.host?.lowercased() else { return nil }
+        guard host != from?.host?.lowercased() else { return request }
+        // (What a request carries in its body, like a token, never goes to another address.)
+        guard ["GET", "HEAD"].contains(request.httpMethod ?? "GET") else { return nil }
+        var clean = request
+        for header in ["Authorization", "Cookie"] { clean.setValue(nil, forHTTPHeaderField: header) }
+        return clean
     }
 }
 
@@ -264,8 +257,16 @@ struct Config: Codable, Equatable {
     var deskAsked: Bool = false
     /// How many school tasks get a sticky note on the desktop (0 = all of them). Your own tasks always do.
     var deskNoteCount: Int = 8
-    /// Done on the desktop rail: false burns the ticket where it hangs, true puts it on the spike.
-    var deskDoneSpike: Bool = false
+    /// How the rail looks, wherever there is one: kitchen steel, a chef's board, or chef's whites.
+    var railLook: RailLook = .kitchen
+    /// Picking up a sticky note: its tape lifts off with the paper, or is peeled from the right or the left.
+    var tapeWay: TapeWay = .together
+    /// The shortcut that brings your notes and rail in front of everything (and puts them back).
+    var peekKey: PeekKey = .space
+    /// The little paper tab at the edge of the screen that does the same.
+    var peekTab: Bool = true
+    /// Whether Listy has been set to open when you log in (done once; after that it's yours to change).
+    var loginItemSet: Bool = false
     /// A receipt printer on the desktop: log what you did, print your day, rip it off, spike it.
     var deskPrinter: Bool = true
     /// The Tasks page as a rail, sticky notes, or both. Asked the first time you open it.
@@ -300,7 +301,7 @@ struct Config: Codable, Equatable {
     init() {}
 
     enum CodingKeys: String, CodingKey {
-        case timeZoneID, refreshMinutes, daysAhead, daysBack, onboardingDone, appearance, backgroundID, backgroundImageName, backgroundDim, overviewRange, termStart, termEnd, keepInMenuBar, hideDockIcon, reminderLead, soundEffects, soundVolume, school, stations, reportDay, dailyReport, dailyReportMinute, examHeadsUpDays, examHeadsUpMinute, cookMinutes, dataLocation, notesOnDesktop, taskNoteLook, taskNotesOnDesktop, tasksView, tasksViewAsked, hiddenCourses, knownCourses, deskView, deskAsked, deskNoteCount, deskDoneSpike, deskPrinter, autoPrep, canvasEnabled, canvasMode, canvasBaseURL, classroomEnabled, googleClientID, googleGrantedScopes, googleEmail, gmailEnabled, gmailQuery, gmailMax, googleCalendarEnabled, googleCalendarIDs, googleWriteEnabled, googleMirrorCalendarID, googleICSFallback, appleEnabled, appleCalendarIDs, appleWriteEnabled, appleMirrorCalendarID
+        case timeZoneID, refreshMinutes, daysAhead, daysBack, onboardingDone, appearance, backgroundID, backgroundImageName, backgroundDim, overviewRange, termStart, termEnd, keepInMenuBar, hideDockIcon, reminderLead, soundEffects, soundVolume, school, stations, reportDay, dailyReport, dailyReportMinute, examHeadsUpDays, examHeadsUpMinute, cookMinutes, dataLocation, notesOnDesktop, taskNoteLook, taskNotesOnDesktop, tasksView, tasksViewAsked, hiddenCourses, knownCourses, deskView, deskAsked, deskNoteCount, railLook, tapeWay, peekKey, peekTab, loginItemSet, deskPrinter, autoPrep, canvasEnabled, canvasMode, canvasBaseURL, classroomEnabled, googleClientID, googleGrantedScopes, googleEmail, gmailEnabled, gmailQuery, gmailMax, googleCalendarEnabled, googleCalendarIDs, googleWriteEnabled, googleMirrorCalendarID, googleICSFallback, appleEnabled, appleCalendarIDs, appleWriteEnabled, appleMirrorCalendarID
     }
 
     // Missing keys fall back to defaults, so adding settings in an update never resets the user's setup.
@@ -343,7 +344,11 @@ struct Config: Codable, Equatable {
         deskView = (try? c.decodeIfPresent(TasksView.self, forKey: .deskView)) ?? d.deskView
         deskAsked = (try? c.decodeIfPresent(Bool.self, forKey: .deskAsked)) ?? d.deskAsked
         deskNoteCount = (try? c.decodeIfPresent(Int.self, forKey: .deskNoteCount)) ?? d.deskNoteCount
-        deskDoneSpike = (try? c.decodeIfPresent(Bool.self, forKey: .deskDoneSpike)) ?? d.deskDoneSpike
+        railLook = (try? c.decodeIfPresent(RailLook.self, forKey: .railLook)) ?? d.railLook
+        tapeWay = (try? c.decodeIfPresent(TapeWay.self, forKey: .tapeWay)) ?? d.tapeWay
+        peekKey = (try? c.decodeIfPresent(PeekKey.self, forKey: .peekKey)) ?? d.peekKey
+        peekTab = (try? c.decodeIfPresent(Bool.self, forKey: .peekTab)) ?? d.peekTab
+        loginItemSet = (try? c.decodeIfPresent(Bool.self, forKey: .loginItemSet)) ?? d.loginItemSet
         deskPrinter = (try? c.decodeIfPresent(Bool.self, forKey: .deskPrinter)) ?? d.deskPrinter
         autoPrep = (try? c.decodeIfPresent(Bool.self, forKey: .autoPrep)) ?? d.autoPrep
         canvasEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .canvasEnabled)) ?? d.canvasEnabled
@@ -392,12 +397,13 @@ final class ConfigStore: ObservableObject {
         apply()
     }
 
-    /// Settings that the rest of the app reads directly: where data lives, school colors and sounds.
+    /// Settings that the rest of the app reads directly: where data lives, school colors, sounds and the time zone.
     private func apply() {
         Storage.current = config.dataLocation
         Theme.school = config.school
         Sounds.enabled = config.soundEffects
         Sounds.volume = Float(config.soundVolume)
+        Countdown.calendar = calendar
     }
 
     private func save() {

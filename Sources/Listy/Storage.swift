@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import Combine
 
 /// Where your own data is kept. It never leaves your Mac except through your own iCloud Drive, if you choose it.
 /// Nothing is ever sent to GitHub, Anthropic, or any server other than the school and Google services you connect.
@@ -21,6 +22,15 @@ enum DataLocation: String, Codable, CaseIterable, Identifiable {
         case .iCloud: return "Kept in your own iCloud Drive, so your other Macs signed in to the same Apple ID see the same tasks and notes."
         }
     }
+}
+
+/// What's wrong with your files, for showing: nil when all is well.
+@MainActor
+final class StorageTrouble: ObservableObject {
+    static let shared = StorageTrouble()
+    @Published fileprivate(set) var words: String?
+    /// Only when the tasks you added couldn't be read: then a list without them isn't all there.
+    @Published fileprivate(set) var tasks: String?
 }
 
 enum Storage {
@@ -69,14 +79,122 @@ enum Storage {
         return docs.appendingPathComponent("Listy Prep", isDirectory: true)
     }
 
-    static func url(_ file: String) -> URL { folder.appendingPathComponent(file) }
+    static func url(_ file: String) -> URL { place(of: file, in: current).appendingPathComponent(file) }
+
+    /// The folder a file is in. What was read from your school and mail stays on this Mac, also when your own tasks and notes
+    /// are in iCloud Drive: each Mac reads it for itself.
+    private static func place(of file: String, in location: DataLocation) -> URL {
+        folder(for: file == SourceCache.file ? .thisMac : location)
+    }
+
+    /// Earlier builds put what they read in iCloud Drive too. That copy goes.
+    private static func forgetSharedCache() {
+        let old = folder(for: .iCloud).appendingPathComponent(SourceCache.file)
+        guard old.path != url(SourceCache.file).path else { return }
+        try? FileManager.default.removeItem(at: old)
+    }
+
+    /// What's added to the name of a file that Listy would have to replace, but can't be sure you don't need.
+    static let kept = ".kept"
+
+    /// A free name beside a file, for keeping it.
+    static func keptURL(for file: URL) -> URL {
+        let folder = file.deletingLastPathComponent(), name = file.lastPathComponent + kept
+        var n = 1
+        while true {
+            let u = folder.appendingPathComponent(n == 1 ? name : name + "-\(n)")
+            if !FileManager.default.fileExists(atPath: u.path) { return u }
+            n += 1
+        }
+    }
+
+    /// The date each file had when it was last read or written here.
+    private static var seen: [String: Date] = [:]
+    /// Files that are there but couldn't be read: damaged, or not here from iCloud yet.
+    private static var unread: Set<String> = []
+
+    // MARK: Saying what went wrong
+
+    private enum Trouble: Equatable { case unread, setAside, unsaved }
+    private static var troubles: [String: Trouble] = [:]
+
+    /// What's in a file, in your words.
+    private static func contents(of file: String) -> String {
+        switch file {
+        case "completed.json": return "what you finished"
+        case "tickets.json": return "the steps and words on your tasks"
+        case "manual-tasks.json": return "the tasks you added"
+        case "notes.json": return "your sticky notes"
+        case "receipt.json": return "your receipts"
+        default: return "some of your data"
+        }
+    }
+
+    /// The first thing that's wrong with your files, or nil. A file that can't be read must never look like an empty list.
+    static var trouble: String? { trouble(in: dataFiles) }
+
+    /// The same, for some of the files.
+    private static func trouble(in files: [String]) -> String? {
+        for file in files {
+            guard let t = troubles[file] else { continue }
+            let what = contents(of: file)
+            switch t {
+            case .unread: return "Listy couldn't read \(what)." + (current == .iCloud ? " It may still be coming from iCloud Drive." : "")
+            case .setAside: return "Listy couldn't read \(what). The old file is kept beside the new one, with .kept in its name."
+            case .unsaved: return "Listy couldn't save \(what). Check that this Mac has room."
+            }
+        }
+        return nil
+    }
+
+    private static func note(_ t: Trouble?, _ file: String) {
+        // (What was read from school and mail is only read again.)
+        guard file != SourceCache.file, troubles[file] != t else { return }
+        troubles[file] = t
+        tellTrouble()
+    }
+
+    private static func tellTrouble() {
+        let words = trouble, added = "manual-tasks.json"
+        let tasks = troubles[added] == .unsaved ? nil : trouble(in: [added])
+        DispatchQueue.main.async {
+            StorageTrouble.shared.words = words
+            StorageTrouble.shared.tasks = tasks
+        }
+    }
+
+    private static func modified(_ file: String) -> Date? {
+        (try? FileManager.default.attributesOfItem(atPath: url(file).path))?[.modificationDate] as? Date
+    }
+
+    /// True when a file changed since Listy last read or wrote it (on another Mac, through iCloud Drive).
+    static func changedElsewhere(_ file: String) -> Bool {
+        guard let now = modified(file) else { return false }
+        guard let last = seen[file] else { return true }
+        return abs(now.timeIntervalSince(last)) > 1
+    }
 
     /// Reads a JSON file from the data folder.
     static func load<T: Decodable>(_ type: T.Type, from file: String) -> T? {
         let dec = JSONDecoder()
         dec.dateDecodingStrategy = .iso8601
-        guard let d = try? Data(contentsOf: url(file)) else { return nil }
-        return try? dec.decode(T.self, from: d)
+        let date = modified(file)
+        guard let d = try? Data(contentsOf: url(file)) else {
+            // (Not marked as seen, so it's read as soon as it can be.)
+            seen[file] = nil
+            if date == nil { unread.remove(file) } else { unread.insert(file) }
+            if date != nil { note(.unread, file) }
+            return nil
+        }
+        seen[file] = date
+        guard let value = try? dec.decode(T.self, from: d) else {
+            if d.isEmpty { unread.remove(file) } else { unread.insert(file) }
+            if !d.isEmpty { note(.unread, file) }
+            return nil
+        }
+        unread.remove(file)
+        note(nil, file)
+        return value
     }
 
     /// Writes a JSON file to the data folder, atomically, readable only by you.
@@ -86,46 +204,70 @@ enum Storage {
         enc.dateEncodingStrategy = .iso8601
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         do {
+            let folder = place(of: file, in: current)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
                                                     attributes: [.posixPermissions: 0o700])
             // Private to you even if something else made the folder first.
             try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
-            try enc.encode(value).write(to: url(file), options: [.atomic])
+            let data = try enc.encode(value)
+            // One that couldn't be read is kept, not replaced. (The last update's tasks are only read again.)
+            if unread.contains(file), file != SourceCache.file, FileManager.default.fileExists(atPath: url(file).path) {
+                try FileManager.default.moveItem(at: url(file), to: keptURL(for: url(file)))
+                note(.setAside, file)
+            }
+            unread.remove(file)
+            try data.write(to: url(file), options: [.atomic])
             try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url(file).path)
+            seen[file] = modified(file)
+            if file == SourceCache.file { forgetSharedCache() }
+            // (That an old one had to be set aside is still worth knowing.)
+            if troubles[file] != .setAside { note(nil, file) }
             return true
         } catch {
+            note(.unsaved, file)
             return false
         }
     }
 
-    /// Moves your data files to the other location. Files already there are kept unless this Mac has newer ones.
+    /// Moves your data files to the other location (what was read from your school and mail stays on this
+    /// Mac). When there's one there already, the newer one is used and the other is kept beside it.
     static func move(from old: DataLocation, to new: DataLocation) throws {
         let src = folder(for: old), dst = folder(for: new)
         guard src != dst else { return }
         let fm = FileManager.default
         try fm.createDirectory(at: dst, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        for name in dataFiles {
+        for name in dataFiles where name != SourceCache.file {
             let a = src.appendingPathComponent(name), b = dst.appendingPathComponent(name)
             guard fm.fileExists(atPath: a.path) else { continue }
             if fm.fileExists(atPath: b.path) {
                 let da = (try? fm.attributesOfItem(atPath: a.path)[.modificationDate] as? Date) ?? .distantPast
                 let db = (try? fm.attributesOfItem(atPath: b.path)[.modificationDate] as? Date) ?? .distantPast
                 if db >= da {
-                    try fm.removeItem(at: a)
+                    try fm.moveItem(at: a, to: keptURL(for: b))
                     continue
                 }
-                try fm.removeItem(at: b)
+                try fm.moveItem(at: b, to: keptURL(for: b))
             }
             try fm.moveItem(at: a, to: b)
         }
+        forgetSharedCache()
     }
 
     /// Deletes everything this app saved on this Mac (and in iCloud Drive): tasks, ticks, notes, downloads stay unless asked.
     static func deleteAllData(includingPrep: Bool) {
         let fm = FileManager.default
         for loc in DataLocation.allCases {
-            for name in dataFiles { try? fm.removeItem(at: folder(for: loc).appendingPathComponent(name)) }
+            let place = folder(for: loc)
+            let there = (try? fm.contentsOfDirectory(atPath: place.path)) ?? []
+            for name in dataFiles {
+                try? fm.removeItem(at: place.appendingPathComponent(name))
+                for old in there where old.hasPrefix(name + kept) { try? fm.removeItem(at: place.appendingPathComponent(old)) }
+            }
         }
+        seen = [:]
+        unread = []
+        troubles = [:]
+        tellTrouble()
         if includingPrep { try? fm.removeItem(at: prepFolder) }
     }
 

@@ -1,15 +1,16 @@
 import Foundation
 import CryptoKit
+import IOKit
 
-/// Tester access codes and the update notice, shared by Listy and the Listy Codes tool.
+/// Who may open Listy. Everyone pastes an invite. It carries a code that says who it's for and which release it unlocks.
+/// A code can be used again and again, but only for that release: every update needs new invites.
 ///
-/// How it works:
-/// - The developer's private signing key lives only in the Keychain of the developer's Mac (Listy Codes makes it).
-///   The app carries only the matching public key, which can check codes but can't make them.
-/// - A code says who it's for and which release it unlocks. It can be used again and again, but only for that
-///   release: every update needs new codes.
-/// - The update notice (status.json, published on GitHub) is signed the same way. It names the newest release,
-///   the oldest one still allowed (older ones stop opening) and any codes that were switched off.
+/// This only reads and checks. Invites are made and signed by Listy Admin, a separate app for the person who makes Listy
+/// (the Admin folder), with a private key that never leaves their Mac. Listy carries the matching public key, which can
+/// check a signature but can't make one.
+///
+/// The update notice (status.json, published on GitHub) is signed the same way. It names the newest release, the oldest
+/// one still allowed (older ones stop opening) and any invites that were switched off.
 public enum AccessCodes {
     public static let prefix = "LISTY1-"
 
@@ -21,20 +22,23 @@ public enum AccessCodes {
         public var name: String
         /// The release it unlocks, like 1.2.0-alpha.1.
         public var release: String
+        /// The one Mac it opens Listy on (see `thisMac`), or nil for any.
+        public var mac: String?
         public var issued: Date
         public var expires: Date?
 
-        public init(id: String = AccessCodes.newID(), name: String, release: String, issued: Date = Date(), expires: Date? = nil) {
+        public init(id: String = AccessCodes.newID(), name: String, release: String, mac: String? = nil, issued: Date = Date(), expires: Date? = nil) {
             self.id = id
             self.name = name
             self.release = release
+            self.mac = mac
             // Whole seconds, so a code reads back exactly as it was made.
             self.issued = AccessCodes.wholeSeconds(issued)
             self.expires = expires.map(AccessCodes.wholeSeconds)
         }
 
         enum CodingKeys: String, CodingKey {
-            case id = "i", name = "n", release = "v", issued = "t", expires = "x"
+            case id = "i", name = "n", release = "v", mac = "m", issued = "t", expires = "x"
         }
     }
 
@@ -67,37 +71,58 @@ public enum AccessCodes {
         case badSignature
         case wrongRelease(String)
         case expired
+        /// It never ends, and this Listy has no other way to stop it.
+        case noEnd
         case switchedOff
         case noKey
-    }
-
-    // MARK: Making (Listy Codes only: needs the private key)
-
-    public static func make(_ code: Code, key: Curve25519.Signing.PrivateKey) throws -> String {
-        let payload = try encoder.encode(code)
-        let signature = try key.signature(for: payload)
-        return prefix + base64URL(payload) + "." + base64URL(signature)
-    }
-
-    public static func signedStatus(_ status: Status, key: Curve25519.Signing.PrivateKey) throws -> Data {
-        let payload = try encoder.encode(status)
-        let signature = try key.signature(for: payload)
-        let envelope = Envelope(status: payload.base64EncodedString(), sig: signature.base64EncodedString())
-        let out = JSONEncoder()
-        out.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return try out.encode(envelope)
+        case anotherMac
     }
 
     // MARK: Checking (the app: needs only the public key)
 
-    /// Reads a code and checks its signature. It doesn't check the release or the date: see `problem(with:...)`.
-    public static func read(_ text: String, publicKey: Curve25519.Signing.PublicKey) throws -> Code {
-        let clean = text.components(separatedBy: .whitespacesAndNewlines).joined()
-        guard clean.hasPrefix(prefix) else { throw Problem.notACode }
-        let parts = clean.dropFirst(prefix.count).split(separator: ".", omittingEmptySubsequences: false)
-        guard parts.count == 2, let payload = fromBase64URL(String(parts[0])), let signature = fromBase64URL(String(parts[1])) else {
+    /// Finds the code in whatever was pasted: the code alone, a line of it, or the whole invite message, with any
+    /// spaces and line breaks an email or chat put inside it. Nil if there's no complete code.
+    public static func find(in text: String) -> String? {
+        guard text.utf8.count < 200_000 else { return nil }
+        // From the end: a forwarded message can have an older invite above the new one.
+        var end = text.endIndex
+        while let start = text.range(of: prefix, options: .backwards, range: text.startIndex..<end) {
+            if let code = complete(text[start.upperBound...]) { return code }
+            end = start.lowerBound
+        }
+        return nil
+    }
+
+    private static func complete(_ rest: Substring) -> String? {
+        var payload = "", signature = ""
+        var afterDot = false
+        for ch in rest {
+            if ch.isWhitespace || ch == "\u{200B}" || ch == "\u{FEFF}" { continue }
+            if ch == ".", !afterDot {
+                afterDot = true
+                continue
+            }
+            guard ch.isASCII, ch.isLetter || ch.isNumber || ch == "-" || ch == "_" else { break }
+            if afterDot { signature.append(ch) } else { payload.append(ch) }
+            // A signature is always 64 bytes, which is 86 letters: whatever comes after it is just the message.
+            if signature.count == 86 { return prefix + payload + "." + signature }
+        }
+        return nil
+    }
+
+    /// Splits a code into what it says and its signature.
+    private static func parts(of text: String) throws -> (payload: Data, signature: Data) {
+        guard let clean = find(in: text) else { throw Problem.notACode }
+        let pieces = clean.dropFirst(prefix.count).split(separator: ".", omittingEmptySubsequences: false)
+        guard pieces.count == 2, let payload = fromBase64URL(String(pieces[0])), let signature = fromBase64URL(String(pieces[1])) else {
             throw Problem.notACode
         }
+        return (payload, signature)
+    }
+
+    /// Reads a tester's code and checks its signature. It doesn't check the release or the date: see `problem(with:...)`.
+    public static func read(_ text: String, publicKey: Curve25519.Signing.PublicKey) throws -> Code {
+        let (payload, signature) = try parts(of: text)
         guard publicKey.isValidSignature(signature, for: payload) else { throw Problem.badSignature }
         guard let code = try? decoder.decode(Code.self, from: payload) else { throw Problem.notACode }
         return code
@@ -112,10 +137,13 @@ public enum AccessCodes {
         return status
     }
 
-    /// Whether a (signed, already read) code may open this release now.
-    public static func problem(with code: Code, release: String, status: Status?, now: Date = Date()) -> Problem? {
-        if code.release != release { return .wrongRelease(code.release) }
+    /// Whether a (signed, already read) code may open this release now. `alsoOpens` names earlier releases whose codes
+    /// still count (a release that was only renamed). `mustEnd`: an invite without an end date isn't taken.
+    public static func problem(with code: Code, release: String, alsoOpens: [String] = [], mac: String? = AccessCodes.thisMac, status: Status?, now: Date = Date(), mustEnd: Bool = false) -> Problem? {
+        if let only = code.mac, only != mac { return .anotherMac }
+        if code.release != release && !alsoOpens.contains(code.release) { return .wrongRelease(code.release) }
         if let x = code.expires, x < now { return .expired }
+        if mustEnd && code.expires == nil { return .noEnd }
         if let s = status, s.revoked.contains(code.id) { return .switchedOff }
         return nil
     }
@@ -124,6 +152,41 @@ public enum AccessCodes {
         let clean = base64.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty, let raw = Data(base64Encoded: clean) else { return nil }
         return try? Curve25519.Signing.PublicKey(rawRepresentation: raw)
+    }
+
+    // MARK: One Mac
+
+    /// This Mac's ID, like MAC-7KQ2-…: a one-way hash of its hardware id, never the id itself. Nil if macOS won't say.
+    public static let thisMac: String? = {
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPlatformExpertDevice"))
+        guard service != 0 else { return nil }
+        defer { IOObjectRelease(service) }
+        guard let id = IORegistryEntryCreateCFProperty(service, "IOPlatformUUID" as CFString, kCFAllocatorDefault, 0)?
+            .takeRetainedValue() as? String else { return nil }
+        return AccessCodes.macID(hardware: id)
+    }()
+
+    private static let macLetters = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
+
+    static func macID(hardware id: String) -> String {
+        // 16 letters out of 32: 80 bits.
+        let letters = SHA256.hash(data: Data(("Listy tester's Mac\n" + id).utf8)).prefix(16).map { macLetters[Int($0) % 32] }
+        return "MAC-" + stride(from: 0, to: 16, by: 4).map { String(letters[$0..<$0 + 4]) }.joined(separator: "-")
+    }
+
+    /// Finds a Mac's ID in what someone sent you, however they typed it.
+    public static func macID(in text: String) -> String? {
+        let upper = text.uppercased()
+        var rest = upper.startIndex..<upper.endIndex
+        // (Not just the first "MAC-": they may have written something about it before the ID itself.)
+        while let start = upper.range(of: "MAC-", range: rest) {
+            let letters = Array(upper[start.upperBound...].lazy.filter { !$0.isWhitespace && $0 != "-" }.prefix(16))
+            if letters.count == 16, letters.allSatisfy(macLetters.contains) {
+                return "MAC-" + stride(from: 0, to: 16, by: 4).map { String(letters[$0..<$0 + 4]) }.joined(separator: "-")
+            }
+            rest = start.upperBound..<upper.endIndex
+        }
+        return nil
     }
 
     /// A short id like "K7QX2M" (no look-alike letters).
@@ -182,24 +245,10 @@ public enum AccessCodes {
         var sig: String
     }
 
-    static var encoder: JSONEncoder {
-        let e = JSONEncoder()
-        e.dateEncodingStrategy = .secondsSince1970
-        e.outputFormatting = [.sortedKeys]
-        return e
-    }
-
     static var decoder: JSONDecoder {
         let d = JSONDecoder()
         d.dateDecodingStrategy = .secondsSince1970
         return d
-    }
-
-    public static func base64URL(_ data: Data) -> String {
-        data.base64EncodedString()
-            .replacingOccurrences(of: "+", with: "-")
-            .replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: "=", with: "")
     }
 
     public static func fromBase64URL(_ text: String) -> Data? {
@@ -213,12 +262,14 @@ extension AccessCodes.Problem {
     /// What a tester sees.
     public var message: String {
         switch self {
-        case .notACode: return "That doesn't look like a Listy tester code. Copy the whole code, starting with LISTY1-."
-        case .badSignature: return "That code isn't valid. Ask for a new one."
-        case .wrongRelease(let r): return "That code is for Listy \(r). Each update needs a new code; ask for this version's."
-        case .expired: return "That code has expired. Ask for a new one."
-        case .switchedOff: return "That code has been switched off. Ask for a new one."
-        case .noKey: return "This copy of Listy can't check codes. Download Listy again from the official link."
+        case .notACode: return "There's no Listy invite in that. Copy the whole message you got and paste it again."
+        case .badSignature: return "That invite isn't valid. Ask for a new one."
+        case .wrongRelease(let r): return "That invite is for Listy \(r). Each update comes with a new invite; ask for this version's."
+        case .expired: return "That invite has ended. Ask the person who invited you for a new one."
+        case .noEnd: return "That invite is an older kind, without an end date. Ask for a new one."
+        case .switchedOff: return "That invite has been switched off. Ask for a new one."
+        case .noKey: return "This copy of Listy can't check invites. Ask the person who invited you for a new copy."
+        case .anotherMac: return "That invite is for another Mac. Click “Copy this Mac's ID” below and send it to the person who invited you."
         }
     }
 }

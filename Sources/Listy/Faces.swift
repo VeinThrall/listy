@@ -14,13 +14,11 @@ struct StickyFace: View {
     var dueUrgent: Bool = false
     var cooking: Bool = false
     var lifted: Bool = false
-    var hovering: Bool = false
     /// Typing in the note: the binding to type into, and what the first line means.
     var editing: Bool = false
     var text: Binding<String>? = nil
     var editHint: String = "First line is the title"
     var onSave: () -> Void = {}
-    var onEdit: (() -> Void)? = nil
     /// Smaller writing, for the small notes on Today's board.
     var compact: Bool = false
     /// While writing your note on a task from school, its title stays in view (you can't change it).
@@ -36,30 +34,16 @@ struct StickyFace: View {
                             .font(.hand(compact ? 13 : 15, bold: true))
                             .foregroundStyle(Ink.pen.opacity(0.75))
                             .lineLimit(2)
-                            .padding(EdgeInsets(top: 11, leading: 12, bottom: -6, trailing: 10))
+                            .padding(EdgeInsets(top: compact ? 13 : 16, leading: 12, bottom: -6, trailing: 10))
                     }
                     NoteTextEditor(text: text, ink: Ink.pen, bottom: 8, hint: editHint, font: .hand(compact ? 13 : 14), onSave: onSave)
+                        .padding(.top, titleWhileWriting || compact ? 0 : 4)
                 }
             } else {
                 words
             }
         }
         .background(PostItPaper(color: paper, lifted: lifted))
-        .overlay(alignment: .topTrailing) {
-            if let onEdit, hovering && !editing && !lifted {
-                Button(action: onEdit) {
-                    Image(systemName: "pencil")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Ink.pen.opacity(0.65))
-                        .frame(width: 22, height: 22)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .padding(5)
-                .help("Edit (or double-click the note)")
-                .transition(.opacity)
-            }
-        }
     }
 
     /// Short titles are written bigger, the way you'd fill a sticky note by hand.
@@ -75,6 +59,7 @@ struct StickyFace: View {
                     .font(.hand(compact ? 11.5 : 12.5))
                     .foregroundStyle(Ink.pen.opacity(0.55))
                     .lineLimit(1)
+                    .ridesOnSheet()
             }
             Text(title.isEmpty ? "New note" : title)
                 .font(.hand(titleSize, bold: true))
@@ -82,25 +67,20 @@ struct StickyFace: View {
                 .lineLimit(4)
                 .minimumScaleFactor(0.75)
                 .fixedSize(horizontal: false, vertical: true)
+                .ridesOnSheet()
             if let note, !note.isEmpty {
                 Text(note)
                     .font(.hand(compact ? 13 : 14))
                     .foregroundStyle(Ink.pen.opacity(0.82))
                     .lineLimit(4)
                     .padding(.top, 1)
+                    .ridesOnSheet()
             }
             Spacer(minLength: 0)
-            // A real Done button on every note. When the due time and "Done" don't fit side by side,
-            // the due time goes on its own line above.
-            ViewThatFits(in: .horizontal) {
-                bottomRow(labelled: true)
-                VStack(alignment: .leading, spacing: 0) {
-                    dueLine
-                    bottomRow(labelled: true, showDue: false)
-                }
-            }
+            bottomRow.ridesOnSheet()
         }
-        .padding(EdgeInsets(top: 13, leading: 13, bottom: 7, trailing: 7))
+        // (The writing starts just below the tape.)
+        .padding(EdgeInsets(top: compact ? 14 : 17, leading: 13, bottom: 5, trailing: 5))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
@@ -123,18 +103,18 @@ extension StickyFace {
         }
     }
 
-    func bottomRow(labelled: Bool, showDue: Bool = true) -> some View {
+    /// When it's due, and the check mark for done.
+    var bottomRow: some View {
         HStack(alignment: .bottom, spacing: 6) {
-            if showDue { dueLine }
+            dueLine.padding(.bottom, 4)
             if cooking {
-                Image(systemName: "flame.fill")
+                Image(systemName: "frying.pan.fill")
                     .font(.system(size: 11))
                     .foregroundStyle(Ink.soon)
-                    .help("Cooking")
+                    .instantName("Cooking")
             }
             Spacer(minLength: 2)
-            HandCheckButton(ink: Ink.pen, tickInk: Ink.red, size: compact ? 16 : 19, label: labelled ? "Done" : nil,
-                            labelFont: .hand(compact ? 13 : 15, bold: true), help: "Done", action: onDone)
+            HandCheckButton(ink: Ink.pen, tickInk: Ink.red, size: compact ? 19 : 23, help: "Done", action: onDone)
         }
     }
 }
@@ -150,12 +130,10 @@ struct ReceiptNoteFace: View {
     var countdown: String? = nil
     var countdownInk: Color = Ink.print
     var stamp: String? = nil
-    var hovering: Bool = false
     var editing: Bool = false
     var text: Binding<String>? = nil
     var editHint: String = "First line is the title"
     var onSave: () -> Void = {}
-    var onEdit: (() -> Void)? = nil
     let onDone: () -> Void
 
     var body: some View {
@@ -167,35 +145,20 @@ struct ReceiptNoteFace: View {
             }
         }
         .background(ReceiptPaper(seed: seed))
-        .overlay(alignment: .top) { RailBall().offset(y: -5) }
-        .overlay(alignment: .topTrailing) {
-            if let onEdit, hovering && !editing {
-                Button(action: onEdit) {
-                    Image(systemName: "pencil")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Ink.print.opacity(0.6))
-                        .frame(width: 22, height: 22)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .padding(.top, 8)
-                .padding(.trailing, 6)
-                .help("Edit (or double-click the ticket)")
-            }
-        }
+        .overlay(alignment: .top) { RailClip().ridesOnSheet().offset(y: -5) }
     }
 
     var printed: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text(String(format: "#%03ld", seed % 1000))
+                Text(Rail.number(seed))
                     .font(.receipt(9.5, weight: .semibold))
                     .foregroundStyle(Ink.print.opacity(0.5))
                 Text(station.name.uppercased())
                     .font(.receipt(9.5, weight: .bold))
                     .foregroundStyle(Ink.print)
                     .padding(.horizontal, 3)
-                    .background(HighlighterShape().fill(station.ink.opacity(0.32)))
+                    .background(HighlighterShape().fill(station.marker))
                     .lineLimit(1)
                 Spacer(minLength: 2)
                 if let countdown {
@@ -205,18 +168,21 @@ struct ReceiptNoteFace: View {
                         .lineLimit(1)
                 }
             }
-            DashedRule()
+            .ridesOnSheet()
+            DashedRule().ridesOnSheet()
             Text(title.isEmpty ? "New note" : title)
                 .font(.receipt(13, weight: .semibold))
                 .foregroundStyle(Ink.print)
                 .lineLimit(3)
                 .fixedSize(horizontal: false, vertical: true)
+                .ridesOnSheet()
             if let note, !note.isEmpty {
                 Text(note)
                     .font(.hand(13))
                     .foregroundStyle(Ink.blue)
                     .lineLimit(3)
                     .rotationEffect(.degrees(-1.2), anchor: .leading)
+                    .ridesOnSheet()
             }
             Spacer(minLength: 0)
             if let stamp {
@@ -226,11 +192,12 @@ struct ReceiptNoteFace: View {
                         .padding(.trailing, 6)
                 }
                 .padding(.vertical, -2)
+                .ridesOnSheet()
             }
-            DashedRule()
-            HandCheckButton(ink: Ink.print, tickInk: Ink.red, size: 16, label: "DONE", labelFont: .receipt(11.5, weight: .bold),
-                            help: "Done: the ticket burns", action: onDone)
-                .padding(.leading, -4)
+            DashedRule().ridesOnSheet()
+            HandCheckButton(ink: Ink.print, tickInk: Ink.red, size: 19, help: "Done", action: onDone)
+                .padding(EdgeInsets(top: -4, leading: -6, bottom: -6, trailing: 0))
+                .ridesOnSheet()
         }
         .padding(EdgeInsets(top: 13, leading: 12, bottom: 12, trailing: 12))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

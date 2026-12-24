@@ -25,12 +25,19 @@ final class GoogleAuth: ObservableObject {
 
     init(config: ConfigStore) {
         store = config
-        isConnected = Keychain.get(.googleRefreshToken) != nil
+        // (As it was last time. The sign-in itself is read a moment later: see `wake`.)
+        isConnected = !config.config.googleGrantedScopes.isEmpty
         grantedScopes = config.config.googleGrantedScopes
         email = config.config.googleEmail
     }
 
     var canWrite: Bool { grantedScopes.contains(Self.calendarEventsScope) }
+
+    /// Your sign-ins have been read.
+    func wake() {
+        let has = Keychain.get(.googleRefreshToken) != nil
+        if isConnected != has { isConnected = has }
+    }
 
     func neededScopes() -> [String] {
         let c = store.config
@@ -64,6 +71,7 @@ final class GoogleAuth: ObservableObject {
     }
 
     func connect() async throws {
+        await SignIns.shared.openToKeep()
         let clientID = store.config.googleClientID.trimmed
         guard !clientID.isEmpty, let secret = Keychain.get(.googleClientSecret) else {
             throw AppError.setup("Enter your Google OAuth client ID and client secret first.")
@@ -72,11 +80,14 @@ final class GoogleAuth: ObservableObject {
         guard !scopes.isEmpty else { throw AppError.setup("Turn on Gmail, Google Classroom or Google Calendar first.") }
 
         busy = true
-        defer { busy = false }
+        defer {
+            busy = false
+            self.server = nil
+        }
 
         let verifier = PKCE.verifier()
         let state = UUID().uuidString
-        let server = LoopbackServer()
+        let server = LoopbackServer(state: state)
         self.server = server
         let port = try await server.start()
         let redirect = "http://127.0.0.1:\(port)"
@@ -128,10 +139,14 @@ final class GoogleAuth: ObservableObject {
         }
     }
 
+    /// You closed Google's page: Listy stops waiting for it.
+    func cancelConnect() { server?.cancel() }
+
     func accessToken() async throws -> String {
         if let t = accessTokenValue, Date() < expiry { return t }
+        await SignIns.shared.open()
         guard let refresh = Keychain.get(.googleRefreshToken) else {
-            throw AppError.setup("Connect your Google account in Settings → Google.")
+            throw AppError.setup("Connect your Google account in Connections.")
         }
         let clientID = store.config.googleClientID.trimmed
         let secret = Keychain.get(.googleClientSecret) ?? ""
@@ -148,19 +163,21 @@ final class GoogleAuth: ObservableObject {
         } catch let e as HTTPError where e.status == 400 || e.status == 401 {
             Keychain.set(nil, for: .googleRefreshToken)
             isConnected = false
-            throw AppError.auth("Google access expired or was removed. Reconnect in Settings → Google.")
+            throw AppError.auth("Google access expired or was removed. Reconnect in Connections.")
         }
     }
 
     func disconnect() async {
+        await SignIns.shared.open()
         if let refresh = Keychain.get(.googleRefreshToken) {
             var r = URLRequest(url: URL(string: "https://oauth2.googleapis.com/revoke")!)
             r.httpMethod = "POST"
+            r.timeoutInterval = 10
             r.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
             r.httpBody = FormEncoding.encode(["token": refresh]).data(using: .utf8)
             _ = try? await HTTP.data(r)
         }
-        Keychain.set(nil, for: .googleRefreshToken)
+        Keychain.forget(.googleRefreshToken)
         accessTokenValue = nil
         expiry = .distantPast
         isConnected = false
@@ -195,6 +212,20 @@ final class LoopbackServer: @unchecked Sendable {
     private var listener: NWListener?
     private var continuation: CheckedContinuation<[String: String], Error>?
     private var pending: [String: String]?
+    /// What Google sends back with its answer, so nothing else on this Mac (or a web page) can answer for it.
+    private let state: String
+
+    init(state: String) { self.state = state }
+
+    /// What a request says, when it's Google's answer to this sign-in. Anything else is nil and changes nothing.
+    static func answer(_ request: String, state: String) -> [String: String]? {
+        let parts = (request.components(separatedBy: "\r\n").first ?? "").split(separator: " ")
+        guard parts.count >= 2, parts[0] == "GET", let link = URLComponents(string: "http://127.0.0.1" + String(parts[1])) else { return nil }
+        var said: [String: String] = [:]
+        for q in link.queryItems ?? [] { said[q.name] = q.value ?? "" }
+        guard said["state"] == state, said["code"] != nil || said["error"] != nil else { return nil }
+        return said
+    }
 
     func start() async throws -> UInt16 {
         let params = NWParameters.tcp
@@ -215,12 +246,27 @@ final class LoopbackServer: @unchecked Sendable {
                     if once.claim() {
                         cont.resume(throwing: err)
                     }
+                case .cancelled:
+                    if once.claim() {
+                        cont.resume(throwing: CancellationError())
+                    }
                 default:
                     break
                 }
             }
             l.start(queue: .main)
         }
+    }
+
+    private var cancelled = false
+
+    /// Stops waiting for Google's answer.
+    func cancel() {
+        cancelled = true
+        listener?.cancel()
+        let waiting = continuation
+        continuation = nil
+        waiting?.resume(throwing: CancellationError())
     }
 
     func waitForCallback(timeout: TimeInterval) async throws -> [String: String] {
@@ -233,7 +279,13 @@ final class LoopbackServer: @unchecked Sendable {
         }
         return try await withCheckedThrowingContinuation { cont in
             DispatchQueue.main.async {
-                if let p = self.pending { cont.resume(returning: p) } else { self.continuation = cont }
+                if let p = self.pending {
+                    cont.resume(returning: p)
+                } else if self.cancelled {
+                    cont.resume(throwing: CancellationError())
+                } else {
+                    self.continuation = cont
+                }
             }
         }
     }
@@ -243,13 +295,7 @@ final class LoopbackServer: @unchecked Sendable {
         conn.receive(minimumIncompleteLength: 1, maximumLength: 16_384) { [weak self] data, _, _, _ in
             guard let self else { conn.cancel(); return }
             let text = data.map { String(decoding: $0, as: UTF8.self) } ?? ""
-            let firstLine = text.components(separatedBy: "\r\n").first ?? ""
-            let parts = firstLine.split(separator: " ")
-            var result: [String: String] = [:]
-            if parts.count >= 2, let comps = URLComponents(string: "http://127.0.0.1" + String(parts[1])) {
-                for q in comps.queryItems ?? [] { result[q.name] = q.value ?? "" }
-            }
-            guard result["code"] != nil || result["error"] != nil else {
+            guard let result = Self.answer(text, state: self.state) else {
                 let resp = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                 conn.send(content: resp.data(using: .utf8), completion: .contentProcessed { _ in conn.cancel() })
                 return

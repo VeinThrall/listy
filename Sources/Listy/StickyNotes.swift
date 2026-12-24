@@ -246,9 +246,50 @@ struct StickyNote: Codable, Identifiable, Hashable {
         [
             StickyNote(content: .upNext, style: NoteStyle(paper: 0xFFF1B8, font: .handwritten, tilt: -1.5, pattern: .lines)),
             StickyNote(content: .exams, style: NoteStyle(paper: 0xF9DCE1, font: .rounded, tilt: 1.2, pattern: .plain), onDesktop: false),
-            StickyNote(content: .text, style: NoteStyle(paper: 0xDCE8F7, font: .marker, tilt: -0.8, pattern: .grid, tape: false),
+            StickyNote(content: .text, style: NoteStyle(paper: 0xDCE8F7, font: .marker, tilt: -0.8, pattern: .grid),
                        onDesktop: false, text: "Drink water ☺︎\nOne ticket at a time.")
         ]
+    }
+
+    /// The third of those used to come without tape, which looked like a mistake. One that still looks the way it came
+    /// gets its tape; a note you've restyled is left alone.
+    static func taped(_ notes: [StickyNote]) -> [StickyNote] {
+        let old = NoteStyle(paper: 0xDCE8F7, font: .marker, tilt: -0.8, pattern: .grid, tape: false)
+        return notes.map { note in
+            guard note.content == .text, note.style == old else { return note }
+            var note = note
+            note.style.tape = true
+            return note
+        }
+    }
+
+    /// Notes changed on another Mac too (iCloud Drive): what was changed here since `base`, put on top of theirs.
+    static func merged(base: [StickyNote], mine: [StickyNote], theirs: [StickyNote]) -> [StickyNote] {
+        let before = Dictionary(base.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let here = Dictionary(mine.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var all: [StickyNote] = []
+        for note in theirs {
+            if let own = here[note.id] {
+                guard let old = before[note.id] else {
+                    all.append(own)
+                    continue
+                }
+                // (Part by part: moving a note here never takes back the words written on it there.)
+                var both = note
+                if own.content != old.content { both.content = own.content }
+                if own.text != old.text { both.text = own.text }
+                if own.style != old.style { both.style = own.style }
+                if own.onDesktop != old.onDesktop { both.onDesktop = own.onDesktop }
+                if own.frame != old.frame { both.frame = own.frame }
+                all.append(both)
+            } else if before[note.id] == nil || note.text != before[note.id]?.text {
+                // (New there, or thrown away here while words were written on it there. Those aren't lost.)
+                all.append(note)
+            }
+        }
+        let there = Set(theirs.map { $0.id })
+        all += mine.filter { !there.contains($0.id) && $0 != before[$0.id] }
+        return all
     }
 }
 
@@ -261,14 +302,34 @@ final class NotesStore: ObservableObject {
     }
     @Published var selected: String?
     private var saveTask: Task<Void, Never>?
+    /// The notes as they were when they were last read or saved here.
+    private var base: [StickyNote]
+    private static let file = "notes.json"
 
     init() {
-        notes = Storage.load([StickyNote].self, from: "notes.json") ?? StickyNote.starters
+        let saved = Storage.load([StickyNote].self, from: NotesStore.file)
+        let first = saved ?? StickyNote.starters
+        base = first
+        notes = first
         selected = notes.first?.id
+        // Once, so tape you take off afterwards stays off.
+        let once = "starterNoteTaped"
+        let defaults = Demo.isOn ? Demo.defaults : UserDefaults.standard
+        guard !defaults.bool(forKey: once) else { return }
+        defaults.set(true, forKey: once)
+        if let saved {
+            let taped = StickyNote.taped(saved)
+            if taped != saved {
+                notes = taped
+                base = taped
+                Storage.save(taped, to: NotesStore.file)
+            }
+        }
     }
 
     func reload() {
-        notes = Storage.load([StickyNote].self, from: "notes.json") ?? notes
+        notes = Storage.load([StickyNote].self, from: NotesStore.file) ?? notes
+        base = notes
     }
 
     func binding(_ id: String) -> Binding<StickyNote>? {
@@ -339,8 +400,24 @@ final class NotesStore: ObservableObject {
         saveTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 400_000_000)
             guard let self, !Task.isCancelled else { return }
-            Storage.save(self.notes, to: "notes.json")
+            self.save()
         }
+    }
+
+    /// Changed on another Mac (iCloud Drive), and nothing here is waiting to be saved: show it as it is there.
+    func catchUp() {
+        guard notes == base, Storage.changedElsewhere(NotesStore.file) else { return }
+        reload()
+    }
+
+    /// Writes down what changed. (Also as Listy quits, so the last words you typed are in it.)
+    func save() {
+        guard notes != base else { return }
+        if Storage.changedElsewhere(NotesStore.file), let theirs = Storage.load([StickyNote].self, from: NotesStore.file) {
+            let both = StickyNote.merged(base: base, mine: notes, theirs: theirs)
+            if both != notes { notes = both }
+        }
+        if Storage.save(notes, to: NotesStore.file) { base = notes }
     }
 }
 
@@ -350,16 +427,103 @@ final class NotesStore: ObservableObject {
 final class NotePanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    /// The empty room around what it shows, for shadows and swinging.
+    var room = NSEdgeInsets()
+    /// What the paper on it moves it by.
+    weak var handle: WindowRef?
+
+    /// It won't be used again. What was on it may go on listening for a while, so that loses hold of it as well, or it
+    /// could bring the window back.
+    func discard() {
+        orderOut(nil)
+        handle?.window = nil
+    }
+
+    /// Where its paper is on the screen.
+    var paper: NSRect {
+        NSRect(x: frame.minX + room.left, y: frame.minY + room.bottom,
+               width: max(0, frame.width - room.left - room.right), height: max(0, frame.height - room.top - room.bottom))
+    }
+
+    /// Every panel there is. (Notes go up while Listy is still opening, before the app can be asked for its windows.)
+    static var all: [NotePanel] { made.allObjects }
+    private static let made = NSHashTable<NotePanel>.weakObjects()
+
+    override init(contentRect: NSRect, styleMask style: NSWindow.StyleMask, backing: NSWindow.BackingStoreType, defer flag: Bool) {
+        super.init(contentRect: contentRect, styleMask: style, backing: backing, defer: flag)
+        // The names of its symbols come up while another app is in front too, which is nearly always.
+        allowsToolTipsWhenApplicationIsInactive = true
+        // Hiding Listy (⌘H) puts its window away, not your desktop's paper.
+        canHide = false
+        Self.made.add(self)
+    }
+
+    // MARK: In front of everything, and back
+
+    /// The level it was given. While Peek is up it's in front of everything instead, and it comes back to this after.
+    private var own = NSWindow.Level.normal
+    /// Whether Peek is what's holding it up.
+    private var lifted: Bool { Peek.shared.up && own.rawValue < Peek.front.rawValue }
+
+    override var level: NSWindow.Level {
+        get { super.level }
+        set {
+            // (While Peek is up, "on the desktop" and "in front of everything" are the same level.)
+            own = newValue == Peek.front ? NoteWindows.behind : newValue
+            super.level = lifted ? Peek.front : own
+        }
+    }
+
+    /// Peek went up or down: to the front of everything, or back where it belongs.
+    func follow() {
+        super.level = lifted ? Peek.front : own
+        // (Over a full-screen app too, and beside whatever Stage Manager has out.)
+        if Peek.shared.up {
+            collectionBehavior.insert(.canJoinAllApplications)
+        } else {
+            collectionBehavior.remove(.canJoinAllApplications)
+        }
+        if isVisible { self.orderFrontRegardless() }
+    }
+
+    /// Esc puts everything back, once you've finished writing.
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, event.keyCode == 53, lifted, !(firstResponder is NSText) {
+            Peek.shared.drop()
+        } else {
+            super.sendEvent(event)
+        }
+    }
+
+    // MARK: Free spots
+
+    /// Where Listy's paper already is on your desktop, so a new note starts on a free spot.
+    static func taken(except skip: NSWindow? = nil) -> [NSRect] {
+        all.filter { $0.isVisible && $0 !== skip }.map(\.paper)
+    }
+
+    /// Whether paper here would cover some that's already up. (Notes put up by hand overlap a little at the edges.)
+    static func covers(_ paper: NSRect, _ taken: [NSRect]) -> Bool {
+        let core = paper.insetBy(dx: 33, dy: 33)
+        return taken.contains { $0.insetBy(dx: 33, dy: 33).intersects(core) }
+    }
 }
 
 /// Shows each note marked "on the desktop" in its own borderless window, behind your other windows
 /// (or above them, if you choose). Positions are remembered.
 @MainActor
 final class NoteWindows {
+    /// Extra room around a note's saved frame, for its tape and for it to bend and swing in. The saved frames stay as
+    /// they were.
+    static let room: CGFloat = 84
+
+    static func windowFrame(for note: NSRect) -> NSRect { note.insetBy(dx: -room, dy: -room) }
+    static func noteFrame(for window: NSRect) -> NSRect { window.insetBy(dx: room, dy: room) }
+
     private var panels: [String: NotePanel] = [:]
     private var placements: [String: NotePlacement] = [:]
     private var watch: AnyCancellable?
-    private var observers: [String: [NSObjectProtocol]] = [:]
     private var screens: AnyCancellable?
     private let notes: NotesStore
     private let store: ConfigStore
@@ -383,6 +547,15 @@ final class NoteWindows {
             .sink { [weak self] _ in self?.rescue() }
     }
 
+    /// Puts every note away (someone signed out).
+    func stop() {
+        watch = nil
+        screens = nil
+        for (_, p) in panels { p.discard() }
+        panels = [:]
+        placements = [:]
+    }
+
     /// Whether enough of a window's rectangle is on one of the screens to see and grab it.
     static func visible(_ rect: NSRect) -> Bool {
         NSScreen.screens.contains { $0.visibleFrame.intersects(rect.insetBy(dx: rect.width * 0.3, dy: rect.height * 0.3)) }
@@ -392,23 +565,33 @@ final class NoteWindows {
         for (i, entry) in panels.sorted(by: { $0.key < $1.key }).enumerated() {
             let p = entry.value
             guard !Self.visible(p.frame) else { continue }
-            let r = Self.defaultRect(index: i)
-            p.setFrame(NSRect(origin: r.origin, size: p.frame.size), display: true)
-            notes.setFrame(entry.key, p.frame)
+            let r = NSRect(origin: Self.defaultRect(index: i).origin, size: Self.noteFrame(for: p.frame).size)
+            p.setFrame(Self.windowFrame(for: r), display: true)
+            notes.setFrame(entry.key, r)
         }
     }
 
-    static let desktopLevel = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
+    /// Where paper on the desktop sits: above the desktop icons, below every app's windows. While Peek is up it's in front
+    /// of them all, and so is a note made meanwhile.
+    static var desktopLevel: NSWindow.Level { Peek.shared.up ? Peek.front : behind }
+
+    /// `--desk-level N` (N layers above the icons) is for trying other levels while testing.
+    static let behind: NSWindow.Level = {
+        let icons = Int(CGWindowLevelForKey(.desktopIconWindow))
+        let args = CommandLine.arguments
+        if let i = args.firstIndex(of: "--desk-level"), i + 1 < args.count, let n = Int(args[i + 1]) {
+            return NSWindow.Level(rawValue: icons + n)
+        }
+        return NSWindow.Level(rawValue: icons + 1)
+    }()
 
     private func sync(_ list: [StickyNote], enabled: Bool) {
         let wanted = enabled ? list.filter(\.onDesktop) : []
         let ids = Set(wanted.map(\.id))
         for (id, panel) in panels where !ids.contains(id) {
-            panel.orderOut(nil)
+            panel.discard()
             panels[id] = nil
             placements[id] = nil
-            observers[id]?.forEach { NotificationCenter.default.removeObserver($0) }
-            observers[id] = nil
         }
         for (i, note) in wanted.enumerated() {
             if let panel = panels[note.id] {
@@ -416,8 +599,8 @@ final class NoteWindows {
                     panel.level = note.style.placement == .desktop ? Self.desktopLevel : .floating
                     placements[note.id] = note.style.placement
                 }
-                if let f = note.frame, !panel.inLiveResize, panel.frame.size != f.rect.size {
-                    panel.setFrame(f.rect, display: true)
+                if let f = note.frame, !Self.resizing.contains(note.id), Self.noteFrame(for: panel.frame).size != f.rect.size {
+                    panel.setFrame(Self.windowFrame(for: f.rect), display: true)
                 }
             } else {
                 open(note, index: i)
@@ -445,10 +628,25 @@ final class NoteWindows {
         return NSRect(x: max(screen.minX + 10, x), y: max(screen.minY + 10, y), width: size.width, height: size.height)
     }
 
+    /// Notes whose corner is being dragged right now.
+    static var resizing: Set<String> = []
+    /// The smallest a note can be.
+    static let smallest = NSSize(width: 170, height: 140)
+
+    /// The first free place for a note with none of its own, clear of your Mac's widgets and of the paper that's up.
+    private func startRect(index: Int) -> NSRect {
+        let widgets = DeskWidgets.frames(), taken = NotePanel.taken()
+        for i in index..<(index + 40) {
+            let r = Self.defaultRect(index: i), paper = r.insetBy(dx: NoteCard.edge, dy: NoteCard.edge)
+            if !DeskWidgets.covered(paper, by: widgets) && !NotePanel.covers(paper, taken) { return r }
+        }
+        return Self.defaultRect(index: index)
+    }
+
     private func open(_ note: StickyNote, index: Int) {
         let saved = note.frame?.rect
-        let rect = saved.flatMap { Self.visible($0) ? $0 : nil } ?? Self.defaultRect(index: index)
-        let p = NotePanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel, .resizable], backing: .buffered, defer: false)
+        let rect = saved.flatMap { Self.visible($0) ? $0 : nil } ?? startRect(index: index)
+        let p = NotePanel(contentRect: Self.windowFrame(for: rect), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         p.isOpaque = false
         p.backgroundColor = .clear
         p.hasShadow = false
@@ -456,62 +654,125 @@ final class NoteWindows {
         p.isReleasedWhenClosed = false
         p.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
         p.level = note.style.placement == .desktop ? Self.desktopLevel : .floating
-        p.minSize = NSSize(width: 170, height: 140)
         p.title = "Sticky note: \(note.content.title)"
+        let around = Self.room + NoteCard.edge
+        p.room = NSEdgeInsets(top: around, left: around, bottom: around, right: around)
         let ref = WindowRef()
         ref.window = p
+        p.handle = ref
         p.contentView = DeskHosting(rootView: wrap(AnyView(DesktopNote(id: note.id, window: ref))))
         p.orderFrontRegardless()
         panels[note.id] = p
         placements[note.id] = note.style.placement
-        let id = note.id
-        for name in [NSWindow.didMoveNotification, NSWindow.didEndLiveResizeNotification] {
-            observers[id, default: []].append(NotificationCenter.default.addObserver(forName: name, object: p, queue: .main) { [weak self, weak p] _ in
-                Task { @MainActor in
-                    guard let self, let p else { return }
-                    self.notes.setFrame(id, p.frame)
-                }
-            })
+        // Its first place is kept, so changing its size later never moves it.
+        if note.frame == nil {
+            let id = note.id
+            runAfter(0) { [notes] in notes.setFrame(id, rect) }
         }
     }
 }
 
 // MARK: - Drawing a note
 
-/// The paper: its color, a pattern, and an optional strip of tape.
+/// The outline of a designed note: a square with rounded corners that can bend. `origin` is where its top-left corner is
+/// on the sheet that bends (there's room around it for its shadow).
+struct NoteOutline: Shape {
+    let corner: CGFloat
+    var bend: PaperBend? = nil
+    var origin: CGPoint = .zero
+
+    func path(in r: CGRect) -> Path {
+        guard let bend, !bend.isFlat else { return RoundedRectangle(cornerRadius: corner, style: .continuous).path(in: r) }
+        let q = min(corner, min(r.width, r.height) / 2)
+        // Around the note from the top left, with points close enough together to curve.
+        var points: [CGPoint] = []
+        func side(_ a: CGPoint, _ b: CGPoint) {
+            for i in 0...8 { points.append(CGPoint(x: a.x + (b.x - a.x) * CGFloat(i) / 8, y: a.y + (b.y - a.y) * CGFloat(i) / 8)) }
+        }
+        func round(_ x: CGFloat, _ y: CGFloat, from start: Double) {
+            guard q > 0.5 else { return }
+            for i in 1..<6 {
+                let t = (start + 90 * Double(i) / 6) * .pi / 180
+                points.append(CGPoint(x: x + q * CGFloat(cos(t)), y: y + q * CGFloat(sin(t))))
+            }
+        }
+        let w = r.width, h = r.height
+        side(CGPoint(x: q, y: 0), CGPoint(x: w - q, y: 0))
+        round(w - q, q, from: -90)
+        side(CGPoint(x: w, y: q), CGPoint(x: w, y: h - q))
+        round(w - q, h - q, from: 0)
+        side(CGPoint(x: w - q, y: h), CGPoint(x: q, y: h))
+        round(q, h - q, from: 90)
+        side(CGPoint(x: 0, y: h - q), CGPoint(x: 0, y: q))
+        round(q, q, from: 180)
+        var path = Path()
+        path.addLines(points.map { p in
+            let to = bend.point(x: p.x + origin.x, y: p.y + origin.y)
+            return CGPoint(x: r.minX + to.x - origin.x, y: r.minY + to.y - origin.y)
+        })
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// The paper of a designed note: its color, a pattern, and a cut edge. It bends in your hand; frosted glass
+/// doesn't.
 struct NotePaper: View {
     let style: NoteStyle
     /// On the desktop, frosted glass blurs the desktop behind the note.
     var live = false
+    /// Where the paper's corner is on the sheet that bends.
+    var origin: CGPoint = .zero
+    @Environment(\.sheetBend) private var bend
+    @Environment(\.sheetScrunched) private var scrunched
 
     var body: some View {
+        let shape = NoteOutline(corner: style.corner, bend: bend, origin: origin)
+        let solid: Double = 1 - style.seeThrough * 0.85
         ZStack(alignment: .top) {
             switch style.finish {
             case .paper:
-                Color(hex: style.paper).opacity(1 - style.seeThrough * 0.85)
+                shape.fill(Color(hex: style.paper).opacity(solid))
             case .gradient:
-                LinearGradient(colors: [Color(hex: style.paper), Color(hex: style.gradientEnd)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
-                    .opacity(1 - style.seeThrough * 0.85)
+                shape.fill(LinearGradient(colors: [Color(hex: style.paper), Color(hex: style.gradientEnd)],
+                                          startPoint: .topLeading, endPoint: .bottomTrailing).opacity(solid))
             case .glass:
-                if live {
-                    BehindWindowBlur()
-                } else {
-                    Rectangle().fill(.regularMaterial)
+                Group {
+                    if live {
+                        BehindWindowBlur()
+                    } else {
+                        Rectangle().fill(.regularMaterial)
+                    }
                 }
-                Color(hex: style.paper).opacity(0.42 * (1 - style.seeThrough * 0.8))
+                .clipShape(shape)
+                shape.fill(Color(hex: style.paper).opacity(0.42 * (1 - style.seeThrough * 0.8)))
+            }
+            if style.finish != .glass {
+                // Light from the top left.
+                shape.fill(LinearGradient(stops: [
+                    .init(color: Color.white.opacity(0.18 * solid), location: 0),
+                    .init(color: Color.white.opacity(0), location: 0.45),
+                    .init(color: Color.black.opacity(0.02 * solid), location: 1)
+                ], startPoint: .topLeading, endPoint: .bottomTrailing))
             }
             switch style.pattern {
             case .plain:
                 EmptyView()
             case .lines:
-                PaperPattern(pattern: .lines).stroke(style.ink.opacity(0.14), lineWidth: 1)
+                PaperPattern(pattern: .lines, bend: bend, origin: origin).stroke(style.ink.opacity(0.1), lineWidth: 1).mask { shape }
             case .grid:
-                PaperPattern(pattern: .grid).stroke(style.ink.opacity(0.09), lineWidth: 1)
+                PaperPattern(pattern: .grid, bend: bend, origin: origin).stroke(style.ink.opacity(0.09), lineWidth: 1).mask { shape }
             case .dots:
-                PaperPattern(pattern: .dots).fill(style.ink.opacity(0.18))
+                PaperPattern(pattern: .dots, bend: bend, origin: origin).fill(style.ink.opacity(0.18)).mask { shape }
+            }
+            if style.border {
+                shape.stroke(style.ink.opacity(0.18), lineWidth: 1)
+            } else {
+                CutEdge(shape: shape, strength: style.finish == .glass ? 0.9 : 0.8 * solid)
             }
         }
+        .compositingGroup()
+        .opacity(scrunched ? 0 : 1)
     }
 }
 
@@ -532,8 +793,42 @@ struct BehindWindowBlur: NSViewRepresentable {
 /// including Intel Macs and virtual machines without full graphics support.
 struct PaperPattern: Shape {
     let pattern: NotePattern
+    /// How the paper it's printed on is bent, and where that paper's corner is on the sheet.
+    var bend: PaperBend? = nil
+    var origin: CGPoint = .zero
 
     func path(in r: CGRect) -> Path {
+        let flat = printed(in: r)
+        guard let bend, !bend.isFlat else { return flat }
+        func moved(_ p: CGPoint) -> CGPoint {
+            let to = bend.point(x: p.x + origin.x, y: p.y + origin.y)
+            return CGPoint(x: to.x - origin.x, y: to.y - origin.y)
+        }
+        var out = Path()
+        var last = CGPoint.zero
+        flat.forEach { piece in
+            switch piece {
+            case .move(let to):
+                out.move(to: moved(to))
+                last = to
+            case .line(let to):
+                // A long line needs points along it, or it couldn't curve.
+                for i in 1...8 { out.addLine(to: moved(CGPoint(x: last.x + (to.x - last.x) * CGFloat(i) / 8, y: last.y + (to.y - last.y) * CGFloat(i) / 8))) }
+                last = to
+            case .quadCurve(let to, let c):
+                out.addQuadCurve(to: moved(to), control: moved(c))
+                last = to
+            case .curve(let to, let a, let b):
+                out.addCurve(to: moved(to), control1: moved(a), control2: moved(b))
+                last = to
+            case .closeSubpath:
+                out.closeSubpath()
+            }
+        }
+        return out
+    }
+
+    private func printed(in r: CGRect) -> Path {
         var p = Path()
         let step: CGFloat = 22
         // A note is never this big; the cap keeps a bad size from drawing forever.
@@ -569,78 +864,195 @@ struct DesktopNote: View {
     var window: WindowRef? = nil
     @EnvironmentObject var notes: NotesStore
     @EnvironmentObject var store: ConfigStore
-    @State private var dragStart: (mouse: NSPoint, origin: NSPoint)?
     @State private var lifted = false
-    @State private var crumple = false
+    /// Done with: it burns away (0 whole, 1 gone).
+    @State private var burn: CGFloat = 0
+    @State private var hovering = false
+    /// Whether its tape is off the wall (it stays on the note).
+    @State private var peel: CGFloat = 0
+    /// Carries the note: it bends and swings from where you hold it.
+    @State private var carrier = PaperCarrier(paper: CGSize(width: 260, height: 230), room: CGSize(width: NoteWindows.room, height: NoteWindows.room),
+                                              lean: PaperSwing.noteLean - 2, curl: PaperSwing.noteCurl - 2)
+    /// Whether the mouse is down on it. (It goes back to false even if the drag is cut short.)
+    @GestureState private var dragging = false
+    /// Dragging the corner to resize it.
+    @State private var resizeStart: (mouse: NSPoint, frame: NSRect)?
+    @GestureState private var resizing = false
 
     var body: some View {
         if let note = notes.notes.first(where: { $0.id == id }) {
-            NoteCard(note: note, live: true)
+            NoteCard(note: note, live: true, peel: peel, carrier: carrier)
                 .overlay(alignment: .bottomTrailing) {
                     if note.content == .text {
-                        // Done with a note of your own: it crumples off the desktop (it stays in Listy's Sticky Notes).
-                        HandCheckButton(ink: note.style.ink, tickInk: Ink.red, size: 15, label: "Done",
-                                        labelFont: .hand(13, bold: true),
-                                        help: "Done with this note: takes it off the desktop (it stays in Sticky Notes in Listy)",
-                                        action: { finishText() })
-                            .padding(.trailing, 22)
-                            .padding(.bottom, 18)
+                        // Done with a note of your own: it burns off the desktop (it stays in Listy's Sticky Notes).
+                        HandCheckButton(ink: note.style.ink, tickInk: Ink.red, size: 19,
+                                        help: "Done with this note (it stays in Listy's Sticky Notes)", action: { finishText() })
+                            .ridesOnSheet()
+                            .padding(.trailing, 30)
+                            .padding(.bottom, 16)
                     }
                 }
-                // Lifted off the desktop while you hold it: a little bigger, a deeper shadow, a slight turn.
+                .overlay(alignment: .bottomTrailing) { resizeCorner(note) }
+                // Lifted off the desktop while you hold it: a little bigger, a deeper shadow, and it swings.
                 .shadow(color: .black.opacity(lifted ? 0.3 : 0), radius: lifted ? 10 : 0, x: 2, y: lifted ? 8 : 0)
-                .scaleEffect(crumple ? 0.1 : (lifted ? 1.03 : 1))
-                .rotationEffect(.degrees(crumple ? 64 : (lifted ? 1.2 : 0)))
-                .opacity(crumple ? 0 : 1)
+                .modifier(HeldNote(carrier: carrier, scale: lifted ? 1.03 : 1, bends: note.style.finish != .glass))
+                .rotationEffect(.degrees(note.style.tilt))
+                .modifier(BurnAway(progress: burn, seed: PaperTone.seed(note.id), slant: 0.2))
                 .contentShape(Rectangle())
+                .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hovering = h } }
                 // Press and drag anywhere on the note to move it. A click opens it in Listy to change it
                 // (a "My note" note you just click and type in).
                 .gesture(move.exclusively(before: TapGesture().onEnded {
                     if note.content != .text { AppModel.shared.showNote(id) }
                 }))
+                .onChange(of: dragging) { _, down in if !down { putDown() } }
                 .contextMenu {
-                    Button("Customize this note…") { AppModel.shared.showNote(id) }
-                    Button(note.style.placement == .desktop ? "Keep on top of windows" : "Put back on the desktop") {
-                        notes.update(id) { $0.style.placement = $0.style.placement == .desktop ? .onTop : .desktop }
-                    }
+                    Button { AppModel.shared.showNote(id) } label: { Label("Change its look", systemImage: "paintpalette") }
+                    Toggle("Keep on top of windows", isOn: Binding(
+                        get: { note.style.placement != .desktop },
+                        set: { on in notes.update(id) { $0.style.placement = on ? .onTop : .desktop } }
+                    ))
+                    Button { notes.update(id) { $0.onDesktop = false } } label: { Label("Hide", systemImage: "eye.slash") }
                     Divider()
-                    Button("Hide this note") { notes.update(id) { $0.onDesktop = false } }
-                    Button("Hide all notes") { store.config.notesOnDesktop = false }
+                    DeskSettingsMenu()
                 }
+                .onReceive(NotificationCenter.default.publisher(for: .listyDemoCarryDesigned)) { _ in
+                    if Demo.isOn, notes.notes.first(where: \.onDesktop)?.id == id { demoCarry() }
+                }
+                .padding(NoteWindows.room)
         }
     }
 
-    /// The note peels off when you start dragging, follows the pointer exactly, and sticks where you let go.
-    /// (Its window saves the new place when it moves.)
+    /// The note comes away with its tape when you start dragging, follows your pointer exactly and swings from it, and it's
+    /// taped up again where you let go.
     var move: some Gesture {
         DragGesture(minimumDistance: 2, coordinateSpace: .global)
+            .updating($dragging) { _, down, _ in down = true }
             .onChanged { _ in
-                guard let w = window?.window else { return }
-                let mouse = NSEvent.mouseLocation
-                if dragStart == nil {
-                    dragStart = (mouse, w.frame.origin)
-                    Sounds.play(.peel)
-                    withAnimation(.spring(response: 0.22, dampingFraction: 0.7)) { lifted = true }
-                }
-                if let s = dragStart {
-                    w.setFrameOrigin(NSPoint(x: s.origin.x + mouse.x - s.mouse.x, y: s.origin.y + mouse.y - s.mouse.y))
-                }
+                if !carrier.held { pickUp() }
+                carrier.follow()
             }
-            .onEnded { _ in
-                dragStart = nil
-                Sounds.play(.stick)
-                withAnimation(.spring(response: 0.25, dampingFraction: 0.6)) { lifted = false }
-            }
+            .onEnded { _ in putDown() }
+    }
+
+    func pickUp() {
+        guard let w = window?.window, burn == 0 else { return }
+        Demo.log("drag sticky note")
+        w.orderFrontRegardless()
+        carrier.fit(paper: NoteWindows.noteFrame(for: w.frame).size, room: CGSize(width: NoteWindows.room, height: NoteWindows.room))
+        // (The paper is 14 points inside that frame, which leaves the rest for its shadow.)
+        carrier.keep = 6
+        carrier.tilt = notes.notes.first { $0.id == id }?.style.tilt ?? 0
+        let way = store.config.tapeWay
+        carrier.grab(window: w, jolt: way.jolt, clings: way.peels) {
+            Sounds.play(.peel)
+            peel = TapeSpot.held
+        }
+        withAnimation(.spring(response: 0.24, dampingFraction: 0.72)) { lifted = true }
+    }
+
+    func putDown() {
+        guard carrier.held else { return }
+        let cameOff = peel > 0.01
+        carrier.letGo(hang: CGPoint(x: carrier.paper.width / 2, y: 16))
+        Demo.log("dropped sticky note")
+        if let w = window?.window { notes.setFrame(id, NoteWindows.noteFrame(for: w.frame)) }
+        withAnimation(.spring(response: 0.26, dampingFraction: 0.7)) { lifted = false }
+        withAnimation(.easeInOut(duration: 0.16)) { peel = 0 }
+        if cameOff { runAfter(0.13) { if !carrier.held { Sounds.play(.stick) } } }
+    }
+
+    /// Carries it around with a pretend hand, to look at it closely (sample data only).
+    func demoCarry() {
+        guard let w = window?.window else { return }
+        let hand = DemoHand(start: NSPoint(x: w.frame.midX - 60, y: w.frame.midY + 70), mirrored: true)
+        carrier.pointer = { hand.now }
+        pickUp()
+        runAfter(DemoHand.seconds) { putDown() }
+        runAfter(DemoHand.seconds + 0.5) { carrier.pointer = { NSEvent.mouseLocation } }
+    }
+
+    /// The corner you drag to make the note bigger or smaller. It's clearer while the pointer is on the note.
+    func resizeCorner(_ note: StickyNote) -> some View {
+        ResizeCorner()
+            .stroke(note.style.ink.opacity(0.45), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
+            .frame(width: 9, height: 9)
+            .frame(width: 24, height: 24)
+            .ridesOnSheet()
+            .contentShape(Rectangle())
+            .instantName("Drag to resize the note")
+            .padding(14)
+            .opacity(lifted ? 0 : (hovering ? 1 : 0.35))
+            .gesture(
+                DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                    .updating($resizing) { _, down, _ in down = true }
+                    .onChanged { _ in resize() }
+                    .onEnded { _ in resized() }
+            )
+            .onChange(of: resizing) { _, down in if !down { resized() } }
+            .accessibilityHidden(true)
+    }
+
+    private func resized() {
+        guard resizeStart != nil else { return }
+        resizeStart = nil
+        NoteWindows.resizing.remove(id)
+        if let w = window?.window { notes.setFrame(id, NoteWindows.noteFrame(for: w.frame)) }
+    }
+
+    private func resize() {
+        guard let w = window?.window else { return }
+        let mouse = NSEvent.mouseLocation
+        if resizeStart == nil {
+            resizeStart = (mouse, NoteWindows.noteFrame(for: w.frame))
+            NoteWindows.resizing.insert(id)
+        }
+        guard let s = resizeStart else { return }
+        // The top-left corner stays put; the corner you hold follows the pointer.
+        let width = min(900, max(NoteWindows.smallest.width, s.frame.width + mouse.x - s.mouse.x))
+        let height = min(900, max(NoteWindows.smallest.height, s.frame.height - mouse.y + s.mouse.y))
+        w.setFrame(NoteWindows.windowFrame(for: NSRect(x: s.frame.minX, y: s.frame.maxY - height, width: width, height: height)), display: true)
     }
 
     func finishText() {
-        guard !crumple else { return }
-        Sounds.play(.crumple)
-        withAnimation(.easeIn(duration: 0.36)) { crumple = true }
-        runAfter(0.4) {
-            notes.update(id) { $0.onDesktop = false }
-            DeskUndo.shared.offer("Note taken off the desktop") { [notes, id] in notes.update(id) { $0.onDesktop = true } }
+        guard burn == 0 else { return }
+        Sounds.play(.lighter)
+        burn = 0.001
+        runAfter(NoteFire.catches) {
+            Sounds.play(.burn)
+            withAnimation(.easeIn(duration: NoteFire.seconds)) { burn = 1 }
         }
+        runAfter(NoteFire.all) {
+            notes.update(id) { $0.onDesktop = false }
+            DeskUndo.shared.offer("Off the desktop", symbol: "eye.slash", label: "Hidden") { [notes, id] in notes.update(id) { $0.onDesktop = true } }
+        }
+    }
+}
+
+/// A designed note in your hand. Paper bends; frosted glass is stiff, so it only turns.
+struct HeldNote: ViewModifier {
+    let carrier: PaperCarrier
+    let scale: CGFloat
+    let bends: Bool
+
+    func body(content: Content) -> some View {
+        if bends {
+            content.modifier(HeldSheet(carrier: carrier, scale: scale))
+        } else {
+            content.modifier(HeldTurn(carrier: carrier, scale: scale))
+        }
+    }
+}
+
+/// Two short strokes across a note's bottom-right corner: drag here to resize it.
+struct ResizeCorner: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX, y: r.maxY))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.minY))
+        p.move(to: CGPoint(x: r.midX + 0.5, y: r.maxY))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.midY + 0.5))
+        return p
     }
 }
 
@@ -649,10 +1061,17 @@ struct NoteCard: View {
     let note: StickyNote
     /// On the desktop (true) or a preview in the gallery (false).
     var live = false
+    /// Whether its tape is off the wall, and what's carrying it (on the desktop, where it's tilted together with what's
+    /// carrying it).
+    var peel: CGFloat = 0
+    var carrier: PaperCarrier? = nil
+    /// Room around the paper for its shadow.
+    static let edge: CGFloat = 14
     @EnvironmentObject var kitchen: Kitchen
+    @EnvironmentObject var engine: SyncEngine
+    @EnvironmentObject var session: CanvasSession
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var notes: NotesStore
-    @EnvironmentObject var cook: CookTimer
 
     private var s: NoteStyle { note.style }
     private var size: CGFloat { CGFloat(s.size) }
@@ -673,43 +1092,39 @@ struct NoteCard: View {
                     if !s.sticker.isEmpty { Text(s.sticker).font(.system(size: size * 1.1)) }
                 }
                 .opacity(0.62)
+                .ridesOnSheet()
             }
             content
                 .multilineTextAlignment(s.align == .center ? .center : .leading)
                 .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: frameAlign)
                 .clipped()
+                .ridesOnSheet()
         }
         .foregroundStyle(s.ink)
         .padding(.horizontal, size)
         .padding(.top, s.tape ? size * 1.4 : size)
         .padding(.bottom, size)
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
-        .background(NotePaper(style: s, live: live))
-        .clipShape(RoundedRectangle(cornerRadius: s.corner, style: .continuous))
-        .overlay {
-            if s.border {
-                RoundedRectangle(cornerRadius: s.corner, style: .continuous).strokeBorder(s.ink.opacity(0.16), lineWidth: 1)
-            }
-        }
+        .background(NotePaper(style: s, live: live, origin: CGPoint(x: Self.edge, y: Self.edge)))
         .overlay(alignment: .topTrailing) {
             if !s.header && !s.sticker.isEmpty {
-                Text(s.sticker).font(.system(size: size * 1.6)).padding(size * 0.5)
+                Text(s.sticker).font(.system(size: size * 1.6)).ridesOnSheet().padding(size * 0.5)
             }
         }
         .overlay(alignment: .top) {
             if s.tape {
-                Rectangle()
-                    .fill(Color.white.opacity(0.55))
-                    .overlay(Rectangle().stroke(Color.black.opacity(0.05)))
-                    .frame(width: 64, height: 18)
-                    .rotationEffect(.degrees(-3))
-                    .offset(y: -6)
+                let seed = PaperTone.seed(note.id)
+                if let carrier {
+                    CarriedTape(carrier: carrier, seed: seed, lift: peel, way: store.config.tapeWay, drop: 2)
+                } else {
+                    NoteTape(seed: seed, drop: 2)
+                }
             }
         }
-        .rotationEffect(.degrees(s.tilt))
-        .shadow(color: .black.opacity(s.shadow ? 0.10 : 0), radius: 2, x: 0, y: 1)
-        .shadow(color: .black.opacity(s.shadow ? 0.16 : 0), radius: 12, x: 0, y: 7)
-        .padding(14)
+        .rotationEffect(.degrees(carrier == nil ? s.tilt : 0))
+        .shadow(color: .black.opacity(s.shadow ? 0.16 : 0), radius: 1.6, x: 0, y: 1)
+        .shadow(color: .black.opacity(s.shadow ? 0.18 : 0), radius: 11, x: 0, y: 7)
+        .padding(Self.edge)
     }
 
     private var cal: Calendar { store.calendar }
@@ -738,10 +1153,16 @@ struct NoteCard: View {
         case .week:
             weekView
         case .focus:
-            focusView
+            FocusFace(style: s, live: live)
         case .text:
             textView
         }
+    }
+
+    /// What a note with nothing on it says. (Its own words only when everything could be read.)
+    private func nothing(_ words: String) -> String {
+        let why = EmptyReason.now(engine: engine, store: store, session: session)
+        return why == .clear ? words : why.title
     }
 
     /// As many items as fit on the paper (up to your limit), then "+3 more", so nothing is ever cut off mid-line.
@@ -773,14 +1194,14 @@ struct NoteCard: View {
         let list = Array(all.prefix(limit))
         return VStack(alignment: hAlign, spacing: size * s.spacing.factor) {
             if list.isEmpty {
-                Text(empty).font(s.font.font(size)).opacity(0.75)
+                Text(nothing(empty)).font(s.font.font(size)).opacity(0.75)
             }
             ForEach(list) { g in
                 HStack(alignment: .firstTextBaseline, spacing: size * 0.4) {
                     if live {
-                        // On the desktop each task has a box to tick: Done, and it goes on the spike.
+                        // On the desktop each task has a box to tick: Done, and with a rail it goes on the spike.
                         HandCheckButton(ink: s.ink, tickInk: Ink.red, size: size * 1.05, help: "Done: \(g.title)", action: { finish(g) })
-                            .padding(-4)
+                            .padding(-6)
                             .alignmentGuide(.firstTextBaseline) { d in d.height * 0.78 }
                     } else if s.align == .leading {
                         bulletMark
@@ -810,9 +1231,9 @@ struct NoteCard: View {
     /// Done from a note on the desktop.
     private func finish(_ g: DeadlineGroup) {
         guard let c = AppModel.shared.completions, !c.isDone(g) else { return }
-        c.toggle(g, cal: cal, spike: true)
+        c.toggle(g, cal: cal, spike: AppModel.shared.hasRail)
         let key = g.taskKey
-        DeskUndo.shared.offer("Done: \(g.title)") { c.undo(key) }
+        DeskUndo.shared.offer(g.title) { c.undo(key) }
     }
 
     private var examsView: some View {
@@ -832,7 +1253,7 @@ struct NoteCard: View {
                     Color.clear.frame(height: 0)
                 }
             } else {
-                Text("No quizzes or exams coming up.").font(s.font.font(size)).opacity(0.75)
+                Text(nothing("No quizzes or exams coming up.")).font(s.font.font(size)).opacity(0.75)
             }
         }
     }
@@ -869,39 +1290,48 @@ struct NoteCard: View {
         }
     }
 
-    private var focusView: some View {
-        VStack(alignment: .leading, spacing: size * 0.4) {
-            Text(CookTimer.clock(cook.isIdle ? cook.total : cook.left))
-                .font(.system(size: size * 2.6, weight: .heavy, design: .rounded).monospacedDigit())
-            Text(cook.ticketTitle ?? (cook.running ? "Focusing" : "Ready when you are"))
-                .font(s.font.font(size * 0.85))
-                .opacity(0.75)
-                .lineLimit(1)
-            if live {
-                Button(cook.running ? "Pause" : "Start") {
-                    if cook.running { cook.pause() } else { cook.start() }
-                }
-                    .buttonStyle(.plain)
-                    .font(.system(size: size * 0.85, weight: .bold, design: .rounded))
-                    .padding(.horizontal, size * 0.8)
-                    .padding(.vertical, size * 0.25)
-                    .background(s.ink.opacity(0.12), in: Capsule())
-            }
-        }
-    }
-
     @ViewBuilder
     private var textView: some View {
         if live, let b = notes.binding(note.id) {
             TextEditor(text: b.text)
                 .font(s.font.font(size))
                 .scrollContentBackground(.hidden)
+                .scrollIndicators(.never)
                 .background(Color.clear)
                 .foregroundStyle(s.ink)
         } else {
             Text(note.text.isEmpty ? "Write anything here." : note.text)
                 .font(s.font.font(size))
                 .lineLimit(8)
+        }
+    }
+}
+
+/// The focus timer on a note. (A view of its own: it changes every second, and the other notes don't have to.)
+private struct FocusFace: View {
+    let style: NoteStyle
+    let live: Bool
+    @EnvironmentObject var cook: CookTimer
+
+    var body: some View {
+        let size = CGFloat(style.size)
+        VStack(alignment: .leading, spacing: size * 0.4) {
+            Text(CookTimer.clock(cook.isIdle ? cook.total : cook.left))
+                .font(.system(size: size * 2.6, weight: .heavy, design: .rounded).monospacedDigit())
+            Text(cook.ticketTitle ?? (cook.running ? "Focusing" : "Ready when you are"))
+                .font(style.font.font(size * 0.85))
+                .opacity(0.75)
+                .lineLimit(1)
+            if live {
+                Button(cook.running ? "Pause" : "Start") {
+                    if cook.running { cook.pause() } else { cook.start() }
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: size * 0.85, weight: .bold, design: .rounded))
+                .padding(.horizontal, size * 0.8)
+                .padding(.vertical, size * 0.25)
+                .background(style.ink.opacity(0.12), in: Capsule())
+            }
         }
     }
 }

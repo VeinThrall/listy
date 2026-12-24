@@ -1,136 +1,260 @@
-import XCTest
+import AppKit
+import Foundation
+import Testing
 @testable import Listy
 
-/// Your tasks on your Mac's desktop: sticky notes, a rail, or both.
-final class DeskTests: XCTestCase {
-    let school = (1...5).map { i in
-        DeadlineGroup(entries: [SourceEntry(id: "s\(i)", source: .canvas, title: "School \(i)", start: Date())])
-    }
-    let own = (1...2).map { i in
-        DeadlineGroup(entries: [SourceEntry(id: "manual:m\(i)", source: .manual, title: "Mine \(i)", start: Date())])
-    }
-
-    func config(_ choice: DeskChoice, count: Int = 8) -> Config {
-        var c = Config()
-        c.deskChoice = choice
-        c.deskNoteCount = count
-        return c
-    }
-
-    // MARK: Where things start
-
+extension ListyUnitTests {
+    /// Your tasks on your Mac's desktop: sticky notes, a rail, or both.
     @MainActor
-    func testStickyNotesNeverStartInTheSameSpotEvenOnASmallScreen() {
-        for screen in [NSRect(x: 0, y: 0, width: 1024, height: 743), NSRect(x: 0, y: 0, width: 800, height: 575),
-                       NSRect(x: 0, y: 25, width: 1920, height: 1055)] {
-            let r = (0..<14).map { NoteWindows.defaultRect(index: $0, screen: screen) }
-            XCTAssertEqual(Set(r.map { "\($0.minX),\($0.minY)" }).count, 14, "\(screen.size)")
-            XCTAssertTrue(r.allSatisfy { screen.insetBy(dx: -1, dy: -1).contains($0) }, "\(screen.size)")
+    struct DeskTests {
+        let school = (1...5).map { i in
+            DeadlineGroup(entries: [SourceEntry(id: "s\(i)", source: .canvas, title: "School \(i)", start: Date())])
         }
-    }
+        let own = (1...2).map { i in
+            DeadlineGroup(entries: [SourceEntry(id: "manual:m\(i)", source: .manual, title: "Mine \(i)", start: Date())])
+        }
 
-    // MARK: The choice
-
-    func testChoiceRoundTrip() {
-        for choice in DeskChoice.allCases {
+        func config(_ choice: DeskChoice, count: Int = 8) -> Config {
             var c = Config()
             c.deskChoice = choice
-            XCTAssertEqual(c.deskChoice, choice)
-            XCTAssertEqual(c.taskNotesOnDesktop, choice != .off)
+            c.deskNoteCount = count
+            return c
         }
-    }
 
-    func testTurningOffKeepsTheLookForNextTime() {
-        var c = Config()
-        c.deskChoice = .both
-        c.deskChoice = .off
-        XCTAssertEqual(c.deskView, .both)
-        XCTAssertFalse(c.taskNotesOnDesktop)
-    }
+        // MARK: Where things start
 
-    func testOldSettingsLoadWithDesktopDefaults() throws {
-        let c = try JSONDecoder().decode(Config.self, from: Data("{\"taskNotesOnDesktop\":true}".utf8))
-        XCTAssertEqual(c.deskChoice, .notes)
-        XCTAssertFalse(c.deskAsked)
-        XCTAssertEqual(c.deskNoteCount, 8)
-        XCTAssertFalse(c.deskDoneSpike)
-    }
+        @MainActor
+        @Test func testStickyNotesNeverStartInTheSameSpotEvenOnASmallScreen() {
+            for screen in [NSRect(x: 0, y: 0, width: 1024, height: 743), NSRect(x: 0, y: 0, width: 800, height: 575),
+                           NSRect(x: 0, y: 25, width: 1920, height: 1055)] {
+                let r = (0..<14).map { NoteWindows.defaultRect(index: $0, screen: screen) }
+                #expect(Set(r.map { "\($0.minX),\($0.minY)" }).count == 14, "\(screen.size)")
+                #expect(r.allSatisfy { screen.insetBy(dx: -1, dy: -1).contains($0) }, "\(screen.size)")
+            }
+        }
 
-    func testDesktopSettingsSaveAndLoad() throws {
-        var c = Config()
-        c.deskChoice = .rail
-        c.deskAsked = true
-        c.deskNoteCount = 0
-        c.deskDoneSpike = true
-        let back = try JSONDecoder().decode(Config.self, from: JSONEncoder().encode(c))
-        XCTAssertEqual(back.deskChoice, .rail)
-        XCTAssertTrue(back.deskAsked)
-        XCTAssertEqual(back.deskNoteCount, 0)
-        XCTAssertTrue(back.deskDoneSpike)
-    }
+        // MARK: The choice
 
-    // MARK: Which tasks go where
+        @Test func testChoiceRoundTrip() {
+            for choice in DeskChoice.allCases {
+                var c = Config()
+                c.deskChoice = choice
+                #expect(c.deskChoice == choice)
+                #expect(c.taskNotesOnDesktop == (choice != .off))
+            }
+        }
 
-    func testStickyNotesAreTheNextSchoolTasksAndAllOfYours() {
-        let ids = DeskPick.notes(school + own, config: config(.notes, count: 3)).map(\.id)
-        XCTAssertEqual(ids, ["s1", "s2", "s3", "manual:m1", "manual:m2"])
-        XCTAssertTrue(DeskPick.rail(school + own, config: config(.notes)).isEmpty)
-    }
+        @Test func testTurningOffKeepsTheLookForNextTime() {
+            var c = Config()
+            c.deskChoice = .both
+            c.deskChoice = .off
+            #expect(c.deskView == .both)
+            #expect(!c.taskNotesOnDesktop)
+        }
 
-    func testAllSchoolTasksWhenCountIsZero() {
-        XCTAssertEqual(DeskPick.notes(school + own, config: config(.notes, count: 0)).count, 7)
-        XCTAssertEqual(DeskPick.notes(school + own, config: config(.notes, count: 99)).count, 7)
-    }
+        /// Settings saved by an earlier Listy, with what Done did on the desktop's rail still in them.
+        @Test func testOldSettingsLoadWithDesktopDefaults() throws {
+            let old = Data("{\"taskNotesOnDesktop\":true,\"deskNoteCount\":5,\"deskDoneSpike\":true}".utf8)
+            let c = try JSONDecoder().decode(Config.self, from: old)
+            #expect(c.deskChoice == .notes)
+            #expect(!c.deskAsked)
+            #expect(c.deskNoteCount == 5)
+            #expect(c.railLook == .kitchen, "the rail looks the way it did")
+            #expect(c.tapeWay == .together, "the paper and its tape lift off as one")
+            #expect(c.peekKey == .space)
+            #expect(c.peekTab)
+            #expect(!c.loginItemSet, "open at login is set up once, after the update too")
+        }
 
-    func testRailHoldsEverythingAndNoNotes() {
-        XCTAssertTrue(DeskPick.notes(school + own, config: config(.rail)).isEmpty)
-        XCTAssertEqual(DeskPick.rail(school + own, config: config(.rail)).count, 7)
-    }
+        @Test func testDesktopSettingsSaveAndLoad() throws {
+            var c = Config()
+            c.deskChoice = .rail
+            c.deskAsked = true
+            c.deskNoteCount = 0
+            c.railLook = .whites
+            c.tapeWay = .left
+            c.peekKey = .shiftSpace
+            c.peekTab = false
+            c.loginItemSet = true
+            let data = try JSONEncoder().encode(c)
+            let back = try JSONDecoder().decode(Config.self, from: data)
+            #expect(back == c)
+            #expect(back.deskChoice == .rail)
+            #expect(back.railLook == .whites)
+            #expect(back.tapeWay == .left)
+            #expect(back.peekKey == .shiftSpace)
+            #expect(!back.peekTab)
+            #expect(back.loginItemSet)
+            let text = String(decoding: data, as: UTF8.self)
+            #expect(!text.contains("deskDoneSpike"), "a setting that's gone isn't saved again")
+        }
 
-    func testRailPlusNotesSplitsSchoolAndYours() {
-        XCTAssertEqual(DeskPick.notes(school + own, config: config(.both)).map(\.id), ["manual:m1", "manual:m2"])
-        XCTAssertEqual(DeskPick.rail(school + own, config: config(.both)).map(\.id), ["s1", "s2", "s3", "s4", "s5"])
-    }
+        /// What's saved is these words, so they can never change; and one from a newer Listy never costs you the rest.
+        @Test func testSavedLooksAndKeysKeepTheirNames() throws {
+            let looks = RailLook.allCases.map { $0.rawValue }, keys = PeekKey.allCases.map { $0.rawValue }
+            #expect(looks == ["kitchen", "board", "whites"])
+            #expect(TapeWay.allCases.map { $0.rawValue } == ["together", "right", "left"])
+            #expect(keys == ["space", "letter", "shiftSpace", "off"])
+            for key in PeekKey.allCases {
+                var c = Config()
+                c.peekKey = key
+                let back = try JSONDecoder().decode(Config.self, from: JSONEncoder().encode(c))
+                #expect(back.peekKey == key)
+            }
+            let newer = Data("{\"railLook\":\"marble\",\"tapeWay\":\"up\",\"peekKey\":\"f5\",\"peekTab\":\"left\",\"loginItemSet\":7,\"deskNoteCount\":3}".utf8)
+            let c = try JSONDecoder().decode(Config.self, from: newer)
+            #expect(c.railLook == .kitchen)
+            #expect(c.tapeWay == .together)
+            #expect(c.peekKey == .space)
+            #expect(c.peekTab)
+            #expect(!c.loginItemSet)
+            #expect(c.deskNoteCount == 3)
+        }
 
-    func testOffShowsNothing() {
-        XCTAssertTrue(DeskPick.notes(school + own, config: config(.off)).isEmpty)
-        XCTAssertTrue(DeskPick.rail(school + own, config: config(.off)).isEmpty)
-    }
+        // MARK: Which tasks go where
 
-    func testMixedTaskIsNotYours() {
-        var g = school[0]
-        g.entries.append(SourceEntry(id: "manual:x", source: .manual, title: "Copy", start: Date()))
-        XCTAssertFalse(DeskPick.isMine(g))
-        XCTAssertTrue(DeskPick.isMine(own[0]))
-    }
+        @Test func testStickyNotesAreTheNextSchoolTasksAndAllOfYours() {
+            let ids = DeskPick.notes(school + own, config: config(.notes, count: 3)).map(\.id)
+            #expect(ids == ["s1", "s2", "s3", "manual:m1", "manual:m2"])
+            #expect(DeskPick.rail(school + own, config: config(.notes)).isEmpty)
+        }
 
-    // MARK: Paper
+        @Test func testAllSchoolTasksWhenCountIsZero() {
+            #expect(DeskPick.notes(school + own, config: config(.notes, count: 0)).count == 7)
+            #expect(DeskPick.notes(school + own, config: config(.notes, count: 99)).count == 7)
+        }
 
-    func testDueStampsAndInk() {
-        let now = Date()
-        XCTAssertEqual(PaperDue.stamp(due: now.addingTimeInterval(-60), undated: false, now: now), "LATE")
-        XCTAssertEqual(PaperDue.stamp(due: now.addingTimeInterval(3600), undated: false, now: now), "RUSH")
-        XCTAssertNil(PaperDue.stamp(due: now.addingTimeInterval(5 * 86_400), undated: false, now: now))
-        XCTAssertNil(PaperDue.stamp(due: now, undated: true, now: now))
-    }
+        @Test func testRailHoldsEverythingAndNoNotes() {
+            #expect(DeskPick.notes(school + own, config: config(.rail)).isEmpty)
+            #expect(DeskPick.rail(school + own, config: config(.rail)).count == 7)
+        }
 
-    func testStationsBecomeRealStickyNoteColors() {
-        let paper = Dictionary(uniqueKeysWithValues: StationDef.defaults.map { ($0.id, PostIt.paper(for: $0.color)) })
-        XCTAssertEqual(paper["exam"], PostIt.pink)
-        XCTAssertEqual(paper["quiz"], PostIt.blue)
-        XCTAssertEqual(paper["assignment"], PostIt.canary)
-        XCTAssertEqual(paper["discussion"], PostIt.green)
-        XCTAssertEqual(paper["deadline"], PostIt.canary)
-        XCTAssertEqual(paper["other"], PostIt.lilac)
-        XCTAssertEqual(PostIt.paper(for: 0xF7E1CF), PostIt.orange)
-        XCTAssertEqual(PostIt.paper(for: 0xFFFFFF), PostIt.canary)
-        XCTAssertEqual(PostIt.paper(for: 0x000000), PostIt.canary)
-    }
+        @Test func testRailPlusNotesSplitsSchoolAndYours() {
+            #expect(DeskPick.notes(school + own, config: config(.both)).map(\.id) == ["manual:m1", "manual:m2"])
+            #expect(DeskPick.rail(school + own, config: config(.both)).map(\.id) == ["s1", "s2", "s3", "s4", "s5"])
+        }
 
-    func testPaperSeedIsStableAndNeverNegative() {
-        XCTAssertEqual(PaperTone.seed("url:https://x/1"), PaperTone.seed("url:https://x/1"))
-        for key in ["", "a", "manual:demo-waiver", String(repeating: "z", count: 300)] {
-            XCTAssertGreaterThanOrEqual(PaperTone.seed(key), 0)
+        @Test func testOffShowsNothing() {
+            #expect(DeskPick.notes(school + own, config: config(.off)).isEmpty)
+            #expect(DeskPick.rail(school + own, config: config(.off)).isEmpty)
+        }
+
+        @Test func testMixedTaskIsNotYours() {
+            var g = school[0]
+            g.entries.append(SourceEntry(id: "manual:x", source: .manual, title: "Copy", start: Date()))
+            #expect(!DeskPick.isMine(g))
+            #expect(DeskPick.isMine(own[0]))
+        }
+
+        // MARK: Paper
+
+        @Test func testDueStampsAndInk() {
+            let now = Date()
+            #expect(PaperDue.stamp(due: now.addingTimeInterval(-60), undated: false, now: now) == "LATE")
+            #expect(PaperDue.stamp(due: now.addingTimeInterval(3600), undated: false, now: now) == "RUSH")
+            #expect(PaperDue.stamp(due: now.addingTimeInterval(5 * 86_400), undated: false, now: now) == nil)
+            #expect(PaperDue.stamp(due: now, undated: true, now: now) == nil)
+        }
+
+        @Test func testStationsBecomeRealStickyNoteColors() {
+            let paper = Dictionary(uniqueKeysWithValues: StationDef.defaults.map { ($0.id, PostIt.paper(for: $0.color)) })
+            #expect(paper["exam"] == PostIt.pink)
+            #expect(paper["quiz"] == PostIt.blue)
+            #expect(paper["assignment"] == PostIt.canary)
+            #expect(paper["discussion"] == PostIt.green)
+            #expect(paper["deadline"] == PostIt.canary)
+            #expect(paper["other"] == PostIt.lilac)
+            #expect(PostIt.paper(for: 0xF7E1CF) == PostIt.orange)
+            #expect(PostIt.paper(for: 0xFFFFFF) == PostIt.canary)
+            #expect(PostIt.paper(for: 0x000000) == PostIt.canary)
+        }
+
+        @Test func testPaperSeedIsStableAndNeverNegative() {
+            #expect(PaperTone.seed("url:https://x/1") == PaperTone.seed("url:https://x/1"))
+            for key in ["", "a", "manual:demo-waiver", String(repeating: "z", count: 300)] {
+                #expect(PaperTone.seed(key) >= 0)
+            }
+        }
+
+        // MARK: The Undo slip
+
+        /// It comes up by your pointer, always on the screen, and never on top of the spike.
+        @Test func testTheUndoSlipKeepsClearOfTheSpike() {
+            let screen = NSRect(x: 0, y: 0, width: 1800, height: 1100)
+            let spike = NSRect(x: 1584, y: 4, width: 200, height: 282)
+            let size = DeskUndo.size
+            let usual = DeskUndo.place(size: size, mouse: NSPoint(x: 900, y: 600), screen: screen, spike: spike)
+            #expect(usual == NSPoint(x: 900 - size.width / 2, y: 600 - size.height - 18))
+            for mouse in [NSPoint(x: 1684, y: 200), NSPoint(x: 1600, y: 90), NSPoint(x: 1799, y: 1), NSPoint(x: 0, y: 1099), NSPoint(x: 3, y: 2)] {
+                for s in [nil, spike, spike.offsetBy(dx: -1580, dy: 0)] as [NSRect?] {
+                    let r = NSRect(origin: DeskUndo.place(size: size, mouse: mouse, screen: screen, spike: s), size: size)
+                    #expect(screen.contains(r), "\(mouse) \(String(describing: s))")
+                    if let s { #expect(!r.intersects(s.insetBy(dx: 23, dy: 0)), "\(mouse) \(s)") }
+                }
+            }
+        }
+
+        // MARK: Free spots
+
+        @Test func testNewNotesDontStartOnTopOfPaperThatsUp() {
+            let up = NSRect(x: 500, y: 500, width: 206, height: 206)
+            #expect(NotePanel.covers(up, [up]))
+            #expect(NotePanel.covers(up.offsetBy(dx: 100, dy: 60), [up]))
+            #expect(!NotePanel.covers(up.offsetBy(dx: 180, dy: 0), [up]), "a little over the edge is fine, like notes put up by hand")
+            #expect(!NotePanel.covers(up, []))
+        }
+
+        /// scripts/verify-mac.sh counts what's on the desktop, and tells the windows apart by these sizes.
+        @Test func testTheMacChecksKnowTheseWindows() {
+            let note = DeskWindows.noteWindowFrame(NSRect(origin: .zero, size: DeskWindows.noteWindow)).size
+            #expect(note == NSSize(width: 404, height: 412))
+            #expect(PrinterLayout.window == NSSize(width: 520, height: 690))
+        }
+
+        /// Paper on the desktop hears about every window, and listens only for its own.
+        @Test func testAWindowsOwnNotices() {
+            func panel() -> NotePanel {
+                let p = NotePanel(contentRect: NSRect(x: 0, y: 0, width: 100, height: 100), styleMask: [.borderless], backing: .buffered, defer: true)
+                p.isReleasedWhenClosed = false
+                return p
+            }
+            let mine = panel(), other = panel()
+            let ref = WindowRef()
+            let notice = Notification(name: NSWindow.didResignKeyNotification, object: mine)
+            #expect(!ref.sent(notice), "it has no window yet")
+            ref.window = mine
+            #expect(ref.sent(notice))
+            #expect(!ref.sent(Notification(name: NSWindow.didResignKeyNotification, object: other)))
+        }
+
+        /// What was on a window that's gone can't bring it back.
+        @Test func testAWindowThatsGoneStaysGone() {
+            let p = NotePanel(contentRect: NSRect(x: 0, y: 0, width: 100, height: 100), styleMask: [.borderless], backing: .buffered, defer: true)
+            p.isReleasedWhenClosed = false
+            let ref = WindowRef()
+            ref.window = p
+            p.handle = ref
+            p.discard()
+            #expect(!p.isVisible)
+            #expect(ref.window == nil)
+        }
+
+        /// The printer is at the top of a tall window. On a lower screen, its paper's room alone isn't enough to find it by.
+        @Test func testThePrinterIsInReach() {
+            let big = NSRect(x: 0, y: 0, width: 1920, height: 1055), laptop = NSRect(x: 0, y: 70, width: 1512, height: 874)
+            let origin = NSPoint(x: 40, y: 361)
+            #expect(PrinterLayout.isInReach(origin, screens: [big]))
+            #expect(!PrinterLayout.isInReach(origin, screens: [laptop]))
+            #expect(PrinterLayout.isInReach(origin, screens: [laptop, big]))
+            #expect(PrinterLayout.isInReach(NSPoint(x: 40, y: -300), screens: [big]), "its paper may hang below the screen")
+        }
+
+        @Test func testAPanelKnowsWhereItsPaperIs() {
+            let p = NotePanel(contentRect: NSRect(x: 100, y: 200, width: 400, height: 300), styleMask: [.borderless], backing: .buffered, defer: true)
+            p.isReleasedWhenClosed = false
+            #expect(p.paper == NSRect(x: 100, y: 200, width: 400, height: 300))
+            p.room = NSEdgeInsets(top: 10, left: 20, bottom: 30, right: 40)
+            #expect(p.paper == NSRect(x: 120, y: 230, width: 340, height: 260))
         }
     }
 }

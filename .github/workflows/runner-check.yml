@@ -24,8 +24,8 @@ on:
         type: boolean
         default: false
 
+# Only the job that re-runs others may do that (see its own permissions below).
 permissions:
-  actions: write
   contents: read
 
 concurrency:
@@ -37,8 +37,11 @@ jobs:
     name: Is GitHub short of Macs?
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: GitHub status and other projects' Mac jobs
         env:
           GH_TOKEN: ${{ github.token }}
@@ -50,7 +53,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26, macos-latest, macos-15, macos-15-intel]
+        os: [macos-26-intel, macos-15-intel, macos-26, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 5
     steps:
@@ -60,8 +63,11 @@ jobs:
     name: Keep trying until the Mac jobs get a Mac
     runs-on: ubuntu-latest
     timeout-minutes: 345
+    permissions:
+      actions: write
+      contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Watch and re-run
         env:
           GH_TOKEN: ${{ github.token }}
