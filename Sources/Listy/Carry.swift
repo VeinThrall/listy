@@ -288,31 +288,32 @@ final class PaperCarrier: NSObject, ObservableObject {
 
     /// Picks the paper up where the pointer is, or by `grip` (tickets always hang from their clips). It jerks as it
     /// comes free: `jolt` 1 is a receipt ripping, a sticky note's tape gives more gently. With `tape`, it's held up by
-    /// tape that clings until you've pulled a little way; then the tape comes along, and `tape` is told.
-    func grab(window w: NSWindow, grip: CGPoint? = nil, jolt: Double = 0, tape: (@MainActor () -> Void)? = nil) {
+    /// tape that clings until you've pulled a little way; then the tape comes along, and `tape` is told. Without
+    /// `clings`, the tape comes off the wall together with the paper, straight away.
+    func grab(window w: NSWindow, grip: CGPoint? = nil, jolt: Double = 0, clings: Bool = true, tape: (@MainActor () -> Void)? = nil) {
         let mouse = pointer()
         start = (mouse, w.frame.origin)
         window = w
         begin(grip: grip ?? paperPoint(CGPoint(x: mouse.x - w.frame.minX, y: w.frame.maxY - mouse.y)), mouse: mouse)
-        hold(by: tape, jolt: jolt)
+        hold(by: tape, jolt: jolt, clings: clings)
     }
 
     /// Picks up paper that isn't a window of its own (a note on Today's board): only the swing is worked out here.
-    func grab(grip: CGPoint, jolt: Double = 0, tape: (@MainActor () -> Void)? = nil) {
+    func grab(grip: CGPoint, jolt: Double = 0, clings: Bool = true, tape: (@MainActor () -> Void)? = nil) {
         start = nil
         window = nil
         begin(grip: grip, mouse: pointer())
-        hold(by: tape, jolt: jolt)
+        hold(by: tape, jolt: jolt, clings: clings)
     }
 
-    private func hold(by free: (@MainActor () -> Void)?, jolt: Double) {
+    private func hold(by free: (@MainActor () -> Void)?, jolt: Double, clings: Bool) {
         guard let free else {
             jerk(jolt)
             return
         }
         tape = (lastMouse, jolt, free)
         // With Reduce Motion on it's simply off.
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { comeFree() }
+        if !clings || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { comeFree() }
     }
 
     /// Whether the wall still has hold of the tape after pulling this far.
@@ -336,7 +337,7 @@ final class PaperCarrier: NSObject, ObservableObject {
     }
 
     /// How hard a sticky note's tape holds on, against a receipt's rip.
-    static let glue: Double = 0.6
+    nonisolated static let glue: Double = 0.6
 
     private func begin(grip: CGPoint, mouse: NSPoint) {
         // With Reduce Motion on, paper follows your hand without swinging or bending.
