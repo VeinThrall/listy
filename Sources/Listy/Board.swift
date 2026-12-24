@@ -159,6 +159,7 @@ struct TodayBoard: View {
         return BoardNoteView(
             task: t, board: board, look: .sticky, station: TaskNotes.station(for: t, config: store.config),
             editing: editing == t.id, crumpling: crumpling.contains(t.id), burn: burning[t.id] ?? 0,
+            way: store.config.tapeWay,
             dueText: TaskNotes.dueText(t, tz: store.timeZone), text: $text,
             onEdit: { begin(t) },
             onSave: commit,
@@ -293,6 +294,8 @@ struct BoardNoteView: View {
     let editing: Bool
     let crumpling: Bool
     let burn: CGFloat
+    /// How its tape comes off the board.
+    let way: TapeWay
     let dueText: String?
     @Binding var text: String
     let onEdit: () -> Void
@@ -338,8 +341,8 @@ struct BoardNoteView: View {
         .overlay(alignment: .top) {
             // Sticky notes are taped up. (Order tickets hang from a rail ball instead.)
             if look == .sticky {
-                // (Its end lifts a little under your pointer.)
-                CarriedTape(carrier: carrier, seed: seed, lift: hovering && !editing ? max(peel, TapeSpot.hover) : peel, scale: 0.78)
+                // (If you peel it, its end lifts a little under your pointer.)
+                CarriedTape(carrier: carrier, seed: seed, lift: hovering && !editing ? max(peel, way.hover) : peel, way: way, scale: 0.78)
             }
         }
         .modifier(HeldSheet(carrier: carrier, scale: scale))
@@ -412,7 +415,7 @@ struct BoardNoteView: View {
                     let size = BoardLayout.note
                     carrier.grab(grip: CGPoint(x: min(max(v.startLocation.x - center.x + size.width / 2, 0), size.width),
                                                y: min(max(v.startLocation.y - center.y + size.height / 2, 0), size.height)),
-                                 jolt: PaperCarrier.glue) {
+                                 jolt: way.jolt, clings: way.peels) {
                         Sounds.play(.peel)
                         peel = TapeSpot.held
                     }
