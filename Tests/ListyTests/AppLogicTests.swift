@@ -409,6 +409,19 @@ extension ListyUnitTests {
             #expect(found("Org night", "Date: January 8, 2027\nVenue: Gym")?.date == at(2027, 1, 8))
         }
 
+        /// A deadline that's over is late, and not gone: macOS doesn't see "due December 1" any more once that's past.
+        @Test func testDeadlinesThatAreOver() {
+            let sent = at(2025, 11, 20, 10)
+            for said in ["The essay is due December 1, 2025 at 5:00 PM.", "due on December 1, 2025 at 5:00 PM", "Submit by December 1, 2025 at 5:00 PM",
+                         "Due by December 1, 2025 at 5:00 PM", "Open until December 1, 2025 at 5:00 PM", "Submit before December 1, 2025 at 5:00 PM",
+                         "No later than December 1, 2025 at 5:00 PM", "Deadline: December 1, 2025 at 5:00 PM"] {
+                let found = GmailParser.detectDate(subject: "Essay", body: said, sent: sent, tz: tz)
+                #expect(found == FoundDate(date: at(2025, 12, 1, 17), allDay: false), "\(said)")
+            }
+            #expect(GmailParser.detectDate(subject: "Essay due December 1", body: "", sent: sent, tz: tz) == FoundDate(date: at(2025, 12, 1), allDay: true))
+            #expect(GmailParser.detectDate(subject: "Submit until 5:00 PM", body: "", sent: sent, tz: tz) == nil)
+        }
+
         /// A date read in the Mac's time zone, for someone with another one in Listy.
         @Test func testADateMeansYourTimeZone() {
             let la = TimeZone(identifier: "America/Los_Angeles")!

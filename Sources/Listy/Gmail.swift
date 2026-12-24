@@ -278,9 +278,32 @@ enum GmailParser {
         return (m.duration > 0 && isUpTo(text) ? first.addingTimeInterval(m.duration) : first, m.timeZone)
     }
 
+    private static let upToWords = #"\b(?:due|until|till|before|by|no later than|not later than)\b"#
+
     /// "January 8 by 5:00 PM" is one moment too. "January 8 from 2:00 to 3:00 PM" is when it starts.
     static func isUpTo(_ text: String) -> Bool {
-        text.range(of: #"\b(?:due|until|till|before|by|no later than|not later than)\b"#, options: [.regularExpression, .caseInsensitive]) != nil
+        text.range(of: upToWords, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    /// Every date macOS finds in `text`. There's no time from now until a day that's past, so once a deadline is over, macOS
+    /// doesn't see "due December 18" any more, and a late task would be gone. So what it missed is looked for again, with
+    /// spaces in the place of those words.
+    static func days(in text: String, with detector: NSDataDetector) -> [NSTextCheckingResult] {
+        let all = NSRange(location: 0, length: (text as NSString).length)
+        let found = detector.matches(in: text, options: [], range: all)
+        guard let words = try? NSRegularExpression(pattern: upToWords, options: [.caseInsensitive]) else { return found }
+        let plain = NSMutableString(string: text)
+        for w in words.matches(in: text, options: [], range: all) {
+            plain.replaceCharacters(in: w.range, with: String(repeating: " ", count: w.range.length))
+        }
+        guard !plain.isEqual(to: text) else { return found }
+        let ns = text as NSString
+        let known = found.map(\.range).filter { r in
+            [ownDay, nearDay].contains { ns.substring(with: r).range(of: $0, options: [.regularExpression, .caseInsensitive]) != nil }
+        }
+        return found + detector.matches(in: plain as String, options: [], range: all).filter { m in
+            !known.contains { NSIntersectionRange($0, m.range).length > 0 }
+        }
     }
 
     /// Whether what's at `range` only says when another email was sent: "On Wed, Dec 23, 2026 at 9:12 AM Maria wrote:", or
@@ -319,7 +342,7 @@ enum GmailParser {
         var best: (score: Int, pos: Int, found: FoundDate)?
         for (index, text) in [subject, body].enumerated() {
             let ns = text as NSString
-            for m in detector.matches(in: text, options: [], range: NSRange(location: 0, length: ns.length)) {
+            for m in days(in: text, with: detector) {
                 let matched = ns.substring(with: m.range)
                 guard let (day, zone) = moment(m, in: matched, with: detector) else { continue }
                 guard !isQuoted(m.range, in: ns) else { continue }
