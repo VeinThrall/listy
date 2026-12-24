@@ -185,7 +185,7 @@ extension ListyUnitTests {
                 let settings = ConfigStore(demo: true, initial: c)
                 defer { Sounds.enabled = true }
                 let engine = SyncEngine(config: settings, google: GoogleAuth(config: settings), apple: AppleCalendarService(),
-                                        session: CanvasSession(store: settings, demo: true), library: LibraryStore())
+                                        school: SchoolCalendar(store: settings, demo: true))
                 var day = ManualTask(due: at(2026, 12, 25)), time = ManualTask(due: at(2026, 12, 25, 15))
                 day.title = "Pay the org fee"
                 day.allDay = true

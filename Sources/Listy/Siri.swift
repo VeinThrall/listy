@@ -20,7 +20,7 @@ final class AppModel {
     var openSettings: (() -> Void)?
     /// The main window was asked for before anything could open it. It's opened as soon as something can.
     var wantsWindow = false
-    /// Keeps Exam Prep's automatic downloads listening for new AnimoSpace reads.
+    /// Keeps Exam Prep's automatic downloads listening for new reads.
     var autoPrepWatch: AnyCancellable?
 
     // MARK: Listy's windows
@@ -270,12 +270,12 @@ struct NextUpIntent: AppIntent {
             let tail: String = missed > 0 ? ", and \(missed) missed." : "."
             message = "Next up: \(name), \(when). You have \(open.count) \(tickets) on the rail\(tail)"
         } else {
-            switch EmptyReason.now(engine: engine, store: store, session: engine.session) {
+            switch EmptyReason.now(engine: engine, store: store, school: engine.school) {
             case .clear:
                 let missed = Rail.missed(groups: engine.groups, completions: completions, cal: cal, now: now).count
                 message = missed > 0 ? "Nothing else is due, but you missed \(missed)." : "Nothing else is due. The kitchen's clear."
             case .reading: message = "Listy is still reading your tasks. Ask again in a moment."
-            case .signIn: message = "You're signed out of AnimoSpace, so Listy can't see your school tasks. Open Listy to sign in."
+            case .noLink: message = "AnimoSpace isn't connected, so Listy can't see your school tasks. Open Listy to connect it."
             case .trouble: message = "Nothing's on the rail, but Listy couldn't read all your tasks. Open it to see why."
             }
         }

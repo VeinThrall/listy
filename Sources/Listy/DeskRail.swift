@@ -26,7 +26,7 @@ struct DeskRailView: View {
     @EnvironmentObject var completions: CompletionStore
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var kitchen: Kitchen
-    @EnvironmentObject var session: CanvasSession
+    @EnvironmentObject var school: SchoolCalendar
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// How many rails hang under each other.
@@ -195,7 +195,7 @@ struct DeskRailView: View {
 
     /// Nothing to hang, or what's in the way.
     private var clean: some View {
-        let why = EmptyReason.now(engine: engine, store: store, session: session)
+        let why = EmptyReason.now(engine: engine, store: store, school: school)
         return Group {
             if why == .clear {
                 // (Your own may still be on the notes beside it.)

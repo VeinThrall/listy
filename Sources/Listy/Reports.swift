@@ -299,7 +299,7 @@ struct ReportView: View {
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var completions: CompletionStore
-    @EnvironmentObject var session: CanvasSession
+    @EnvironmentObject var school: SchoolCalendar
     @Binding var selection: DeadlineGroup?
     /// The week you're looking at, when it isn't the one your report comes for.
     @State private var other: ReportDay?
@@ -307,7 +307,7 @@ struct ReportView: View {
     var body: some View {
         let cal = store.calendar
         let mode: ReportDay = other ?? store.config.reportDay
-        let why = EmptyReason.now(engine: engine, store: store, session: session)
+        let why = EmptyReason.now(engine: engine, store: store, school: school)
         ScrollView {
             HStack(alignment: .top, spacing: Space.xl) {
                 DaySlip(daily: Report.daily(groups: engine.groups, anytime: engine.anytime, completions: completions, cal: cal), why: why, selection: $selection)
@@ -408,6 +408,10 @@ private struct WeekSlip: View {
                 ForEach(weekly.list) { g in
                     ReportTask(group: g, when: fmt.string(g.start, g.allDay ? "EEE MMM d" : "EEE h:mm a"), late: weekly.listIsBad) { selection = g }
                 }
+            }
+            if weekly.listIsBad, !weekly.list.isEmpty, store.config.canvasEnabled {
+                Text("Turned one in? Tick it: AnimoSpace's calendar doesn't say.").font(.receipt(10)).opacity(0.65)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if !weekly.notes.isEmpty { advice }
         }
