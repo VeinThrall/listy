@@ -12,7 +12,7 @@ For invited testers. You need the invite you were sent; invites for 1.2.0 alpha 
 - **Up to four rails on the desktop,** one under the other. Pull the cord for another one, or an end to make them longer.
 - **Done tickets fly onto the spike, and done notes burn.**
 - **Fewer words, more symbols:** a slim side bar, a new Today, shorter settings and setup. Point at a symbol in the side bar, in the menu bar or on a task's card, and its name is there at once.
-- **Sticky notes feel like paper.** They're taped up; pick one up and the tape comes off with it, the note bends and swings from your hand, and it sticks where you let go. Tick it and it burns.
+- **Sticky notes feel like paper.** They're taped up; pick one up and the paper and tape lift off together, bend and swing from your hand, and stick where you let go. Rather peel the tape? Choose from the right or from the left in Settings → Look. Tick it and it burns.
 - **Clean paper:** white tickets and receipts, clear note colors, bright labels and see-through tape, next to brushed steel, a real spike and a lighter. Paper you throw away scrunches up.
 - **Every sound is a real recording** now: paper, tape, bells, a till, a lighter.
 - **A ticket in the menu bar** with what's due, or the focus timer's time, and menus with keys for every page.

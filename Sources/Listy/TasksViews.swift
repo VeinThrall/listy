@@ -41,6 +41,7 @@ struct StickyWall: View {
     var horizontal = false
     @EnvironmentObject var completions: CompletionStore
     @EnvironmentObject var engine: SyncEngine
+    @EnvironmentObject var store: ConfigStore
 
     var body: some View {
         if horizontal {
@@ -70,7 +71,7 @@ struct StickyWall: View {
     func card(_ g: DeadlineGroup) -> some View {
         let mine = engine.manualTask(for: g)
         return StickyTaskCard(group: g, station: Rail.station(g, stations), tilt: BoardLayout.tilts[PaperTone.seed(g.taskKey) % BoardLayout.tilts.count],
-                              fired: completions.fired[g.taskKey] != nil, note: mine != nil ? mine?.note : completions.note(g),
+                              way: store.config.tapeWay, fired: completions.fired[g.taskKey] != nil, note: mine != nil ? mine?.note : completions.note(g),
                               now: now, cal: cal,
                               onDone: { onDone(g) }, onOpen: { onOpen(g) }, onFire: { onFire(g) },
                               onHold: { onHold(g) }, onVoid: { onVoid(g) },
@@ -101,6 +102,8 @@ struct StickyTaskCard: View {
     let group: DeadlineGroup
     let station: StationDef
     let tilt: Double
+    /// How notes' tape comes off.
+    let way: TapeWay
     let fired: Bool
     let note: String?
     let now: Date
@@ -140,8 +143,8 @@ struct StickyTaskCard: View {
                    onSave: save, titleWhileWriting: !DeskPick.isMine(group), onDone: finish)
             .frame(width: 184, height: 176)
             .overlay(alignment: .top) {
-                // The tape's end lifts a little under your pointer.
-                NoteTape(seed: seed, lift: hovering && !editing ? TapeSpot.hover : 0, scale: 0.88)
+                // (If you peel your tape, its end lifts a little under your pointer.)
+                NoteTape(seed: seed, lift: hovering && !editing ? way.hover : 0, way: way, scale: 0.88)
             }
             .modifier(BurnAway(progress: burn, seed: seed, slant: tilt < 0 ? -0.2 : 0.2))
             .scaleEffect(editing ? 1 : scale)
