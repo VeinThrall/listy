@@ -96,7 +96,7 @@ final class AccessGate: ObservableObject {
         // (An invite's end is by the real time, so a changed clock is looked into straight away.)
         NotificationCenter.default.addObserver(forName: .NSSystemClockDidChange, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
-                guard let self, self.clockIsOff else { return }
+                guard let self, self.clockIsOff || self.state == .mustGoOnline else { return }
                 await self.refresh()
             }
         }

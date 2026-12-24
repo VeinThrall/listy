@@ -67,6 +67,10 @@ open -n build/Listy.app --args --demo
 
 Run the app's built-in checks: `build/Listy.app/Contents/MacOS/Listy --self-test`
 
+### Widgets and Siri
+
+macOS only loads those from an app signed in Xcode. Install Xcode, `brew install xcodegen`, run `xcodegen generate` in this folder, open `Listy.xcodeproj`, choose your team for both targets, and press Run.
+
 ### Signing and notarizing
 
 Without a paid Apple Developer account the app is signed for local use, so macOS asks once before opening it. With one, add the six secrets listed at the top of `.github/workflows/release.yml` and the workflow signs and notarizes the app.
