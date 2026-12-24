@@ -117,7 +117,7 @@ extension ListyUnitTests {
                 #expect(gate.inviteEnds == end)
                 #expect(gate.renew(old) != nil, "the same one again doesn't help")
                 #expect(gate.isOpen)
-                #expect(gate.renew(new) == nil)
+                #expect(gate.renew("Hi Juan! Here's your next invite:\n\n\(new)\n\nSee you!") == nil, "the whole message can be pasted")
                 #expect(gate.isOpen)
                 #expect(gate.endsSoon() == nil)
             }

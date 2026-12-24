@@ -177,7 +177,8 @@ struct TodayView: View {
                 IconButton(symbol: "folder", name: "Show my data in Finder") { Storage.reveal(Storage.folder) }
             }
         }
-        if let end = gate.endsSoon() {
+        // (With sample data `--demo-invite soon` shows it, for a picture.)
+        if let end = gate.endsSoon() ?? (Demo.isOn && Demo.argument("--demo-invite") != nil ? Date().addingTimeInterval(3 * 86_400) : nil) {
             let day: String = Fmt(tz: store.timeZone).string(end, "EEEE, MMMM d")
             strip("envelope", inviteProblem ?? "Your invite ends on \(day). Ask the person who invited you for a new one, and paste it here.") {
                 // (macOS's own Paste button, so it never has to ask whether Listy may read the clipboard.)

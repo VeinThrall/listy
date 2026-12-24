@@ -104,6 +104,7 @@ struct NoteTile: View {
                 Sounds.play(note.onDesktop ? .toggleOff : .toggleOn)
                 notes.update(note.id) { $0.onDesktop.toggle() }
             }
+            .plated(Circle())
         }
     }
 }
@@ -124,6 +125,7 @@ struct NewNoteTile: View {
                 .frame(height: 192)
                 .background(RoundedRectangle(cornerRadius: Radius.l, style: .continuous)
                     .strokeBorder(Theme.ink.opacity(0.45), style: StrokeStyle(lineWidth: 2, dash: [6, 5])))
+                .plated(RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
                 .padding(NoteCard.edge)
                 .contentShape(Rectangle())
         }
@@ -141,6 +143,7 @@ struct NoteInspector: View {
     @Binding var note: StickyNote
     let onDelete: () -> Void
     @EnvironmentObject var notes: NotesStore
+    @EnvironmentObject var store: ConfigStore
     @State private var customPaper = false
     @State private var customSecond = false
     @State private var customInk = false
@@ -181,7 +184,8 @@ struct NoteInspector: View {
         }
         .padding(.horizontal, Space.xl)
         .padding(.vertical, Space.m)
-        .background(.bar)
+        // (What the panel above it is made of, so they're one piece.)
+        .background(store.cardFill)
         // (Not a Divider: over a row that's one that stands up.)
         .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1) }
         .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: Radius.l, bottomTrailingRadius: Radius.l, style: .continuous))

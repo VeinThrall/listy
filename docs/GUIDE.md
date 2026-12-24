@@ -152,7 +152,7 @@ Listy has a small, a medium and a large widget, and answers Siri and Shortcuts:
 - "Mark my next task done in Listy"
 - "Start a focus timer in Listy"
 
-macOS only loads these from an app signed in Xcode, so the Listy you get as a .dmg doesn't have them. With Listy's code you can build one that does: install Xcode, `brew install xcodegen`, run `xcodegen generate` in the code's folder, open `Listy.xcodeproj`, choose your team for both targets, and press Run.
+macOS only loads these from an app signed in Xcode, so the Listy you get as a .dmg doesn't have them.
 
 ## Where your data is
 
