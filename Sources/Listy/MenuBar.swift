@@ -461,6 +461,8 @@ enum MenuBarWindow {
 /// Your paper forward and the timer on the left; Listy itself on the right.
 private struct MenuBarTools: View {
     @EnvironmentObject var engine: SyncEngine
+    /// What opens takes over from the ticket, which would stay in front of it.
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         HStack(spacing: Space.s) {
@@ -472,8 +474,14 @@ private struct MenuBarTools: View {
             } else {
                 IconButton(symbol: "arrow.clockwise", name: "Refresh. " + engine.subtitle, size: 30) { AppModel.shared.refresh() }
             }
-            IconButton(symbol: "macwindow", name: "Open Listy", size: 30) { AppModel.shared.open() }
-            IconButton(symbol: "gearshape", name: "Settings", size: 30) { AppModel.shared.settings() }
+            IconButton(symbol: "macwindow", name: "Open Listy", size: 30) {
+                AppModel.shared.open()
+                dismiss()
+            }
+            IconButton(symbol: "gearshape", name: "Settings", size: 30) {
+                AppModel.shared.settings()
+                dismiss()
+            }
             IconButton(symbol: "power", name: "Quit Listy", size: 30) { NSApp.terminate(nil) }
         }
     }
@@ -482,11 +490,15 @@ private struct MenuBarTools: View {
 /// Brings your paper in front of everything, or puts it back.
 private struct PeekTool: View {
     @ObservedObject private var peek = Peek.shared
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         IconButton(symbol: peek.up ? "square.stack.3d.up.fill" : "square.stack.3d.up",
                    name: peek.up ? "Put your paper back" : "Bring your paper forward",
-                   keys: peek.shortcut == .off ? nil : peek.shortcut.title, prominent: true, size: 30) { peek.toggle() }
+                   keys: peek.shortcut == .off ? nil : peek.shortcut.title, prominent: true, size: 30) {
+            peek.toggle()
+            dismiss()
+        }
     }
 }
 

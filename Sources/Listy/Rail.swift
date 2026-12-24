@@ -964,7 +964,7 @@ struct CounterBar: View {
     var body: some View {
         if served + held + missed > 0 {
             HStack(spacing: 0) {
-                counter("done", served, "checkmark.circle.fill", Theme.accent, action: openServed)
+                counter("done", served, "checkmark.circle.fill", Theme.accent, mark: .white, action: openServed)
                 counter("held", held, "pause.circle.fill", Theme.gold, action: openHeld)
                 counter("missed", missed, "exclamationmark.circle.fill", Theme.late, action: openMissed)
             }
@@ -977,11 +977,13 @@ struct CounterBar: View {
     }
 
     @ViewBuilder
-    func counter(_ label: String, _ n: Int, _ symbol: String, _ color: Color, action: @escaping () -> Void) -> some View {
+    func counter(_ label: String, _ n: Int, _ symbol: String, _ color: Color, mark: Color = .adaptive(0xFFFFFF, 0x1A1A1A),
+                 action: @escaping () -> Void) -> some View {
         if n > 0 {
             Button(action: action) {
                 HStack(spacing: 5) {
-                    Image(systemName: symbol).font(.system(size: 13)).foregroundStyle(color)
+                    // (Its mark has a color of its own: cut out, it can't be seen over a dark background.)
+                    Image(systemName: symbol).font(.system(size: 13)).symbolRenderingMode(.palette).foregroundStyle(mark, color)
                     Text("\(n)").font(.system(size: 12, weight: .semibold).monospacedDigit())
                 }
                 .padding(.horizontal, Space.s)
