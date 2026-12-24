@@ -83,7 +83,8 @@ final class SyncEngine: ObservableObject {
     var subtitle: String {
         if syncing { return "Syncing…" }
         guard let lastSync else { return "Not synced yet" }
-        return "Updated " + Fmt(tz: store.timeZone).time(lastSync)
+        // (Offline since yesterday, "3:05 PM" would look like today's.)
+        return "Updated " + Fmt(tz: store.timeZone).string(lastSync, store.calendar.isDateInToday(lastSync) ? "h:mm a" : "MMM d, h:mm a")
     }
 
     func start() {
@@ -94,6 +95,7 @@ final class SyncEngine: ObservableObject {
             return
         }
         loadCache()
+        drainWidgetInbox()
         watchForReturns()
         scheduleTimer()
         // Dones from the desktop widget arrive through a small inbox file in the App Group. The widget says so when it
@@ -332,7 +334,7 @@ final class SyncEngine: ObservableObject {
         // Copy Canvas deadlines into calendars (two-way sync). Only after a successful Canvas read,
         // so a failed read never removes copies.
         if canvasOK {
-            let upcoming = canvasEntries.filter { $0.start > now && !$0.done }
+            let upcoming = CanvasCopy.wanted(canvasEntries, hiding: Set(cfg.hiddenCourses), cal: cal, now: now)
             if cfg.googleWriteEnabled, google.canWrite, let calID = cfg.googleMirrorCalendarID, let t = gToken {
                 if let m = await Self.mirrorToGoogle(token: t, calendarID: calID, items: upcoming, tz: tz, cal: cal, from: now, to: to,
                                                       wanted: { [weak self] in self?.isStillWanted(round) ?? false }) {
@@ -344,6 +346,8 @@ final class SyncEngine: ObservableObject {
                     messages.append(m)
                 }
             }
+            // (Copying takes a while too.)
+            guard isStillWanted(round) else { return }
         }
 
         entries += canvasEntries
@@ -371,9 +375,9 @@ final class SyncEngine: ObservableObject {
         undated = undatedMail
         status = newStatus
         lastMessage = messages.isEmpty ? nil : messages.joined(separator: "\n")
-        lastSync = Date()
+        if Self.isUpdate(newStatus) { lastSync = Date() }
         rebuild()
-        SourceCache.save(SourceCache(dated: fetched, undated: fetchedUndated, saved: Date()))
+        if let lastSync { SourceCache.save(SourceCache(dated: fetched, undated: fetchedUndated, saved: lastSync)) }
 
         // A source that failed (often just the Wi-Fi) is tried again in a minute and a half, once.
         retry?.invalidate()
@@ -397,6 +401,12 @@ final class SyncEngine: ObservableObject {
             return false
         }
         return true
+    }
+
+    /// Whether anything new was read. When nothing could be (no Wi-Fi), what's on the rail is as old as it was.
+    nonisolated static func isUpdate(_ status: [SourceKind: SourceStatus]) -> Bool {
+        let on = status.values.filter { $0 != .off }
+        return on.isEmpty || on.contains { !$0.isError }
     }
 
     /// The error text for a source that couldn't be read, and whether its tasks from last time are still shown.
@@ -469,17 +479,17 @@ final class SyncEngine: ObservableObject {
         do {
             let client = GmailClient(token: token)
             let ids = try await client.search(query: query, max: Swift.max(1, Swift.min(max, 100)))
-            var dated: [SourceEntry] = []
+            var found: [(sent: Date, entry: SourceEntry)] = []
             var undated: [SourceEntry] = []
             for id in ids {
                 let m = try await client.message(id)
                 switch GmailParser.parse(m, account: account, school: school, from: from, to: to, tz: tz) {
-                case .dated(let e): dated.append(e)
+                case .dated(let e): found.append((sent: m.sent, entry: e))
                 case .undated(let e): undated.append(e)
                 case .skip: break
                 }
             }
-            return .success((dated: dated, undated: undated))
+            return .success((dated: GmailParser.latest(found), undated: undated))
         } catch {
             return .failure(error)
         }
@@ -524,7 +534,7 @@ final class SyncEngine: ObservableObject {
                 e.note = ev.description
                 e.webURL = safeLink(ev.url)
                 e.detail = "Read-only calendar address"
-                if ev.summary.lowercased().contains("exam") { e.kind = "Exam" }
+                if Stations.saysExam(ev.summary) { e.kind = "Exam" }
                 return e
             }
             return .success(out)
@@ -538,11 +548,16 @@ final class SyncEngine: ObservableObject {
                                            wanted: @MainActor @Sendable () -> Bool) async -> String? {
         let client = GoogleCalendarClient(token: token)
         do {
-            let existing = try await client.events(calendarID: calendarID, from: from.addingTimeInterval(-86_400), to: to,
+            let existing = try await client.events(calendarID: calendarID, from: from.addingTimeInterval(-CanvasCopy.reach), to: to,
                                                    extra: [URLQueryItem(name: "privateExtendedProperty", value: "animoSource=canvas")])
-            var byKey: [String: GEvent] = [:]
+            var found: [(key: String, copy: GEvent)] = []
             for ev in existing {
-                if let k = ev.extendedProperties?.priv?["animoKey"] { byKey[k] = ev }
+                if let key = ev.extendedProperties?.priv?["animoKey"] { found.append((key: key, copy: ev)) }
+            }
+            let (byKey, twice) = CanvasCopy.sorted(found)
+            for ev in twice {
+                guard await wanted() else { return nil }
+                try await client.delete(calendarID, ev.id)
             }
             var seen = Set<String>()
             for item in items {

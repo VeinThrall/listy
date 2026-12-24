@@ -144,13 +144,16 @@ final class AppleCalendarService: ObservableObject {
         guard hasAccess, let cal = store.calendar(withIdentifier: calendarID), cal.allowsContentModifications else {
             return "The Apple calendar chosen for Canvas copies is missing or read-only."
         }
-        let existing = store.events(matching: store.predicateForEvents(withStart: from, end: to, calendars: [cal]))
-        var byKey: [String: EKEvent] = [:]
+        let existing = store.events(matching: store.predicateForEvents(withStart: from.addingTimeInterval(-CanvasCopy.reach), end: to,
+                                                                       calendars: [cal]))
+        var found: [(key: String, copy: EKEvent)] = []
         for ev in existing {
-            if let k = CanvasCopy.appleMarker(in: ev.notes) { byKey[k] = ev }
+            if let key = CanvasCopy.appleMarker(in: ev.notes) { found.append((key: key, copy: ev)) }
         }
+        let (byKey, twice) = CanvasCopy.sorted(found)
         var seen = Set<String>()
         do {
+            for ev in twice { try store.remove(ev, span: .thisEvent, commit: false) }
             for item in items {
                 let key = CanvasCopy.key(item)
                 seen.insert(key)

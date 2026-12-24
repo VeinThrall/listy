@@ -364,6 +364,27 @@ enum CanvasCopy {
             .components(separatedBy: .newlines).first?
             .trimmingCharacters(in: .whitespaces)
     }
+
+    /// How far back Listy looks for copies it made: a task that was moved to a later day keeps the one it had.
+    static let reach: TimeInterval = 90 * 86_400
+
+    /// What's copied into your calendar: school tasks that aren't over, today's too. (Not what isn't due, like a class
+    /// meeting, and nothing from courses you hid.)
+    static func wanted(_ entries: [SourceEntry], hiding hidden: Set<String>, cal: Calendar, now: Date) -> [SourceEntry] {
+        CourseInfo.visible(entries, hiding: hidden).filter { e in
+            e.isTask && !e.done && (e.allDay ? e.start >= cal.startOfDay(for: now) : e.start > now)
+        }
+    }
+
+    /// The copies there are, by task, and the ones that are there a second time.
+    static func sorted<Copy>(_ found: [(key: String, copy: Copy)]) -> (byKey: [String: Copy], twice: [Copy]) {
+        var byKey: [String: Copy] = [:]
+        var twice: [Copy] = []
+        for f in found {
+            if byKey[f.key] == nil { byKey[f.key] = f.copy } else { twice.append(f.copy) }
+        }
+        return (byKey, twice)
+    }
 }
 
 // MARK: - Course codes

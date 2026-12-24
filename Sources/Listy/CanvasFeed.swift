@@ -40,8 +40,7 @@ enum CanvasFeed {
             e.allDay = ev.allDay
             e.course = course
             let lower = title.lowercased()
-            // (Not "example".)
-            if lower.range(of: #"\bexam(s|inations?)?\b"#, options: .regularExpression) != nil {
+            if Stations.saysExam(title) {
                 e.kind = "Exam"
             } else if lower.contains("quiz") {
                 e.kind = "Quiz"
