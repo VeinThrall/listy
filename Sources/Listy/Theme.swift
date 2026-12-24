@@ -208,6 +208,17 @@ extension View {
     /// For words that sit straight on the page: over a color or picture of your own they get a frosted plate, so you can
     /// always read them.
     func readable() -> some View { modifier(ReadablePlate()) }
+    /// The same for a small button that sits straight on the page, in its own shape.
+    func plated<S: Shape>(_ shape: S) -> some View { modifier(ButtonPlate(shape: shape)) }
+}
+
+private struct ButtonPlate<S: Shape>: ViewModifier {
+    let shape: S
+    @EnvironmentObject var store: ConfigStore
+
+    func body(content: Content) -> some View {
+        content.background { if store.config.backgroundID != "none" { shape.fill(.regularMaterial) } }
+    }
 }
 
 private struct ReadablePlate: ViewModifier {
