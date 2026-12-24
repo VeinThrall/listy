@@ -1,6 +1,7 @@
 import Foundation
 import EventKit
 import AppKit
+import Combine
 
 /// Apple Calendar through EventKit. Includes every account added to macOS Calendar (iCloud, Exchange, subscriptions).
 @MainActor
@@ -9,6 +10,33 @@ final class AppleCalendarService: ObservableObject {
     @Published private(set) var status: EKAuthorizationStatus = EKEventStore.authorizationStatus(for: .event)
 
     var hasAccess: Bool { status == .fullAccess }
+
+    private var returns: AnyCancellable?
+
+    init() {
+        // (You can change your answer in System Settings at any time.)
+        returns = NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+            .sink { [weak self] _ in MainActor.assumeIsolated { self?.look() } }
+    }
+
+    /// Whether Listy may read your calendar now.
+    func look() {
+        let now = EKEventStore.authorizationStatus(for: .event)
+        guard now != status else { return }
+        // (What it had before you allowed it is nothing.)
+        if now == .fullAccess { store.reset() }
+        status = now
+    }
+
+    /// Whether the calendars you picked are all gone (deleted, or their account was removed). That's not the same as nothing
+    /// being on them.
+    func isGone(_ picked: [String]) -> Bool {
+        hasAccess && Self.isGone(picked, there: store.calendars(for: .event).map(\.calendarIdentifier))
+    }
+
+    nonisolated static func isGone(_ picked: [String], there: [String]) -> Bool {
+        !picked.isEmpty && !there.isEmpty && !picked.contains { there.contains($0) }
+    }
 
     /// Your time zone in Listy. (An all-day event is a day, wherever you are, but macOS gives it as midnight where the Mac is.)
     var zone: TimeZone = .current
@@ -41,6 +69,7 @@ final class AppleCalendarService: ObservableObject {
     }
 
     func entries(calendarIDs: [String], from: Date, to: Date, writable: Bool) -> [SourceEntry] {
+        look()
         guard hasAccess else { return [] }
         let cals = calendars().filter { calendarIDs.isEmpty || calendarIDs.contains($0.calendarIdentifier) }
         guard !cals.isEmpty else { return [] }
@@ -62,7 +91,7 @@ final class AppleCalendarService: ObservableObject {
             e.writable = writable && (evCal?.allowsContentModifications ?? false) && marker == nil
             if evCal?.type == .birthday {
                 e.kind = "Birthday"
-            } else if e.title.lowercased().contains("exam") {
+            } else if Stations.saysExam(e.title) {
                 e.kind = "Exam"
             }
             return e

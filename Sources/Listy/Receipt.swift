@@ -196,14 +196,17 @@ enum ReceiptFormat {
     private static let clock = formatter("h:mma")
     private static let day = formatter("EEE dd MMM yyyy")
 
+    /// The time zone you chose. Kept in step with Settings by ConfigStore.
+    static var zone = TimeZone.current
+
     /// "8:15PM"
-    static func time(_ d: Date, tz: TimeZone = .current) -> String {
+    static func time(_ d: Date, tz: TimeZone = ReceiptFormat.zone) -> String {
         clock.timeZone = tz
         return clock.string(from: d).uppercased()
     }
 
     /// "WED 09 DEC 2026"
-    static func date(_ d: Date, tz: TimeZone = .current) -> String {
+    static func date(_ d: Date, tz: TimeZone = ReceiptFormat.zone) -> String {
         day.timeZone = tz
         return day.string(from: d).uppercased()
     }
@@ -243,8 +246,17 @@ enum ReceiptFormat {
 
     /// Reads "$8", "8.50", "₱120" or "120" as cents; nil when it isn't an amount.
     static func cents(from text: String) -> Int? {
-        let cleaned = text.filter { "0123456789.,".contains($0) }.replacingOccurrences(of: ",", with: "")
-        guard !cleaned.isEmpty, let v = Double(cleaned), v >= 0, v < 1_000_000 else { return nil }
+        let digits = "0123456789.,"
+        let s = text.lowercased().trimmed
+        guard let first = s.firstIndex(where: { digits.contains($0) }), let last = s.lastIndex(where: { digits.contains($0) }) else { return nil }
+        // Around it there can only be the currency. ("20k", "-50" and "50+30" aren't what they'd look like without the rest.)
+        let around = [s[..<first], s[s.index(after: last)...]].map { String($0).trimmed }
+        let words: Set<String> = ["", "php", "p", "peso", "pesos", "usd", "us$", "dollar", "dollars", "eur", "euro", "euros"]
+        guard around.allSatisfy({ w in words.contains(w) || w.unicodeScalars.allSatisfy { $0.properties.generalCategory == .currencySymbol } }) else { return nil }
+        // A comma only goes before three digits: "1,200", and "8,50" isn't 850.
+        let number = String(s[first...last])
+        guard number.range(of: #"^(\d{1,3}(,\d{3})+|\d+)?(\.\d*)?$"#, options: .regularExpression) != nil else { return nil }
+        guard let v = Double(number.replacingOccurrences(of: ",", with: "")), v >= 0, v < 1_000_000 else { return nil }
         return Int((v * 100).rounded())
     }
 

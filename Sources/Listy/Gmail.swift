@@ -68,7 +68,7 @@ struct GmailMessage: Decodable {
         if let p = payload {
             if let t = p.find("text/plain") { return t }
             if let h = p.find("text/html") {
-                return h.replacingOccurrences(of: "<[^<>]+>", with: " ", options: .regularExpression)
+                return GmailParser.withoutCode(h).replacingOccurrences(of: "<[^<>]+>", with: " ", options: .regularExpression)
                     .replacingOccurrences(of: "&nbsp;", with: " ")
                     .replacingOccurrences(of: "&amp;", with: "&")
             }
@@ -84,7 +84,40 @@ enum GmailParsed {
 }
 
 enum GmailParser {
-    static let ignorePattern = "(graded|submission posted|answer key|review materials|unsubscribe|newsletter)"
+    /// (Not "graded" alone: a graded recitation is something to do.)
+    static let ignorePattern = "(assignment graded|^graded:|(been|was|were|is|are) (now )?graded|submission posted|answer key|review materials|unsubscribe|newsletter)"
+
+    /// An email's page without its styles, scripts and comments. They can be longer than all its words, and none of them are.
+    /// (Read once from front to back, so an email made to be slow isn't.)
+    static func withoutCode(_ html: String) -> String {
+        let all = Array(html.utf8)
+        let code = [("<!--", "-->"), ("<style", "</style"), ("<script", "</script")].map { (open: Array($0.0.utf8), close: Array($0.1.utf8)) }
+        func says(_ word: [UInt8], at i: Int) -> Bool {
+            guard i + word.count <= all.count else { return false }
+            for n in word.indices {
+                let c = all[i + n]
+                if (c >= 65 && c <= 90 ? c + 32 : c) != word[n] { return false }
+            }
+            return true
+        }
+        var out: [UInt8] = []
+        out.reserveCapacity(all.count)
+        var i = 0
+        while i < all.count {
+            guard all[i] == UInt8(ascii: "<"), let found = code.first(where: { says($0.open, at: i) }) else {
+                out.append(all[i])
+                i += 1
+                continue
+            }
+            // (One that's never closed goes on to the end.)
+            while i < all.count, !says(found.close, at: i) { i += 1 }
+            i = min(all.count, i + found.close.count)
+            // (What's left of "</style>".)
+            if i < all.count, all[i] == UInt8(ascii: ">") { i += 1 }
+            out.append(UInt8(ascii: " "))
+        }
+        return String(decoding: out, as: UTF8.self)
+    }
 
     /// `school`: your school's AnimoSpace address, for links in its emails.
     static func parse(_ m: GmailMessage, account: String?, school: String? = nil, from: Date, to: Date, tz: TimeZone) -> GmailParsed {
@@ -148,7 +181,7 @@ enum GmailParser {
 
     static func kind(for subject: String, fallback: String) -> String {
         let s = subject.lowercased()
-        if s.contains("exam") { return "Exam" }
+        if Stations.saysExam(s) { return "Exam" }
         if s.contains("quiz") { return "Quiz" }
         return fallback
     }

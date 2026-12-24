@@ -5,10 +5,11 @@ import SwiftUI
 enum Rail {
     /// "2D 5H", "4D", "3H": how far away (or how late) a time is.
     static func span(hours: Double) -> String {
-        let h: Double = abs(hours)
-        let d: Int = Int(h / 24)
-        let rem: Int = Int(h.truncatingRemainder(dividingBy: 24).rounded())
-        if d == 0 { return "\(max(1, Int(h.rounded())))H" }
+        // (Whole hours first: 47.6 is two days, not a day and 24 hours.)
+        let h: Int = Int(abs(hours).rounded())
+        let d: Int = h / 24
+        let rem: Int = h % 24
+        if d == 0 { return "\(max(1, h))H" }
         if d < 3 && rem > 0 { return "\(d)D \(rem)H" }
         return "\(d)D"
     }
@@ -32,7 +33,8 @@ enum Rail {
             .filter { g in
                 guard g.isTask, !completions.isDone(g), !completions.isParked(g, now: now) else { return false }
                 let due = g.due(cal: cal, now: now)
-                return due > now.addingTimeInterval(-lookBack) && due < horizon
+                // (An all-day one on the last day is due when that day is over.)
+                return due > now.addingTimeInterval(-lookBack) && due <= horizon
             }
             .sorted { $0.due(cal: cal, now: now) < $1.due(cal: cal, now: now) }
         var seenSeries = Set<String>()
@@ -79,15 +81,17 @@ enum Rail {
     /// (Four digits: with three, two of thirty tickets had the same one about every third time.)
     static func number(_ seed: Int) -> String { String(format: "#%04ld", seed % 10_000) }
 
-    /// For your own task: saves the title and note you wrote on its ticket. Nil for tasks from school.
+    /// For your own task: saves the title and note you wrote on its ticket. Nil for tasks from school (one you'd also added
+    /// yourself is too: its ticket shows the school's words, and those aren't what you wrote).
     @MainActor
     static func rewrite(_ g: DeadlineGroup, engine: SyncEngine) -> ((String, String?) -> Void)? {
-        guard engine.manualTask(for: g) != nil else { return nil }
+        guard DeskPick.isMine(g), engine.manualTask(for: g) != nil else { return nil }
         return { title, note in
             guard var t = engine.manualTask(for: g) else { return }
             t.title = title
             t.note = note
             engine.saveManual(t)
+            AppModel.shared.cook?.rename(g.taskKey, to: title)
         }
     }
 
@@ -190,7 +194,7 @@ struct RailView: View {
                 // (Room at the bottom to scroll the last rail clear of the spike.)
                 railArea(shown, anytime, current: current, list: list, now: now, cal: cal, fmt: fmt, bottom: SpikeView.size.height + Space.xl)
             case .notes:
-                notesArea(shown + anytime, list: list, now: now, cal: cal, horizontal: false)
+                notesArea(shown + anytime, current: current, list: list, now: now, cal: cal, horizontal: false)
                     .frame(maxHeight: .infinity, alignment: .top)
                     .padding(.top, Space.m)
             case .both:
@@ -198,9 +202,9 @@ struct RailView: View {
                 let schoolAnytime = anytime.filter { !Self.isMine($0) }
                 let mine = (shown + anytime).filter(Self.isMine)
                 VStack(alignment: .leading, spacing: 0) {
-                    railArea(school, schoolAnytime, current: current, list: list, now: now, cal: cal, fmt: fmt, bottom: Space.l)
+                    railArea(school, schoolAnytime, current: current, list: list, now: now, cal: cal, fmt: fmt, bottom: Space.l, others: !mine.isEmpty)
                     if !mine.isEmpty {
-                        notesArea(mine, list: list, now: now, cal: cal, horizontal: true)
+                        notesArea(mine, current: current, list: list, now: now, cal: cal, horizontal: true)
                             .frame(height: 214)
                     }
                 }
@@ -252,10 +256,10 @@ struct RailView: View {
     static func isMine(_ g: DeadlineGroup) -> Bool { g.entries.allSatisfy { $0.source == .manual } }
 
     /// A bare rail: there's nothing, or this is why your tasks aren't on it.
-    @ViewBuilder private func emptyRail(_ current: StationDef?) -> some View {
+    @ViewBuilder private func emptyRail(_ current: StationDef?, others: Bool) -> some View {
         let why = EmptyReason.now(engine: engine, store: store, session: session)
         if why == .clear {
-            EmptyRail(text: emptyText(current))
+            EmptyRail(text: others && !engine.syncing ? "Nothing from school. The rest is on your notes." : emptyText(current))
         } else {
             WhyEmpty(why: why, symbol: "checkmark.seal", title: "")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -263,15 +267,15 @@ struct RailView: View {
     }
 
     /// The rails with every ticket hanging from them. They extend with the window: a wider one fits more tickets
-    /// on each rail, and the rest hang on another rail below.
+    /// on each rail, and the rest hang on another rail below. (`others`: there are tasks on the notes below them.)
     func railArea(_ shown: [DeadlineGroup], _ anytime: [DeadlineGroup], current: StationDef?, list: [StationDef],
-                  now: Date, cal: Calendar, fmt: Fmt, bottom: CGFloat) -> some View {
+                  now: Date, cal: Calendar, fmt: Fmt, bottom: CGFloat, others: Bool = false) -> some View {
         Group {
             if shown.isEmpty && anytime.isEmpty {
                 VStack(spacing: 0) {
                     RailBar()
                         .padding(.top, Space.l)
-                    emptyRail(current)
+                    emptyRail(current, others: others)
                 }
             } else {
                 GeometryReader { geo in
@@ -318,10 +322,10 @@ struct RailView: View {
     }
 
     /// Tasks as sticky notes: a wall (Sticky notes) or a strip under the rail (Rail + notes).
-    @ViewBuilder func notesArea(_ groups: [DeadlineGroup], list: [StationDef], now: Date, cal: Calendar, horizontal: Bool) -> some View {
+    @ViewBuilder func notesArea(_ groups: [DeadlineGroup], current: StationDef?, list: [StationDef], now: Date, cal: Calendar, horizontal: Bool) -> some View {
         if groups.isEmpty {
             WhyEmpty(why: EmptyReason.now(engine: engine, store: store, session: session), symbol: "note.text",
-                     title: "No sticky notes", message: "Kitchen's clean. Nothing cooking.")
+                     title: "No sticky notes", message: emptyText(current))
         } else {
             StickyWall(
                 groups: groups, stations: list, now: now, cal: cal,
@@ -873,7 +877,9 @@ struct TicketView: View {
 
     /// The description or status the source gave (a quiz's instructions, "Turned in").
     var sourceNote: String? {
-        group.entries.compactMap { $0.note }.map(Rail.plain).first { !$0.isEmpty }
+        // (Your own words are shown as you wrote them, with their "<" and their empty lines.)
+        if DeskPick.isMine(group) { return group.entries.compactMap { $0.note?.trimmed }.first { !$0.isEmpty } }
+        return group.entries.compactMap { $0.note }.map(Rail.plain).first { !$0.isEmpty }
     }
 
     func spokenLabel(late: Bool) -> String {

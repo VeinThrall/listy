@@ -188,7 +188,7 @@ struct MenuBarPanel: View {
             heading
             if let finished { undoLine(finished) }
             rows(tasks, now: now, cal: cal)
-            more(tasks.count, now: now, cal: cal)
+            more(Self.rest(next: tasks.count, anytime: kitchen.anytime.count))
         }
         .foregroundStyle(Ink.print)
         .environment(\.onPaper, true)
@@ -257,13 +257,22 @@ struct MenuBarPanel: View {
         }
     }
 
+    /// What it says when there's nothing on the list. (With late ones it's no break.)
+    static func nothingWords(_ list: Listed, late: Int) -> String {
+        if list == .late { return "Nothing's late." }
+        return late > 0 ? "Nothing else is due." : "Nothing due. Enjoy the break."
+    }
+
+    /// How many aren't shown under "what's next": the ones after it, and the ones without a due date.
+    static func rest(next: Int, anytime: Int) -> Int { max(0, next - shown) + anytime }
+
     /// Nothing on the list: there's nothing to do, or your tasks couldn't be read.
     @ViewBuilder private var nothing: some View {
         let why = EmptyReason.now(engine: engine, store: store, session: session)
         if why == .clear {
             HStack(spacing: 7) {
                 Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(Ink.red)
-                Text(list == .late ? "Nothing's late." : "Nothing due. Enjoy the break.").font(.receipt(11.5))
+                Text(Self.nothingWords(list, late: kitchen.missed.count)).font(.receipt(11.5))
             }
             .padding(.vertical, 6)
         } else if needsSignIn || !signIns.ready {
@@ -282,8 +291,7 @@ struct MenuBarPanel: View {
     }
 
     /// "+ 4 MORE", which lists them right here.
-    @ViewBuilder private func more(_ count: Int, now: Date, cal: Calendar) -> some View {
-        let rest = count - Self.shown
+    @ViewBuilder private func more(_ rest: Int) -> some View {
         if list == .next, rest > 0 {
             DashedRule()
             Button { list = .all } label: {

@@ -28,18 +28,19 @@ enum ICS {
         var cur: ICSEvent?
         // (A reminder inside an event has a description of its own.)
         var alarm = false
+        var cancelled = false
         for line in lines {
-            if line == "BEGIN:VEVENT" { cur = ICSEvent(); alarm = false; continue }
+            if line == "BEGIN:VEVENT" { cur = ICSEvent(); alarm = false; cancelled = false; continue }
             if line == "BEGIN:VALARM" { alarm = true; continue }
             if line == "END:VALARM" { alarm = false; continue }
             if alarm && line != "END:VEVENT" { continue }
             if line == "END:VEVENT" {
                 alarm = false
-                if let c = cur, c.start != nil { out.append(c) }
+                if let c = cur, c.start != nil, !cancelled { out.append(c) }
                 cur = nil
                 continue
             }
-            guard var event = cur, let colon = line.firstIndex(of: ":") else { continue }
+            guard var event = cur, let colon = ICS.colon(in: line) else { continue }
             let head = String(line[..<colon])
             let value = String(line[line.index(after: colon)...])
             let parts = head.split(separator: ";").map(String.init)
@@ -55,6 +56,7 @@ enum ICS {
             case "SUMMARY": event.summary = unescape(value)
             case "DESCRIPTION": event.description = unescape(value)
             case "URL": event.url = URL(string: value)
+            case "STATUS": cancelled = value.trimmed.uppercased() == "CANCELLED"
             case "DTSTART":
                 let r = date(value, params, defaultTZ)
                 event.start = r.date
@@ -86,18 +88,45 @@ enum ICS {
         return (f.date(from: v), false)
     }
 
-    static func unescape(_ s: String) -> String {
-        s.replacingOccurrences(of: "\\n", with: "\n")
-            .replacingOccurrences(of: "\\N", with: "\n")
-            .replacingOccurrences(of: "\\,", with: ",")
-            .replacingOccurrences(of: "\\;", with: ";")
-            .replacingOccurrences(of: "\\\\", with: "\\")
+    /// Where a line's value begins: after the first colon that isn't in quotes (ALTREP="https://…":Room 5).
+    static func colon(in line: String) -> String.Index? {
+        var quoted = false
+        for i in line.indices {
+            if line[i] == "\"" { quoted.toggle() } else if line[i] == ":", !quoted { return i }
+        }
+        return line.firstIndex(of: ":")
     }
 
-    /// A web page (a sign-in page, say) is never an empty calendar.
+    /// (From the front and once through: what's written as "C:\\new" is a folder, and not a new line.)
+    static func unescape(_ s: String) -> String {
+        guard s.contains("\\") else { return s }
+        var out = ""
+        var escaped = false
+        for c in s {
+            if escaped {
+                switch c {
+                case "n", "N": out.append("\n")
+                case ",", ";", "\\": out.append(c)
+                default: out.append("\\"); out.append(c)
+                }
+                escaped = false
+            } else if c == "\\" {
+                escaped = true
+            } else {
+                out.append(c)
+            }
+        }
+        if escaped { out.append("\\") }
+        return out
+    }
+
+    /// A web page (a sign-in page, say) is never an empty calendar, and neither is one that stopped halfway.
     static func calendar(_ text: String) throws -> String {
         guard text.prefix(2000).uppercased().contains("BEGIN:VCALENDAR") else {
             throw AppError.setup("That link opens a web page, not a calendar. Copy the calendar's own link again.")
+        }
+        guard text.suffix(2000).uppercased().contains("END:VCALENDAR") else {
+            throw AppError.other("Only a part of that calendar came in. Listy will try again.")
         }
         return text
     }

@@ -83,6 +83,11 @@ enum DeskPick {
     /// A task you added yourself (not from school).
     static func isMine(_ g: DeadlineGroup) -> Bool { g.entries.allSatisfy { $0.source == .manual } }
 
+    /// Your own task behind it. (Not for a school task, even one you'd also added yourself: its paper shows the school's words,
+    /// and what you write there is your note on it.)
+    @MainActor
+    static func mine(_ g: DeadlineGroup, _ engine: SyncEngine) -> ManualTask? { isMine(g) ? engine.manualTask(for: g) : nil }
+
     /// Sticky notes: your own tasks, plus the next few from school (all of them if you like). With the rail too,
     /// only your own tasks (school tasks are on the rail).
     static func notes(_ all: [DeadlineGroup], config: Config) -> [DeadlineGroup] {
@@ -124,6 +129,15 @@ final class DeskPlaces {
         load()
         spots[id] = spot
         save()
+    }
+
+    /// "Delete everything" forgets these too. (They're kept in memory as well, or the next one you moved would bring them all
+    /// back.)
+    func forget() {
+        loaded = true
+        spots = [:]
+        guard !Demo.isOn else { return }
+        UserDefaults.standard.removeObject(forKey: key)
     }
 
     private func save() {
@@ -581,6 +595,8 @@ struct DeskNoteView: View {
 
     @State private var editing = false
     @State private var text = ""
+    /// What was on it when you started writing.
+    @State private var wrote = ""
     @State private var hovering = false
     @State private var lifted = false
     @State private var pressed = false
@@ -679,6 +695,7 @@ struct DeskNoteView: View {
                 }
                 if DeskWindows.editOnOpen.remove(key) != nil {
                     text = ""
+                    wrote = ""
                     editing = true
                     window.window?.makeKey()
                 }
@@ -692,7 +709,7 @@ struct DeskNoteView: View {
 
     func face(_ g: DeadlineGroup) -> some View {
         let now = Date()
-        let mine = engine.manualTask(for: g)
+        let mine = DeskPick.mine(g, engine)
         let station = Rail.station(g, Stations.list(store.config))
         let undated = g.undated
         let due = g.due(cal: store.calendar)
@@ -772,11 +789,12 @@ struct DeskNoteView: View {
 
     func begin(_ g: DeadlineGroup) {
         guard !editing else { return }
-        if let t = engine.manualTask(for: g) {
+        if let t = DeskPick.mine(g, engine) {
             text = BoardText.join(title: t.title, note: t.note)
         } else {
             text = completions.note(g) ?? ""
         }
+        wrote = text
         editing = true
         window.window?.makeKey()
         if engine.demo { Demo.log("desk note writing") }
@@ -785,8 +803,11 @@ struct DeskNoteView: View {
     func save(_ g: DeadlineGroup) {
         guard editing else { return }
         editing = false
-        guard var t = engine.manualTask(for: g) else {
-            // A task from school: what you write is your note on it (the title stays as your school wrote it).
+        guard var t = DeskPick.mine(g, engine) else {
+            // A task from school: what you write is your note on it (the title stays as your school wrote it). Nothing changed
+            // is nothing to keep: it may say something else by now, written on your other Mac. (And one of your own that isn't
+            // there any more was deleted.)
+            guard !DeskPick.isMine(g), text != wrote else { return }
             let n = text.trimmingCharacters(in: .whitespacesAndNewlines)
             completions.setNote(g, n.isEmpty ? nil : n)
             return
@@ -797,6 +818,7 @@ struct DeskNoteView: View {
             if TaskNotes.isBlank(t) { engine.deleteManual(id: t.id) }
             return
         }
+        guard text != wrote else { return }
         guard t.title != words.title || (t.note ?? "") != (words.note ?? "") else { return }
         t.title = words.title
         t.note = words.note
@@ -811,7 +833,7 @@ struct DeskNoteView: View {
         if editing { save(g) }
         if DeskPick.isMine(g) {
             // A new note nobody wrote on just goes away: there's nothing to be done with. (Saving it can have done that.)
-            guard let mine = engine.manualTask(for: g) else { return }
+            guard let mine = DeskPick.mine(g, engine) else { return }
             guard !TaskNotes.isBlank(mine) else { return engine.deleteManual(id: mine.id) }
         }
         finishing = true
@@ -845,7 +867,7 @@ struct DeskNoteView: View {
     // MARK: Menu
 
     @ViewBuilder func menu(_ g: DeadlineGroup) -> some View {
-        let mine = engine.manualTask(for: g)
+        let mine = DeskPick.mine(g, engine)
         let cal = store.calendar
         let now = Date()
         let fmt = Fmt(tz: store.timeZone)

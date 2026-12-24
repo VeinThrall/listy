@@ -271,7 +271,9 @@ struct NextUpIntent: AppIntent {
             message = "Next up: \(name), \(when). You have \(open.count) \(tickets) on the rail\(tail)"
         } else {
             switch EmptyReason.now(engine: engine, store: store, session: engine.session) {
-            case .clear: message = "Nothing else is due. The kitchen's clear."
+            case .clear:
+                let missed = Rail.missed(groups: engine.groups, completions: completions, cal: cal, now: now).count
+                message = missed > 0 ? "Nothing else is due, but you missed \(missed)." : "Nothing else is due. The kitchen's clear."
             case .reading: message = "Listy is still reading your tasks. Ask again in a moment."
             case .signIn: message = "You're signed out of AnimoSpace, so Listy can't see your school tasks. Open Listy to sign in."
             case .trouble: message = "Nothing's on the rail, but Listy couldn't read all your tasks. Open it to see why."
@@ -287,17 +289,27 @@ struct ServeNextIntent: AppIntent {
     static let openAppWhenRun: Bool = false
     static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
+    /// The one you're on: the timer's, or one you've started. Else the next one due, and then one you missed.
+    static func current(open: [DeadlineGroup], anytime: [DeadlineGroup], timer: String?, started: (DeadlineGroup) -> Bool, cal: Calendar,
+                        now: Date = Date()) -> DeadlineGroup? {
+        let all = open + anytime
+        return all.first { $0.taskKey == timer } ?? all.first(where: started) ?? open.first { $0.due(cal: cal, now: now) >= now } ?? open.first
+    }
+
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         try mustBeOpen()
         guard let engine = AppModel.shared.engine, let store = AppModel.shared.store, let completions = AppModel.shared.completions else { throw notReady() }
         let cal = store.calendar
         let open = Rail.tickets(groups: engine.groups, completions: completions, config: store.config, cal: cal)
-        guard let g = open.first(where: { completions.isFired($0) }) ?? open.first(where: { $0.due(cal: cal) >= Date() }) ?? open.first else {
+        let anytime = engine.anytime.filter { !completions.isDone($0) && !completions.isParked($0) }
+        let cook = AppModel.shared.cook
+        guard let g = Self.current(open: open, anytime: anytime, timer: cook?.started == true ? cook?.ticketKey : nil,
+                                   started: { completions.isFired($0) }, cal: cal) else {
             return .result(dialog: "Nothing's cooking: no tasks on the rail.")
         }
         let spiked = AppModel.shared.hasRail
-        if let cook = AppModel.shared.cook, cook.ticketKey == g.taskKey { cook.putAway() }
+        if let cook, cook.ticketKey == g.taskKey { cook.putAway() }
         completions.toggle(g, cal: cal, spike: spiked)
         let message: String = "Done: “\(g.title)”." + (spiked ? " It's on the spike." : "")
         return .result(dialog: "\(message)")

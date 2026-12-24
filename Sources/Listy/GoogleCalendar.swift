@@ -158,7 +158,7 @@ struct GoogleCalendarClient {
         e.writable = writable && e.mirrorKey == nil
         if cal.id.contains("#holiday") {
             e.kind = "Holiday"
-        } else if e.title.lowercased().contains("exam") {
+        } else if Stations.saysExam(e.title) {
             e.kind = "Exam"
         }
         return e

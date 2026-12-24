@@ -35,6 +35,8 @@ struct DeskRailView: View {
     @State private var leaving: Set<String> = []
     /// The ticket the knobs last slid to.
     @State private var target: String?
+    /// How many tickets came before it. (Once it's done, the next one is there.)
+    @State private var before = 0
     /// A blank ticket to write a new task on.
     @State private var writing = false
     /// The pointer is somewhere on it.
@@ -196,10 +198,12 @@ struct DeskRailView: View {
         let why = EmptyReason.now(engine: engine, store: store, session: session)
         return Group {
             if why == .clear {
+                // (Your own may still be on the notes beside it.)
+                let others = (kitchen.open + kitchen.anytime).contains { !completions.isDone($0) }
                 VStack(spacing: 4) {
-                    Text("KITCHEN'S CLEAN")
+                    Text(others ? "NOTHING FROM SCHOOL" : "KITCHEN'S CLEAN")
                         .font(.receipt(12, weight: .bold))
-                    Text("Nothing cooking.")
+                    Text(others ? "The rest is on your notes." : "Nothing cooking.")
                         .font(.hand(15))
                         .foregroundStyle(Ink.blue)
                 }
@@ -319,9 +323,9 @@ struct DeskRailView: View {
     /// Slides on by as many tickets as show, so you see the next ones.
     private func slide(_ direction: Int, _ tickets: [DeadlineGroup]) {
         guard !tickets.isEmpty else { return }
-        let last = max(0, tickets.count - fits)
-        let now = min(last, tickets.firstIndex { $0.id == target } ?? 0)
-        let next = max(0, min(last, now + direction * fits))
+        let now = tickets.firstIndex { $0.id == target } ?? before
+        let next = RailStretch.slid(from: now, by: direction, fits: fits, of: tickets.count)
+        before = next
         target = tickets[next].id
         Sounds.play(.peel)
     }
@@ -508,7 +512,14 @@ struct BlankTicket: View {
 enum TicketTrip {
     /// Room around it to swing in.
     private static let room = CGSize(width: 90, height: 60)
-    private static var flying: [String: NotePanel] = [:]
+    private static var flying: [String: (panel: NotePanel, arrived: @MainActor () -> Void)] = [:]
+
+    /// Listy is closing: what's still in the air counts as done.
+    static func land() {
+        let all = flying
+        flying = [:]
+        for f in all.values { f.arrived() }
+    }
 
     /// Flies a ticket that hangs at `spot` (on the screen) onto the spike. False when there's no spike to go to.
     static func fly(_ key: String, _ ticket: AnyView, from spot: NSRect, arrived: @escaping @MainActor () -> Void) -> Bool {
@@ -530,15 +541,14 @@ enum TicketTrip {
         let tips = max(0, seconds - Skewered.seconds * Demo.slow + 0.04)
         p.contentView = DeskHosting(rootView: FlyingTicket(ticket: ticket, size: spot.size, room: room, carrier: carrier, tips: tips))
         p.orderFrontRegardless()
-        flying[key] = p
+        flying[key] = (p, arrived)
         SpikeAim.shared.set(true)
         carrier.fly(window: p, to: to, seconds: seconds, arc: trip.arc) {
             SpikeAim.shared.set(false)
             runAfter(0.08) {
                 carrier.stop()
                 p.orderOut(nil)
-                flying[key] = nil
-                arrived()
+                flying.removeValue(forKey: key)?.arrived()
             }
         }
         return true

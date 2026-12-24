@@ -128,6 +128,8 @@ final class CardState: ObservableObject {
     @Published var step = ""
     /// The day and time, while you're picking them.
     @Published var due: Date?
+    /// What was offered for a task without a due date. (Only looked at, it isn't its due date.)
+    private var offered: Date?
     /// The task as it was last seen, for when it goes away with the card still up.
     var seen: DeadlineGroup?
 
@@ -154,6 +156,12 @@ final class CardState: ObservableObject {
         step = ""
     }
 
+    /// Starts picking another day and time.
+    func pickDue(_ g: DeadlineGroup, cal: Calendar) {
+        due = g.undated ? ManualTask.blank(cal: cal).due : g.start
+        offered = g.undated ? due : nil
+    }
+
     func keepDue() {
         guard let picked = due else { return }
         due = nil
@@ -173,6 +181,7 @@ final class CardState: ObservableObject {
         keepTitle()
         keepNote()
         keepStep()
+        if let offered, due == offered { due = nil }
         keepDue()
     }
 
@@ -583,7 +592,7 @@ struct TaskCardView: View {
                 picking(g)
             } else {
                 if !closed, OwnWords.task(g) != nil {
-                    Button { card.due = g.undated ? ManualTask.blank(cal: store.calendar).due : g.start } label: {
+                    Button { card.pickDue(g, cal: store.calendar) } label: {
                         dueWords(g, fmt).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
