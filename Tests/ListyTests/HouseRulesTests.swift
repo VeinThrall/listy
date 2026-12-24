@@ -7,11 +7,9 @@ extension ListyUnitTests {
     struct HouseRulesTests {
         static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 
-        /// Every Swift file of Listy and Listy Admin, without its comments (`//` and `///` lines).
+        /// Every Swift file of Listy, without its comments (`//` and `///` lines).
         static let sources: [(name: String, code: String)] = {
-            let files = ["Sources", "Admin/Sources"].flatMap { folder in
-                FileManager.default.enumerator(at: root.appendingPathComponent(folder), includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
-            }
+            let files = FileManager.default.enumerator(at: root.appendingPathComponent("Sources"), includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
             return files.filter { $0.pathExtension == "swift" }.compactMap { file in
                 guard let text = try? String(contentsOf: file, encoding: .utf8) else { return nil }
                 let code = text.components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
@@ -34,11 +32,11 @@ extension ListyUnitTests {
             #expect(FileManager.default.fileExists(atPath: icon.path))
         }
 
-        /// Making invites takes a private key. That's Listy Admin's work, in a package of its own (scripts/check-separate.sh
+        /// Making invites takes a private key. That's Listy Admin's work, in a repository of its own (scripts/check-separate.sh
         /// looks through the finished app as well).
-        @Test func testOnlyListyAdminCanSign() {
-            #expect(Set(files(with: "Signing.PrivateKey")).isSubset(of: ["Signing.swift", "KeySafe.swift", "ListyAdminApp.swift"]))
-            #expect(files(with: "import ListySigning").allSatisfy { $0 == "ListyAdminApp.swift" })
+        @Test func testNothingHereCanSign() {
+            #expect(files(with: "Signing.PrivateKey").isEmpty)
+            #expect(files(with: "import ListySigning").isEmpty)
         }
 
         /// The Xcode project, for the widgets, builds the same Listy as the scripts do. (It was forgotten once.)

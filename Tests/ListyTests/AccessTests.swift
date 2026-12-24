@@ -320,7 +320,7 @@ extension ListyUnitTests {
 }
 
 /// Signs invites and notices for the tests. Listy itself has no code that can, and Listy Admin's own tests
-/// (Admin/Tests) check that what it really makes can be read here.
+/// (in listy-admin) check that what it really makes can be read here.
 enum Signed {
     static func invite(_ code: AccessCodes.Code, key: Curve25519.Signing.PrivateKey) throws -> String {
         let payload = try encoder.encode(code)

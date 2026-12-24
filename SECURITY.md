@@ -28,7 +28,7 @@ Listy runs on your Mac and has no server. This page says what it protects, from 
 - **While your Mac is locked,** Siri and the buttons on a reminder ask you to unlock it before they read or change a task.
 - **Stopping an invite** goes through a small public page, [listy-notice](https://github.com/VeinThrall/listy-notice). It holds version numbers and the ids of stopped invites, and nobody can change what it says without the signing key. It lasts: each new notice also stops everyone the last one did, even if the admin's list gets lost. Listy Admin locks itself after five minutes in other apps.
 - **Other programs** can't load code into Listy or Listy Admin or read their memory while they run: both use macOS's hardened runtime.
-- **Listy Admin is another app.** It's built from its own folder, on the admin's Mac, and is never published. Every build of Listy is checked for anything of it, down to the words inside the program.
+- **Listy Admin is another app.** Its code is in a private repository of its own, it's built on the admin's Mac, and it's never published. Every build of Listy is checked for anything of it, down to the words inside the program.
 - **No third-party code.** Listy uses only what comes with macOS, so there are no packages to trust.
 - **The repository** holds code only. `.gitignore` blocks data files, and a check fails the build if one is added.
 
