@@ -286,6 +286,43 @@ extension ListyUnitTests {
             }
         }
 
+        /// Someone who was stopped could keep Listy away from the notice and set the clock back every day.
+        @Test func testAClockSetBackDoesNotReplaceTheNotice() throws {
+            try withGate { gate, defaults in
+                let web = DateFormatter()
+                web.locale = Locale(identifier: "en_US_POSIX")
+                web.timeZone = TimeZone(identifier: "GMT")
+                web.dateFormat = "EEE, dd MMM yyyy HH:mm:ss 'GMT'"
+                gate.keep(notice: try notice(), key: key.publicKey)
+                let (_, text) = try code("1.2.0-beta.1")
+                #expect(gate.submit(text) == nil)
+                #expect(gate.isOpen)
+                // Two days on, the clock is set back to today: the notice looks new again.
+                let later = Date().addingTimeInterval(2 * 86_400)
+                defaults.set(later.timeIntervalSince1970, forKey: "accessLatestTime")
+                gate.evaluate()
+                #expect(gate.state == .mustGoOnline)
+                // Online again, the real date counts, and the notice is still recent enough.
+                gate.setClock(by: web.string(from: later))
+                gate.evaluate()
+                #expect(gate.isOpen)
+            }
+        }
+
+        /// It used to count the minutes the Mac was awake, so a laptop could take days to hear that an invite was stopped.
+        @Test func testItLooksForANewNoticeByTheClock() async throws {
+            let name = "listy-gate-\(UUID().uuidString)"
+            let defaults = try #require(UserDefaults(suiteName: name))
+            defer { defaults.removePersistentDomain(forName: name) }
+            let gate = AccessGate(release: "1.2.0-beta.1", publicKey: key.publicKey, defaults: defaults)
+            #expect(gate.lookIsDue())
+            await gate.refresh()
+            #expect(!gate.lookIsDue())
+            #expect(!gate.lookIsDue(Date().addingTimeInterval(5 * 3600)))
+            #expect(gate.lookIsDue(Date().addingTimeInterval(6 * 3600)), "also when the Mac slept through them")
+            #expect(gate.lookIsDue(Date().addingTimeInterval(-86_400)), "a clock set back doesn't put it off")
+        }
+
         /// Setting the Mac's clock back must not bring an invite back that ran out: GitHub's date counts.
         @Test func testTheTimeIsGitHubsWhenTheClockIsWrong() throws {
             try withGate { gate, _ in
