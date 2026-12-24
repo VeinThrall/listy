@@ -95,12 +95,6 @@ jobs:
       - name: Nothing of Listy Admin is in the app
         run: ./scripts/check-separate.sh build/Listy.app
 
-      # (Checked here, but never kept: anyone can download what a public repository's runs keep.)
-      - name: Listy Admin still builds, and Listy accepts what it signs
-        run: |
-          (cd Admin && swift test)
-          ./Admin/build.sh
-
       - name: Make the .dmg
         env:
           SIGN_IDENTITY: ${{ env.HAS_SIGNING == 'true' && secrets.MAC_SIGN_IDENTITY || '' }}
@@ -224,6 +218,6 @@ jobs:
           make_latest: ${{ inputs.draft != true }}
           draft: ${{ inputs.draft == true }}
           # Only the app goes out. The one-file installer carries Listy's source code, so it stays in this run's "Listy"
-          # artifact. Listy Admin is in neither: it's built on the admin's own Mac.
+          # artifact. Listy Admin is in neither: it has a private repository of its own.
           files: build/Listy.dmg
           body_path: docs/WHATS-NEW.md

@@ -196,17 +196,4 @@ shot "notes-finishes" screen --demo-page notes --demo-notes --demo-finishes
 shot "details" screen --demo-page orders --demo-details
 shot "list-completed" screen --demo-page orders --demo-list completed
 shot "list-missing" screen --demo-page orders --demo-list missing
-# Listy Admin, with sample testers and a throwaway key.
-ADMIN="$(dirname "$APP")/Listy Admin.app"
-if [ -d "$ADMIN" ]; then
-    for look in locked open; do
-        wanted "admin-$look" || continue
-        if [ "$look" = "locked" ]; then open -n "$ADMIN" --args --demo --demo-locked; else open -n "$ADMIN" --args --demo; fi
-        sleep 5
-        screencapture -x "$OUT/admin-$look.png"
-        emit "admin-$look" 1400
-        pkill -x ListyAdmin >/dev/null 2>&1; sleep 1
-        echo "shot admin-$look"
-    done
-fi
 exit 0

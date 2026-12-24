@@ -1,4 +1,4 @@
-# Used by scripts/build-app.sh and Admin/build.sh (". scripts/swift-release.sh"): builds the Swift package in the
+# Used by scripts/build-app.sh and by listy-admin's build.sh (". scripts/swift-release.sh"): builds the Swift package in the
 # current folder for release. UNIVERSAL=1 builds for both Apple silicon and Intel. Afterwards BIN_DIR is where it is.
 
 # The newest SDK older than the Mac's own (for the case below), from the same SDKs folder.
