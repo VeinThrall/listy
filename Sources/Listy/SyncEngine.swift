@@ -336,7 +336,7 @@ final class SyncEngine: ObservableObject {
         if canvasOK {
             let upcoming = CanvasCopy.wanted(canvasEntries, hiding: Set(cfg.hiddenCourses), cal: cal, now: now)
             if cfg.googleWriteEnabled, google.canWrite, let calID = cfg.googleMirrorCalendarID, let t = gToken {
-                if let m = await Self.mirrorToGoogle(token: t, calendarID: calID, items: upcoming, tz: tz, cal: cal, from: now, to: to,
+                if let m = await Self.mirrorToGoogle(GoogleCalendarClient(token: t), calendarID: calID, items: upcoming, tz: tz, cal: cal, from: now, to: to,
                                                       wanted: { [weak self] in self?.isStillWanted(round) ?? false }) {
                     messages.append(m)
                 }
@@ -547,9 +547,8 @@ final class SyncEngine: ObservableObject {
     }
 
     /// (`wanted` is asked before each change: when you sign out, no more of your school tasks are copied.)
-    nonisolated static func mirrorToGoogle(token: String, calendarID: String, items: [SourceEntry], tz: TimeZone, cal: Calendar, from: Date, to: Date,
-                                           wanted: @MainActor @Sendable () -> Bool) async -> String? {
-        let client = GoogleCalendarClient(token: token)
+    nonisolated static func mirrorToGoogle(_ client: some GoogleCopies, calendarID: String, items: [SourceEntry], tz: TimeZone, cal: Calendar,
+                                           from: Date, to: Date, wanted: @MainActor @Sendable () -> Bool) async -> String? {
         do {
             let existing = try await client.events(calendarID: calendarID, from: from.addingTimeInterval(-CanvasCopy.reach), to: to,
                                                    extra: [URLQueryItem(name: "privateExtendedProperty", value: "animoSource=canvas")])
@@ -596,13 +595,16 @@ final class SyncEngine: ObservableObject {
         signOuts += 1
         let now = Date(), to = now.addingTimeInterval(400 * 86_400)
         var trouble: String?
+        // (Nothing goes when you've picked that calendar again by now.)
         if kind == .apple {
-            trouble = apple.mirror(items: [], calendarID: calendarID, from: now, to: to)
+            if store.config.appleMirrorCalendarID != calendarID {
+                trouble = apple.mirror(items: [], calendarID: calendarID, from: now, to: to)
+            }
         } else {
             do {
-                let token = try await google.accessToken()
-                trouble = await Self.mirrorToGoogle(token: token, calendarID: calendarID, items: [], tz: store.timeZone, cal: store.calendar,
-                                                    from: now, to: to, wanted: { true })
+                let client = GoogleCalendarClient(token: try await google.accessToken())
+                trouble = await Self.mirrorToGoogle(client, calendarID: calendarID, items: [], tz: store.timeZone, cal: store.calendar,
+                                                    from: now, to: to, wanted: { self.store.config.googleMirrorCalendarID != calendarID })
             } catch {
                 trouble = error.localizedDescription
             }

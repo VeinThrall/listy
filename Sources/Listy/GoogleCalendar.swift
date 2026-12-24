@@ -62,8 +62,16 @@ struct GEventWrite: Encodable {
     var source: GSourceLink?
 }
 
+/// What Listy does in a Google calendar that it keeps copies in. (Tests have one that isn't real.)
+protocol GoogleCopies: Sendable {
+    func events(calendarID: String, from: Date, to: Date, extra: [URLQueryItem]) async throws -> [GEvent]
+    func insert(_ calendarID: String, _ ev: GEventWrite) async throws -> GEvent
+    func patch(_ calendarID: String, _ eventID: String, _ ev: GEventWrite) async throws -> GEvent
+    func delete(_ calendarID: String, _ eventID: String) async throws
+}
+
 /// Google Calendar REST client. Reads always; writes only when the user turned on two-way sync.
-struct GoogleCalendarClient {
+struct GoogleCalendarClient: GoogleCopies {
     let token: String
     static let base = "https://www.googleapis.com/calendar/v3"
 
