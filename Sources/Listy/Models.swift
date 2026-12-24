@@ -64,6 +64,8 @@ struct SourceEntry: Identifiable, Hashable {
     var apart: Bool?
     /// The station you picked for a task of your own. (Optional so older caches still load.)
     var station: String?
+    /// When the email it was found in came. (Optional so older caches still load.)
+    var sent: Date?
 
     init(id: String, source: SourceKind, title: String, start: Date) {
         self.id = id

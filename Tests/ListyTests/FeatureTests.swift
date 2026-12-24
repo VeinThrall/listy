@@ -99,6 +99,39 @@ extension ListyUnitTests {
             #expect(sheet.hasPrefix("# Quiz 4: Ratio Analysis"))
         }
 
+        /// A deadline that an email is about isn't when the email came.
+        @Test func testNewsSaysWhenTheEmailCame() {
+            var quiz = SourceEntry(id: "q", source: .canvas, title: "Quiz 4", start: at(2026, 12, 18))
+            quiz.course = "FDNACCT"
+            var mail = SourceEntry(id: "gmail:1", source: .gmail, title: "Quiz 4 reminders", start: at(2026, 12, 18))
+            mail.course = "FDNACCT"
+            mail.sent = at(2026, 12, 10)
+            var older = mail
+            older.id = "gmail:2"
+            older.sent = nil
+            let news = PrepBuilder.build(group: DeadlineGroup(entries: [quiz]), mail: [older, mail], headsUpDays: 3, cal: cal).news
+            #expect(news.map(\.posted) == [at(2026, 12, 10), nil], "one from before Listy kept that has no date")
+        }
+
+        /// AnimoSpace writes a link as "[its name] (its address)". Only the name is shown, and it still counts as a recording.
+        @Test func testLinksInInstructionsAreShownByName() {
+            let words = "Coverage: [Chapters 5 and 6] (https://dlsu.instructure.com/files/1?wrap=1) only.\n[Week 9 class] (https://dlsu.zoom.us/rec/share/abc)"
+            #expect(Rail.plain(words) == "Coverage: Chapters 5 and 6 only.\nWeek 9 class")
+            #expect(Rail.plain("Bring [two] (or three) pens") == "Bring [two] (or three) pens")
+            var quiz = SourceEntry(id: "q", source: .canvas, title: "Quiz 4", start: at(2026, 12, 18))
+            quiz.note = words
+            let p = PrepBuilder.build(group: DeadlineGroup(entries: [quiz]), mail: [], headsUpDays: 3, cal: cal)
+            #expect(p.coverage == ["Coverage: Chapters 5 and 6 only."])
+            #expect(p.recordings.map(\.title) == ["Week 9 class"])
+        }
+
+        /// The cards that are looked at before a release show tasks that the sample data has.
+        @Test func testTheSampleCardsHaveTheirTasks() {
+            let keys = Grouper.group(Demo.dated(cal: cal), cal: cal).map(\.taskKey)
+            #expect(keys.contains(CardFrames.keys[0]))
+            #expect(keys.contains(CardFrames.keys[3]))
+        }
+
         /// A task with no course isn't about every email that has none either.
         @Test func testNewsWithoutACourseIsntAboutEverything() {
             let quiz = SourceEntry(id: "q", source: .canvas, title: "Quiz 4", start: at(2026, 12, 18))

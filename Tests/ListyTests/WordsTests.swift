@@ -321,6 +321,7 @@ extension ListyUnitTests {
                 return
             }
             #expect(e.start == at(2026, 12, 18, 17))
+            #expect(e.sent == at(2026, 12, 10))
         }
 
         /// "Graded" alone doesn't say that it's over.

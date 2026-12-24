@@ -158,7 +158,7 @@ enum PrepBuilder {
             guard m.source == .gmail, m.start >= since else { return nil }
             let sameCourse = m.course != nil && m.course == g.course
             guard sameCourse || relevance(m.title, keys: keys) >= 4 else { return nil }
-            let item = NewsItem(id: m.id, course: m.course, title: m.title, text: m.note ?? m.detail ?? "", posted: m.start, url: m.webURL, from: "Gmail")
+            let item = NewsItem(id: m.id, course: m.course, title: m.title, text: m.note ?? m.detail ?? "", posted: m.sent, url: m.webURL, from: "Gmail")
             return (item, relevance(m.title + " " + (m.note ?? ""), keys: keys) + (sameCourse ? 2 : 0))
         }
         let news = scored.sorted { a, b in a.1 != b.1 ? a.1 > b.1 : (a.0.posted ?? .distantPast) > (b.0.posted ?? .distantPast) }
@@ -170,7 +170,7 @@ enum PrepBuilder {
         let recordings = texts.flatMap(Recordings.found).filter { seen.insert($0.url).inserted }
 
         let reviewFrom = cal.date(byAdding: .day, value: -max(headsUpDays, 1), to: cal.startOfDay(for: due))
-        return PrepPack(group: g, coverage: Array(dedupe(texts.flatMap(coverage)).prefix(6)), news: news,
+        return PrepPack(group: g, coverage: Array(dedupe(texts.map(Rail.linkNames).flatMap(coverage)).prefix(6)), news: news,
                         recordings: Array(recordings.prefix(12)), reviewFrom: reviewFrom)
     }
 

@@ -72,9 +72,15 @@ enum Rail {
         for (a, b) in [("&nbsp;", " "), ("&amp;", "&"), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'")] {
             t = t.replacingOccurrences(of: a, with: b)
         }
+        t = linkNames(t)
         t = t.replacingOccurrences(of: "[ \\t]+", with: " ", options: .regularExpression)
         t = t.replacingOccurrences(of: "\\n\\s*\\n+", with: "\n", options: .regularExpression)
         return t.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// AnimoSpace writes a link as "[Week 9 class] (https://…)". This leaves its name.
+    static func linkNames(_ s: String) -> String {
+        s.replacingOccurrences(of: #"\[([^\[\]\n]{1,200})\] ?\(https?://[^\s()]+\)"#, with: "$1", options: .regularExpression)
     }
 
     /// The order number printed on a task's ticket, the same everywhere the task shows up.
