@@ -60,6 +60,7 @@ extension ListyUnitTests {
             #expect(!c.deskAsked)
             #expect(c.deskNoteCount == 5)
             #expect(c.railLook == .kitchen, "the rail looks the way it did")
+            #expect(c.tapeWay == .together, "the paper and its tape lift off as one")
             #expect(c.peekKey == .space)
             #expect(c.peekTab)
             #expect(!c.loginItemSet, "open at login is set up once, after the update too")
@@ -71,6 +72,7 @@ extension ListyUnitTests {
             c.deskAsked = true
             c.deskNoteCount = 0
             c.railLook = .whites
+            c.tapeWay = .left
             c.peekKey = .shiftSpace
             c.peekTab = false
             c.loginItemSet = true
@@ -79,6 +81,7 @@ extension ListyUnitTests {
             #expect(back == c)
             #expect(back.deskChoice == .rail)
             #expect(back.railLook == .whites)
+            #expect(back.tapeWay == .left)
             #expect(back.peekKey == .shiftSpace)
             #expect(!back.peekTab)
             #expect(back.loginItemSet)
@@ -90,6 +93,7 @@ extension ListyUnitTests {
         @Test func testSavedLooksAndKeysKeepTheirNames() throws {
             let looks = RailLook.allCases.map { $0.rawValue }, keys = PeekKey.allCases.map { $0.rawValue }
             #expect(looks == ["kitchen", "board", "whites"])
+            #expect(TapeWay.allCases.map { $0.rawValue } == ["together", "right", "left"])
             #expect(keys == ["space", "letter", "shiftSpace", "off"])
             for key in PeekKey.allCases {
                 var c = Config()
@@ -97,9 +101,10 @@ extension ListyUnitTests {
                 let back = try JSONDecoder().decode(Config.self, from: JSONEncoder().encode(c))
                 #expect(back.peekKey == key)
             }
-            let newer = Data("{\"railLook\":\"marble\",\"peekKey\":\"f5\",\"peekTab\":\"left\",\"loginItemSet\":7,\"deskNoteCount\":3}".utf8)
+            let newer = Data("{\"railLook\":\"marble\",\"tapeWay\":\"up\",\"peekKey\":\"f5\",\"peekTab\":\"left\",\"loginItemSet\":7,\"deskNoteCount\":3}".utf8)
             let c = try JSONDecoder().decode(Config.self, from: newer)
             #expect(c.railLook == .kitchen)
+            #expect(c.tapeWay == .together)
             #expect(c.peekKey == .space)
             #expect(c.peekTab)
             #expect(!c.loginItemSet)
