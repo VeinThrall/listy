@@ -1,0 +1,285 @@
+import Foundation
+import Testing
+@testable import Listy
+
+extension ListyUnitTests {
+    /// What words mean: the line you type a task on, titles, emails and calendar files. "Now" is Sunday, Dec 13, 2026, 1:05 PM
+    /// in Manila.
+    @MainActor
+    struct WordsTests {
+        let tz = TimeZone(identifier: "Asia/Manila")!
+        var cal: Calendar {
+            var c = Calendar(identifier: .gregorian)
+            c.timeZone = tz
+            return c
+        }
+
+        func at(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 0, _ min: Int = 0) -> Date {
+            cal.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: min))!
+        }
+
+        var now: Date { at(2026, 12, 13, 13, 5) }
+
+        func parse(_ s: String, courses: [String] = ["FDNACCT", "NSTP101"]) -> QuickParse {
+            QuickAdd.parse(s, now: now, cal: cal, stations: StationDef.defaults, courses: courses)
+        }
+
+        // MARK: The line you type a task on
+
+        @Test func testANumberStaysWithWhatItCounts() {
+            let quiz = parse("Quiz 3 jan 15"), lab = parse("Lab 2 dec 20")
+            #expect(quiz.title == "Quiz 3")
+            #expect(quiz.due == at(2027, 1, 15, 23, 59))
+            #expect(lab.title == "Lab 2")
+            #expect(lab.due == at(2026, 12, 20, 23, 59))
+            // Said the other way around, the number is the day.
+            #expect(parse("Essay on 3 jan").due == at(2027, 1, 3, 23, 59))
+            #expect(parse("Essay 3 jan 5pm").due == at(2027, 1, 3, 17))
+        }
+
+        @Test func testAYearAfterTheDateIsItsYear() {
+            let p = parse("Thesis jan 5 2028")
+            #expect(p.title == "Thesis")
+            #expect(p.due == at(2028, 1, 5, 23, 59))
+            #expect(parse("Thesis 5 jan 2028 3pm").due == at(2028, 1, 5, 15))
+        }
+
+        /// Sunday at 9 AM is over on Sunday at 1 PM.
+        @Test func testTodaysNameWithATimeThatsPastIsNextWeek() {
+            #expect(parse("Run sunday 9am").due == at(2026, 12, 20, 9))
+            #expect(parse("Run sunday 5pm").due == at(2026, 12, 13, 17))
+            let gym = parse("Gym every sunday 9am")
+            #expect(gym.due == at(2026, 12, 20, 9))
+            #expect(gym.repeatRule == .weekly)
+        }
+
+        @Test func testEveryOtherMonday() {
+            let p = parse("Org meeting every other monday 5pm")
+            #expect(p.title == "Org meeting")
+            #expect(p.repeatRule == .biweekly)
+            #expect(p.due == at(2026, 12, 14, 17))
+        }
+
+        @Test func testADayInTheTitleStaysThere() {
+            let p = parse("Review monday lecture by friday")
+            #expect(p.title == "Review monday lecture")
+            #expect(p.due == at(2026, 12, 18, 23, 59))
+        }
+
+        /// Next week starts next Monday, whichever way it's said.
+        @Test func testADayNextWeek() {
+            for line in ["Essay fri next week", "Essay next week fri"] {
+                #expect(parse(line).due == at(2026, 12, 18, 23, 59), "\(line)")
+                #expect(parse(line).title == "Essay", "\(line)")
+            }
+            let friday = QuickAdd.parse("Essay fri next week", now: at(2026, 12, 16, 9), cal: cal, stations: StationDef.defaults, courses: [])
+            #expect(friday.due == at(2026, 12, 25, 23, 59), "not this week's")
+        }
+
+        @Test func testADateSaysMoreThanADay() {
+            #expect(parse("Essay fri jan 15").due == at(2027, 1, 15, 23, 59))
+            #expect(parse("Essay fri jan 15").title == "Essay")
+        }
+
+        @Test func testSmallWordsBeforeTheDayGo() {
+            #expect(parse("Pay org fee due by friday").title == "Pay org fee")
+            #expect(parse("Submit form this friday").title == "Submit form")
+            #expect(parse("Essay - fri").title == "Essay")
+            #expect(parse("Essay @ 3pm").title == "Essay")
+        }
+
+        @Test func testATimeWithoutAMOrPM() {
+            #expect(parse("Essay fri 3:30").due == at(2026, 12, 18, 15, 30))
+            #expect(parse("Essay 11:59").due == at(2026, 12, 13, 23, 59))
+            #expect(parse("Essay fri 03:30").due == at(2026, 12, 18, 3, 30))
+            #expect(parse("Essay fri 15:00").due == at(2026, 12, 18, 15))
+            #expect(parse("Essay fri 9:30").due == at(2026, 12, 18, 9, 30))
+        }
+
+        @Test func testAWordInCapitalsIsntAlwaysAClass() {
+            for courses in [["FDNACCT"], []] {
+                let p = parse("MIDTERM FDNACCT fri 3pm", courses: courses)
+                #expect(p.course == "FDNACCT")
+                #expect(p.stationID == "exam")
+                #expect(p.title == "MIDTERM")
+            }
+            #expect(parse("SUBMIT PAPERS FRIDAY").course == nil)
+            #expect(parse("SUBMIT PAPERS FRIDAY").title == "SUBMIT PAPERS")
+            #expect(parse("NSTP101 ESSAY FRIDAY", courses: []).course == "NSTP101", "a code with a number is one")
+        }
+
+        @Test func testTheNextDateOfSomethingThatRepeats() {
+            let start = at(2026, 1, 31, 9)
+            #expect(RepeatRule.weekly.next(after: at(2026, 12, 13), from: at(2026, 12, 4, 9), cal: cal) == at(2026, 12, 18, 9))
+            #expect(RepeatRule.daily.next(after: at(2026, 12, 13, 9), from: at(2026, 1, 1, 9), cal: cal) == at(2026, 12, 14, 9))
+            #expect(RepeatRule.monthly.next(after: at(2026, 2, 1), from: start, cal: cal) == at(2026, 2, 28, 9))
+            #expect(RepeatRule.weekly.next(after: at(2026, 1, 1), from: start, cal: cal) == start, "it hasn't begun")
+        }
+
+        @Test func testADateInAnotherYearSaysWhich() {
+            #expect(NewTask.when(ManualTask(due: at(2028, 1, 5, 15)), cal: cal, now: now).contains("2028"))
+            #expect(!NewTask.when(ManualTask(due: at(2026, 12, 25, 15)), cal: cal, now: now).contains("2026"))
+        }
+
+        // MARK: The form that's filled in as you type
+
+        /// What you picked by hand stays when you go on typing.
+        @Test func testTheFormKeepsWhatYouPicked() throws {
+            func read(_ s: String) throws -> ManualTask {
+                try #require(NewTask.task(s, now: now, cal: cal, stations: StationDef.defaults, courses: []))
+            }
+            let blank = ManualTask.blank(cal: cal, now: now)
+            let first = try read("Essay"), second = try read("Essay draft"), third = try read("Essay draft fri")
+            var form = NewTaskSheet.filled(blank, from: first, before: blank)
+            #expect(form.title == "Essay")
+            form.due = at(2026, 12, 20, 9)
+            form.note = "Two pages"
+            form = NewTaskSheet.filled(form, from: second, before: first)
+            #expect(form.title == "Essay draft")
+            #expect(form.due == at(2026, 12, 20, 9))
+            #expect(form.note == "Two pages")
+            form = NewTaskSheet.filled(form, from: third, before: second)
+            #expect(form.due == at(2026, 12, 18, 23, 59), "now the words say when")
+            let none = try read("Essay draft, no due date")
+            form = NewTaskSheet.filled(form, from: none, before: third)
+            #expect(form.isUndated)
+            #expect(form.title == "Essay draft")
+            #expect(NewTaskSheet.filled(form, from: blank, before: none).title == "", "the line is empty again")
+        }
+
+        // MARK: An exam
+
+        @Test func testAnExampleIsNoExam() {
+            for yes in ["Final Exam", "exams", "Midterm examination", "Pre-exam review", "(exam)"] { #expect(Stations.saysExam(yes), "\(yes)") }
+            for no in ["Example problems", "Examine the case", "Hexameter essay", "Worked examples", ""] { #expect(!Stations.saysExam(no), "\(no)") }
+            #expect(Stations.says("exam", in: "chapter 3 examples") == false)
+            #expect(Stations.says("long test", in: "long test 2"))
+            #expect(!Stations.says("  ", in: "anything"))
+            #expect(parse("Read examples fri").stationID != "exam")
+            let feed = """
+            BEGIN:VCALENDAR
+            BEGIN:VEVENT
+            UID:event-assignment-1
+            SUMMARY:Worked examples
+            DTSTART:20261218T120000Z
+            END:VEVENT
+            BEGIN:VEVENT
+            UID:event-assignment-2
+            SUMMARY:Final Exam
+            DTSTART:20261219T120000Z
+            END:VEVENT
+            END:VCALENDAR
+            """
+            let found = CanvasFeed.entries(feed, tz: tz, from: at(2026, 12, 1), to: at(2027, 1, 1))
+            #expect(found.map(\.kind) == ["Assignment", "Exam"])
+        }
+
+        // MARK: Calendar files
+
+        @Test func testACancelledEventIsLeftOut() {
+            let feed = """
+            BEGIN:VCALENDAR
+            BEGIN:VEVENT
+            UID:1
+            SUMMARY:Cancelled class
+            DTSTART:20261218T120000Z
+            STATUS:CANCELLED
+            END:VEVENT
+            BEGIN:VEVENT
+            UID:2
+            SUMMARY:Quiz
+            DTSTART:20261219T120000Z
+            STATUS:CONFIRMED
+            END:VEVENT
+            END:VCALENDAR
+            """
+            #expect(ICS.parse(feed, defaultTZ: tz).map(\.summary) == ["Quiz"])
+        }
+
+        /// The value begins after the colon that isn't in quotes, and "\\n" is a backslash and an n.
+        @Test func testQuotesAndBackslashesInACalendar() {
+            let feed = #"""
+            BEGIN:VCALENDAR
+            BEGIN:VEVENT
+            UID:1
+            SUMMARY;ALTREP="https://example.com/a:b":Room 5
+            DESCRIPTION:Open C:\\new\, then read\nand rest
+            DTSTART:20261218T120000Z
+            END:VEVENT
+            END:VCALENDAR
+            """#
+            let found = ICS.parse(feed, defaultTZ: tz).first
+            #expect(found?.summary == "Room 5")
+            #expect(found?.description == #"Open C:\new, then read"# + "\nand rest")
+        }
+
+        /// Half a calendar isn't all there is.
+        @Test func testACalendarThatStoppedHalfway() {
+            let whole = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:Quiz\r\nDTSTART:20261218T120000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+            #expect(throws: Never.self) { try ICS.calendar(whole) }
+            #expect(throws: (any Error).self) { try ICS.calendar(String(whole.dropLast(20))) }
+        }
+
+        // MARK: Emails
+
+        func mail(_ id: String, _ subject: String, _ text: String, sent: Date, html: Bool = false, from: String = "Prof <prof@example.com>") throws -> GmailMessage {
+            let part: [String: Any] = ["mimeType": html ? "text/html" : "text/plain",
+                                       "headers": [["name": "Subject", "value": subject], ["name": "From", "value": from]],
+                                       "body": ["data": Data(text.utf8).base64EncodedString()]]
+            let json: [String: Any] = ["id": id, "threadId": id, "internalDate": String(Int(sent.timeIntervalSince1970 * 1000)), "payload": part]
+            return try JSONDecoder().decode(GmailMessage.self, from: JSONSerialization.data(withJSONObject: json))
+        }
+
+        @Test func testOnlyTheWordsOfAnEmailAreRead() throws {
+            #expect(GmailParser.withoutCode("<p>Hi</p><STYLE type=x>.a{color:red}</style><p>there</p>") == "<p>Hi</p> <p>there</p>")
+            #expect(GmailParser.withoutCode("a<!-- due jan 5 -->b") == "a b")
+            #expect(GmailParser.withoutCode("a<script>never closed") == "a ")
+            #expect(GmailParser.withoutCode("1 < 2 and <b>bold</b>") == "1 < 2 and <b>bold</b>")
+            let long = "<style>" + String(repeating: ".x{margin:0}", count: 2_000) + "</style><p>The essay is due December 18, 2026 at 5:00 PM.</p>"
+            let m = try mail("1", "Essay", long, sent: at(2026, 12, 10), html: true)
+            guard case .dated(let e) = GmailParser.parse(m, account: nil, from: at(2026, 12, 1), to: at(2027, 1, 1), tz: tz) else {
+                Issue.record("nothing was found in it")
+                return
+            }
+            #expect(e.start == at(2026, 12, 18, 17))
+        }
+
+        /// "Graded" alone doesn't say that it's over.
+        @Test func testAGradedRecitationIsSomethingToDo() {
+            func skips(_ s: String) -> Bool { s.range(of: GmailParser.ignorePattern, options: [.regularExpression, .caseInsensitive]) != nil }
+            #expect(!skips("Graded recitation on Friday"))
+            for over in ["Assignment Graded: Essay", "Graded: Quiz 2", "Your essay has been graded", "Quiz 2 is now graded"] { #expect(skips(over), "\(over)") }
+        }
+
+        /// The last email about a task says when it's due now.
+        @Test func testOnlyTheLastEmailAboutATaskCounts() {
+            func e(_ id: String, _ due: Date, _ link: String?) -> SourceEntry {
+                var e = SourceEntry(id: id, source: .gmail, title: "Essay", start: due)
+                e.canvasURL = link.flatMap { URL(string: $0) }
+                return e
+            }
+            let essay = "https://dlsu.instructure.com/courses/1/assignments/2", quiz = "https://dlsu.instructure.com/courses/1/quizzes/3"
+            let found: [(sent: Date, entry: SourceEntry)] = [
+                (at(2026, 12, 9), e("moved", at(2026, 12, 20), essay)), (at(2026, 12, 1), e("first", at(2026, 12, 15), essay)),
+                (at(2026, 12, 2), e("quiz", at(2026, 12, 16), quiz)), (at(2026, 12, 3), e("other", at(2026, 12, 17), nil)),
+                (at(2026, 12, 4), e("another", at(2026, 12, 18), nil))
+            ]
+            #expect(GmailParser.latest(found).map(\.id) == ["moved", "quiz", "other", "another"])
+        }
+
+        // MARK: What a server says
+
+        @Test func testAWebPageIsNoErrorMessage() {
+            #expect(HTTPError(status: 500, body: "\n<!DOCTYPE html><html>").localizedDescription == "Server returned 500.")
+            #expect(HTTPError(status: 500, body: "Try later").localizedDescription == "Server returned 500. Try later")
+        }
+
+        /// Google refusing Listy isn't a class with nothing in it.
+        @Test func testAClassIsntHiddenWhenListyIsRefused() {
+            #expect(ClassroomClient.isHidden(HTTPError(status: 403, body: #"{"error": {"status": "PERMISSION_DENIED"}}"#)))
+            for why in ["ACCESS_TOKEN_SCOPE_INSUFFICIENT", "rateLimitExceeded", "Quota exceeded", "SERVICE_DISABLED"] {
+                #expect(!ClassroomClient.isHidden(HTTPError(status: 403, body: why)), "\(why)")
+            }
+        }
+    }
+}

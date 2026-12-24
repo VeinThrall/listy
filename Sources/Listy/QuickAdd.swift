@@ -148,7 +148,7 @@ enum QuickAdd {
         func numbersWhat(_ i: Int, month m: Int) -> Bool {
             guard i > 0, !used[i - 1], low[i - 1].last?.isLetter == true, !["on", "by", "due", "at", "before", "until"].contains(low[i - 1]),
                   low[i].allSatisfy({ $0.isNumber }), let after = w(i + 2), let d = ordinal(after), dayMonth(m, d) != nil else { return false }
-            return !["am", "pm", "a.m", "p.m"].contains(w(i + 3) ?? "")
+            return !["am", "pm"].contains((w(i + 3) ?? "").replacingOccurrences(of: ".", with: ""))
         }
         /// Whether the line says further on which day it's due by, so the day at `i` is about something else ("Review monday
         /// lecture by friday").

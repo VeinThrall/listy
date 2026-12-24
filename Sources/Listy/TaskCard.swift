@@ -162,6 +162,9 @@ final class CardState: ObservableObject {
         offered = g.undated ? due : nil
     }
 
+    /// Whether the day that's in the card is one you picked, and not only the one that was offered.
+    var hasPicked: Bool { due != nil && due != offered }
+
     func keepDue() {
         guard let picked = due else { return }
         due = nil
@@ -181,7 +184,7 @@ final class CardState: ObservableObject {
         keepTitle()
         keepNote()
         keepStep()
-        if let offered, due == offered { due = nil }
+        if !hasPicked { due = nil }
         keepDue()
     }
 
