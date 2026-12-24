@@ -56,6 +56,9 @@ final class AccessGate: ObservableObject {
     let alsoOpens: [String]
     let publicKey: Curve25519.Signing.PublicKey?
     let statusURL: URL?
+    /// Whether this Listy goes by the update notice. Without one (no ListyStatusURL in Info.plist) nothing is looked up
+    /// online: an invite's end date is what stops it, so an invite without one isn't taken.
+    let readsNotice: Bool
     /// How long a tester's copy keeps working without reaching the update notice.
     static let offlineDays = 3
     /// Sample-data mode and the self-test show no real data, so they need no sign-in.
@@ -80,17 +83,19 @@ final class AccessGate: ObservableObject {
         alsoOpens = (info["ListyAlsoOpensWith"] as? [String]) ?? []
         publicKey = AccessCodes.publicKey(base64: (info["ListyAccessKey"] as? String) ?? "")
         statusURL = (info["ListyStatusURL"] as? String).flatMap(URL.init(string:))
+        readsNotice = statusURL != nil
         mac = AccessCodes.thisMac
         self.bypass = bypass
         self.defaults = defaults
     }
 
     /// For tests: a gate with its own key, release and settings, that never goes online.
-    init(release: String, alsoOpens: [String] = [], publicKey: Curve25519.Signing.PublicKey, mac: String?, defaults: UserDefaults) {
+    init(release: String, alsoOpens: [String] = [], publicKey: Curve25519.Signing.PublicKey, mac: String?, readsNotice: Bool = true, defaults: UserDefaults) {
         self.release = release
         self.alsoOpens = alsoOpens
         self.publicKey = publicKey
         self.mac = mac
+        self.readsNotice = readsNotice
         self.defaults = defaults
         statusURL = nil
         bypass = false
@@ -114,6 +119,8 @@ final class AccessGate: ObservableObject {
                 try? await Task.sleep(nanoseconds: 60 * 1_000_000_000)
                 guard let self else { return }
                 minutes += 1
+                // (An invite stops on time, not at the next look.)
+                if let end = self.inviteEnds, end < Date() { self.evaluate() }
                 // (Every minute while it's locked for want of the internet, so it opens by itself once you're back online.)
                 guard self.state == .mustGoOnline || minutes >= 6 * 60 else { continue }
                 minutes = 0
@@ -138,7 +145,12 @@ final class AccessGate: ObservableObject {
         guard let key = publicKey else { return AccessCodes.Problem.noKey.message }
         do {
             let c = try AccessCodes.read(text, publicKey: key)
-            if let p = AccessCodes.problem(with: c, release: release, alsoOpens: alsoOpens, status: cachedStatus) { return p.message }
+            if let p = AccessCodes.problem(with: c, release: release, alsoOpens: alsoOpens, status: cachedStatus, mustEnd: !readsNotice) {
+                if case .wrongRelease(let r) = p, AccessCodes.compare(r, release) == .orderedDescending {
+                    return "That invite is for a newer Listy, \(r). Open the Listy.dmg that came with it, then paste the invite there."
+                }
+                return p.message
+            }
             // (Not a password: it only opens this release, and only for this tester. Your sign-ins are in the Keychain.)
             defaults.set(AccessCodes.find(in: text), forKey: testerKey)
             evaluate()
@@ -284,19 +296,42 @@ final class AccessGate: ObservableObject {
             close(.updateRequired(latest: s.latest, download: s.download, message: s.message))
             return
         }
-        if let p = AccessCodes.problem(with: c, release: release, alsoOpens: alsoOpens, status: status, now: now) {
+        if let p = AccessCodes.problem(with: c, release: release, alsoOpens: alsoOpens, status: status, now: now, mustEnd: !readsNotice) {
             close(.signedOut(p.message))
             return
         }
         person = .tester(c)
-        // The notice must have been read recently (and not "in the future", if the clock was moved back).
-        guard let checked = lastChecked,
-              checked <= now.addingTimeInterval(86_400),
-              now.timeIntervalSince(checked) < Double(Self.offlineDays) * 86_400 else {
+        if readsNotice, !noticeIsRecent(now) {
             close(busy ? .checking : .mustGoOnline, person: person)
             return
         }
         setOpen()
+    }
+
+    /// The notice must have been read recently (and not "in the future", if the clock was moved back).
+    private func noticeIsRecent(_ now: Date) -> Bool {
+        guard let checked = lastChecked else { return false }
+        return checked <= now.addingTimeInterval(86_400) && now.timeIntervalSince(checked) < Double(Self.offlineDays) * 86_400
+    }
+
+    // MARK: When an invite ends
+
+    /// When the invite in use ends. (The admin has a pass instead.)
+    var inviteEnds: Date? {
+        guard case .tester(let c)? = person else { return nil }
+        return c.expires
+    }
+
+    /// The same, once it's less than five days away: time to ask for the next one, before Listy locks.
+    func endsSoon(now: Date = Date()) -> Date? {
+        guard isOpen, let end = inviteEnds, end.timeIntervalSince(now) < 5 * 86_400 else { return nil }
+        return end
+    }
+
+    /// The next invite, pasted while this one still works. Returns what's wrong, or nil when it lasts longer.
+    func renew(_ text: String, now: Date = Date()) -> String? {
+        if let problem = submit(text) { return problem }
+        return endsSoon(now: now) == nil ? nil : "That one ends soon too. Ask the person who invited you for a new one."
     }
 
     private func setOpen() {
@@ -716,7 +751,7 @@ struct AccessCard: View {
     var detail: String {
         switch gate.person {
         case .admin: return "Admin on this Mac · Listy \(gate.release)"
-        case .tester: return "Beta tester · Listy \(gate.release)"
+        case .tester: return "Beta tester · Listy \(gate.release)" + (gate.inviteEnds.map { " · until \($0.formatted(date: .long, time: .omitted))" } ?? "")
         case nil: return "Listy \(gate.release)"
         }
     }

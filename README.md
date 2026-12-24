@@ -10,7 +10,7 @@ Your school to-do list, run like a kitchen. Listy is a Mac app that reads AnimoS
 
 You need a Mac with macOS 14 Sonoma or later, Apple silicon or Intel.
 
-1. Download **Listy.dmg** from [Releases](https://github.com/VeinThrall/listy/releases), open it and drag Listy onto **Applications**.
+1. Open the **Listy.dmg** you were sent and drag Listy onto **Applications**.
 2. Open Listy. The first time, macOS may say it can't check the app: go to **System Settings → Privacy & Security** and press **Open Anyway**.
 3. Copy the whole invite message you were sent and press **Paste**.
 4. Sign in to AnimoSpace and allow Calendar access. Each is one button, and either can wait.

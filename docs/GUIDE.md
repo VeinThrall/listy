@@ -1,6 +1,6 @@
 # The Listy guide
 
-Everything in more detail. For a quick start, see the [readme](../README.md).
+Everything Listy does, page by page.
 
 - [The pages](#the-pages)
 - [Tasks: the kitchen](#tasks-the-kitchen)
@@ -12,6 +12,7 @@ Everything in more detail. For a quick start, see the [readme](../README.md).
 - [Settings](#settings)
 - [Widgets and Siri](#widgets-and-siri)
 - [Where your data is](#where-your-data-is)
+- [Your invite and updates](#your-invite-and-updates)
 - [Known limits](#known-limits)
 
 ## The pages
@@ -151,7 +152,7 @@ Listy has a small, a medium and a large widget, and answers Siri and Shortcuts:
 - "Mark my next task done in Listy"
 - "Start a focus timer in Listy"
 
-macOS only loads these from an app signed in Xcode, so the .dmg doesn't have them. To build one that does: install Xcode, `brew install xcodegen`, run `xcodegen generate` in this folder, open `Listy.xcodeproj`, choose your team for both targets, and press Run.
+macOS only loads these from an app signed in Xcode, so the Listy you get as a .dmg doesn't have them. With Listy's code you can build one that does: install Xcode, `brew install xcodegen`, run `xcodegen generate` in the code's folder, open `Listy.xcodeproj`, choose your team for both targets, and press Run.
 
 ## Where your data is
 
@@ -163,7 +164,13 @@ macOS only loads these from an app signed in Xcode, so the .dmg doesn't have the
 
 If you move your data to iCloud Drive and there's some there already, the newer files are used. The older ones stay beside them, with `.kept` in their names, and so does a file Listy can't read.
 
-Listy talks to AnimoSpace (or your school's Canvas), Google if you connect it, and GitHub for the update notice. Nothing else.
+Listy talks to AnimoSpace (or your school's Canvas), and Google if you connect it. Some versions also read a small update notice from GitHub: **Settings → Privacy** says if yours does. Nothing else.
+
+## Your invite and updates
+
+Listy opens with the invite you were sent. It's for one version, and it ends on a date: click the version in the sidebar, like **Beta 1**, to see which. In the last five days Today reminds you, with a **Paste** button for the next one. If an invite ends before you have a new one, Listy locks, and nothing of yours is lost: paste the new one and everything is back.
+
+A new version comes from the person who invited you, as a new **Listy.dmg** with a new invite. Quit Listy, open the .dmg, drag Listy onto **Applications**, choose **Replace**, then open it and paste the invite. Your tasks, notes and settings stay.
 
 Listy used to be called Animo Deadlines. Its tasks, notes, settings and sign-ins move over by themselves the first time you open Listy.
 
