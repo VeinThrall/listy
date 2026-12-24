@@ -12,10 +12,10 @@ To look a release over before anyone else sees it, make these changes with `[ski
 
 1. Raise `ListyRelease` in `Support/Info.plist`, for example to `1.2.0-beta.2`, empty `ListyAlsoOpensWith`, and write what's new in [WHATS-NEW.md](WHATS-NEW.md).
 2. Run the **Build Mac app** workflow on GitHub with **draft** on. It builds the .dmg, then installs, opens, tests, updates and removes it on real Macs. Nothing is published unless everything passes.
-3. On **Releases**, press the pencil on the new draft, then **Publish release**. The bin beside an older one removes it.
+3. On **Releases**, press the pencil on the new draft, then **Publish release**. The bin beside an older one removes it. Once this repository is private, only you can open that page, so download **Listy.dmg** from it and send it to each tester with their new invite.
 4. Build the new Listy Admin on your Mac, as [listy-admin](https://github.com/VeinThrall/listy-admin) says. In it, make new invites and press **Save update notice** with the newest version and the oldest one that may still open. Then upload the file to [listy-notice](https://github.com/VeinThrall/listy-notice): **Add file**, **Upload files**, **Commit changes**. Do this before anyone opens the new Listy, because Listy locks without a notice. A release checks for it with `scripts/check-notice.py`.
 
-Older versions then show **There's a new Listy** with a download button.
+Older versions then show **There's a new Listy**. They have a download button only when the notice has a link, so leave the link out unless testers can open it.
 
 ## Building it yourself
 
