@@ -76,7 +76,7 @@ Press **+** (⌘N) and type it the way you'd say it. Listy picks out the kind, t
 - Tasks, notes and settings are kept on your Mac, or in your own iCloud Drive if you choose (**Settings → Privacy**).
 - Sign-ins are in your Mac's Keychain. Your AnimoSpace password is typed into AnimoSpace's own page; Listy never sees it.
 - Listy only reads your school and Google accounts. The one exception is two-way calendar sync, which is off until you turn it on.
-- Nothing about you is uploaded: Listy has no server, no analytics and no tracking. About every six hours it downloads one small signed notice from this page saying which versions may open.
+- Nothing about you is uploaded: Listy has no server, no analytics and no tracking. About every six hours it downloads one small signed notice from GitHub saying which versions may open.
 - This repository holds the app's code and nothing else. A check fails the build if a data file is ever added.
 
 **Settings → Privacy → Delete all my data from this Mac** removes your tasks, notes, receipts and sign-ins. Your Exam Prep downloads stay, unless you turn on **Exam Prep downloads too** first.

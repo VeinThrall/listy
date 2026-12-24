@@ -49,7 +49,7 @@ jobs:
     env:
       HAS_SIGNING: ${{ secrets.MAC_CERT_P12 != '' }}
     steps:
-      # (Where a job has secrets or may write, actions are pinned to one exact commit, so nobody can swap them later.)
+      # (Actions are pinned to one exact commit, so nobody can swap them later.)
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: No data files, sign-ins or keys in the repository
@@ -92,10 +92,8 @@ jobs:
           SIGN_IDENTITY: ${{ env.HAS_SIGNING == 'true' && secrets.MAC_SIGN_IDENTITY || '' }}
         run: ./scripts/build-app.sh
 
-      - name: Build Listy Admin (the admin's own app; never published)
-        env:
-          UNIVERSAL: "1"
-        run: ./scripts/build-admin.sh
+      - name: Nothing of Listy Admin is in the app
+        run: ./scripts/check-separate.sh build/Listy.app
 
       - name: Make the .dmg
         env:
@@ -122,7 +120,6 @@ jobs:
           path: |
             build/Listy.dmg
             build/Install Listy.command
-            build/Listy-Admin.zip
 
   # The same disk image, installed and opened on several real Macs before anything is published.
   verify:
@@ -134,8 +131,8 @@ jobs:
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: Listy
           path: build
@@ -158,7 +155,7 @@ jobs:
           pkill -x Listy || true
       - name: Keep the report and screenshots
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: verify-${{ matrix.mac }}
           path: build/verify
@@ -209,6 +206,9 @@ jobs:
       - name: Name it after the version in the app, like "Listy 1.2.0 beta 1"
         id: version
         run: python3 -c "import plistlib; r = plistlib.load(open('Support/Info.plist', 'rb'))['ListyRelease']; print('name=Listy ' + r.replace('-alpha.', ' alpha ').replace('-beta.', ' beta '))" >> "$GITHUB_OUTPUT"
+      # (Without it, the Listy that goes out would lock everyone out.)
+      - name: The update notice is up, signed, and lets this version open
+        run: python3 scripts/check-notice.py
       - name: Make the release (with draft on, only you can see it until you publish it)
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
@@ -217,7 +217,7 @@ jobs:
           target_commitish: ${{ github.sha }}
           make_latest: ${{ inputs.draft != true }}
           draft: ${{ inputs.draft == true }}
-          # Only the app goes out. The one-file installer carries the whole source code and Listy Admin is for the
-          # admin only, so both stay in this run's "Listy" artifact.
+          # Only the app goes out. The one-file installer carries Listy's source code, so it stays in this run's "Listy"
+          # artifact. Listy Admin is in neither: it has a private repository of its own.
           files: build/Listy.dmg
           body_path: docs/WHATS-NEW.md

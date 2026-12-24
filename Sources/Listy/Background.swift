@@ -423,6 +423,11 @@ enum Notice {
         }
     }
 
+    /// What touches your tasks waits until your Mac is unlocked. (Ten more minutes on the timer doesn't.)
+    static func options(_ button: Button) -> UNNotificationActionOptions {
+        button == .again ? [] : [.authenticationRequired]
+    }
+
     /// Tells macOS which buttons there are, and who answers them. Once, when Listy starts.
     static func start(answers delegate: UNUserNotificationCenterDelegate) {
         guard let center else { return }
@@ -430,7 +435,7 @@ enum Notice {
         let kinds = [task, taskRound, round].map { kind in
             // (None of them opens Listy.)
             let actions = buttons(kind).map { b in
-                UNNotificationAction(identifier: b.rawValue, title: b.title, options: [], icon: UNNotificationActionIcon(systemImageName: b.symbol))
+                UNNotificationAction(identifier: b.rawValue, title: b.title, options: options(b), icon: UNNotificationActionIcon(systemImageName: b.symbol))
             }
             return UNNotificationCategory(identifier: kind, actions: actions, intentIdentifiers: [], options: [])
         }

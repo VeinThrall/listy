@@ -213,7 +213,8 @@ final class AppModel {
 
 private func notReady() -> AppError { AppError.other("Open Listy once, then try again.") }
 
-/// Siri and Shortcuts work only while Listy is open to you.
+/// Siri and Shortcuts work only while Listy is open to you. (And only while your Mac is unlocked: each one asks for that
+/// itself, because macOS otherwise answers from the lock screen too.)
 @MainActor private func mustBeOpen() throws {
     guard AppModel.shared.gate?.isOpen == true else { throw AppError.other("Listy is locked. Open it and sign in first.") }
 }
@@ -224,6 +225,7 @@ struct AddTaskIntent: AppIntent {
     static let title: LocalizedStringResource = "Add a task"
     static let description = IntentDescription("Adds a task to your Listy rail. Say it the way you'd say it out loud, like “FDNACCT quiz Friday 3pm”.")
     static let openAppWhenRun: Bool = false
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
     @Parameter(title: "Task", requestValueDialog: "What do you need to do?")
     var text: String
@@ -244,6 +246,7 @@ struct NextUpIntent: AppIntent {
     static let title: LocalizedStringResource = "What's next"
     static let description = IntentDescription("Tells you the next ticket due on your rail.")
     static let openAppWhenRun: Bool = false
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
     /// With its date: "Friday" alone sounds like this week's.
     static func when(_ g: DeadlineGroup, _ fmt: Fmt) -> String {
@@ -282,6 +285,7 @@ struct ServeNextIntent: AppIntent {
     static let title: LocalizedStringResource = "Mark my next task done"
     static let description = IntentDescription("Marks the ticket you're working on (or the next one due) as done.")
     static let openAppWhenRun: Bool = false
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
@@ -304,6 +308,7 @@ struct GetCookingIntent: AppIntent {
     static let title: LocalizedStringResource = "Start the focus timer"
     static let description = IntentDescription("Starts the focus timer for the ticket you're working on.")
     static let openAppWhenRun: Bool = false
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {

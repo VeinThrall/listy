@@ -5,7 +5,7 @@ import CryptoKit
 @testable import Listy
 
 extension ListyUnitTests {
-    /// Invites, the admin's pass and the update notice: made with a throwaway key here, never the real one.
+    /// Invites and the update notice: made with a throwaway key here (see `Signed` below), never the real one.
     @MainActor
     struct AccessTests {
         static let testKey = Curve25519.Signing.PrivateKey()
@@ -25,7 +25,7 @@ extension ListyUnitTests {
 
         func code(_ release: String = "1.2.0-alpha.1", expires: Date? = nil) throws -> (AccessCodes.Code, String) {
             let c = AccessCodes.Code(name: "Juan Dela Cruz", release: release, expires: expires)
-            return (c, try AccessCodes.make(c, key: key))
+            return (c, try Signed.invite(c, key: key))
         }
 
         @Test func testCodeRoundTrip() throws {
@@ -59,7 +59,7 @@ extension ListyUnitTests {
 
         @Test func testCodeFromAnotherKeyIsRejected() throws {
             let other = Curve25519.Signing.PrivateKey()
-            let fake = try AccessCodes.make(AccessCodes.Code(name: "Someone", release: thisRelease), key: other)
+            let fake = try Signed.invite(AccessCodes.Code(name: "Someone", release: thisRelease), key: other)
             let found = problem { try AccessCodes.read(fake, publicKey: key.publicKey) }
             #expect(found == .badSignature)
         }
@@ -88,7 +88,7 @@ extension ListyUnitTests {
 
         @Test func testStatusRoundTripAndTampering() throws {
             let s = AccessCodes.Status(latest: "1.2.0-alpha.2", minimum: "1.2.0-alpha.2", download: "https://github.com/x/y", revoked: ["ABC234"], message: "Please update")
-            let data = try AccessCodes.signedStatus(s, key: key)
+            let data = try Signed.notice(s, key: key)
             let back = try AccessCodes.readStatus(data, publicKey: key.publicKey)
             #expect(back.latest == s.latest)
             #expect(back.minimum == s.minimum)
@@ -97,7 +97,7 @@ extension ListyUnitTests {
             #expect(back == s, "reads back exactly, dates included")
             for _ in 0..<50 {
                 let c = AccessCodes.Code(name: "Round trip", release: thisRelease, issued: Date(), expires: Date().addingTimeInterval(86_400.5))
-                #expect(try AccessCodes.read(AccessCodes.make(c, key: key), publicKey: key.publicKey) == c)
+                #expect(try AccessCodes.read(Signed.invite(c, key: key), publicKey: key.publicKey) == c)
             }
             // Someone edits the notice to let an old version in again: the signature no longer matches.
             var text = String(data: data, encoding: .utf8)!
@@ -140,10 +140,7 @@ extension ListyUnitTests {
 
         @Test func testTheWholeMessageCanBePasted() throws {
             let (c, text) = try code()
-            let message = AccessCodes.invite(name: "Juan Dela Cruz", code: text, release: thisRelease, download: "https://example.com/listy")
-            #expect(message.hasPrefix("Hi Juan!"))
-            #expect(message.contains("https://example.com/listy"))
-            #expect(message.contains(thisRelease))
+            let message = "Hi Juan! You're invited.\n\n1. Download Listy: https://example.com/listy\n\nYour invite (only for you, for Listy \(thisRelease)):\n" + text
             for around in [message, message + "\n\nSee you! - Ana", "> " + message.replacingOccurrences(of: "\n", with: "\n> "), "Fwd:\r\n" + message, text + "."] {
                 #expect(AccessCodes.find(in: around) == text)
             }
@@ -165,49 +162,44 @@ extension ListyUnitTests {
             #expect(AccessCodes.find(in: String(repeating: "LISTY1-", count: 2000)) == nil, "nonsense is turned away quickly")
         }
 
-        // MARK: The admin
+        // MARK: One Mac
 
-        @Test func testAdminPassRoundTrip() throws {
-            let pass = AccessCodes.AdminPass(name: "Ana", mac: "mac-1")
-            let text = try AccessCodes.make(pass, key: key)
-            #expect(text.hasPrefix("LISTYADMIN1-"))
-            #expect(try AccessCodes.readAdmin(text, publicKey: key.publicKey) == pass)
-            #expect(AccessCodes.problem(with: pass, mac: "mac-1", status: nil) == nil)
+        @Test func testAnInviteForOneMacOpensNoOther() throws {
+            let mine = "MAC-ABCD-EFGH-JKLM-NPQR", other = "MAC-2345-6789-ABCD-EFGH"
+            let c = AccessCodes.Code(name: "Ana", release: "1.2.0-beta.1", mac: mine)
+            let text = try Signed.invite(c, key: key)
+            #expect(try AccessCodes.read(text, publicKey: key.publicKey) == c)
+            for (mac, works) in [(mine, true), (other, false), (nil, false)] as [(String?, Bool)] {
+                try withGate(mac: mac) { gate, _ in
+                    gate.keep(notice: try notice(), key: key.publicKey)
+                    #expect(gate.submit(text) == (works ? nil : AccessCodes.Problem.anotherMac.message))
+                    #expect(gate.isOpen == works)
+                }
+            }
+            // The settings of a Mac it works on, copied to another one.
+            try withGate(mac: other) { gate, defaults in
+                gate.keep(notice: try notice(), key: key.publicKey)
+                defaults.set(text, forKey: "testerCode")
+                gate.evaluate()
+                #expect(gate.state == .signedOut(AccessCodes.Problem.anotherMac.message))
+            }
         }
 
-        @Test func testAnAdminPassWorksOnItsOwnMacOnly() {
-            let pass = AccessCodes.AdminPass(name: "Ana", mac: "mac-1")
-            #expect(AccessCodes.problem(with: pass, mac: "mac-2", status: nil) == .wrongMac)
-            #expect(AccessCodes.problem(with: pass, mac: nil, status: nil) == .wrongMac, "a Mac that won't say which it is")
-            #expect(AccessCodes.problem(with: AccessCodes.AdminPass(name: "Ana", mac: ""), mac: "", status: nil) == .wrongMac)
-            #expect(AccessCodes.problem(with: pass, mac: "mac-1", status: nil, now: Date().addingTimeInterval(366 * 86_400)) == .expired)
-        }
-
-        /// A tester must never get in as the admin, whatever they do to their invite.
-        @Test func testAnInviteIsNeverAnAdminPass() throws {
-            let (_, invite) = try code()
-            let dressedUp = invite.replacingOccurrences(of: "LISTY1-", with: "LISTYADMIN1-")
-            #expect(throws: (any Error).self) { try AccessCodes.readAdmin(invite, publicKey: key.publicKey) }
-            #expect(problem { try AccessCodes.readAdmin(dressedUp, publicKey: key.publicKey) } == .badSignature)
-            let pass = try AccessCodes.make(AccessCodes.AdminPass(name: "Ana", mac: "mac-1"), key: key)
-            let dressedDown = pass.replacingOccurrences(of: "LISTYADMIN1-", with: "LISTY1-")
-            #expect(problem { try AccessCodes.read(dressedDown, publicKey: key.publicKey) } == .badSignature)
-            let forged = try AccessCodes.make(AccessCodes.AdminPass(name: "Ana", mac: "mac-1"), key: Curve25519.Signing.PrivateKey())
-            #expect(problem { try AccessCodes.readAdmin(forged, publicKey: key.publicKey) } == .badSignature)
-        }
-
-        @Test func testTheMacsFingerprintHidesItsId() {
-            let a = AccessCodes.fingerprint("11111111-2222-3333-4444-555555555555")
-            #expect(a == AccessCodes.fingerprint("11111111-2222-3333-4444-555555555555"))
-            #expect(a != AccessCodes.fingerprint("11111111-2222-3333-4444-555555555556"))
-            #expect(a.count == 22)
-            #expect(!a.contains("1111"))
+        @Test func testAMacsIDHidesItsHardwareAndReadsBack() throws {
+            let id = AccessCodes.macID(hardware: "11111111-2222-3333-4444-555555555555")
+            #expect(id == AccessCodes.macID(hardware: "11111111-2222-3333-4444-555555555555"))
+            #expect(id != AccessCodes.macID(hardware: "11111111-2222-3333-4444-555555555556"))
+            #expect(id.count == 23)
+            #expect(AccessCodes.macID(in: "Here you go: \(id.lowercased())\n thanks!") == id)
+            #expect(AccessCodes.macID(in: "Is it the MAC- one? (MAC-1234) This: \(id)") == id, "the first MAC- needn't be the ID")
+            #expect(AccessCodes.macID(in: String(id.dropLast())) == nil)
+            #expect(AccessCodes.macID(in: "hello") == nil)
         }
 
         // MARK: The gate
 
         /// A gate with its own settings, thrown away afterwards.
-        func withGate(release: String = "1.2.0-beta.1", alsoOpens: [String] = [], mac: String? = "mac-1", _ body: (AccessGate, UserDefaults) throws -> Void) throws {
+        func withGate(release: String = "1.2.0-beta.1", alsoOpens: [String] = [], mac: String? = "MAC-TEST-TEST-TEST-TEST", _ body: (AccessGate, UserDefaults) throws -> Void) throws {
             let name = "listy-gate-\(UUID().uuidString)"
             let defaults = try #require(UserDefaults(suiteName: name))
             defer { defaults.removePersistentDomain(forName: name) }
@@ -215,7 +207,7 @@ extension ListyUnitTests {
         }
 
         func notice(latest: String = "1.2.0-beta.1", minimum: String = "1.2.0-beta.1", revoked: [String] = [], issued: Date = Date()) throws -> Data {
-            try AccessCodes.signedStatus(AccessCodes.Status(latest: latest, minimum: minimum, download: "https://example.com", revoked: revoked, issued: issued), key: key)
+            try Signed.notice(AccessCodes.Status(latest: latest, minimum: minimum, download: "https://example.com", revoked: revoked, issued: issued), key: key)
         }
 
         @Test func testATesterPastesAnInviteAndIsIn() throws {
@@ -232,8 +224,7 @@ extension ListyUnitTests {
                 gate.keep(notice: try notice(), key: key.publicKey)
                 gate.evaluate()
                 #expect(gate.isOpen)
-                #expect(gate.person == .tester(c))
-                #expect(!gate.isAdmin)
+                #expect(gate.person == c)
                 gate.evaluate()
                 #expect(opened == 1)
                 gate.signOut()
@@ -295,25 +286,61 @@ extension ListyUnitTests {
             }
         }
 
-        @Test func testTheAdminOpensEveryReleaseOnTheirOwnMac() throws {
-            let file = FileManager.default.temporaryDirectory.appendingPathComponent("listy-admin-\(UUID().uuidString).txt")
-            defer { try? FileManager.default.removeItem(at: file) }
-            try withGate(release: "0.9.0") { gate, _ in
-                #expect(gate.takeAdminPass(from: file) != nil, "Listy Admin hasn't set up this Mac")
-                let pass = AccessCodes.AdminPass(name: "Ana", mac: "mac-1")
-                try Data(AccessCodes.make(pass, key: key).utf8).write(to: file)
-                #expect(gate.takeAdminPass(from: file) == nil)
-                #expect(gate.isOpen, "no invite, no notice, an old release: still in")
-                #expect(gate.isAdmin)
-                #expect(gate.person?.name == "Ana")
-                gate.signOut()
-                #expect(!gate.isOpen)
-                #expect(!gate.isAdmin)
+        /// Setting the Mac's clock back must not bring an invite back that ran out: GitHub's date counts.
+        @Test func testTheTimeIsGitHubsWhenTheClockIsWrong() throws {
+            try withGate { gate, _ in
+                let web = DateFormatter()
+                web.locale = Locale(identifier: "en_US_POSIX")
+                web.timeZone = TimeZone(identifier: "GMT")
+                web.dateFormat = "EEE, dd MMM yyyy HH:mm:ss 'GMT'"
+                gate.setClock(by: web.string(from: Date().addingTimeInterval(10 * 86_400)))
+                #expect(abs(gate.time.timeIntervalSinceNow - 10 * 86_400) < 5)
+                gate.setClock(by: "not a date")
+                #expect(abs(gate.time.timeIntervalSinceNow - 10 * 86_400) < 5, "nothing to go by, so nothing changes")
+                gate.setClock(by: web.string(from: Date().addingTimeInterval(60)))
+                #expect(abs(gate.time.timeIntervalSinceNow) < 5, "a minute is nothing")
             }
-            try withGate(mac: "mac-2") { gate, _ in
-                #expect(gate.takeAdminPass(from: file) == AccessCodes.Problem.wrongMac.message, "copied to another Mac, it's worthless")
+        }
+
+        /// Listy Admin used to open Listy with a pass of its own. Nothing but an invite may open it now.
+        @Test func testAnAdminPassFromAnEarlierBuildOpensNothing() throws {
+            try withGate { gate, defaults in
+                gate.keep(notice: try notice(), key: key.publicKey)
+                let (_, invite) = try code("1.2.0-beta.1")
+                let pass = invite.replacingOccurrences(of: "LISTY1-", with: "LISTYADMIN1-")
+                defaults.set(pass, forKey: "adminPass")
+                gate.start()
+                #expect(!gate.isOpen)
+                #expect(defaults.string(forKey: "adminPass") == nil, "and it's cleared away")
+                #expect(gate.submit(pass) == AccessCodes.Problem.notACode.message)
                 #expect(!gate.isOpen)
             }
         }
+    }
+}
+
+/// Signs invites and notices for the tests. Listy itself has no code that can, and Listy Admin's own tests
+/// (in listy-admin) check that what it really makes can be read here.
+enum Signed {
+    static func invite(_ code: AccessCodes.Code, key: Curve25519.Signing.PrivateKey) throws -> String {
+        let payload = try encoder.encode(code)
+        return AccessCodes.prefix + url(payload) + "." + url(try key.signature(for: payload))
+    }
+
+    static func notice(_ status: AccessCodes.Status, key: Curve25519.Signing.PrivateKey) throws -> Data {
+        let payload = try encoder.encode(status)
+        let out = JSONEncoder()
+        out.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try out.encode(["status": payload.base64EncodedString(), "sig": try key.signature(for: payload).base64EncodedString()])
+    }
+
+    private static var encoder: JSONEncoder {
+        let e = JSONEncoder()
+        e.dateEncodingStrategy = .secondsSince1970
+        return e
+    }
+
+    private static func url(_ data: Data) -> String {
+        data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
     }
 }

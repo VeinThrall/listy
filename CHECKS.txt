@@ -1,5 +1,5 @@
 Listy 1.2.0-beta.1: the checks run on the code before it's packed.
-Then the app is built, and its 318 built-in checks and 442 unit tests run on a Mac. Before a release, GitHub's Macs also
+Then the app is built, and its 311 built-in checks and 447 unit tests run on a Mac. Before a release, GitHub's Macs also
 open every screen with sample data, and install, update and remove the .dmg. See docs/ADMIN.md and scripts/verify-mac.sh.
 
   #  Result  Group            Check
@@ -167,7 +167,7 @@ open every screen with sample data, and install, update and remove the .dmg. See
 162  PASS    Sounds           The build copies the sounds into the app
 163  PASS    Sounds           The Xcode project bundles the sounds
 164  PASS    Sounds           The recipe for the sounds is kept (scripts/make-sounds.py)
-165  PASS    Privacy          The app only talks to AnimoSpace and Google (no other web addresses in the code)
+165  PASS    Privacy          The app only talks to AnimoSpace and Google, and asks apple.com the time if the clock was changed
 166  PASS    Privacy          The guide and the sound credits are plain links that open in your browser
 167  PASS    Privacy          Your sign-in never follows a request to another address
 168  PASS    Privacy          GitHub refuses a build with a data file, a sign-in or a key in the repository
@@ -183,7 +183,7 @@ open every screen with sample data, and install, update and remove the .dmg. See
 178  PASS    Privacy          AnimoSpace is only read (no POST, PUT or DELETE)
 179  PASS    Privacy          .gitignore keeps data files out of the repository
 180  PASS    Privacy          No data files are committed to GitHub
-181  PASS    Privacy          The public access notice holds only versions, a download link and switched-off code ids (signed)
+181  PASS    Privacy          Nothing goes out unless the update notice is up, signed by the admin's key, and lets this version open
 182  PASS    Privacy          Demo mode uses a throwaway folder
 183  PASS    App bundle       Release entitlements allow Calendar under the hardened runtime
 184  PASS    App bundle       Release entitlements ask for nothing else
@@ -204,12 +204,12 @@ open every screen with sample data, and install, update and remove the .dmg. See
 199  PASS    Scripts          Uninstall Listy.command is executable
 200  PASS    Scripts          build/Install Listy.command has valid shell syntax
 201  PASS    Scripts          build/Install Listy.command is executable
-202  PASS    Scripts          scripts/build-admin.sh has valid shell syntax
-203  PASS    Scripts          scripts/build-admin.sh is executable
-204  PASS    Scripts          scripts/build-app.sh has valid shell syntax
-205  PASS    Scripts          scripts/build-app.sh is executable
-206  PASS    Scripts          scripts/check-private.sh has valid shell syntax
-207  PASS    Scripts          scripts/check-private.sh is executable
+202  PASS    Scripts          scripts/build-app.sh has valid shell syntax
+203  PASS    Scripts          scripts/build-app.sh is executable
+204  PASS    Scripts          scripts/check-private.sh has valid shell syntax
+205  PASS    Scripts          scripts/check-private.sh is executable
+206  PASS    Scripts          scripts/check-separate.sh has valid shell syntax
+207  PASS    Scripts          scripts/check-separate.sh is executable
 208  PASS    Scripts          scripts/installer-header.sh has valid shell syntax
 209  PASS    Scripts          scripts/installer-header.sh is executable
 210  PASS    Scripts          scripts/make-dmg.sh has valid shell syntax
@@ -220,30 +220,32 @@ open every screen with sample data, and install, update and remove the .dmg. See
 215  PASS    Scripts          scripts/open-every-page.sh is executable
 216  PASS    Scripts          scripts/screenshots.sh has valid shell syntax
 217  PASS    Scripts          scripts/screenshots.sh is executable
-218  PASS    Scripts          scripts/test-backtrace.sh has valid shell syntax
-219  PASS    Scripts          scripts/test-backtrace.sh is executable
-220  PASS    Scripts          scripts/verify-mac.sh has valid shell syntax
-221  PASS    Scripts          scripts/verify-mac.sh is executable
-222  PASS    Scripts          No $variable runs into a non-ASCII character (old macOS bash misreads it)
-223  PASS    Scripts          Installer body runs as one function
-224  PASS    Swift source     Every file that uses SwiftUI types imports SwiftUI
-225  PASS    Swift source     Objective-C classes don't reuse NSObject's method names (release, hash, copy…)
-226  PASS    Scripts          Every GitHub workflow is valid YAML, and its steps are valid shell
-227  PASS    Scripts          Release workflow runs the tests before building
-228  PASS    Scripts          App build verifies its own signature
-229  PASS    Scripts          Developer ID build signs with the hardened runtime and a timestamp
-230  PASS    Source readers   Canvas email: "has changed to: Dec 9 at 1pm"
-231  PASS    Source readers   Canvas email: "due: Dec 10 at 11:59pm"
-232  PASS    Source readers   Canvas email with no due line finds nothing
-233  PASS    Source readers   Course code from a Canvas sender
-234  PASS    Source readers   Course code with digits (NSTP101)
-235  PASS    Source readers   AnimoSpace assignment link found in an email
-236  PASS    Source readers   File preview links are not mistaken for assignments
-237  PASS    Source readers   Feed title split into task and course
-238  PASS    Source readers   Feed link turned into the assignment page
-239  PASS    Source readers   Calendar links: webcal:// is read over https
-240  PASS    Source readers   Calendar feed refuses plain http
-241  PASS    Source readers   Canvas copies are only changed when they carry the app's tag
-242  PASS    Source readers   Gmail is read-only (gmail.readonly scope only)
+218  PASS    Scripts          scripts/swift-release.sh has valid shell syntax
+219  PASS    Scripts          scripts/swift-release.sh is executable
+220  PASS    Scripts          scripts/test-backtrace.sh has valid shell syntax
+221  PASS    Scripts          scripts/test-backtrace.sh is executable
+222  PASS    Scripts          scripts/verify-mac.sh has valid shell syntax
+223  PASS    Scripts          scripts/verify-mac.sh is executable
+224  PASS    Scripts          No $variable runs into a non-ASCII character (old macOS bash misreads it)
+225  PASS    Scripts          Installer body runs as one function
+226  PASS    Swift source     Every file that uses SwiftUI types imports SwiftUI
+227  PASS    Swift source     Objective-C classes don't reuse NSObject's method names (release, hash, copy…)
+228  PASS    Scripts          Every GitHub workflow is valid YAML, and its steps are valid shell
+229  PASS    Scripts          Release workflow runs the tests before building
+230  PASS    Scripts          App build verifies its own signature
+231  PASS    Scripts          Developer ID build signs with the hardened runtime and a timestamp
+232  PASS    Source readers   Canvas email: "has changed to: Dec 9 at 1pm"
+233  PASS    Source readers   Canvas email: "due: Dec 10 at 11:59pm"
+234  PASS    Source readers   Canvas email with no due line finds nothing
+235  PASS    Source readers   Course code from a Canvas sender
+236  PASS    Source readers   Course code with digits (NSTP101)
+237  PASS    Source readers   AnimoSpace assignment link found in an email
+238  PASS    Source readers   File preview links are not mistaken for assignments
+239  PASS    Source readers   Feed title split into task and course
+240  PASS    Source readers   Feed link turned into the assignment page
+241  PASS    Source readers   Calendar links: webcal:// is read over https
+242  PASS    Source readers   Calendar feed refuses plain http
+243  PASS    Source readers   Canvas copies are only changed when they carry the app's tag
+244  PASS    Source readers   Gmail is read-only (gmail.readonly scope only)
 
-242 of 242 checks passed
+244 of 244 checks passed
