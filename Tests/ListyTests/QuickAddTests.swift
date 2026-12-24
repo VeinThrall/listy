@@ -167,6 +167,34 @@ extension ListyUnitTests {
             #expect(day(RepeatRule.biweekly.occurrence(1, from: jan31, cal: cal)!) == "2027-02-14")
         }
 
+        @Test func testTimesWithDots() {
+            for (typed, hour) in [("quiz fri 3:30 p.m.", "15:30"), ("quiz fri 11:59 P.M.", "23:59"), ("quiz fri 3 p.m.", "15:00"),
+                                  ("quiz fri 3p.m.", "15:00"), ("quiz fri 8:15 a.m.", "08:15"), ("quiz fri 3p", "15:00")] {
+                let p = parse(typed)
+                #expect(p.title == "Quiz", "\(typed)")
+                #expect(clock(p.due) == hour, "\(typed)")
+                #expect(day(p.due) == "2026-12-18", "\(typed)")
+            }
+        }
+
+        /// "2A" is a part of something, not two in the morning.
+        @Test func testANumberWithALetterIsNoTime() {
+            for typed in ["Lab 2A fri", "Problem set 1A dec 18"] {
+                let p = parse(typed)
+                #expect(p.title == (typed.hasPrefix("Lab") ? "Lab 2A" : "Problem set 1A"))
+                #expect(clock(p.due) == "23:59")
+                #expect(day(p.due) == "2026-12-18")
+            }
+        }
+
+        @Test func testDatesWithAYear() {
+            for typed in ["Essay 1/5/2027", "Essay 2027-01-05", "Essay 1/5"] {
+                #expect(parse(typed).title == "Essay", "\(typed)")
+                #expect(day(parse(typed).due) == "2027-01-05", "\(typed)")
+            }
+            #expect(parse("Essay 2/30/2027").title == "Essay 2/30/2027", "there's no such day")
+        }
+
         @Test func testRepeatingTaskEntries() {
             var t = ManualTask(due: cal.date(from: DateComponents(year: 2026, month: 12, day: 4, hour: 23, minute: 59))!)
             t.title = "Reading log"

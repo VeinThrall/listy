@@ -176,7 +176,8 @@ struct GoogleCalendarClient {
             end = GTime(dateTime: ISO.string(max(d.end, d.start.addingTimeInterval(300))), timeZone: tz.identifier)
         }
         return GEventWrite(summary: d.title.isEmpty ? "(No title)" : d.title,
-                           description: d.notes.isEmpty ? nil : d.notes,
+                           // (Empty too: left out, Google would keep the old notes.)
+                           description: d.notes,
                            start: start, end: end)
     }
 

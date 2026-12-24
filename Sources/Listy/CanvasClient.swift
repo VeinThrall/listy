@@ -8,6 +8,14 @@ enum CanvasAuth {
     case session(cookies: String)
 }
 
+extension HTTPError {
+    /// AnimoSpace says "403" too when it's been asked too much in a short time.
+    var isTooMuch: Bool { status == 429 || body.localizedCaseInsensitiveContains("rate limit") }
+
+    /// It doesn't accept your sign-in, or doesn't let you see this.
+    var isRefused: Bool { (status == 401 || status == 403) && !isTooMuch }
+}
+
 /// Reads AnimoSpace (Canvas). GET requests only: it never changes anything in Canvas.
 struct CanvasClient {
     let base: URL
@@ -44,12 +52,20 @@ struct CanvasClient {
     }
 
     struct Submissions: Decodable {
-        var submitted = false
-        enum K: String, CodingKey { case submitted }
+        /// "Submitted", "Excused" or "Graded" when there's nothing left to do. Work that's missing can have a zero already, and
+        /// be handed in all the same.
+        var over: String?
+        enum K: String, CodingKey { case submitted, excused, graded, missing }
         init(from decoder: Decoder) throws {
             // Canvas sends either an object or `false`.
-            if let c = try? decoder.container(keyedBy: K.self) {
-                submitted = (try? c.decode(Bool.self, forKey: .submitted)) ?? false
+            guard let c = try? decoder.container(keyedBy: K.self) else { return }
+            func says(_ k: K) -> Bool { (try? c.decode(Bool.self, forKey: k)) ?? false }
+            if says(.submitted) {
+                over = "Submitted"
+            } else if says(.excused) {
+                over = "Excused"
+            } else if says(.graded), !says(.missing) {
+                over = "Graded"
             }
         }
     }
@@ -118,11 +134,16 @@ struct CanvasClient {
             out += try JSONDecoder().decode([T].self, from: Self.unguard(data))
             pages += 1
             next = nil
-            if let link = resp.value(forHTTPHeaderField: "Link"), let n = Self.nextLink(link), n.host == base.host {
+            if let link = resp.value(forHTTPHeaderField: "Link"), let n = Self.nextLink(link), owns(n) {
                 next = n
             }
         }
         return out
+    }
+
+    /// Whether this address is AnimoSpace itself, over https: the only place your sign-in is ever sent.
+    func owns(_ url: URL) -> Bool {
+        url.scheme?.lowercased() == "https" && url.port == base.port && url.host != nil && url.host?.lowercased() == base.host?.lowercased()
     }
 
     static func nextLink(_ header: String) -> URL? {
@@ -158,8 +179,10 @@ struct CanvasClient {
             e.webURL = e.canvasURL
             e.course = item.course_id.flatMap { codes[$0.value] } ?? CourseCode.fromCanvas(item.context_name)
             e.detail = item.context_name
-            e.done = item.submissions?.submitted ?? false
-            if e.done { e.note = "Submitted" }
+            if let over = item.submissions?.over {
+                e.done = true
+                e.note = over
+            }
             out.append(e)
         }
         return out

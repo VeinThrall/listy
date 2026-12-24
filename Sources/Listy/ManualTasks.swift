@@ -22,6 +22,8 @@ struct ManualTask: Codable, Identifiable, Hashable {
     var board: BoardSpot?
     /// Where its note sits on your Mac's desktop, once you've moved it there.
     var desk: DeskSpot?
+    /// You added it when one just like it was done already, so it's another one: it's never taken for that one.
+    var apart: Bool?
 
     var isUndated: Bool { noDueDate == true }
 
@@ -36,8 +38,9 @@ struct ManualTask: Codable, Identifiable, Hashable {
         return ManualTask(due: tonight)
     }
 
-    /// One entry per date. A repeating task gets an entry for every date up to `until`; each date is served on its own.
-    func entries(stations: [StationDef], until: Date, cal: Calendar) -> [SourceEntry] {
+    /// One entry per date. A repeating task gets an entry for its first date and for every one from two months ago up to
+    /// `until`; each date is served on its own.
+    func entries(stations: [StationDef], until: Date, cal: Calendar, now: Date = Date()) -> [SourceEntry] {
         if isUndated {
             var e = entry(stations: stations, at: due, id: id)
             e.undated = true
@@ -50,13 +53,15 @@ struct ManualTask: Codable, Identifiable, Hashable {
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd"
         var out: [SourceEntry] = []
+        let oldest = min(until, now).addingTimeInterval(-60 * 86_400)
         var n = 0
-        while n < 400, let d = rule.occurrence(n, from: due, cal: cal), d <= until {
+        while let d = rule.occurrence(n, from: due, cal: cal), d <= until {
+            defer { n = n == 0 ? max(1, rule.dates(from: due, to: oldest)) : n + 1 }
+            if n > 0 && d < oldest { continue }
             var e = entry(stations: stations, at: d, id: id + "@" + f.string(from: d))
             e.seriesID = id
             e.repeatRule = rule
             out.append(e)
-            n += 1
         }
         return out
     }
@@ -67,6 +72,7 @@ struct ManualTask: Codable, Identifiable, Hashable {
         e.course = course
         // A station's name is what sends a task to it, so use the current name of the one you picked.
         e.kind = stations.first { $0.id == stationID }?.name ?? kind
+        e.station = stationID
         e.note = note
         e.detail = "Added by you"
         // Lets the details window show Edit and Delete.
@@ -74,35 +80,17 @@ struct ManualTask: Codable, Identifiable, Hashable {
         e.calendarID = "manual"
         // Edit and Delete work on the whole series.
         e.externalID = id
+        e.apart = apart
         return e
     }
 }
 
 enum ManualTaskFile {
     static let name = "manual-tasks.json"
-    /// When the file was last read or written here, so a change made on another Mac (through iCloud) is noticed.
-    static var lastSeen: Date?
 
-    static func load() -> [ManualTask] {
-        lastSeen = modified
-        return Storage.load([ManualTask].self, from: name) ?? []
-    }
+    static func load() -> [ManualTask] { Storage.load([ManualTask].self, from: name) ?? [] }
 
-    static func save(_ list: [ManualTask]) {
-        Storage.save(list, to: name)
-        lastSeen = modified
-    }
-
-    static var modified: Date? {
-        (try? FileManager.default.attributesOfItem(atPath: Storage.url(name).path))?[.modificationDate] as? Date
-    }
-
-    /// True when the file changed since Listy last read or wrote it (edited on another Mac, say).
-    static var changedElsewhere: Bool {
-        guard let now = modified else { return false }
-        guard let seen = lastSeen else { return true }
-        return now.timeIntervalSince(seen) > 1
-    }
+    static func save(_ list: [ManualTask]) { Storage.save(list, to: name) }
 }
 
 // MARK: - The New task form
@@ -208,6 +196,7 @@ struct NewTaskSheet: View {
     private func save(_ cal: Calendar) {
         var t = task
         t.title = t.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        t.course = t.course.map { $0.trimmingCharacters(in: .whitespaces) }.flatMap { $0.isEmpty ? nil : $0 }
         if t.allDay { t.due = cal.startOfDay(for: t.due) }
         engine.saveManual(t)
         if isNew {
@@ -233,7 +222,7 @@ struct NewTaskSheet: View {
                     }
                     .menuIndicator(.hidden)
                     .fixedSize()
-                    .help("Your courses")
+                    .instantName("Your courses")
                 }
             }
         }
@@ -260,8 +249,8 @@ struct NewTaskSheet: View {
 
     private var courseBinding: Binding<String> {
         Binding(get: { task.course ?? "" }, set: { v in
-            let t = v.trimmingCharacters(in: .whitespaces).uppercased()
-            task.course = t.isEmpty ? nil : t
+            // (Trimmed when it's saved: the space in "MATH 101" is typed before the 1.)
+            task.course = v.isEmpty ? nil : v.uppercased()
         })
     }
 

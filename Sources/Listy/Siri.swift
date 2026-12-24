@@ -18,6 +18,8 @@ final class AppModel {
     /// Opens (or brings back) the main window, and Settings. Set by a view that can open windows.
     var openMain: (() -> Void)?
     var openSettings: (() -> Void)?
+    /// The main window was asked for before anything could open it. It's opened as soon as something can.
+    var wantsWindow = false
     /// Keeps Exam Prep's automatic downloads listening for new AnimoSpace reads.
     var autoPrepWatch: AnyCancellable?
 
@@ -27,15 +29,20 @@ final class AppModel {
     func open() {
         QuietStart.shared.end()
         guard let openMain else {
+            wantsWindow = true
             NSApp.activate()
             return
         }
+        wantsWindow = false
+        let inSettings = OwnWindows.shared.settingsIsKey
         DockIcon.shared.windowComing()
         openMain()
         NSApp.activate()
         // (The Dock icon takes a moment to arrive, and the window can lose the keyboard to it.)
         runAfter(0.2) {
-            guard let w = OwnWindows.shared.main, w.isVisible, !OwnWindows.shared.mainIsKey else { return }
+            let all = OwnWindows.shared
+            guard let w = all.main, OwnWindows.comesForwardAgain(open: w.isVisible, isKey: all.mainIsKey, settingsIsKey: all.settingsIsKey,
+                                                                 settingsWasKey: inSettings) else { return }
             NSApp.activate()
             w.makeKeyAndOrderFront(nil)
         }
@@ -188,7 +195,7 @@ final class AppModel {
     func openTimer() {
         guard let cook, let engine, let completions else { return }
         open()
-        cook.open(for: engine.groups.first { completions.isFired($0) && !completions.isDone($0) })
+        cook.open(for: (engine.groups + engine.anytime).first { completions.isFired($0) && !completions.isDone($0) })
     }
 
     func refresh() {
@@ -206,6 +213,11 @@ final class AppModel {
 
 private func notReady() -> AppError { AppError.other("Open Listy once, then try again.") }
 
+/// Siri and Shortcuts work only while Listy is open to you.
+@MainActor private func mustBeOpen() throws {
+    guard AppModel.shared.gate?.isOpen == true else { throw AppError.other("Listy is locked. Open it and sign in first.") }
+}
+
 // MARK: - Intents
 
 struct AddTaskIntent: AppIntent {
@@ -218,6 +230,7 @@ struct AddTaskIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        try mustBeOpen()
         guard let engine = AppModel.shared.engine, let store = AppModel.shared.store else { throw notReady() }
         guard let t = NewTask.add(text, engine: engine, store: store) else { throw AppError.other("Say what you need to do, and when.") }
         let due: String = t.isUndated ? "with no due date" : "due " + Fmt(tz: store.timeZone).string(t.due, "EEEE, MMM d 'at' h:mm a")
@@ -232,8 +245,14 @@ struct NextUpIntent: AppIntent {
     static let description = IntentDescription("Tells you the next ticket due on your rail.")
     static let openAppWhenRun: Bool = false
 
+    /// With its date: "Friday" alone sounds like this week's.
+    static func when(_ g: DeadlineGroup, _ fmt: Fmt) -> String {
+        fmt.string(g.start, g.allDay ? "EEEE, MMM d" : "EEEE, MMM d 'at' h:mm a")
+    }
+
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        try mustBeOpen()
         guard let engine = AppModel.shared.engine, let store = AppModel.shared.store, let completions = AppModel.shared.completions else { throw notReady() }
         let cal = store.calendar
         let now = Date()
@@ -241,14 +260,19 @@ struct NextUpIntent: AppIntent {
         let fmt = Fmt(tz: store.timeZone)
         let message: String
         if let next = open.first(where: { $0.due(cal: cal) >= now }) {
-            let when = next.allDay ? fmt.string(next.start, "EEEE, MMM d") : fmt.string(next.start, "EEEE 'at' h:mm a")
+            let when = Self.when(next, fmt)
             let missed = Rail.missed(groups: engine.groups, completions: completions, cal: cal, now: now).count
             let name: String = [next.course, next.title].compactMap { $0 }.joined(separator: " ")
             let tickets: String = open.count == 1 ? "ticket" : "tickets"
             let tail: String = missed > 0 ? ", and \(missed) missed." : "."
             message = "Next up: \(name), \(when). You have \(open.count) \(tickets) on the rail\(tail)"
         } else {
-            message = "Nothing else is due. The kitchen's clear."
+            switch EmptyReason.now(engine: engine, store: store, session: engine.session) {
+            case .clear: message = "Nothing else is due. The kitchen's clear."
+            case .reading: message = "Listy is still reading your tasks. Ask again in a moment."
+            case .signIn: message = "You're signed out of AnimoSpace, so Listy can't see your school tasks. Open Listy to sign in."
+            case .trouble: message = "Nothing's on the rail, but Listy couldn't read all your tasks. Open it to see why."
+            }
         }
         return .result(dialog: "\(message)")
     }
@@ -261,6 +285,7 @@ struct ServeNextIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        try mustBeOpen()
         guard let engine = AppModel.shared.engine, let store = AppModel.shared.store, let completions = AppModel.shared.completions else { throw notReady() }
         let cal = store.calendar
         let open = Rail.tickets(groups: engine.groups, completions: completions, config: store.config, cal: cal)
@@ -282,6 +307,7 @@ struct GetCookingIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        try mustBeOpen()
         guard let cook = AppModel.shared.cook, AppModel.shared.engine != nil else { throw notReady() }
         // (One that's going, or paused, goes on.)
         if cook.started { cook.start() } else { AppModel.shared.startTimer() }

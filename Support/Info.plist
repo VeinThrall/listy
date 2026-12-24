@@ -39,6 +39,9 @@
     <string></string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
+    <!-- Files Exam Prep downloads get macOS's "from the internet" mark, so macOS checks them before they open. -->
+    <key>LSFileQuarantineEnabled</key>
+    <true/>
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.education</string>
     <key>NSHighResolutionCapable</key>

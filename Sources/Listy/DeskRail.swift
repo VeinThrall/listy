@@ -26,6 +26,7 @@ struct DeskRailView: View {
     @EnvironmentObject var completions: CompletionStore
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var kitchen: Kitchen
+    @EnvironmentObject var session: CanvasSession
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// How many rails hang under each other.
@@ -47,6 +48,8 @@ struct DeskRailView: View {
     @StateObject private var puller = RailPuller()
     /// How many whole tickets show at the length you've pulled it to.
     @State private var fits = 4
+    /// Whether it's in your hand. (It goes back to false even if the drag is cut short.)
+    @GestureState private var dragging = false
 
     var body: some View {
         let tickets = DeskWindows.railGroups(kitchen: kitchen, config: store.config)
@@ -67,7 +70,7 @@ struct DeskRailView: View {
         .onReceive(NotificationCenter.default.publisher(for: .listyDemoStretch)) { _ in
             if engine.demo, let w = window.window { puller.demo(window: w, carrier: carrier) }
         }
-        .animation(.easeInOut(duration: 0.3), value: tickets.map(\.id))
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: tickets.map(\.id))
         .onAppear {
             arrivals.known = Set(tickets.map(\.id))
             // (Fewer fit on this screen than on the one you hung them on.)
@@ -79,13 +82,15 @@ struct DeskRailView: View {
             arrivals.known = Set(new)
         }
         .onReceive(NotificationCenter.default.publisher(for: .listyNewTicket)) { _ in write() }
-        .onReceive(NotificationCenter.default.publisher(for: .listyRailRows)) { _ in rows = DeskPlaces.shared.railRows }
+        .onReceive(NotificationCenter.default.publisher(for: .listyRailRows)) { notice in
+            if let n = notice.userInfo?["rows"] as? Int { rows = n }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .listyDemoFinish)) { _ in
             if engine.demo, store.config.deskView == .rail, let g = tickets.first { serve(g, cal: store.calendar) }
         }
         // Click anywhere else and what you wrote on a ticket is kept.
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification, object: window.window)) { _ in
-            NotificationCenter.default.post(name: .listyStopWriting, object: nil)
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { notice in
+            if window.sent(notice) { NotificationCenter.default.post(name: .listyStopWriting, object: nil) }
         }
     }
 
@@ -122,15 +127,18 @@ struct DeskRailView: View {
         let beside: CGFloat = fits == 1 ? 62 : (TicketView.width + RailStretch.gap) / 2
         return RailBar(inset: 12, brackets: false)
             .padding(.vertical, 10)
+            // (Under the grip plate, which has a name of its own.)
+            .help("Drag to move the rail")
             .overlay { if first { RailGripPlate().offset(x: fits % 2 == 0 ? 0 : beside, y: -1.5) } }
             .background(Color.black.opacity(0.01))
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                    .updating($dragging) { _, down, _ in down = true }
                     .onChanged { _ in carry() }
                     .onEnded { _ in putDown() }
             )
-            .help("Drag to move the rail")
+            .onChange(of: dragging) { _, down in if !down { putDown() } }
             .contextMenu { menu }
     }
 
@@ -183,14 +191,21 @@ struct DeskRailView: View {
 
     // MARK: The tickets
 
-    /// Nothing to hang.
+    /// Nothing to hang, or what's in the way.
     private var clean: some View {
-        VStack(spacing: 4) {
-            Text("KITCHEN'S CLEAN")
-                .font(.receipt(12, weight: .bold))
-            Text("Nothing cooking.")
-                .font(.hand(15))
-                .foregroundStyle(Ink.blue)
+        let why = EmptyReason.now(engine: engine, store: store, session: session)
+        return Group {
+            if why == .clear {
+                VStack(spacing: 4) {
+                    Text("KITCHEN'S CLEAN")
+                        .font(.receipt(12, weight: .bold))
+                    Text("Nothing cooking.")
+                        .font(.hand(15))
+                        .foregroundStyle(Ink.blue)
+                }
+            } else {
+                PaperWhy(why: why).frame(width: 260)
+            }
         }
         .foregroundStyle(Ink.print)
         .padding(.horizontal, 22)
@@ -233,7 +248,7 @@ struct DeskRailView: View {
                 // Where the first ticket hangs at the start, clear of the end cap.
                 let room = max(1, (window.window?.frame.width ?? RailStretch.length(tickets: 5)) - TicketView.width)
                 let spot = UnitPoint(x: RailStretch.ends / 2 / room, y: 0)
-                withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { proxy.scrollTo(id, anchor: spot) }
+                withAnimation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.85)) { proxy.scrollTo(id, anchor: spot) }
             }
         }
         .padding(.top, Self.up - Self.hooks)
@@ -268,7 +283,7 @@ struct DeskRailView: View {
             .opacity(leaving.contains(key) ? 0 : 1)
             .modifier(HeldTurn(carrier: carrier, share: share, anchor: .top))
             // A new ticket prints onto the rail; one that only moves to another rail doesn't.
-            .transition(arrivals.known.contains(g.id) ? .opacity : .feedIn)
+            .transition(arrivals.known.contains(g.id) || reduceMotion ? .opacity : .feedIn)
             .id(g.id)
     }
 
@@ -315,6 +330,8 @@ struct DeskRailView: View {
 
     /// Done: the ticket comes off the rail, flies across the desktop and goes down on the spike.
     func serve(_ g: DeadlineGroup, cal: Calendar) {
+        // (With the title it has now: you may have just changed it.)
+        let g = TaskFind.latest(g, in: engine.groups + engine.anytime)
         let key = g.taskKey
         guard !leaving.contains(key), !completions.isDone(g) else { return }
         guard !reduceMotion, let from = spot(of: key),
@@ -330,9 +347,13 @@ struct DeskRailView: View {
     private func landed(_ g: DeadlineGroup, cal: Calendar) {
         let key = g.taskKey
         if !completions.isDone(g) { completions.toggle(g, cal: cal, spike: true) }
-        leaving.remove(key)
+        // (It's a moment before the rail knows it's done. Until then the ticket would be back on it.)
+        runAfter(0.4) { leaving.remove(key) }
         if engine.demo { Demo.log("desk ticket spiked") }
-        DeskUndo.shared.offer(g.title) { [completions] in completions.undo(key) }
+        DeskUndo.shared.offer(g.title) { [completions] in
+            leaving.remove(key)
+            completions.undo(key)
+        }
     }
 
     /// Where a ticket hangs on the screen.
@@ -391,6 +412,7 @@ struct DeskRailView: View {
 
     /// Let go: the tickets swing back and settle.
     private func putDown() {
+        guard carrier.held else { return }
         carrier.letGo()
         Sounds.play(.stick)
         Demo.log("dropped rail")
@@ -463,8 +485,7 @@ struct BlankTicket: View {
                     }
                     .buttonStyle(.plain)
                     .padding(.vertical, -6)
-                    .help("Put it back")
-                    .accessibilityLabel("Put it back")
+                    .instantName("Put it back")
                 }
                 DashedRule()
                 QuickLine(autofocus: true) { _ in close() }

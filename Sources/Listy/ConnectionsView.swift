@@ -5,6 +5,9 @@ import EventKit
 /// can change about it is behind the sliders.
 struct ConnectionsView: View {
     @EnvironmentObject var store: ConfigStore
+    @EnvironmentObject var engine: SyncEngine
+    /// The settings as they were when you came here.
+    @State private var before: Config?
 
     /// Listy only reads, unless you let it add events.
     private var promise: String {
@@ -34,6 +37,12 @@ struct ConnectionsView: View {
             .padding(Space.page)
             .frame(maxWidth: 820, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .onAppear { before = store.config }
+        // What you changed here shows when you leave, not at the next sync.
+        .onDisappear {
+            guard let before, before != store.config else { return }
+            Task { await engine.refresh() }
         }
     }
 
@@ -157,6 +166,9 @@ struct SchoolRow: View {
     @State private var open = false
     @State private var feed = ""
     @State private var token = ""
+    /// The school's address while you're typing it.
+    @State private var address: String?
+    @FocusState private var typingAddress: Bool
     @State private var result: String?
     @State private var testing = false
 
@@ -167,8 +179,9 @@ struct SchoolRow: View {
         .task(id: signIns.ready) {
             await signIns.open()
             guard signIns.ready else { return }
-            if feed.isEmpty { feed = Keychain.get(.canvasFeedURL) ?? "" }
-            if token.isEmpty { token = Keychain.get(.canvasToken) ?? "" }
+            // (What you typed while they couldn't be read yet is kept now.)
+            if feed.isEmpty { feed = Keychain.get(.canvasFeedURL) ?? "" } else { Keychain.set(feed.trimmed, for: .canvasFeedURL) }
+            if token.isEmpty { token = Keychain.get(.canvasToken) ?? "" } else { Keychain.set(token.trimmed, for: .canvasToken) }
         }
         .onChange(of: feed) { _, v in if signIns.ready { Keychain.set(v.trimmed, for: .canvasFeedURL) } }
         .onChange(of: token) { _, v in if signIns.ready { Keychain.set(v.trimmed, for: .canvasToken) } }
@@ -176,46 +189,77 @@ struct SchoolRow: View {
 
     private var state: SourceMood {
         if !store.config.canvasEnabled { return .off("Off") }
+        let failed: Bool = engine.status[.canvas]?.isError ?? false
+        switch store.config.canvasMode {
+        case .icsFeed: return failed ? .trouble("Calendar feed") : .on("Calendar feed")
+        case .apiToken: return failed ? .trouble("Access token") : .on("Access token")
+        case .signIn: break
+        }
         switch session.state {
-        case .signedIn(let name): return .on(name)
+        case .signedIn(let name): return failed ? .trouble("Couldn't be read") : .on(name)
         case .checking: return .checking()
         case .expired: return .trouble("Signed out")
-        case .signedOut:
-            switch store.config.canvasMode {
-            case .signIn: return .off("Not connected")
-            case .icsFeed: return .on("Calendar feed")
-            case .apiToken: return .on("Access token")
-            }
+        case .signedOut: return .off("Not connected")
         }
     }
 
+    /// Your saved sign-in is still being looked at, just after Listy opens. (Only the school sign-in needs that.)
+    private var checking: Bool { store.config.wantsSchoolSignIn && session.state == .checking }
+
     private var problem: String? {
-        guard store.config.canvasEnabled, session.state != .checking else { return nil }
-        return (session.isSignedIn ? library.problem : nil) ?? engine.status[.canvas]?.trouble
+        guard store.config.canvasEnabled, !checking else { return nil }
+        return engine.status[.canvas]?.trouble ?? (session.isSignedIn ? library.problem : nil)
     }
 
     @ViewBuilder private var button: some View {
         if session.isSignedIn {
-            Button("Sign out") {
-                Task {
-                    await session.signOut()
-                    library.clear()
-                }
+            Button("Sign out", action: signOut).buttonStyle(PillButtonStyle())
+        } else if !checking {
+            Button(session.state == .expired ? "Sign in again" : "Sign in") {
+                // (Pressing a button doesn't end the typing: without this, the page of the school from before would open.)
+                keepAddress()
+                session.showingSignIn = true
             }
-            .buttonStyle(PillButtonStyle())
-        } else if session.state != .checking {
-            Button(session.state == .expired ? "Sign in again" : "Sign in") { session.showingSignIn = true }
                 .buttonStyle(PillButtonStyle(prominent: store.config.canvasMode == .signIn))
         }
+    }
+
+    private func signOut() {
+        Task {
+            await session.signOut()
+            library.clear()
+            // (The link it came with is gone too.)
+            if store.config.canvasMode != .icsFeed { feed = "" }
+            engine.forgetSchool()
+        }
+    }
+
+    /// The address you typed is used once you're done with it, never halfway: your access token goes there.
+    private func keepAddress() {
+        guard let typed = address else { return }
+        address = nil
+        guard let new = CanvasSession.address(typed: typed), new != store.config.canvasBaseURL else { return }
+        store.config.canvasBaseURL = new
+        session.addressChanged()
+        library.clear()
+        Task { await engine.refresh() }
     }
 
     private var options: some View {
         VStack(alignment: .leading, spacing: Space.m) {
             OptionSwitch(title: "Show AnimoSpace work", symbol: "eye", on: $store.config.canvasEnabled)
+            // AnimoSpace ended it: this forgets the rest of it too, before someone else signs in.
+            if session.state == .expired {
+                Button("Sign out and forget it", action: signOut).buttonStyle(PillButtonStyle())
+            }
             HStack(spacing: Space.s) {
                 Image(systemName: "link").foregroundStyle(Theme.ink).frame(width: 20)
-                TextField("Your school's address", text: $store.config.canvasBaseURL)
+                TextField("Your school's address", text: Binding(get: { address ?? store.config.canvasBaseURL }, set: { address = $0 }))
                     .textFieldStyle(.roundedBorder)
+                    .focused($typingAddress)
+                    .onSubmit(keepAddress)
+                    .onChange(of: typingAddress) { _, typing in if !typing { keepAddress() } }
+                    .onDisappear(perform: keepAddress)
                     .help("Your school's address on AnimoSpace (Canvas)")
             }
             Picker("Connect with", selection: $store.config.canvasMode) {
@@ -245,6 +289,7 @@ struct SchoolRow: View {
 
     private func test() {
         testing = true
+        keepAddress()
         Task {
             await keepTyped()
             result = await engine.testCanvas()
@@ -473,8 +518,9 @@ struct GoogleRow: View {
         .task(id: signIns.ready) {
             await signIns.open()
             guard signIns.ready else { return }
-            if secret.isEmpty { secret = Keychain.get(.googleClientSecret) ?? "" }
-            if icsURL.isEmpty { icsURL = Keychain.get(.googleICSURL) ?? "" }
+            // (What you typed while they couldn't be read yet is kept now.)
+            if secret.isEmpty { secret = Keychain.get(.googleClientSecret) ?? "" } else { Keychain.set(secret.trimmed, for: .googleClientSecret) }
+            if icsURL.isEmpty { icsURL = Keychain.get(.googleICSURL) ?? "" } else { Keychain.set(icsURL.trimmed, for: .googleICSURL) }
             if showsCalendars && engine.googleCalendars.isEmpty { await engine.loadGoogleCalendars() }
         }
         .onChange(of: secret) { _, v in if signIns.ready { Keychain.set(v.trimmed, for: .googleClientSecret) } }
@@ -508,10 +554,11 @@ struct GoogleRow: View {
     @ViewBuilder private var button: some View {
         if google.isConnected && !google.needsReconnect {
             Button("Disconnect", action: disconnect).buttonStyle(PillButtonStyle())
+        } else if google.busy {
+            Button("Cancel") { google.cancelConnect() }.buttonStyle(PillButtonStyle())
         } else if needsAccount && hasKey {
             Button(google.isConnected ? "Reconnect" : "Connect", action: connect)
                 .buttonStyle(PillButtonStyle(prominent: true))
-                .disabled(google.busy)
         } else if !open {
             Button("Set up") { withAnimation(.easeOut(duration: 0.18)) { open = true } }.buttonStyle(PillButtonStyle())
         }
@@ -527,6 +574,8 @@ struct GoogleRow: View {
                 message = nil
                 if direct { await engine.loadGoogleCalendars() }
                 await engine.refresh()
+            } catch is CancellationError {
+                message = nil
             } catch {
                 message = error.localizedDescription
             }
@@ -537,7 +586,7 @@ struct GoogleRow: View {
         message = nil
         Task {
             await google.disconnect()
-            await engine.refresh()
+            engine.forgetGoogle()
         }
     }
 
@@ -547,6 +596,10 @@ struct GoogleRow: View {
         VStack(alignment: .leading, spacing: Space.l) {
             sources
             if needsAccount && (!google.isConnected || google.needsReconnect) { key }
+            if google.needsReconnect {
+                // (The row's own button says Reconnect then.)
+                Button("Disconnect", action: disconnect).buttonStyle(PillButtonStyle())
+            }
             if store.config.gmailEnabled { gmail }
             if store.config.googleCalendarEnabled { calendar }
         }

@@ -73,12 +73,18 @@ enum TaskFind {
         let dates = groups.filter { $0.series == series || $0.lead.id == series }
         return dates.first(where: isOpen) ?? dates.first
     }
+
+    /// The same task as it is now, with what you've just changed on it. (A view keeps the one it was drawn with.)
+    static func latest(_ g: DeadlineGroup, in groups: [DeadlineGroup]) -> DeadlineGroup {
+        groups.first { $0.taskKey == g.taskKey } ?? g
+    }
 }
 
 /// Changing when a task of your own is due.
 enum TaskDates {
-    /// The task, due then (nil: no due date). A repeating one goes on from there.
-    static func moved(_ task: ManualTask, to due: Date?, cal: Calendar) -> ManualTask {
+    /// The task, due then (nil: no due date). A repeating one goes on from there, unless it's only another time on the day
+    /// that was `shown`: then it keeps all its dates.
+    static func moved(_ task: ManualTask, to due: Date?, shown: Date? = nil, cal: Calendar) -> ManualTask {
         var t = task
         guard let due else {
             t.noDueDate = true
@@ -86,8 +92,20 @@ enum TaskDates {
             return t
         }
         t.noDueDate = nil
+        if let shown, onlyTime(task, shown: shown, to: due, cal: cal) {
+            guard !t.allDay else { return t }
+            let at = cal.dateComponents([.hour, .minute], from: due)
+            t.due = cal.date(bySettingHour: at.hour ?? 0, minute: at.minute ?? 0, second: 0, of: task.due) ?? task.due
+            return t
+        }
         t.due = t.allDay ? cal.startOfDay(for: due) : due
         return t
+    }
+
+    /// Whether a repeating task only gets another time, on the day it's shown for.
+    static func onlyTime(_ task: ManualTask, shown: Date, to due: Date?, cal: Calendar) -> Bool {
+        guard let due, task.repeatRule != nil, !task.isUndated else { return false }
+        return cal.isDate(due, inSameDayAs: shown)
     }
 
     /// The key it goes by. (A repeating task's has the day in it.)
@@ -142,6 +160,9 @@ final class CardState: ObservableObject {
         move(to: picked)
     }
 
+    /// Another day and time for a task (nil: no due date), picked somewhere else than on its card.
+    static func move(_ key: String, to date: Date?) { CardState(key: key).move(to: date) }
+
     func dropDue() {
         due = nil
         move(to: nil)
@@ -163,9 +184,14 @@ final class CardState: ObservableObject {
         if let date, !g.undated, date == g.start { return }
         let cal = store.calendar
         let steps = completions.steps(g), note = completions.note(g)
-        let moved = TaskDates.moved(t, to: date, cal: cal)
+        let moved = TaskDates.moved(t, to: date, shown: g.start, cal: cal)
         engine.saveManual(moved)
+        // Another time on the same day: every date is still there, and so is this one.
+        guard !TaskDates.onlyTime(t, shown: g.start, to: date, cal: cal) else { return }
         let name = TaskDates.key(moved, stations: Stations.list(store.config), cal: cal)
+        // A timer that's going for it goes on for it.
+        app.cook?.follow(g.taskKey, to: name)
+        if t.repeatRule != nil { offerBack(t, from: g.taskKey, to: name, undated: date == nil) }
         guard name != key else { return }
         // A repeating task on another day has another key. This card follows it, and its steps and note go along.
         key = name
@@ -175,6 +201,21 @@ final class CardState: ObservableObject {
             if s.done, let copy = completions.steps(there).last { completions.toggleStep(there, copy.id) }
         }
         if let note { completions.setNote(there, note) }
+    }
+
+    /// All the dates of a repeating task went along, and the ones before are gone: that can be taken back.
+    private func offerBack(_ t: ManualTask, from old: String, to new: String, undated: Bool) {
+        let words: String = undated ? "No due date now: " : "All its dates moved: "
+        DeskUndo.shared.offer(words + t.title, symbol: undated ? "infinity" : "calendar", label: undated ? "No due date" : "Moved") {
+            let app = AppModel.shared
+            // (Only its dates go back. What you've written on it since stays.)
+            guard let engine = app.engine, var now = engine.manualTask(id: t.id) else { return }
+            now.due = t.due
+            now.noDueDate = t.noDueDate
+            now.repeatRule = t.repeatRule
+            engine.saveManual(now)
+            app.cook?.follow(new, to: old)
+        }
     }
 }
 
@@ -344,23 +385,24 @@ final class TaskCard {
 
     // MARK: What its symbols do
 
-    func use(_ tool: TaskTool) {
-        guard let card else { return }
+    /// `on` is the card it was pressed on. (The tick takes a moment to draw. By then that card may be away, or another one up.)
+    func use(_ tool: TaskTool, on card: CardState) {
         card.keepAll()
         guard let g = card.group else { return }
         let app = AppModel.shared
+        func away() { if self.card === card { close() } }
         switch tool {
         case .done:
-            close()
+            away()
             app.finish(g)
         case .tomorrow:
-            close()
+            away()
             app.putOff(g)
         case .trash:
-            close()
+            away()
             app.delete(g)
         case .notForMe:
-            close()
+            away()
             app.notForMe(g)
         case .timer: app.focus(on: g)
         case .undone: app.completions?.undo(g.taskKey)
@@ -486,7 +528,7 @@ struct TaskCardView: View {
             if closed { stamp }
             if !tools.isEmpty {
                 DashedRule()
-                TaskTools(group: g) { TaskCard.shared.use($0) }
+                TaskTools(group: g) { [card] tool in TaskCard.shared.use(tool, on: card) }
             }
         }
         .accessibilityElement(children: .contain)

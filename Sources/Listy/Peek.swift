@@ -376,7 +376,8 @@ final class Peek: ObservableObject {
 
     private func openBar() {
         guard let screen = Self.screen(at: NSEvent.mouseLocation) else { return }
-        let frame = BarLayout.frame(screen: screen.frame, visible: screen.visibleFrame, notch: screen.safeAreaInsets.top)
+        let frame = BarLayout.frame(screen: screen.frame, visible: screen.visibleFrame, notch: screen.safeAreaInsets.top,
+                                    paper: Self.paper().map(\.paper))
         let p = PeekPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         // (Above the paper, so a note that hangs there never covers the line.)
         Self.dress(p, level: NSWindow.Level(rawValue: Self.front.rawValue + 1), title: "Listy quick bar")
@@ -561,12 +562,50 @@ enum BarLayout {
     static let ticket: CGFloat = 560
     /// Room around the ticket for the rail's ends and its shadow, and below it for the longest list.
     static let window = CGSize(width: 680, height: 500)
+    /// What you see in it: the rail with its ends, the line, and the five tasks under it.
+    static let seen = CGSize(width: ticket + 44, height: 330)
 
-    /// In the middle near the top of the screen, just under the menu bar (or the camera, over a full-screen app).
-    static func frame(screen: CGRect, visible: CGRect, notch: CGFloat) -> CGRect {
+    /// In the middle near the top of the screen, just under the menu bar (or the camera, over a full-screen app). The
+    /// `paper` is what you came to see, so when some hangs there the bar goes to the nearest place that's clear of it.
+    static func frame(screen: CGRect, visible: CGRect, notch: CGFloat, paper: [CGRect] = []) -> CGRect {
         let top = min(visible.maxY, screen.maxY - notch) - 12
-        let size = CGSize(width: min(window.width, screen.width), height: min(window.height, top - screen.minY))
-        return CGRect(x: screen.midX - size.width / 2, y: top - size.height, width: size.width, height: size.height)
+        let usual = CGRect(x: screen.midX - seen.width / 2, y: top - seen.height, width: seen.width, height: seen.height)
+        let spot = clear(usual, on: visible, of: paper)
+        let size = CGSize(width: min(window.width, screen.width), height: min(window.height, spot.maxY - screen.minY))
+        return CGRect(x: spot.midX - size.width / 2, y: spot.maxY - size.height, width: size.width, height: size.height)
+    }
+
+    /// The usual place, or the nearest one beside or below it that covers none of the paper. With paper everywhere, the
+    /// one that covers the least of it.
+    static func clear(_ usual: CGRect, on screen: CGRect, of paper: [CGRect]) -> CGRect {
+        let step: CGFloat = 20
+        // (With a little air around it.)
+        let paper = paper.map { $0.insetBy(dx: -8, dy: -8) }
+        func covers(_ r: CGRect) -> CGFloat {
+            paper.reduce(0) { sum, p in
+                let both = p.intersection(r)
+                return both.isNull ? sum : sum + both.width * both.height
+            }
+        }
+        var best = usual
+        var least = covers(usual)
+        guard least > 0 else { return usual }
+        var far = CGFloat.zero
+        let across = Int(max(0, usual.minX - screen.minX) / step)
+        let down = Int(max(0, usual.minY - screen.minY) / step)
+        for y in 0...down {
+            for x in -across...across {
+                let by = CGSize(width: CGFloat(x) * step, height: CGFloat(-y) * step)
+                let spot = usual.offsetBy(dx: by.width, dy: by.height)
+                let c = covers(spot), d = hypot(by.width, by.height)
+                if c < least || (c == least && d < far) {
+                    best = spot
+                    least = c
+                    far = d
+                }
+            }
+        }
+        return best
     }
 }
 
@@ -615,7 +654,7 @@ struct PeekBar: View {
                 list(rows)
             } else if line.text.trimmed.isEmpty {
                 DashedRule()
-                clean
+                PeekNothing()
             }
         }
         .padding(EdgeInsets(top: 24, leading: 20, bottom: 24, trailing: 20))
@@ -636,15 +675,26 @@ struct PeekBar: View {
         // (The boxes line up with the plus above them.)
         .padding(.horizontal, -4)
     }
+}
 
-    /// Nothing at all to do.
-    private var clean: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(Ink.red)
-            Text("Kitchen's clean. Nothing cooking.").font(.receipt(12))
+/// Nothing at all to do, or why your tasks aren't here.
+private struct PeekNothing: View {
+    @EnvironmentObject var engine: SyncEngine
+    @EnvironmentObject var store: ConfigStore
+    @EnvironmentObject var session: CanvasSession
+
+    var body: some View {
+        let why = EmptyReason.now(engine: engine, store: store, session: session)
+        if why == .clear {
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(Ink.red)
+                Text("Kitchen's clean. Nothing cooking.").font(.receipt(12))
+            }
+            .foregroundStyle(Ink.print)
+            .padding(.vertical, 4)
+        } else {
+            PaperWhy(why: why)
         }
-        .foregroundStyle(Ink.print)
-        .padding(.vertical, 4)
     }
 }
 
@@ -734,7 +784,9 @@ enum TabLayout {
         let x: CGFloat = spot.side == .right ? screen.maxX + room.width - window.width : screen.minX - room.width
         let travel: CGFloat = max(0, screen.height - window.height)
         let down = CGFloat(min(1, max(0, spot.down)))
-        return CGRect(x: x, y: screen.maxY - window.height - travel * down, width: window.width, height: window.height)
+        // (On a whole point: between two of them macOS makes the window bigger, and its edges blur.)
+        let y: CGFloat = (screen.maxY - window.height - travel * down).rounded()
+        return CGRect(x: x, y: y, width: window.width, height: window.height)
     }
 
     /// Where it lands when you let go of it: at the nearer edge, as far down as you dropped it.
@@ -982,6 +1034,8 @@ struct EdgeTabView: View {
     @ObservedObject var tab: EdgeTab
     @EnvironmentObject var kitchen: Kitchen
     @EnvironmentObject var store: ConfigStore
+    @EnvironmentObject var engine: SyncEngine
+    @EnvironmentObject var session: CanvasSession
     @ObservedObject private var peek = Peek.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Whether the mouse is down on it. (It goes back to false even if the drag is cut short.)
@@ -990,12 +1044,13 @@ struct EdgeTabView: View {
     var body: some View {
         let right = tab.side == .right
         let next = PeekList.next(open: kitchen.open, anytime: [], now: Date(), cal: store.calendar, limit: 1).first
+        let why: EmptyReason = next == nil ? EmptyReason.now(engine: engine, store: store, session: session) : .clear
         let away: CGFloat = (TabLayout.slip.width - TabLayout.shows) * (right ? 1 : -1)
         ZStack(alignment: right ? .trailing : .leading) {
             // Easy to catch: a little wider than the paper that shows.
             Color.black.opacity(0.012)
                 .frame(width: TabLayout.catches, height: TabLayout.slip.height + 8)
-            TabSlip(group: next, right: right)
+            TabSlip(group: next, why: why, right: right)
                 .offset(x: tab.out ? 0 : away)
                 // (With Reduce Motion it fades from one to the other instead of sliding.)
                 .id(reduceMotion && tab.out)
@@ -1038,6 +1093,8 @@ struct EdgeTabView: View {
 /// there is. The box is at the far end, so it's never under the pointer as the slip slides out.
 private struct TabSlip: View {
     let group: DeadlineGroup?
+    /// Why there's no task on it. (A click on the tab brings up the quick bar, and what to do about it is there.)
+    let why: EmptyReason
     /// Whether it comes out of the right edge.
     let right: Bool
     @EnvironmentObject var store: ConfigStore
@@ -1064,8 +1121,8 @@ private struct TabSlip: View {
         .animation(.easeOut(duration: 0.18), value: group?.id)
     }
 
-    /// The end that shows: its class's color, with a red dot when it's due within a day (or late), or a check mark when
-    /// nothing's due.
+    /// The end that shows: its class's color, with a red dot when it's due within a day (or late). With no task, a check mark
+    /// when nothing's due, or a mark that your tasks aren't here.
     private var band: some View {
         ZStack {
             Rectangle().fill(color)
@@ -1074,11 +1131,19 @@ private struct TabSlip: View {
                     Circle().fill(Ink.red).frame(width: 6, height: 6)
                 }
             } else {
-                Image(systemName: "checkmark").font(.system(size: 8.5, weight: .heavy)).foregroundStyle(Theme.accent)
+                Image(systemName: mark).font(.system(size: 8.5, weight: .heavy)).foregroundStyle(why == .clear ? Theme.accent : Ink.red)
             }
         }
         .frame(width: TabLayout.shows)
         .accessibilityHidden(true)
+    }
+
+    private var mark: String {
+        switch why {
+        case .clear: return "checkmark"
+        case .reading: return "ellipsis"
+        case .signIn, .trouble: return "exclamationmark"
+        }
     }
 
     private var color: Color {
@@ -1092,7 +1157,13 @@ private struct TabSlip: View {
                 .id(group.id)
                 .transition(arrival)
         } else {
-            Text("Nothing due").font(.receipt(12, weight: .semibold)).opacity(0.75).transition(.opacity)
+            Text(why == .clear ? "Nothing due" : why.title)
+                .font(.receipt(12, weight: .semibold))
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 6)
+                .opacity(0.75)
+                .transition(.opacity)
         }
     }
 

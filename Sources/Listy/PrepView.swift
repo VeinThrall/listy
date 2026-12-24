@@ -20,13 +20,29 @@ struct PrepView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else {
-                EmptyState(symbol: "graduationcap", title: "No quizzes or exams", message: "Each one gets a prep pack here, up to six weeks ahead.")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                nothing.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .task {
             if session.isSignedIn { await library.refresh(session: session) }
         }
+    }
+
+    /// No quiz or exam to show: there are none, or this is what's in the way.
+    private var nothing: some View {
+        let tasks = EmptyReason.now(engine: engine, store: store, session: session)
+        // (With a token or a calendar address there's nothing to sign in to.)
+        let signedOut: Bool = !engine.demo && EmptyReason.mustSignIn(store, session)
+        let why = PrepEmpty.why(tasks: tasks, signedOut: signedOut, library: library)
+        return WhyEmpty(why: why, symbol: "graduationcap", title: "No quizzes or exams",
+                        message: "Each one gets a prep pack here, up to six weeks ahead.") { fix($0) }
+    }
+
+    private func fix(_ why: EmptyReason) {
+        if why != .signIn, library.problem != nil {
+            Task { await library.refresh(session: session, force: true) }
+        }
+        EmptyFix.run(why)
     }
 
     private var current: DeadlineGroup? {
@@ -35,7 +51,7 @@ struct PrepView: View {
 
     private func pack(for g: DeadlineGroup) -> PrepPack {
         let mail = engine.groups.flatMap { $0.entries }.filter { $0.source == .gmail }
-        return PrepBuilder.build(group: g, library: library.library(for: g.course), mail: mail,
+        return PrepBuilder.build(group: g, library: library.library(for: g), mail: mail,
                                  headsUpDays: store.config.examHeadsUpDays, cal: store.calendar)
     }
 
@@ -69,6 +85,24 @@ struct PrepView: View {
                 Task { await library.refresh(session: session, force: true) }
             }
         }
+    }
+}
+
+/// Why there's nothing on Exam Prep. "No quizzes or exams" is only for when both your tasks and what AnimoSpace has for them
+/// could be read.
+enum PrepEmpty {
+    /// `tasks`: why there are no tasks to look through. `read`: whether anything was ever gathered (then a problem with some of
+    /// it isn't the reason).
+    static func why(tasks: EmptyReason, signedOut: Bool, gathering: Bool, read: Bool, problem: String?) -> EmptyReason {
+        if tasks != .clear { return tasks }
+        if signedOut { return .signIn }
+        if gathering { return .reading }
+        if let problem, !read { return .trouble(problem) }
+        return .clear
+    }
+
+    @MainActor static func why(tasks: EmptyReason, signedOut: Bool, library: LibraryStore) -> EmptyReason {
+        why(tasks: tasks, signedOut: signedOut, gathering: library.loading, read: library.updated != nil, problem: library.problem)
     }
 }
 
@@ -109,7 +143,7 @@ struct ExamListRow: View {
                     .lineLimit(1)
             }
             Spacer(minLength: Space.s)
-            Chip(text: Countdown.text(to: group.start), color: Countdown.color(to: group.start)).fixedSize()
+            Chip(text: Countdown.text(to: group.due(cal: store.calendar)), color: Countdown.color(to: group.due(cal: store.calendar))).fixedSize()
         }
         .padding(Space.m)
         .background(selected ? Theme.accentSoft : Color.clear, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
@@ -135,6 +169,7 @@ struct PrepPackView: View {
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var session: CanvasSession
     @EnvironmentObject var downloader: PrepDownloader
+    @EnvironmentObject var library: LibraryStore
     @Environment(\.openURL) private var openURL
     @State private var showAllFiles = false
 
@@ -162,7 +197,7 @@ struct PrepPackView: View {
         return VStack(alignment: .leading, spacing: Space.s) {
             HStack(spacing: Space.s) {
                 Text(metaLine(g.course, g.kind)).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.quiet).lineLimit(1)
-                Chip(text: Countdown.text(to: g.start), color: Countdown.color(to: g.start)).fixedSize()
+                Chip(text: Countdown.text(to: g.due(cal: store.calendar)), color: Countdown.color(to: g.due(cal: store.calendar))).fixedSize()
             }
             Text(g.title).font(.pageTitle).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             HStack(spacing: Space.l) {
@@ -327,7 +362,12 @@ struct PrepPackView: View {
             if session.needsSignIn {
                 EmptyState(symbol: "tray", title: "Nothing gathered yet", actionTitle: "Sign in to AnimoSpace") { session.showingSignIn = true }
             } else {
-                EmptyState(symbol: "tray", title: "Nothing yet", message: "It fills up as your teacher posts things.")
+                // (The button for a problem is beside the list.)
+                switch PrepEmpty.why(tasks: .clear, signedOut: false, library: library) {
+                case .reading: WaitingLine(text: "Gathering…").padding(Space.xl).frame(maxWidth: .infinity)
+                case .trouble: EmptyState(symbol: "exclamationmark.triangle", title: "Couldn't gather anything yet")
+                case .clear, .signIn: EmptyState(symbol: "tray", title: "Nothing yet", message: "It fills up as your teacher posts things.")
+                }
             }
         }
         .card()

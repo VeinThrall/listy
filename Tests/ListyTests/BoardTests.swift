@@ -208,6 +208,93 @@ extension ListyUnitTests {
             }
         }
 
+        /// Done on a new note with no words on it doesn't leave an empty task behind.
+        @Test func testANoteNobodyWroteOnIsBlank() {
+            var t = ManualTask(due: Date())
+            t.title = "New note"
+            #expect(TaskNotes.isBlank(t))
+            t.note = "Bring the printed copy"
+            #expect(!TaskNotes.isBlank(t))
+            t.note = nil
+            t.title = "Print waiver"
+            #expect(!TaskNotes.isBlank(t))
+        }
+
+        // MARK: The focus timer
+
+        /// Paused, and on to another ticket: each keeps the minutes spent on it.
+        @Test func testMinutesStayWithTheirTicket() throws {
+            try withFolder {
+                let done = CompletionStore(demo: true)
+                let timer = CookTimer(minutes: 50)
+                timer.completions = done
+                var clock = Date(timeIntervalSince1970: 1_800_000_000)
+                timer.now = { clock }
+                timer.begin(key: "a", title: "Case study")
+                clock.addTimeInterval(20 * 60)
+                timer.pause()
+                timer.pick(key: "b", title: "Quiz")
+                #expect(done.cookedMinutes("a") == 20)
+                #expect(timer.left == 30 * 60, "the time that's left goes on")
+                timer.start()
+                clock.addTimeInterval(10 * 60)
+                timer.stop()
+                #expect(done.cookedMinutes("a") == 20)
+                #expect(done.cookedMinutes("b") == 10)
+            }
+        }
+
+        /// However a task is finished, the timer on it stops first, so its minutes are on the receipt.
+        @Test func testFinishingATaskStopsItsTimer() throws {
+            final class Heard: @unchecked Sendable { var minutes: Int? }
+            try withFolder {
+                let done = CompletionStore(demo: true)
+                let timer = CookTimer(minutes: 50)
+                timer.completions = done
+                var clock = Date(timeIntervalSince1970: 1_800_000_000)
+                timer.now = { clock }
+                let a = DeadlineGroup(entries: [SourceEntry(id: "manual:a", source: .manual, title: "Case study", start: clock)])
+                let b = DeadlineGroup(entries: [SourceEntry(id: "manual:b", source: .manual, title: "Quiz", start: clock)])
+                timer.begin(key: a.taskKey, title: a.title)
+                clock.addTimeInterval(25 * 60)
+                let heard = Heard()
+                let watch = NotificationCenter.default.addObserver(forName: .listyTaskFinished, object: nil, queue: nil) {
+                    if $0.userInfo?["key"] as? String == "manual:a" { heard.minutes = $0.userInfo?["minutes"] as? Int }
+                }
+                defer { NotificationCenter.default.removeObserver(watch) }
+                done.toggle(b, cal: Calendar(identifier: .gregorian), spike: false)
+                #expect(timer.running, "another task's")
+                done.toggle(a, cal: Calendar(identifier: .gregorian), spike: false)
+                #expect(!timer.running)
+                #expect(done.cookedMinutes("manual:a") == 25)
+                #expect(heard.minutes == 25)
+                // Taking it back starts nothing.
+                done.toggle(a, cal: Calendar(identifier: .gregorian), spike: false)
+                #expect(!timer.running)
+            }
+        }
+
+        /// Started on nothing in particular: the ticket you pick while it's paused is what you were on, so it gets it all.
+        @Test func testATimerOnNothingGoesToTheTicketYouPick() throws {
+            try withFolder {
+                let done = CompletionStore(demo: true)
+                let timer = CookTimer(minutes: 50)
+                timer.completions = done
+                var clock = Date(timeIntervalSince1970: 1_800_000_000)
+                timer.now = { clock }
+                timer.begin(key: nil, title: nil)
+                clock.addTimeInterval(10 * 60)
+                timer.pause()
+                timer.pick(key: "a", title: "Case study")
+                #expect(timer.left == 40 * 60)
+                timer.start()
+                clock.addTimeInterval(15 * 60)
+                timer.stop()
+                #expect(done.cookedMinutes("a") == 25)
+                #expect(done.extras.cooked.count == 1, "none of it counted twice")
+            }
+        }
+
         // MARK: The spike
 
         @Test func testDoneTicketsGoOnTheSpikeAndBurnAtSeven() throws {

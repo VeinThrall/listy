@@ -97,6 +97,8 @@ struct GeneralSettings: View {
         .formStyle(.grouped)
         .environment(\.timeZone, store.timeZone)
         .onChange(of: store.config.refreshMinutes) { _, _ in engine.scheduleTimer() }
+        .onChange(of: store.config.daysBack) { _, _ in Task { await engine.refresh() } }
+        .onChange(of: store.config.daysAhead) { _, _ in Task { await engine.refresh() } }
     }
 
     /// On or off, and how loud, in one row.
@@ -153,9 +155,10 @@ extension PeekKey {
     }
 }
 
-/// Your time zone, how far ahead Listy looks, your term, and how often it reads your sources.
+/// Your time zone, how far ahead and back Listy looks, your term, and how often it reads your sources.
 private struct TimeSection: View {
     @EnvironmentObject var store: ConfigStore
+    @EnvironmentObject var engine: SyncEngine
 
     var body: some View {
         Section("Time") {
@@ -164,8 +167,15 @@ private struct TimeSection: View {
                 Divider()
                 ForEach(far, id: \.self) { Text($0).tag($0) }
             } label: { SettingLabel("Time zone", "globe") }
+            .onChange(of: store.config.timeZoneID) { old, new in
+                guard let from = TimeZone(identifier: old), let to = TimeZone(identifier: new) else { return }
+                engine.keepAllDay(from: from, to: to)
+            }
             Stepper(value: $store.config.daysAhead, in: 7...180, step: 7) {
                 SettingLabel("Look ahead \(store.config.daysAhead) days", "calendar")
+            }
+            Stepper(value: $store.config.daysBack, in: 7...98, step: 7) {
+                SettingLabel("Look back \(store.config.daysBack) days", "clock.arrow.circlepath")
             }
             term
             Stepper(value: $store.config.refreshMinutes, in: 5...240, step: 5) {
@@ -401,8 +411,11 @@ struct PrivacySettings: View {
             Section("What leaves this Mac") { promises }
             Section("Start fresh") {
                 Toggle(isOn: $deleteDownloads) { SettingLabel("Exam Prep downloads too", "graduationcap") }
-                Button(role: .destructive) { confirmDelete = true } label: { Label("Delete all my data from this Mac…", systemImage: "trash") }
-                    .foregroundStyle(Theme.late)
+                // (On the words themselves: macOS 26 gives a button's words your school's color.)
+                Button(role: .destructive) { confirmDelete = true } label: {
+                    Label("Delete all my data from this Mac…", systemImage: "trash").foregroundStyle(Theme.late)
+                }
+                .tint(Theme.late)
             }
         }
         .formStyle(.grouped)
@@ -423,7 +436,11 @@ struct PrivacySettings: View {
             if store.config.googleWriteEnabled || store.config.appleWriteEnabled {
                 promise("calendar.badge.plus", "It adds events to your own calendars, because you let it.")
             }
-            promise("arrow.down.circle", "It downloads a small update notice from GitHub about every six hours.")
+            if gate.readsNotice {
+                promise("arrow.down.circle", "It downloads a small update notice from GitHub about every six hours.")
+            } else {
+                promise("envelope", "New versions come from the person who invited you. Listy doesn't look for them.")
+            }
             promise("key", "Your sign-ins stay in this Mac's Keychain.")
         }
         .padding(.vertical, Space.xs)
@@ -450,11 +467,14 @@ struct PrivacySettings: View {
                     return
                 }
                 do {
+                    // (With the last words you typed on a note.)
+                    notes.save()
                     try Storage.move(from: old, to: new)
                     store.config.dataLocation = new
                     problem = nil
                     completions.reload()
                     notes.reload()
+                    AppModel.shared.receipts?.reload()
                     engine.reloadManual()
                 } catch {
                     problem = "Couldn't move your data: \(error.localizedDescription)"
@@ -465,24 +485,25 @@ struct PrivacySettings: View {
 
     // MARK: Deleting it
 
-    /// Your files go at once. Then every sign-in, whether or not macOS lets Listy read it. With the sources off nothing is
-    /// read again, and what was read before is forgotten too.
+    /// With the sources off first, nothing is read again, and your files go at once. Google hears about it while there's
+    /// still a sign-in to tell it with; then every sign-in goes, whether or not macOS lets Listy read it. What was read
+    /// before is forgotten last: a sync that was still going may have written it down again, and this empties that too.
     private func deleteEverything() {
+        store.config = Self.withoutSources(store.config)
         Storage.deleteAllData(includingPrep: deleteDownloads)
         // (With sample data, what's outside its own folder is yours.)
         if !Demo.isOn {
-            for key in ["firedTasks", "deskPlaces"] { UserDefaults.standard.removeObject(forKey: key) }
+            for key in ["firedTasks", "deskPlaces", "prepSelection"] { UserDefaults.standard.removeObject(forKey: key) }
         }
-        store.config = Self.withoutSources(store.config)
         completions.reload()
         notes.notes = StickyNote.starters
         AppModel.shared.receipts?.reload()
         engine.reloadManual()
         guard !Demo.isOn else { return }
         Task {
-            await SignIns.shared.eraseAll()
             await google.disconnect()
             await session.signOut()
+            await SignIns.shared.eraseAll()
             library.clear()
             await engine.refresh()
         }

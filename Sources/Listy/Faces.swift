@@ -111,7 +111,7 @@ extension StickyFace {
                 Image(systemName: "frying.pan.fill")
                     .font(.system(size: 11))
                     .foregroundStyle(Ink.soon)
-                    .help("Cooking")
+                    .instantName("Cooking")
             }
             Spacer(minLength: 2)
             HandCheckButton(ink: Ink.pen, tickInk: Ink.red, size: compact ? 19 : 23, help: "Done", action: onDone)

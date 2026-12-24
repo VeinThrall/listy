@@ -55,6 +55,69 @@ struct SourceCache: Codable {
     static func save(_ c: SourceCache) { Storage.save(c, to: file) }
 }
 
+// MARK: - Why there's nothing
+
+/// Why a list of tasks is empty. "All clear" is only for when everything could be read: a connection that failed must never
+/// look like it.
+enum EmptyReason: Equatable {
+    /// There's really nothing.
+    case clear
+    /// It hasn't all been read yet.
+    case reading
+    /// AnimoSpace needs you to sign in (again).
+    case signIn
+    /// Something couldn't be read, and what it said.
+    case trouble(String)
+
+    var title: String {
+        switch self {
+        case .clear: return "All clear"
+        case .reading: return "Reading your tasks…"
+        case .signIn: return "You're signed out of AnimoSpace"
+        case .trouble: return "Couldn't read all your tasks"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .clear, .reading: return ""
+        case .signIn: return "Sign in to see your school tasks."
+        case .trouble(let why): return why
+        }
+    }
+
+    /// `anySource`: whether there's anything to read. (With only tasks of your own, nothing can go wrong.)
+    static func of(anySource: Bool, signedOut: Bool, everRead: Bool, problem: String?) -> EmptyReason {
+        guard anySource else { return .clear }
+        if signedOut { return .signIn }
+        if let problem { return .trouble(problem) }
+        return everRead ? .clear : .reading
+    }
+
+    @MainActor static func now(engine: SyncEngine, store: ConfigStore, session: CanvasSession) -> EmptyReason {
+        // (Sample data is always all there.)
+        guard !engine.demo else { return .clear }
+        let c = store.config
+        if c.wantsSchoolSignIn, session.needsSignIn, SignIns.shared.state == .refused {
+            return .trouble("Listy can't read your sign-ins. Try again, then press Always Allow.")
+        }
+        return of(anySource: c.readsAnything, signedOut: mustSignIn(store, session),
+                  everRead: engine.lastSync != nil, problem: engine.problem)
+    }
+
+    /// AnimoSpace needs you to sign in. (After Deny, when macOS asked about your sign-ins, you may well be signed in still.)
+    @MainActor static func mustSignIn(_ store: ConfigStore, _ session: CanvasSession) -> Bool {
+        store.config.wantsSchoolSignIn && session.needsSignIn && SignIns.shared.state != .refused
+    }
+}
+
+extension Config {
+    /// Whether any source is on.
+    var readsAnything: Bool { canvasEnabled || classroomEnabled || gmailEnabled || googleCalendarEnabled || appleEnabled }
+    /// AnimoSpace is read with your school sign-in. (With a token or a calendar link there's nothing to sign in to.)
+    var wantsSchoolSignIn: Bool { canvasEnabled && canvasMode == .signIn }
+}
+
 // MARK: - Internet coming back
 
 /// Tells Listy when the internet comes back after being off, so it can sync right away.

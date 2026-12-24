@@ -138,13 +138,14 @@ enum Report {
         }
     }
 
+    /// (`anytime` are the ones without a due date. Finishing one counts like any other.)
     @MainActor
-    static func daily(groups: [DeadlineGroup], completions: CompletionStore, cal: Calendar, now: Date = Date()) -> Daily {
+    static func daily(groups: [DeadlineGroup], anytime: [DeadlineGroup] = [], completions: CompletionStore, cal: Calendar, now: Date = Date()) -> Daily {
         let today = cal.startOfDay(for: now)
         let tomorrow = cal.date(byAdding: .day, value: 1, to: today) ?? today
         let dayAfter = cal.date(byAdding: .day, value: 1, to: tomorrow) ?? tomorrow
         let tasks = groups.filter { $0.isTask && !completions.isVoided($0) }
-        let served = tasks.filter { g in
+        let served = (tasks + anytime.filter { !completions.isVoided($0) }).filter { g in
             guard completions.isDone(g) else { return false }
             if let t = completions.items[g.taskKey] { return t.completedAt >= today && t.completedAt < tomorrow }
             return false
@@ -153,8 +154,8 @@ enum Report {
         return Daily(
             date: today,
             served: served,
-            stillDue: dueToday.filter { $0.due(cal: cal) >= now },
-            slipped: dueToday.filter { $0.due(cal: cal) < now },
+            stillDue: dueToday.filter { $0.due(cal: cal, now: now) >= now },
+            slipped: dueToday.filter { $0.due(cal: cal, now: now) < now },
             tomorrow: tasks.filter { !completions.isDone($0) && !completions.isHeld($0, now: now) && $0.start >= tomorrow && $0.start < dayAfter },
             cookedMinutes: completions.cookedMinutes(from: today, to: tomorrow),
             missedCount: Rail.missed(groups: groups, completions: completions, cal: cal, now: now).count
@@ -179,7 +180,7 @@ enum Report {
     }
 
     @MainActor
-    static func weekly(_ mode: ReportDay, groups: [DeadlineGroup], completions: CompletionStore, config: Config, cal: Calendar, now: Date = Date()) -> Weekly {
+    static func weekly(_ mode: ReportDay, groups: [DeadlineGroup], anytime: [DeadlineGroup] = [], completions: CompletionStore, config: Config, cal: Calendar, now: Date = Date()) -> Weekly {
         let w = window(mode, cal: cal, now: now)
         let fmt = Fmt(tz: cal.timeZone)
         let lastDay = cal.date(byAdding: .day, value: -1, to: w.end) ?? w.end
@@ -230,19 +231,26 @@ enum Report {
                 notes: notes)
         }
 
-        let served = inWeek.filter { completions.isDone($0) }
-        let missed = inWeek.filter { !completions.isDone($0) && $0.due(cal: cal) < now }
-        let open = inWeek.filter { !completions.isDone($0) && $0.due(cal: cal) >= now }
-        let onTime = served.filter { g in
+        // What you finished this week, whenever it's due, like the day's. (Turned in at school there's no telling when: that
+        // goes by its due date.)
+        let served = (groups.filter { $0.isTask } + anytime).filter { g in
+            guard !completions.isVoided(g), completions.isDone(g) else { return false }
+            guard let at = completions.items[g.taskKey]?.completedAt ?? (g.undated ? nil : g.start) else { return false }
+            return at >= w.start && at < w.end
+        }
+        let missed = inWeek.filter { !completions.isDone($0) && $0.due(cal: cal, now: now) < now }
+        let open = inWeek.filter { !completions.isDone($0) && $0.due(cal: cal, now: now) >= now }
+        let dated = served.filter { !$0.undated }
+        let onTime = dated.filter { g in
             guard let t = completions.items[g.taskKey] else { return true }
-            return t.completedAt <= g.due(cal: cal)
+            return t.completedAt <= g.due(cal: cal, now: now)
         }.count
         var perDay: [Date: Int] = [:]
         for g in served {
-            let day = cal.startOfDay(for: completions.items[g.taskKey]?.completedAt ?? g.start)
-            perDay[day, default: 0] += 1
+            guard let at = completions.items[g.taskKey]?.completedAt else { continue }
+            perDay[cal.startOfDay(for: at), default: 0] += 1
         }
-        let best = perDay.max { a, b in a.value < b.value }
+        let best = perDay.max { a, b in a.value < b.value || (a.value == b.value && a.key > b.key) }
         var notes: [Note] = []
         if let b = best {
             let word: String = b.value == 1 ? "ticket" : "tickets"
@@ -255,8 +263,8 @@ enum Report {
         }
         let cooked: Int = completions.cookedMinutes(from: w.start, to: w.end)
         var onTimeText: String = "—"
-        if !served.isEmpty {
-            let pct: Int = Int((Double(onTime) / Double(served.count) * 100).rounded())
+        if !dated.isEmpty {
+            let pct: Int = Int((Double(onTime) / Double(dated.count) * 100).rounded())
             onTimeText = "\(pct)%"
         }
         let tiles: [Tile] = [
@@ -288,6 +296,7 @@ struct ReportView: View {
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var completions: CompletionStore
+    @EnvironmentObject var session: CanvasSession
     @Binding var selection: DeadlineGroup?
     /// The week you're looking at, when it isn't the one your report comes for.
     @State private var other: ReportDay?
@@ -295,9 +304,10 @@ struct ReportView: View {
     var body: some View {
         let cal = store.calendar
         let mode: ReportDay = other ?? store.config.reportDay
+        let why = EmptyReason.now(engine: engine, store: store, session: session)
         ScrollView {
             HStack(alignment: .top, spacing: Space.xl) {
-                DaySlip(daily: Report.daily(groups: engine.groups, completions: completions, cal: cal), selection: $selection)
+                DaySlip(daily: Report.daily(groups: engine.groups, anytime: engine.anytime, completions: completions, cal: cal), why: why, selection: $selection)
                     .frame(minWidth: 280, idealWidth: 330, maxWidth: 360)
                 VStack(alignment: .trailing, spacing: Space.m) {
                     Picker("Which week", selection: Binding(get: { mode }, set: { other = $0 })) {
@@ -306,8 +316,8 @@ struct ReportView: View {
                     .pickerStyle(.segmented)
                     .labelsHidden()
                     .fixedSize()
-                    WeekSlip(weekly: Report.weekly(mode, groups: engine.groups, completions: completions, config: store.config, cal: cal),
-                             selection: $selection)
+                    WeekSlip(weekly: Report.weekly(mode, groups: engine.groups, anytime: engine.anytime, completions: completions, config: store.config, cal: cal),
+                             why: why, selection: $selection)
                 }
                 .frame(minWidth: 420, idealWidth: 540, maxWidth: 620)
             }
@@ -320,6 +330,8 @@ struct ReportView: View {
 /// Today: what you did, what's left, and what tomorrow brings.
 private struct DaySlip: View {
     let daily: Report.Daily
+    /// Whether an empty list means there's nothing to do.
+    let why: EmptyReason
     @Binding var selection: DeadlineGroup?
     @EnvironmentObject var store: ConfigStore
 
@@ -336,7 +348,7 @@ private struct DaySlip: View {
             }
             DashedRule()
             if daily.served.isEmpty && daily.stillDue.isEmpty && daily.slipped.isEmpty {
-                Text("Nothing due today.").font(.hand(16)).foregroundStyle(Ink.blue)
+                if why == .clear { Text("Nothing due today.").font(.hand(16)).foregroundStyle(Ink.blue) } else { PaperWhy(why: why) }
             }
             VStack(alignment: .leading, spacing: 1) {
                 ForEach(daily.served) { g in ReportTask(group: g, when: "", ticked: true) { selection = g } }
@@ -359,6 +371,8 @@ private struct DaySlip: View {
 /// A week: its numbers, how it splits over your stations, what's left of it, and a word of advice.
 private struct WeekSlip: View {
     let weekly: Report.Weekly
+    /// Whether an empty list means there's nothing to do.
+    let why: EmptyReason
     @Binding var selection: DeadlineGroup?
     @EnvironmentObject var store: ConfigStore
 
@@ -371,7 +385,9 @@ private struct WeekSlip: View {
             DashedRule()
             ReportHeading(text: weekly.barsTitle)
             if weekly.bars.isEmpty {
-                Text(weekly.mode.looksAhead ? "Nothing due that week." : "Nothing done yet this week.").font(.hand(16)).foregroundStyle(Ink.blue)
+                // (When your tasks couldn't be read, that's under the next heading.)
+                let ahead: String = why == .clear ? "Nothing due that week." : "Nothing here yet."
+                Text(weekly.mode.looksAhead ? ahead : "Nothing done yet this week.").font(.hand(16)).foregroundStyle(Ink.blue)
             }
             VStack(spacing: 5) {
                 let most: Int = weekly.bars.map { $0.count }.max() ?? 1
@@ -379,7 +395,11 @@ private struct WeekSlip: View {
             }
             ReportHeading(text: weekly.listTitle)
             if weekly.list.isEmpty {
-                Text(weekly.mode.looksAhead ? "A quiet week." : "Nothing left over. Clean kitchen.").font(.hand(16)).foregroundStyle(Ink.blue)
+                if why == .clear {
+                    Text(weekly.mode.looksAhead ? "A quiet week." : "Nothing left over. Clean kitchen.").font(.hand(16)).foregroundStyle(Ink.blue)
+                } else {
+                    PaperWhy(why: why)
+                }
             }
             VStack(alignment: .leading, spacing: 1) {
                 ForEach(weekly.list) { g in

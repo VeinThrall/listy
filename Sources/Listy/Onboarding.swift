@@ -76,8 +76,8 @@ struct OnboardingView: View {
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
             if step != .ready {
+                // (Without the Esc key: one stray press skipped all of it.)
                 IconButton(symbol: "xmark", name: "Skip the setup", action: finish)
-                    .keyboardShortcut(.cancelAction)
             }
         }
         .frame(minHeight: 36)

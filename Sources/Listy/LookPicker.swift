@@ -37,6 +37,9 @@ extension Config {
     /// Whether there's a rail anywhere, so its look matters and done tickets have a spike to go to.
     var hasRail: Bool { paper != .notes || (taskNotesOnDesktop && deskView != .notes) }
 
+    /// Whether there's a spike anywhere to burn: the rail's, or the one on the desktop for the printer's receipts.
+    var hasSpike: Bool { hasRail || deskPrinter }
+
     /// Whether you've been asked how your tasks should look. (It used to be two questions; an answer to either counts.)
     var lookAsked: Bool {
         get { tasksViewAsked || deskAsked }
@@ -130,7 +133,7 @@ private struct DeskSwitch: View {
 
     var body: some View {
         Toggle(isOn: $store.config.paperOnDesktop) {
-            Label("On the desktop", systemImage: "menubar.dock.rectangle")
+            SettingLabel("On the desktop", "menubar.dock.rectangle")
                 .font(.system(size: 13, weight: .medium))
                 .frame(maxWidth: .infinity, alignment: .leading)
         }

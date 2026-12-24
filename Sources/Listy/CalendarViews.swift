@@ -29,6 +29,11 @@ enum CalDays {
         return out
     }
 
+    /// Whether there's nothing at all on these days.
+    static func areBare(_ days: [Date], _ groups: [DeadlineGroup], cal: Calendar) -> Bool {
+        !groups.contains { g in days.contains { g.occurs(on: $0, cal: cal) } }
+    }
+
     /// Whether today is among the days being shown.
     static func showsToday(_ day: Date, mode: CalMode, cal: Calendar, now: Date) -> Bool {
         cal.isDate(day, equalTo: now, toGranularity: mode == .week ? .weekOfYear : .month)
@@ -38,6 +43,7 @@ enum CalDays {
 struct CalendarPane: View {
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var engine: SyncEngine
+    @EnvironmentObject var session: CanvasSession
     let groups: [DeadlineGroup]
     @Binding var selection: DeadlineGroup?
     /// The week or month around this day is showing.
@@ -49,22 +55,42 @@ struct CalendarPane: View {
         let fmt = Fmt(tz: store.timeZone)
         VStack(alignment: .leading, spacing: Space.l) {
             top(cal: cal, fmt: fmt)
-            if mode == .week {
-                WeekGrid(days: CalDays.week(of: day, cal: cal), groups: groups, cal: cal, fmt: fmt, selection: $selection)
-            } else {
-                MonthGrid(month: cal.component(.month, from: day), days: CalDays.month(of: day, cal: cal), groups: groups, cal: cal, fmt: fmt,
-                          selection: $selection) { d in
-                    day = d
-                    mode = .week
-                }
-            }
+            grid(cal: cal, fmt: fmt)
+                .overlay { if CalDays.areBare(days(cal), groups, cal: cal) { nothing } }
         }
-        .overlay { if waiting { WaitingLine(text: "Reading your calendars…").card(padding: Space.m).fixedSize() } }
         .padding(Space.page)
     }
 
-    /// Nothing to show yet, but it's coming.
-    private var waiting: Bool { engine.syncing && groups.isEmpty && engine.lastSync == nil }
+    /// The days that are showing.
+    private func days(_ cal: Calendar) -> [Date] {
+        mode == .week ? CalDays.week(of: day, cal: cal) : CalDays.month(of: day, cal: cal)
+    }
+
+    @ViewBuilder private func grid(cal: Calendar, fmt: Fmt) -> some View {
+        if mode == .week {
+            WeekGrid(days: days(cal), groups: groups, cal: cal, fmt: fmt, selection: $selection)
+        } else {
+            MonthGrid(month: cal.component(.month, from: day), days: days(cal), groups: groups, cal: cal, fmt: fmt,
+                      selection: $selection) { d in
+                day = d
+                mode = .week
+            }
+        }
+    }
+
+    /// In the middle of days with nothing on them: that it's coming, what's in the way, or that it's a quiet week.
+    @ViewBuilder private var nothing: some View {
+        let why = EmptyReason.now(engine: engine, store: store, session: session)
+        if why == .reading {
+            WaitingLine(text: "Reading your calendars…").card(padding: Space.m).fixedSize()
+        } else if why != .clear || mode == .week {
+            // (An empty month speaks for itself.)
+            WhyEmpty(why: why, symbol: "cup.and.saucer", title: "A quiet week")
+                .frame(width: why == .clear ? 210 : 280)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
+                .allowsHitTesting(why != .clear)
+        }
+    }
 
     private func top(cal: Calendar, fmt: Fmt) -> some View {
         HStack(spacing: Space.m) {
@@ -125,14 +151,6 @@ struct WeekGrid: View {
         HStack(alignment: .top, spacing: Space.s) {
             ForEach(days, id: \.self) { day in column(day) }
         }
-        .overlay {
-            if !groups.contains(where: { g in days.contains { g.occurs(on: $0, cal: cal) } }) {
-                EmptyState(symbol: "cup.and.saucer", title: "A quiet week")
-                    .frame(width: 210)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
-                    .allowsHitTesting(false)
-            }
-        }
     }
 
     private func column(_ day: Date) -> some View {
@@ -150,7 +168,7 @@ struct WeekGrid: View {
             .accessibilityAddTraits(.isHeader)
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.xs) {
-                    ForEach(items) { g in EventChip(group: g, fmt: fmt, wrap: true) { selection = g } }
+                    ForEach(items) { g in EventChip(group: g, fmt: fmt, wrap: true, begins: cal.isDate(g.start, inSameDayAs: day)) { selection = g } }
                 }
             }
             .scrollIndicators(.never)
@@ -208,7 +226,7 @@ struct MonthGrid: View {
             }
             .buttonStyle(RowStyle(radius: 11))
             .instantName(fmt.string(day, "EEE MMM d") + ", see its week")
-            ForEach(items.prefix(3)) { g in EventChip(group: g, fmt: fmt) { selection = g } }
+            ForEach(items.prefix(3)) { g in EventChip(group: g, fmt: fmt, begins: cal.isDate(g.start, inSameDayAs: day)) { selection = g } }
             if items.count > 3 {
                 Button { open(day) } label: {
                     Text("+\(items.count - 3)")
@@ -252,7 +270,11 @@ struct EventChip: View {
     let fmt: Fmt
     /// With its time and course on lines of their own (the week); otherwise one short line (the month).
     var wrap = false
+    /// Whether this is the day it begins. (An event of several days has its time only there.)
+    var begins = true
     let open: () -> Void
+
+    private var time: String? { group.allDay || !begins ? nil : fmt.time(group.start) }
 
     var body: some View {
         // Turned in at school, or done in Listy: crossed out either way.
@@ -269,16 +291,16 @@ struct EventChip: View {
         }
         .buttonStyle(RowStyle(radius: Radius.s))
         .help(from)
-        .accessibilityLabel(metaLine(group.title, group.course, group.allDay ? nil : fmt.time(group.start)))
+        .accessibilityLabel(metaLine(group.title, group.course, time))
         .accessibilityValue(done ? "Done" : "")
     }
 
     private func tall(_ done: Bool) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            if !group.allDay {
+            if let time {
                 HStack(spacing: Space.xs) {
                     Circle().fill(group.chipColor).frame(width: 6, height: 6)
-                    Text(fmt.time(group.start)).font(.system(size: 10.5, weight: .medium).monospacedDigit()).foregroundStyle(Theme.quiet)
+                    Text(time).font(.system(size: 10.5, weight: .medium).monospacedDigit()).foregroundStyle(Theme.quiet)
                 }
             }
             Text(title).font(.system(size: 12, weight: .semibold)).lineLimit(3).strikethrough(done).multilineTextAlignment(.leading)
@@ -301,7 +323,6 @@ struct EventChip: View {
 
     /// The whole title, when, and where it came from.
     private var from: String {
-        let when: String? = group.allDay ? nil : fmt.time(group.start)
-        return metaLine(group.title, group.course, when, group.sources.map { $0.label }.joined(separator: ", "))
+        metaLine(group.title, group.course, time, group.sources.map { $0.label }.joined(separator: ", "))
     }
 }
