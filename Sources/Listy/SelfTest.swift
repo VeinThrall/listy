@@ -184,7 +184,7 @@ enum SelfTest {
         var turnedIn = entry("canvas:2720805", .canvas, "Business Case Analysis", at(2026, 12, 18, 23, 59), course: "FDNBUSM")
         turnedIn.canvasURL = URL(string: "https://dlsu.instructure.com/courses/267912/assignments/2720805")
         turnedIn.done = true
-        check("Canvas feed: work that was turned in stays done", CanvasFeed.merged(e, with: [turnedIn], since: at(2026, 9, 1), now: at(2026, 12, 13)).first?.done == true)
+        check("Canvas feed: work that was turned in stays done", CanvasFeed.merged(e, with: [turnedIn], since: at(2026, 9, 1), tz: tz, now: at(2026, 12, 13)).first?.done == true)
         let link = "https://dlsu.instructure.com/feeds/calendars/user_abc.ics"
         same("Canvas link: webcal is read as https", SchoolCalendar.link(typed: " webcal://dlsu.instructure.com/feeds/calendars/user_abc.ics\n"), link)
         check("Canvas link: another page of AnimoSpace isn't one", SchoolCalendar.link(typed: "https://dlsu.instructure.com/calendar") == nil)

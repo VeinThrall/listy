@@ -235,7 +235,7 @@ final class SyncEngine: ObservableObject {
             newStatus[.canvas] = .off
             lastGood[.canvas] = nil
         case .success(let r)?:
-            canvasEntries = CanvasFeed.merged(r, with: lastGood[.canvas], since: from)
+            canvasEntries = CanvasFeed.merged(r, with: lastGood[.canvas], since: from, tz: tz)
             canvasOK = true
             lastGood[.canvas] = canvasEntries
             newStatus[.canvas] = .ok(r.count)
@@ -514,7 +514,7 @@ final class SyncEngine: ObservableObject {
             guard let link else { throw AppError.setup("Add the calendar's secret iCal address in Connections.") }
             let text = try await ICS.fetch(link)
             let out: [SourceEntry] = ICS.parse(text, defaultTZ: tz).compactMap { ev in
-                guard let start = ev.start, start >= from, start <= to else { return nil }
+                guard let start = ev.start, max(start, ev.end ?? start) >= from, start <= to else { return nil }
                 var e = SourceEntry(id: "\(source.rawValue):ics:\(ev.uid):\(Int(start.timeIntervalSince1970))", source: source, title: ev.summary, start: start)
                 e.end = ev.end
                 e.allDay = ev.allDay

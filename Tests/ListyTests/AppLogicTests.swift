@@ -231,7 +231,7 @@ extension ListyUnitTests {
         /// The calendar feed doesn't say what's turned in. What was known stays.
         @Test func testTurnedInWorkStaysTurnedIn() {
             func merged(_ feed: [SourceEntry], _ last: [SourceEntry]?) -> [SourceEntry] {
-                CanvasFeed.merged(feed, with: last, since: at(2026, 9, 1), now: at(2026, 12, 20))
+                CanvasFeed.merged(feed, with: last, since: at(2026, 9, 1), tz: tz, now: at(2026, 12, 20))
             }
             var essay = entry("canvas:assignment:1", .canvas, "Essay", at(2026, 12, 21, 23, 59), course: "FDNECON")
             essay.canvasURL = URL(string: "https://dlsu.instructure.com/courses/1/assignments/1")
@@ -270,7 +270,7 @@ extension ListyUnitTests {
             var inFeed = entry("canvas:ics:event-assignment-9", .canvas, "Quiz 2", quiz.start, course: "1261_FDNACCT")
             inFeed.canvasURL = URL(string: "https://dlsu.instructure.com/courses/1/assignments/9")
             func merged(_ last: [SourceEntry]) -> [SourceEntry] {
-                CanvasFeed.merged([inFeed], with: last, since: at(2026, 9, 1), now: at(2026, 12, 20))
+                CanvasFeed.merged([inFeed], with: last, since: at(2026, 9, 1), tz: tz, now: at(2026, 12, 20))
             }
             #expect(merged([quiz]).map(\.canvasURL) == [inFeed.canvasURL], "another course's, as far as anyone can tell")
             inFeed.course = "FDNACCT"
@@ -285,12 +285,42 @@ extension ListyUnitTests {
             #expect(moved.map(\.start) == [inFeed.start])
         }
 
+        /// 11:59 PM is a whole day in the link. A quiz you turned in is still found, and never the other one that day.
+        @Test func testDueAtMidnightIsTheSameTask() {
+            var quiz = entry("canvas:quiz:2", .canvas, "Quiz 2", at(2026, 12, 22, 23, 59), course: "FDNACCT", kind: "Quiz")
+            quiz.done = true
+            var inFeed = entry("canvas:ics:a9", .canvas, "Quiz 2", at(2026, 12, 22), course: "FDNACCT")
+            inFeed.allDay = true
+            func done(_ feed: [SourceEntry], _ last: [SourceEntry]) -> [Bool] {
+                CanvasFeed.merged(feed, with: last, since: at(2026, 9, 1), tz: tz, now: at(2026, 12, 20)).map(\.done)
+            }
+            #expect(done([inFeed], [quiz]) == [true])
+            let morning = entry("canvas:ics:a8", .canvas, "Quiz 2", at(2026, 12, 22, 9), course: "FDNACCT")
+            #expect(done([morning], [quiz]) == [false], "another time that day")
+            var other = inFeed
+            other.start = at(2026, 12, 23)
+            #expect(done([other], [quiz]) == [false], "another day")
+        }
+
+        @Test func testWhatTheFeedCallsItsItems() {
+            func event(_ uid: String, _ title: String, _ start: String, _ end: String? = nil) -> String {
+                "BEGIN:VEVENT\nUID:\(uid)\nDTSTART;VALUE=DATE:\(start)\n" + (end.map { "DTEND;VALUE=DATE:\($0)\n" } ?? "") + "SUMMARY:\(title)\nEND:VEVENT\n"
+            }
+            let text = "BEGIN:VCALENDAR\n" + event("a", "Essay", "20261218") + event("", "Talk", "20261219") + event("", "Walk", "20261220")
+                + event("b", "Class", "20261221") + event("b", "Class", "20261222") + event("c", "Break", "20261120", "20270106")
+                + event("d", "Worked example", "20261223") + event("e", "Final exam", "20261224") + "END:VCALENDAR\n"
+            let e = CanvasFeed.entries(text, tz: tz, from: at(2026, 12, 1), to: at(2027, 1, 31))
+            #expect(Set(e.map(\.id)).count == 8, "each is its own, and the break that's still on is there")
+            #expect(e.first?.id == "canvas:ics:a", "no date, so it can move")
+            #expect(e.filter { $0.kind == "Exam" }.map(\.title) == ["Final exam"])
+        }
+
         /// The link goes 30 days back. What's older stays in the term's counts; what the teacher took away goes.
         @Test func testWorkFromBeforeTheLinksReachStays() {
             let now = at(2026, 12, 20)
             let october = entry("canvas:1", .canvas, "Essay", at(2026, 10, 5)), lastYear = entry("canvas:2", .canvas, "Essay", at(2025, 10, 5))
             let gone = entry("canvas:3", .canvas, "Cancelled quiz", at(2026, 12, 15)), next = entry("canvas:ics:4", .canvas, "Paper", at(2026, 12, 22))
-            #expect(CanvasFeed.merged([next], with: [october, lastYear, gone], since: at(2026, 9, 1), now: now).map(\.id) == ["canvas:ics:4", "canvas:1"])
+            #expect(CanvasFeed.merged([next], with: [october, lastYear, gone], since: at(2026, 9, 1), tz: tz, now: now).map(\.id) == ["canvas:ics:4", "canvas:1"])
         }
 
         /// A web page isn't an empty calendar, and a reminder's words aren't the event's.

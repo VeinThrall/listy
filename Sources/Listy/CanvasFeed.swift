@@ -21,20 +21,27 @@ enum CanvasFeed {
     }
 
     static func entries(_ text: String, tz: TimeZone, from: Date, to: Date) -> [SourceEntry] {
-        ICS.parse(text, defaultTZ: tz).compactMap { ev in
-            guard let start = ev.start, start >= from, start <= to else { return nil }
+        let events = ICS.parse(text, defaultTZ: tz)
+        let times = Dictionary(events.map { ($0.uid, 1) }, uniquingKeysWith: +)
+        return events.compactMap { ev in
+            // (What's still going on counts, like a break that began last month.)
+            guard let start = ev.start, max(start, ev.end ?? start) >= from, start <= to else { return nil }
             var title = ev.summary
             var course: String?
             if let g = ev.summary.firstGroups(#"^(.*?)\s*\[([^\]]+)\]\s*$"#), let t = g[1], let ctx = g[2] {
                 title = t
                 course = CourseCode.fromCanvas(ctx) ?? ctx
             }
-            var e = SourceEntry(id: "canvas:ics:\(ev.uid)", source: .canvas, title: title, start: start)
+            // (Only a name that isn't its own gets the date with it: a task that moves to another day is still the same one.)
+            let own = !ev.uid.isEmpty && times[ev.uid] == 1
+            let id = "canvas:ics:\(ev.uid)" + (own ? "" : ":\(ev.summary):\(Int(start.timeIntervalSince1970))")
+            var e = SourceEntry(id: id, source: .canvas, title: title, start: start)
             e.end = ev.end
             e.allDay = ev.allDay
             e.course = course
             let lower = title.lowercased()
-            if lower.contains("exam") {
+            // (Not "example".)
+            if lower.range(of: #"\bexam(s|inations?)?\b"#, options: .regularExpression) != nil {
                 e.kind = "Exam"
             } else if lower.contains("quiz") {
                 e.kind = "Quiz"
@@ -67,11 +74,15 @@ enum CanvasFeed {
     /// - what AnimoSpace said was turned in, when Listy could still ask it, stays done
     /// - a task keeps the page it had (a quiz's is another one in the link), so your ticks, steps and notes stay on it
     /// - work from before the link's reach stays, back to `since`, so the term's counts don't shrink
-    static func merged(_ feed: [SourceEntry], with last: [SourceEntry]?, since: Date, now: Date = Date()) -> [SourceEntry] {
+    static func merged(_ feed: [SourceEntry], with last: [SourceEntry]?, since: Date, tz: TimeZone, now: Date = Date()) -> [SourceEntry] {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = tz
         guard let last, !last.isEmpty else { return feed }
         // (Work that was graded has a page of its own, under its assignment's.)
         func assignment(_ e: SourceEntry) -> String? { e.canvasURL?.path.firstGroups(#"/courses/(\d+/assignments/\d+)"#)?[1] }
-        func name(_ e: SourceEntry) -> String { "\(e.title)|\(e.course ?? "")|\(e.start.timeIntervalSince1970)" }
+        func name(_ e: SourceEntry) -> String { "\(e.title)|\(e.course ?? "")|\(cal.startOfDay(for: e.start).timeIntervalSince1970)" }
+        // (What's due at 11:59 PM is an all-day item in the link.)
+        func together(_ a: SourceEntry, _ b: SourceEntry) -> Bool { a.allDay || b.allDay || a.start == b.start }
         var byID: [String: Int] = [:], byLink: [URL: Int] = [:], byAssignment: [String: Int] = [:], byName: [String: [Int]] = [:]
         for (i, old) in last.enumerated() {
             byID[old.id] = i
@@ -89,9 +100,12 @@ enum CanvasFeed {
         for (key, here) in names {
             // Two that are called the same and due together are still two: then nobody can say which is which.
             let there = (byName[key] ?? []).filter { !used.contains($0) }
-            guard here.count == 1, there.count == 1 else { continue }
-            used.insert(there[0])
-            found[here[0]] = there[0]
+            for n in here {
+                let like = there.filter { together(feed[n], last[$0]) }
+                guard like.count == 1, here.filter({ together(feed[$0], last[like[0]]) }).count == 1 else { continue }
+                used.insert(like[0])
+                found[n] = like[0]
+            }
         }
         var out: [SourceEntry] = []
         for (n, e) in feed.enumerated() {
