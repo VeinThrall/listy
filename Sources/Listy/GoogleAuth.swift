@@ -28,9 +28,9 @@ final class GoogleAuth: ObservableObject {
     /// Asks Google for a token. (The tests answer for it.)
     var askGoogle: ([String: String]) async throws -> TokenResponse = GoogleAuth.tokenRequest
 
-    init(config: ConfigStore, signIns: SignIns = .shared) {
+    init(config: ConfigStore, signIns: SignIns? = nil) {
         store = config
-        self.signIns = signIns
+        self.signIns = signIns ?? .shared
         // (As it was last time. The sign-in itself is read a moment later: see `wake`.)
         isConnected = !config.config.googleGrantedScopes.isEmpty
         grantedScopes = config.config.googleGrantedScopes

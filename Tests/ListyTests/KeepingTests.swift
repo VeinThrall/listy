@@ -92,7 +92,7 @@ extension ListyUnitTests {
 
         // MARK: Your Google account
 
-        func google(signIns: SignIns = .shared) -> GoogleAuth {
+        func google(signIns: SignIns? = nil) -> GoogleAuth {
             var c = Config()
             c.soundEffects = false
             c.googleGrantedScopes = [GoogleAuth.calendarReadScope]
