@@ -161,6 +161,7 @@ struct SchoolRow: View {
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var school: SchoolCalendar
     @EnvironmentObject var engine: SyncEngine
+    @ObservedObject private var signIns = SignIns.shared
     @State private var open = false
     @State private var result: String?
     @State private var testing = false
@@ -175,7 +176,8 @@ struct SchoolRow: View {
         if !store.config.canvasEnabled { return .off("Off") }
         switch school.state {
         case .checking: return .checking()
-        case .missing: return .off("Not connected")
+        // (After Deny the link may well be there.)
+        case .missing: return signIns.state == .refused ? .trouble("Couldn't be read") : .off("Not connected")
         case .ready: return engine.status[.canvas]?.isError ?? false ? .trouble("Couldn't be read") : .on("Calendar link")
         }
     }
