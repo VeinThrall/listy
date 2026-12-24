@@ -22,9 +22,15 @@ final class GoogleAuth: ObservableObject {
     private var accessTokenValue: String?
     private var expiry = Date.distantPast
     private var server: LoopbackServer?
+    private let signIns: SignIns
+    /// Goes up when you disconnect, so a sign-in that was still under way doesn't connect you again after all.
+    private var disconnects = 0
+    /// Asks Google for a token. (The tests answer for it.)
+    var askGoogle: ([String: String]) async throws -> TokenResponse = GoogleAuth.tokenRequest
 
-    init(config: ConfigStore) {
+    init(config: ConfigStore, signIns: SignIns = .shared) {
         store = config
+        self.signIns = signIns
         // (As it was last time. The sign-in itself is read a moment later: see `wake`.)
         isConnected = !config.config.googleGrantedScopes.isEmpty
         grantedScopes = config.config.googleGrantedScopes
@@ -35,6 +41,8 @@ final class GoogleAuth: ObservableObject {
 
     /// Your sign-ins have been read.
     func wake() {
+        // (After Deny nobody knows, so it stays as it was.)
+        guard signIns.state != .refused else { return }
         let has = Keychain.get(.googleRefreshToken) != nil
         if isConnected != has { isConnected = has }
     }
@@ -71,7 +79,8 @@ final class GoogleAuth: ObservableObject {
     }
 
     func connect() async throws {
-        await SignIns.shared.openToKeep()
+        await signIns.openToKeep()
+        let before = disconnects
         let clientID = store.config.googleClientID.trimmed
         guard !clientID.isEmpty, let secret = Keychain.get(.googleClientSecret) else {
             throw AppError.setup("Enter your Google OAuth client ID and client secret first.")
@@ -115,7 +124,8 @@ final class GoogleAuth: ObservableObject {
             throw AppError.auth("The sign-in response didn't match. Please try again.")
         }
 
-        let tok = try await tokenRequest([
+        guard disconnects == before else { throw CancellationError() }
+        let tok = try await askGoogle([
             "code": code,
             "client_id": clientID,
             "client_secret": secret,
@@ -123,6 +133,7 @@ final class GoogleAuth: ObservableObject {
             "grant_type": "authorization_code",
             "code_verifier": verifier
         ])
+        guard disconnects == before else { throw CancellationError() }
         guard let refresh = tok.refresh_token else {
             throw AppError.auth("Google didn't return a long-lived token. Remove this app at myaccount.google.com/permissions, then connect again.")
         }
@@ -134,8 +145,10 @@ final class GoogleAuth: ObservableObject {
         isConnected = true
 
         if grantedScopes.contains(Self.gmailScope) {
-            email = try? await GmailClient(token: tok.access_token).profileEmail()
-            store.config.googleEmail = email
+            let found = try? await GmailClient(token: tok.access_token).profileEmail()
+            guard disconnects == before else { return }
+            email = found
+            store.config.googleEmail = found
         }
     }
 
@@ -144,23 +157,29 @@ final class GoogleAuth: ObservableObject {
 
     func accessToken() async throws -> String {
         if let t = accessTokenValue, Date() < expiry { return t }
-        await SignIns.shared.open()
+        await signIns.open()
+        guard signIns.state != .refused else {
+            throw AppError.auth("Listy can't read your sign-ins. Try again, then press Always Allow.")
+        }
         guard let refresh = Keychain.get(.googleRefreshToken) else {
             throw AppError.setup("Connect your Google account in Connections.")
         }
         let clientID = store.config.googleClientID.trimmed
         let secret = Keychain.get(.googleClientSecret) ?? ""
         do {
-            let tok = try await tokenRequest([
+            let tok = try await askGoogle([
                 "client_id": clientID,
                 "client_secret": secret,
                 "refresh_token": refresh,
                 "grant_type": "refresh_token"
             ])
+            // (You may have disconnected, or connected again, while Google was answering.)
+            guard Keychain.get(.googleRefreshToken) == refresh else { throw Self.changed }
             accessTokenValue = tok.access_token
             expiry = Date().addingTimeInterval(Double(tok.expires_in ?? 3600) - 60)
             return tok.access_token
         } catch let e as HTTPError where e.status == 400 || e.status == 401 {
+            guard Keychain.get(.googleRefreshToken) == refresh else { throw Self.changed }
             Keychain.set(nil, for: .googleRefreshToken)
             isConnected = false
             throw AppError.auth("Google access expired or was removed. Reconnect in Connections.")
@@ -168,7 +187,9 @@ final class GoogleAuth: ObservableObject {
     }
 
     func disconnect() async {
-        await SignIns.shared.open()
+        disconnects += 1
+        cancelConnect()
+        await signIns.open()
         if let refresh = Keychain.get(.googleRefreshToken) {
             var r = URLRequest(url: URL(string: "https://oauth2.googleapis.com/revoke")!)
             r.httpMethod = "POST"
@@ -187,7 +208,9 @@ final class GoogleAuth: ObservableObject {
         store.config.googleEmail = nil
     }
 
-    private func tokenRequest(_ form: [String: String]) async throws -> TokenResponse {
+    private static var changed: AppError { .auth("Your Google account was changed while Listy was reading it. Refresh to read it again.") }
+
+    private static func tokenRequest(_ form: [String: String]) async throws -> TokenResponse {
         var r = URLRequest(url: URL(string: "https://oauth2.googleapis.com/token")!)
         r.httpMethod = "POST"
         r.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
