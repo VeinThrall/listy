@@ -118,18 +118,6 @@ extension ListyUnitTests {
             #expect(SafeRedirects.next(post("https://oauth2.googleapis.com/token2"), from: google) != nil)
         }
 
-        @Test func testYourSignInGoesOnlyToAnimoSpaceItself() throws {
-            let base = try #require(URL(string: "https://dlsu.instructure.com"))
-            let client = CanvasClient(base: base, token: "secret")
-            func owns(_ link: String) -> Bool { client.owns(URL(string: link)!) }
-            #expect(owns("https://dlsu.instructure.com/api/v1/files/1"))
-            #expect(owns("https://DLSU.instructure.com/files/1"))
-            #expect(!owns("http://dlsu.instructure.com/files/1"), "never over plain http")
-            #expect(!owns("https://dlsu.instructure.com.example.net/files/1"))
-            #expect(!owns("https://dlsu.instructure.com@example.net/files/1"))
-            #expect(!owns("https://dlsu.instructure.com:8443/files/1"))
-        }
-
         // MARK: Emails
 
         @Test func testAnEmailCantPretendToBeAnimoSpace() {
@@ -162,7 +150,7 @@ extension ListyUnitTests {
         /// Replacing an item is deleting it and adding it again. Stopped in between, everything is still in the spare.
         @Test func testSignInsSurviveASaveThatsCutShort() {
             let real = KeychainStore.memory([:], service: service)
-            SecretVault(service: service, items: real).set("cookies", for: "canvasSession")
+            SecretVault(service: service, items: real).set("link", for: "canvasFeedURL")
             #expect(!real.exists(service, SecretVault.spare), "only there while saving")
             let stopped = KeychainStore(exists: real.exists, read: real.read, write: { d, s, a in
                 guard a == SecretVault.account else { return real.write(d, s, a) }
@@ -173,40 +161,40 @@ extension ListyUnitTests {
             #expect(!kept)
             #expect(!real.exists(service, SecretVault.account))
             let next = SecretVault(service: service, items: real)
-            #expect(next.get("canvasSession") == "cookies")
+            #expect(next.get("canvasFeedURL") == "link")
             #expect(next.get("googleRefreshToken") == "token")
             #expect(real.exists(service, SecretVault.account), "back in its place")
             #expect(!real.exists(service, SecretVault.spare))
         }
 
         @Test func testDeletingEverythingTakesTheSpareToo() {
-            let real = KeychainStore.memory([SecretVault.spare: "{\"canvasSession\":\"cookies\"}"], service: service)
+            let real = KeychainStore.memory([SecretVault.spare: "{\"canvasFeedURL\":\"link\"}"], service: service)
             let v = SecretVault(service: service, items: real)
             v.erase()
             #expect(!real.exists(service, SecretVault.spare))
-            #expect(SecretVault(service: service, items: real).get("canvasSession") == nil)
+            #expect(SecretVault(service: service, items: real).get("canvasFeedURL") == nil)
         }
 
         /// After Deny, Listy can't take one sign-in out of the item. It does as soon as it may read it.
         @Test func testSigningOutAfterDenyStillCounts() {
             let real = KeychainStore.memory([:], service: service)
             let first = SecretVault(service: service, items: real)
-            first.set("cookies", for: "canvasSession")
+            first.set("link", for: "canvasFeedURL")
             first.set("token", for: "googleRefreshToken")
             let asked = VaultTests.Asked()
             asked.refusing = [SecretVault.account]
             let shy = KeychainStore(exists: real.exists, read: { s, a in asked.refusing.contains(a) ? .refused : real.read(s, a) },
                                     write: real.write, delete: real.delete)
             let v = SecretVault(service: service, items: shy)
-            #expect(v.get("canvasSession") == nil)
-            v.forget("canvasSession")
+            #expect(v.get("canvasFeedURL") == nil)
+            v.forget("canvasFeedURL")
             asked.refusing = []
             v.forgetRefusal()
-            #expect(v.get("canvasSession") == nil)
+            #expect(v.get("canvasFeedURL") == nil)
             #expect(v.get("googleRefreshToken") == "token", "the others stay")
-            #expect(SecretVault(service: service, items: real).get("canvasSession") == nil)
-            v.set("new cookies", for: "canvasSession")
-            #expect(SecretVault(service: service, items: real).get("canvasSession") == "new cookies")
+            #expect(SecretVault(service: service, items: real).get("canvasFeedURL") == nil)
+            v.set("new link", for: "canvasFeedURL")
+            #expect(SecretVault(service: service, items: real).get("canvasFeedURL") == "new link")
         }
 
         /// The old copy of a sign-in goes only once the new one is there.
@@ -216,14 +204,14 @@ extension ListyUnitTests {
             defer { defaults.removePersistentDomain(forName: name) }
             let real = KeychainStore.memory([:], service: service)
             let old = LegacyMigration.oldKeychainService
-            _ = real.write(Data("old cookies".utf8), old, "canvasSession")
+            _ = real.write(Data("old link".utf8), old, "canvasFeedURL")
             let full = KeychainStore(exists: real.exists, read: real.read, write: { _, _, _ in false }, delete: real.delete)
             LegacyMigration.signIns(into: SecretVault(service: service, items: full), defaults: defaults)
-            #expect(real.exists(old, "canvasSession"))
+            #expect(real.exists(old, "canvasFeedURL"))
             let vault = SecretVault(service: service, items: real)
             LegacyMigration.signIns(into: vault, defaults: defaults)
-            #expect(vault.get("canvasSession") == "old cookies", "the next start tries again")
-            #expect(!real.exists(old, "canvasSession"))
+            #expect(vault.get("canvasFeedURL") == "old link", "the next start tries again")
+            #expect(!real.exists(old, "canvasFeedURL"))
         }
 
         // MARK: The lock
@@ -342,7 +330,7 @@ extension ListyUnitTests {
             try withFolder { _ in
                 let settings = ConfigStore(demo: true, initial: Config())
                 let engine = SyncEngine(config: settings, google: GoogleAuth(config: settings), apple: AppleCalendarService(),
-                                        session: CanvasSession(store: settings, demo: true), library: LibraryStore(), demo: true)
+                                        school: SchoolCalendar(store: settings, demo: true), demo: true)
                 let due = Date().addingTimeInterval(2 * 86_400)
                 let kinds: [SourceKind] = [.canvas, .gmail, .classroom, .google, .apple]
                 func all() -> [SourceEntry] {
@@ -363,7 +351,7 @@ extension ListyUnitTests {
                 let settings = ConfigStore(demo: true, initial: c)
                 defer { Sounds.enabled = true }
                 let engine = SyncEngine(config: settings, google: GoogleAuth(config: settings), apple: AppleCalendarService(),
-                                        session: CanvasSession(store: settings, demo: true), library: LibraryStore())
+                                        school: SchoolCalendar(store: settings, demo: true))
                 func task(_ title: String) -> ManualTask {
                     var t = ManualTask(due: Date().addingTimeInterval(86_400))
                     t.title = title
@@ -389,7 +377,7 @@ extension ListyUnitTests {
                 let settings = ConfigStore(demo: true, initial: c)
                 defer { Sounds.enabled = true }
                 let engine = SyncEngine(config: settings, google: GoogleAuth(config: settings), apple: AppleCalendarService(),
-                                        session: CanvasSession(store: settings, demo: true), library: LibraryStore(), demo: true)
+                                        school: SchoolCalendar(store: settings, demo: true), demo: true)
                 let done = CompletionStore(demo: true)
                 engine.completions = done
                 let due = Date().addingTimeInterval(2 * 86_400)
@@ -436,7 +424,7 @@ extension ListyUnitTests {
                 let settings = ConfigStore(demo: true, initial: c)
                 defer { Sounds.enabled = true }
                 let engine = SyncEngine(config: settings, google: GoogleAuth(config: settings), apple: AppleCalendarService(),
-                                        session: CanvasSession(store: settings, demo: true), library: LibraryStore())
+                                        school: SchoolCalendar(store: settings, demo: true))
                 func task(_ title: String, _ station: String?) -> ManualTask {
                     var t = ManualTask(due: Date().addingTimeInterval(86_400))
                     t.title = title
@@ -488,16 +476,16 @@ extension ListyUnitTests {
         // MARK: "All clear" only when it is
 
         @Test func testAFailedConnectionNeverLooksLikeNothingToDo() {
-            func why(_ any: Bool = true, signedOut: Bool = false, everRead: Bool = true, problem: String? = nil) -> EmptyReason {
-                EmptyReason.of(anySource: any, signedOut: signedOut, everRead: everRead, problem: problem)
+            func why(_ any: Bool = true, linkMissing: Bool = false, everRead: Bool = true, problem: String? = nil) -> EmptyReason {
+                EmptyReason.of(anySource: any, linkMissing: linkMissing, everRead: everRead, problem: problem)
             }
             #expect(why() == .clear)
             #expect(why(false, everRead: false) == .clear, "only tasks of your own: nothing can go wrong")
             #expect(why(problem: "Offline") == .trouble("Offline"))
-            #expect(why(signedOut: true, problem: "Offline") == .signIn)
+            #expect(why(linkMissing: true, problem: "Offline") == .noLink)
             #expect(why(everRead: false) == .reading)
             #expect(EmptyReason.trouble("Offline").detail == "Offline")
-            #expect(TodayFirst.of(nil, nothingSetUp: false, signedOut: true, syncing: false, everRead: true, problem: nil) == .signIn)
+            #expect(TodayFirst.of(nil, nothingSetUp: false, linkMissing: true, syncing: false, everRead: true, problem: nil) == .noLink)
         }
 
         /// macOS runs these from the lock screen too, unless they say not to.
@@ -509,14 +497,11 @@ extension ListyUnitTests {
             }
         }
 
-        @Test func testOnlyTheSchoolSignInNeedsOne() {
+        @Test func testAnimoSpaceIsSomethingToRead() {
             var c = Config()
             #expect(!c.readsAnything)
             c.canvasEnabled = true
             #expect(c.readsAnything)
-            #expect(c.wantsSchoolSignIn)
-            c.canvasMode = .apiToken
-            #expect(!c.wantsSchoolSignIn, "a token is enough")
         }
     }
 }

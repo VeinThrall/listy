@@ -93,7 +93,7 @@ struct RootView: View {
     @EnvironmentObject var google: GoogleAuth
     @EnvironmentObject var apple: AppleCalendarService
     @EnvironmentObject var completions: CompletionStore
-    @EnvironmentObject var session: CanvasSession
+    @EnvironmentObject var school: SchoolCalendar
     @EnvironmentObject var kitchen: Kitchen
     @Environment(\.openWindow) private var openWindow
     @AppStorage("page") private var page: Page = .today
@@ -166,7 +166,7 @@ struct RootView: View {
         let hanging = kitchen.open.count + kitchen.anytime.count
         if hanging == 0 {
             // (No orders is only good news when they could be read.)
-            let why = EmptyReason.now(engine: engine, store: store, session: session)
+            let why = EmptyReason.now(engine: engine, store: store, school: school)
             if why != .clear { return why.title }
         }
         let cooking = (kitchen.open + kitchen.anytime).filter { completions.fired[$0.taskKey] != nil }.count
@@ -174,11 +174,11 @@ struct RootView: View {
         return cooking > 0 ? orders + " · \(cooking) cooking" : orders
     }
 
-    /// AnimoSpace's sign-in. (During setup, the setup sheet shows it instead.)
-    var signInBinding: Binding<Bool> {
+    /// The sheet for AnimoSpace's calendar link. (During setup, the setup sheet shows it instead.)
+    var linkBinding: Binding<Bool> {
         Binding(
-            get: { session.showingSignIn && store.config.onboardingDone },
-            set: { session.showingSignIn = $0 }
+            get: { school.showingLink && store.config.onboardingDone },
+            set: { school.showingLink = $0 }
         )
     }
 
@@ -218,7 +218,7 @@ struct RootView: View {
                 .environmentObject(engine)
                 .environmentObject(store)
                 .environmentObject(completions)
-                .environmentObject(session)
+                .environmentObject(school)
         }
         .sheet(isPresented: onboardingBinding) {
             OnboardingView()
@@ -228,7 +228,7 @@ struct RootView: View {
                 .environmentObject(engine)
                 .environmentObject(google)
                 .environmentObject(apple)
-                .environmentObject(session)
+                .environmentObject(school)
         }
         .sheet(isPresented: $askDesk, onDismiss: { checkNewCourses() }) {
             DeskChooserSheet { askDesk = false }
@@ -241,8 +241,8 @@ struct RootView: View {
                 .environmentObject(store)
         }
         .onChange(of: engine.courses) { _, _ in checkNewCourses() }
-        .sheet(isPresented: signInBinding) {
-            CanvasSignInSheet().environmentObject(session)
+        .sheet(isPresented: linkBinding) {
+            SchoolLinkSheet().environmentObject(school)
         }
         .sheet(item: $taskEdit) { e in
             NewTaskSheet(task: e.task, isNew: e.isNew)
@@ -585,8 +585,8 @@ enum ConnectionState: Equatable {
     case nothing
     case fine(Int)
 
-    static func of(expired: Bool, failing: Bool, connected: Int) -> ConnectionState {
-        if expired { return .trouble("sign in to AnimoSpace again") }
+    static func of(linkMissing: Bool, failing: Bool, connected: Int) -> ConnectionState {
+        if linkMissing { return .trouble("connect AnimoSpace") }
         if failing { return .trouble("something needs a look") }
         return connected == 0 ? .nothing : .fine(connected)
     }
@@ -607,7 +607,7 @@ private struct ConnectionButton: View {
     let marker: Namespace.ID
     let action: () -> Void
     @EnvironmentObject var engine: SyncEngine
-    @EnvironmentObject var session: CanvasSession
+    @EnvironmentObject var school: SchoolCalendar
     @EnvironmentObject var apple: AppleCalendarService
     @EnvironmentObject var store: ConfigStore
 
@@ -648,10 +648,10 @@ private struct ConnectionButton: View {
     private var state: ConnectionState {
         let c = store.config
         var n = 0
-        if c.canvasEnabled && (session.isSignedIn || c.canvasMode != .signIn) { n += 1 }
+        if c.canvasEnabled && school.isReady { n += 1 }
         if c.appleEnabled && apple.hasAccess { n += 1 }
         if c.gmailEnabled || c.classroomEnabled || c.googleCalendarEnabled { n += 1 }
-        return ConnectionState.of(expired: session.state == .expired, failing: engine.status.values.contains { $0.isError }, connected: n)
+        return ConnectionState.of(linkMissing: EmptyReason.needsLink(store, school), failing: engine.status.values.contains { $0.isError }, connected: n)
     }
 }
 

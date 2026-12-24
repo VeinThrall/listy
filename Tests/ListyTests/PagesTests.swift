@@ -89,10 +89,10 @@ extension ListyUnitTests {
         }
 
         @Test func testConnectionsSayWhatNeedsYouFirst() {
-            #expect(ConnectionState.of(expired: true, failing: true, connected: 2) == .trouble("sign in to AnimoSpace again"))
-            #expect(ConnectionState.of(expired: false, failing: true, connected: 2) == .trouble("something needs a look"))
-            #expect(ConnectionState.of(expired: false, failing: false, connected: 0) == .nothing)
-            #expect(ConnectionState.of(expired: false, failing: false, connected: 2) == .fine(2))
+            #expect(ConnectionState.of(linkMissing: true, failing: true, connected: 2) == .trouble("connect AnimoSpace"))
+            #expect(ConnectionState.of(linkMissing: false, failing: true, connected: 2) == .trouble("something needs a look"))
+            #expect(ConnectionState.of(linkMissing: false, failing: false, connected: 0) == .nothing)
+            #expect(ConnectionState.of(linkMissing: false, failing: false, connected: 2) == .fine(2))
         }
 
         // MARK: Today
@@ -196,36 +196,16 @@ extension ListyUnitTests {
             #expect(StationColor.name(0x103018) == "Dark green")
         }
 
-        @Test func testFactsAboutAQuizGetASymbol() {
-            #expect(PrepFact.look("Time limit: 45 minutes").text == "45 minutes")
-            let symbols = ["Time limit: 45 minutes", "30 questions", "1 attempt", "20 points"].map { PrepFact.look($0).symbol }
-            #expect(Set(symbols).count == 4)
-        }
-
         @Test func testEachWeekOnTheReportHasItsOwnName() {
             #expect(Set(ReportDay.allCases.map { $0.span }).count == ReportDay.allCases.count)
         }
 
         // MARK: Nothing there
 
-        @Test func testExamPrepSaysWhyItsEmpty() {
-            func why(_ tasks: EmptyReason = .clear, signedOut: Bool = false, gathering: Bool = false, read: Bool = false,
-                     problem: String? = nil) -> EmptyReason {
-                PrepEmpty.why(tasks: tasks, signedOut: signedOut, gathering: gathering, read: read, problem: problem)
-            }
-            #expect(why(.trouble("Offline"), signedOut: true) == .trouble("Offline"), "what keeps your tasks away comes first")
-            #expect(why(.signIn, gathering: true) == .signIn)
-            #expect(why(signedOut: true, gathering: true) == .signIn)
-            #expect(why(gathering: true, problem: "Offline") == .reading)
-            #expect(why(problem: "Offline") == .trouble("Offline"))
-            #expect(why(read: true, problem: "One course didn't load") == .clear, "the rest was read, and there was no exam in it")
-            #expect(why(read: true) == .clear)
-        }
-
         @Test func testOnlyWhatYouCanFixHasAButton() {
             #expect(EmptyFix.name(.clear) == nil)
             #expect(EmptyFix.name(.reading) == nil)
-            #expect(EmptyFix.name(.signIn) == "Sign in")
+            #expect(EmptyFix.name(.noLink) == "Connect")
             #expect(EmptyFix.name(.trouble("Offline")) == "Try again")
         }
 
