@@ -17,6 +17,10 @@ An invite opens one version of Listy. The switch beside a name turns it off; sav
 
 ## Shipping an update
 
+**A push to `main` publishes by itself.** It builds Listy, checks it, and if everything passes makes a public release straight away, with no draft to look over first. A tag that starts with `v` does the same. To change `main` without that, put `[skip ci]` in the commit message.
+
+To look a release over before anyone else sees it, make these changes with `[skip ci]`, then:
+
 1. Raise `ListyRelease` in `Support/Info.plist`, for example to `1.2.0-beta.2`, empty `ListyAlsoOpensWith`, and write what's new in [WHATS-NEW.md](WHATS-NEW.md).
 2. Run the **Build Mac app** workflow on GitHub with **draft** on. It builds the .dmg, then installs, opens, tests, updates and removes it on real Macs. Nothing is published unless everything passes.
 3. On **Releases**, press the pencil on the new draft, then **Publish release**. The bin beside an older one removes it.
@@ -38,7 +42,7 @@ You need macOS 14 or later and Apple's Command Line Tools (`xcode-select --insta
 ./scripts/build-app.sh          # build/Listy.app
 ./scripts/build-admin.sh        # build/Listy Admin.app
 ./scripts/make-dmg.sh           # build/Listy.dmg
-./scripts/make-installer.sh     # build/Install Listy.command, the whole app in one file
+./scripts/make-installer.sh     # build/Install Listy.command, the whole app in one file (only what's in git)
 swift test                      # unit tests
 ```
 

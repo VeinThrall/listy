@@ -271,8 +271,6 @@ struct RailGrip: View {
         }
         .overlay(shape.strokeBorder(SteelTone.edge(), lineWidth: 0.7))
         .shadow(color: Color.black.opacity(0.32), radius: 1.2, y: 1)
-        .help("Drag to move the rail")
-        .accessibilityLabel("Move the rail")
     }
 }
 
@@ -334,8 +332,7 @@ struct RailKnob: View {
         }
         .buttonStyle(.plain)
         .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
-        .help(help)
-        .accessibilityLabel(help)
+        .instantName(help)
     }
 }
 

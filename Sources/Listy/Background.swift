@@ -13,9 +13,19 @@ import WidgetKit
 // MARK: - Starting, the Dock and the notices
 
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+    /// The focus timer's minutes so far are kept when Listy quits, and so is whatever you're writing. (Notes on the board and
+    /// the desktop listen for it themselves.)
+    func applicationWillTerminate(_ notification: Notification) {
+        TaskCard.shared.close()
+        NotificationCenter.default.post(name: .listyStopWriting, object: nil)
+        AppModel.shared.cook?.putAway()
+        AppModel.shared.notes?.save()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         Notice.start(answers: self)
         Sounds.preload()
+        if !Demo.isOn { HTTP.forgetOldReplies() }
         let config = AppModel.shared.store?.config ?? Config.stored()
         // Opened by macOS, when you logged in or for a button on a notice: your paper and the menu bar are enough.
         let byNotice = notification.userInfo?[NSApplication.launchUserNotificationUserInfoKey] != nil
@@ -138,14 +148,24 @@ final class OwnWindows {
     }
 
     /// Whether you're in the main window, or in a sheet or a popover on it.
-    var mainIsKey: Bool {
-        guard let main, main.isVisible else { return false }
+    var mainIsKey: Bool { isKey(main) }
+    /// The same, for Settings.
+    var settingsIsKey: Bool { isKey(settings) }
+
+    private func isKey(_ home: NSWindow?) -> Bool {
+        guard let home, home.isVisible else { return false }
         var at: NSWindow? = NSApp.keyWindow
         while let w = at {
-            if w === main { return true }
+            if w === home { return true }
             at = w.sheetParent ?? w.parent
         }
         return false
+    }
+
+    /// Whether the main window, asked for a moment ago, should be brought forward once more: it's open, and you're not in
+    /// it. Settings you've opened since stays in front of it.
+    nonisolated static func comesForwardAgain(open: Bool, isKey: Bool, settingsIsKey: Bool, settingsWasKey: Bool) -> Bool {
+        open && !isKey && (settingsWasKey || !settingsIsKey)
     }
 }
 
@@ -268,6 +288,13 @@ final class QuietStart: ObservableObject {
         on = true
         began = Date()
         OwnWindows.shared.main?.close()
+        // (macOS can put it back up a moment later, on a slow start.)
+        for wait in [0.3, 1, 2.5] {
+            runAfter(wait) { [weak self] in
+                guard self?.on == true, let w = OwnWindows.shared.main, w.isVisible else { return }
+                w.close()
+            }
+        }
     }
 
     /// Somebody wants the window.
@@ -481,7 +508,8 @@ enum Notice {
         app.engine?.start()
         Demo.log("notice answered")
         switch answer {
-        case .done(let key): if let g = app.task(key) { app.finish(g) }
+        // (Exactly the one the notice was about, never the next date of a task that repeats.)
+        case .done(let key): if let g = app.task(key), g.taskKey == key || g.entries.contains(where: { $0.id == key }) { app.finish(g) }
         case .later(let key): if let g = app.task(key) { Reminders.again(g) }
         case .timer(let key): if let g = app.task(key) { app.focus(on: g) }
         case .again(let key): another(key)
@@ -539,6 +567,18 @@ enum Reminders {
         return (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
     }
 
+    /// Nobody's signed in to Listy: no notices about your tasks, waiting or on the screen.
+    @MainActor static func clear() {
+        // (A list that's still being set isn't, any more.)
+        rounds += 1
+        guard let center = Notice.center else { return }
+        center.removeAllPendingNotificationRequests()
+        center.removeAllDeliveredNotifications()
+    }
+
+    /// Counts the lists of notices, so an older one that's still being set never lands after a newer one.
+    @MainActor private static var rounds = 0
+
     /// Reminders you asked to have again, by their task's key.
     static let againPrefix = "again-"
 
@@ -589,9 +629,10 @@ enum Reminders {
 
     /// Replaces this app's scheduled notifications: deadline reminders, exam heads-ups, the daily report and the weekly
     /// shift report. The focus timer's own notice is left alone, and so is one you asked to have again. macOS keeps at most
-    /// 64, so the nearest come first.
+    /// 64, so the nearest come first. `incomplete`: something couldn't be read, so the daily report doesn't promise a free day.
     @MainActor
-    static func schedule(groups: [DeadlineGroup], completions: CompletionStore, config: Config, cal: Calendar, tz: TimeZone) {
+    static func schedule(groups: [DeadlineGroup], anytime: [DeadlineGroup] = [], completions: CompletionStore, config: Config, cal: Calendar, tz: TimeZone,
+                         incomplete: Bool = false) {
         guard let center = Notice.center else { return }
         let now = Date()
         let fmt = Fmt(tz: tz)
@@ -601,7 +642,9 @@ enum Reminders {
             guard date > now else { return }
             var c = cal
             c.timeZone = tz
-            let comps = c.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+            var comps = c.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+            // (Or macOS takes them as your Mac's own time, which can be another one when you travel.)
+            comps.timeZone = tz
             requests.append(UNNotificationRequest(identifier: id, content: content,
                                                   trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)))
         }
@@ -617,12 +660,7 @@ enum Reminders {
 
         // Daily report
         if config.dailyReport, let at = nextTime(minute: config.dailyReportMinute, weekday: nil, cal: cal, now: now) {
-            let body: String
-            if cal.isDate(at, inSameDayAs: now) {
-                body = Report.daily(groups: groups, completions: completions, cal: cal, now: now).summary
-            } else {
-                body = "Your daily report is ready: what you finished today and what's due tomorrow."
-            }
+            let body: String = dailyWords(groups: groups, anytime: anytime, completions: completions, cal: cal, now: now, shows: at, incomplete: incomplete)
             add("report-daily", plain("Daily report", body, ["tab": "report"]), at: at)
         }
 
@@ -631,7 +669,7 @@ enum Reminders {
         if let at = nextTime(minute: day.hour * 60, weekday: day.weekday, cal: cal, now: now) {
             let body: String
             if at.timeIntervalSince(now) < 86_400 {
-                body = Report.weekly(day, groups: groups, completions: completions, config: config, cal: cal, now: at.addingTimeInterval(-60)).notificationBody
+                body = Report.weekly(day, groups: groups, anytime: anytime, completions: completions, config: config, cal: cal, now: at.addingTimeInterval(-60)).notificationBody
             } else {
                 body = day.looksAhead ? "Here's the week ahead on the rail." : "Here's how your week went on the rail."
             }
@@ -675,15 +713,39 @@ enum Reminders {
         let open: Set<String>? = groups.isEmpty ? nil : Set(waits.map { $0.taskKey })
         let finished = Set(groups.filter { completions.isDone($0) }.map { $0.taskKey })
         let batch = requests
+        rounds += 1
+        let mine = rounds
         center.getPendingNotificationRequests { pending in
-            center.removePendingNotificationRequests(withIdentifiers: Reminders.stale(pending.map { $0.identifier }, open: open))
-            for r in batch { center.add(r) }
+            let waiting = pending.map { $0.identifier }
+            Task { @MainActor in
+                guard mine == Reminders.rounds else { return }
+                Reminders.replace(Reminders.stale(waiting, open: open), with: batch, in: center)
+            }
         }
         guard !finished.isEmpty else { return }
         center.getDeliveredNotifications { shown in
             let over = shown.filter { n in (n.request.content.userInfo["task"] as? String).map { finished.contains($0) } ?? false }
             if !over.isEmpty { center.removeDeliveredNotifications(withIdentifiers: over.map { $0.request.identifier }) }
         }
+    }
+
+    /// All in one go, so nothing else is scheduled halfway through.
+    @MainActor
+    private static func replace(_ old: [String], with new: [UNNotificationRequest], in center: UNUserNotificationCenter) {
+        center.removePendingNotificationRequests(withIdentifiers: old)
+        for r in new { center.add(r) }
+    }
+
+    /// What the daily report's notice says. macOS shows it as it was written, so it goes by the time it `shows`: what's due
+    /// this afternoon has slipped by the evening, unless you finish it, and then all of these are written again.
+    @MainActor
+    static func dailyWords(groups: [DeadlineGroup], anytime: [DeadlineGroup] = [], completions: CompletionStore, cal: Calendar, now: Date, shows: Date,
+                           incomplete: Bool) -> String {
+        guard cal.isDate(shows, inSameDayAs: now) else {
+            return "Your daily report is ready: what you finished today and what's due tomorrow."
+        }
+        let day: String = Report.daily(groups: groups, anytime: anytime, completions: completions, cal: cal, now: shows).summary
+        return incomplete ? day + " (Listy couldn't read everything, so something may be missing.)" : day
     }
 
     /// The next time it's this clock time (minutes after midnight), on a given weekday if one is set (1 = Sunday).
@@ -741,17 +803,17 @@ struct BackgroundSettingsSection: View {
     var body: some View {
         Section("Without the window") {
             Toggle(isOn: Binding(get: { loginOn }, set: { on in opensAtLogin(on) })) {
-                Label("Open at login", systemImage: "power")
+                SettingLabel("Open at login", "power")
             }
             .help("Your paper goes up when you log in, without Listy's window")
             if let loginError { HelpText(loginError, tint: Theme.gold) }
             Toggle(isOn: $store.config.keepInMenuBar) {
-                Label("Keep running in the menu bar", systemImage: "menubar.rectangle")
+                SettingLabel("Keep running in the menu bar", "menubar.rectangle")
             }
             .help("Closing the window leaves your paper, your reminders and syncing on")
             if store.config.keepInMenuBar {
                 Toggle(isOn: $store.config.hideDockIcon) {
-                    Label("Never in the Dock", systemImage: "dock.rectangle")
+                    SettingLabel("Never in the Dock", "dock.rectangle")
                 }
                 .help("Listy's icon is only there while its window is open. With this on, not even then")
             }

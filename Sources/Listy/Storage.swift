@@ -71,12 +71,54 @@ enum Storage {
 
     static func url(_ file: String) -> URL { folder.appendingPathComponent(file) }
 
+    /// What's added to the name of a file that Listy would have to replace, but can't be sure you don't need.
+    static let kept = ".kept"
+
+    /// A free name beside a file, for keeping it.
+    static func keptURL(for file: URL) -> URL {
+        let folder = file.deletingLastPathComponent(), name = file.lastPathComponent + kept
+        var n = 1
+        while true {
+            let u = folder.appendingPathComponent(n == 1 ? name : name + "-\(n)")
+            if !FileManager.default.fileExists(atPath: u.path) { return u }
+            n += 1
+        }
+    }
+
+    /// The date each file had when it was last read or written here.
+    private static var seen: [String: Date] = [:]
+    /// Files that are there but couldn't be read: damaged, or not here from iCloud yet.
+    private static var unread: Set<String> = []
+
+    private static func modified(_ file: String) -> Date? {
+        (try? FileManager.default.attributesOfItem(atPath: url(file).path))?[.modificationDate] as? Date
+    }
+
+    /// True when a file changed since Listy last read or wrote it (on another Mac, through iCloud Drive).
+    static func changedElsewhere(_ file: String) -> Bool {
+        guard let now = modified(file) else { return false }
+        guard let last = seen[file] else { return true }
+        return abs(now.timeIntervalSince(last)) > 1
+    }
+
     /// Reads a JSON file from the data folder.
     static func load<T: Decodable>(_ type: T.Type, from file: String) -> T? {
         let dec = JSONDecoder()
         dec.dateDecodingStrategy = .iso8601
-        guard let d = try? Data(contentsOf: url(file)) else { return nil }
-        return try? dec.decode(T.self, from: d)
+        let date = modified(file)
+        guard let d = try? Data(contentsOf: url(file)) else {
+            // (Not marked as seen, so it's read as soon as it can be.)
+            seen[file] = nil
+            if date == nil { unread.remove(file) } else { unread.insert(file) }
+            return nil
+        }
+        seen[file] = date
+        guard let value = try? dec.decode(T.self, from: d) else {
+            if d.isEmpty { unread.remove(file) } else { unread.insert(file) }
+            return nil
+        }
+        unread.remove(file)
+        return value
     }
 
     /// Writes a JSON file to the data folder, atomically, readable only by you.
@@ -90,15 +132,23 @@ enum Storage {
                                                     attributes: [.posixPermissions: 0o700])
             // Private to you even if something else made the folder first.
             try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
-            try enc.encode(value).write(to: url(file), options: [.atomic])
+            let data = try enc.encode(value)
+            // One that couldn't be read is kept, not replaced. (The last update's tasks are only read again.)
+            if unread.contains(file), file != SourceCache.file, FileManager.default.fileExists(atPath: url(file).path) {
+                try FileManager.default.moveItem(at: url(file), to: keptURL(for: url(file)))
+            }
+            unread.remove(file)
+            try data.write(to: url(file), options: [.atomic])
             try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url(file).path)
+            seen[file] = modified(file)
             return true
         } catch {
             return false
         }
     }
 
-    /// Moves your data files to the other location. Files already there are kept unless this Mac has newer ones.
+    /// Moves your data files to the other location. When there's one there already, the newer one is used and the other is
+    /// kept beside it.
     static func move(from old: DataLocation, to new: DataLocation) throws {
         let src = folder(for: old), dst = folder(for: new)
         guard src != dst else { return }
@@ -110,11 +160,13 @@ enum Storage {
             if fm.fileExists(atPath: b.path) {
                 let da = (try? fm.attributesOfItem(atPath: a.path)[.modificationDate] as? Date) ?? .distantPast
                 let db = (try? fm.attributesOfItem(atPath: b.path)[.modificationDate] as? Date) ?? .distantPast
+                // (The last update's tasks are only read again.)
+                let worthKeeping = name != SourceCache.file
                 if db >= da {
-                    try fm.removeItem(at: a)
+                    if worthKeeping { try fm.moveItem(at: a, to: keptURL(for: b)) } else { try fm.removeItem(at: a) }
                     continue
                 }
-                try fm.removeItem(at: b)
+                if worthKeeping { try fm.moveItem(at: b, to: keptURL(for: b)) } else { try fm.removeItem(at: b) }
             }
             try fm.moveItem(at: a, to: b)
         }
@@ -124,8 +176,15 @@ enum Storage {
     static func deleteAllData(includingPrep: Bool) {
         let fm = FileManager.default
         for loc in DataLocation.allCases {
-            for name in dataFiles { try? fm.removeItem(at: folder(for: loc).appendingPathComponent(name)) }
+            let place = folder(for: loc)
+            let there = (try? fm.contentsOfDirectory(atPath: place.path)) ?? []
+            for name in dataFiles {
+                try? fm.removeItem(at: place.appendingPathComponent(name))
+                for old in there where old.hasPrefix(name + kept) { try? fm.removeItem(at: place.appendingPathComponent(old)) }
+            }
         }
+        seen = [:]
+        unread = []
         if includingPrep { try? fm.removeItem(at: prepFolder) }
     }
 

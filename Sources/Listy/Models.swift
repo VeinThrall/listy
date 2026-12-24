@@ -60,6 +60,10 @@ struct SourceEntry: Identifiable, Hashable {
     var repeatRule: RepeatRule?
     /// No due date (an open-ended activity). `start` then only records when it was found.
     var undated: Bool = false
+    /// Your own task that stands by itself, however much it looks like another. (Optional so older caches still load.)
+    var apart: Bool?
+    /// The station you picked for a task of your own. (Optional so older caches still load.)
+    var station: String?
 
     init(id: String, source: SourceKind, title: String, start: Date) {
         self.id = id
@@ -71,6 +75,12 @@ struct SourceEntry: Identifiable, Hashable {
 
 /// Saved in the launch cache (sources-cache.json) so tasks show before the first sync.
 extension SourceEntry: Codable {}
+
+extension SourceEntry {
+    /// Events, holidays and birthdays are shown but aren't things to finish. What you add yourself always is, even in a
+    /// station that you called "Event".
+    var isTask: Bool { source == .manual || !["Event", "Holiday", "Birthday"].contains(kind) }
+}
 
 /// The same deadline or event, possibly reported by several sources.
 struct DeadlineGroup: Identifiable, Hashable {
@@ -86,7 +96,8 @@ struct DeadlineGroup: Identifiable, Hashable {
     var kind: String { lead.kind }
     var course: String? { entries.compactMap { $0.course }.first }
     var done: Bool { entries.contains { $0.done } }
-    var series: String? { entries.compactMap { $0.seriesID }.first }
+    /// The repeating task of yours that it's one date of. (A school task that took one in stands by itself.)
+    var series: String? { lead.seriesID }
     var repeatRule: RepeatRule? { entries.compactMap { $0.repeatRule }.first }
     /// An activity with no due date: it lives in the "No due date" lists, never on a calendar day.
     var undated: Bool { lead.undated }
@@ -105,6 +116,10 @@ struct DeadlineGroup: Identifiable, Hashable {
             if endExclusive <= s { endExclusive = fallbackEnd }
             return day >= s && day < endExclusive
         }
+        // An event from Friday evening to Sunday noon is on all three. (A task is on the day it's due.)
+        if !isTask, let end, end > start {
+            return cal.startOfDay(for: day) >= s && cal.startOfDay(for: day) < end
+        }
         return cal.isDate(start, inSameDayAs: day)
     }
 }
@@ -122,7 +137,7 @@ struct EventDraft: Identifiable {
     var notes: String
 }
 
-struct FoundDate {
+struct FoundDate: Equatable {
     let date: Date
     let allDay: Bool
 }
@@ -183,24 +198,112 @@ enum Grouper {
         return e.title.replacingOccurrences(of: c, with: "", options: .caseInsensitive)
     }
 
-    static func matches(_ g: DeadlineGroup, _ e: SourceEntry, cal: Calendar) -> Bool {
+    /// Words before a number that make it a date or a time, not which one it is.
+    private static let when: Set<String> = [
+        "jan", "january", "feb", "february", "mar", "march", "apr", "april", "may", "jun", "june", "jul", "july", "aug", "august",
+        "sep", "sept", "september", "oct", "october", "nov", "november", "dec", "december",
+        "mon", "tue", "wed", "thu", "fri", "sat", "sun", "before", "until", "from"
+    ]
+
+    private static let numbered = try? NSRegularExpression(
+        pattern: #"(\p{L}+)[^\p{L}\p{N}]{0,3}(\d+(?:\.\d+)*(?:(?:[-–]|\s+to\s+|\s+and\s+|\s*[,&]\s*)\d+(?:\.\d+)*)*)(?![\p{L}\p{N}])"#)
+
+    /// Each number in a title with the word it goes with: "Quiz No. 4 (Chapters 5-7)" has quiz 4 and chapters 5, 6 and 7.
+    static func numbers(_ s: String) -> [String: Set<String>] {
+        let plain = s.lowercased().replacingOccurrences(of: #"\b(no|nos|num|number)\b\.?"#, with: " ", options: .regularExpression)
+        guard let find = numbered else { return [:] }
+        let text = plain as NSString
+        var out: [String: Set<String>] = [:]
+        for m in find.matches(in: plain, range: NSRange(location: 0, length: text.length)) {
+            var word = text.substring(with: m.range(at: 1))
+            if stop.contains(word) || when.contains(word) { continue }
+            if word.hasSuffix("zzes") { word.removeLast(3) } else if word.count > 3, word.hasSuffix("s") { word.removeLast() }
+            let said = text.substring(with: m.range(at: 2))
+            var all = said.components(separatedBy: CharacterSet(charactersIn: "0123456789.").inverted)
+                .filter { !$0.isEmpty }.map { n in Int(n).map(String.init) ?? n }
+            if all.count == 2, !said.contains(","), !said.contains("&"), !said.contains("and"),
+               let a = Int(all[0]), let b = Int(all[1]), a < b, b - a < 30 {
+                all = (a...b).map(String.init)
+            }
+            out[word, default: []].formUnion(all)
+        }
+        return out
+    }
+
+    /// Whether two titles number the same thing: the same way (true) or not (false, like Quiz 3 and Quiz 4). Nil when they
+    /// don't say.
+    static func sameNumber(_ a: String, _ b: String) -> Bool? {
+        let x = numbers(a), y = numbers(b)
+        let both = x.keys.filter { y[$0] != nil }
+        guard !both.isEmpty else { return nil }
+        return both.allSatisfy { !(x[$0] ?? []).isDisjoint(with: y[$0] ?? []) }
+    }
+
+    private static let test: Set<String> = [
+        "quiz", "quizzes", "exam", "exams", "examination", "test", "long", "short", "lt", "midterm", "midterms", "final", "finals",
+        "no", "number"
+    ]
+
+    /// Only says that it's a quiz or an exam ("Quiz", "Midterm exam 2"), not what about.
+    static func isBare(_ title: String) -> Bool {
+        words(title).allSatisfy { test.contains($0) || Int($0) != nil }
+    }
+
+    /// How a task can turn out to be one that's there already, the surest first.
+    enum Match: Int { case link, title, test }
+
+    /// Whether `e` is the task in `g`, found in another place. When in doubt it isn't: two tickets for one task are better
+    /// than a task that's hidden in another.
+    static func match(_ g: DeadlineGroup, _ e: SourceEntry, cal: Calendar) -> Match? {
         for x in g.entries {
-            if let a = x.canvasURL, let b = e.canvasURL, a == b { return true }
-            if let k = x.mirrorKey, k == CanvasCopy.key(e) { return true }
-            if let k = e.mirrorKey, k == CanvasCopy.key(x) { return true }
+            if x.id == e.id { return .link }
+            if let a = x.canvasURL, let b = e.canvasURL, a == b { return .link }
+            if let k = x.mirrorKey, k == CanvasCopy.key(e) { return .link }
+            if let k = e.mirrorKey, k == CanvasCopy.key(x) { return .link }
         }
         let lead = g.entries[0]
-        guard cal.isDate(lead.start, inSameDayAs: e.start) else { return false }
-        if let a = lead.course, let b = e.course, a != b { return false }
-        if !lead.allDay && !e.allDay && abs(lead.start.timeIntervalSince(e.start)) > 3 * 3600 { return false }
-        if let a = lead.course, a == e.course, lead.kind == e.kind, ["Exam", "Quiz"].contains(e.kind) { return true }
-        return g.entries.contains { similarity(stripCourse($0), stripCourse(e)) >= 0.6 }
+        // (No day is longer than 25 hours, and that's much quicker to see than whether it's the same one.)
+        guard abs(lead.start.timeIntervalSince(e.start)) <= 25 * 3600, cal.isDate(lead.start, inSameDayAs: e.start) else { return nil }
+        if let a = lead.course, let b = e.course, a != b { return nil }
+        // An event never takes in a task ("Christmas" and "Buy Christmas gifts"): events aren't on any list of things to do.
+        if e.isTask && !lead.isTask { return nil }
+        if !lead.allDay && !e.allDay && abs(lead.start.timeIntervalSince(e.start)) > 3 * 3600 { return nil }
+        // Two that AnimoSpace lists are two tasks, however alike: two quizzes due the same night. So are two you typed in.
+        if e.apart == true || g.entries.contains(where: { $0.apart == true || ($0.source == e.source && listsTasks($0) && listsTasks(e)) }) { return nil }
+        let title = stripCourse(e)
+        let same = g.entries.map { sameNumber(stripCourse($0), title) }
+        if same.contains(false) { return nil }
+        // Only "Quiz" can be any class's: it's Quiz 3 when it's the same class, and nothing says so otherwise.
+        let sameClass = e.course != nil && g.entries.contains { $0.course == e.course }
+        func isAnyones(_ other: String) -> Bool {
+            !sameClass && (isBare(title) || isBare(other)) && numbers(title).isEmpty != numbers(other).isEmpty
+        }
+        if g.entries.contains(where: { x in
+            let other = stripCourse(x)
+            return similarity(other, title) >= 0.6 && !isAnyones(other)
+        }) { return .title }
+        // "FDNACCT quiz" in your calendar is the quiz AnimoSpace has for that class at that time.
+        if let a = lead.course, a == e.course, lead.kind == e.kind, ["Exam", "Quiz"].contains(e.kind),
+           same.contains(true) || isBare(title) || isBare(stripCourse(lead)) { return .test }
+        return nil
+    }
+
+    /// From a place that has each task once. (Emails and calendars can have several about one task.)
+    private static func listsTasks(_ e: SourceEntry) -> Bool {
+        [.canvas, .classroom, .manual].contains(e.source) && e.isTask
     }
 
     static func group(_ entries: [SourceEntry], cal: Calendar) -> [DeadlineGroup] {
         var groups: [DeadlineGroup] = []
-        for e in entries.sorted(by: { $0.start < $1.start }) {
-            if let i = groups.firstIndex(where: { matches($0, e, cal: cal) }) {
+        // AnimoSpace's own first, and then each one from elsewhere goes with the one it's most surely the same as.
+        for e in entries.sorted(by: { ($0.source.rank, $0.start) < ($1.source.rank, $1.start) }) {
+            var best: (at: Int, how: Match)?
+            for i in groups.indices {
+                guard let how = match(groups[i], e, cal: cal), how.rawValue < (best?.how.rawValue ?? Int.max) else { continue }
+                best = (i, how)
+                if how == .link { break }
+            }
+            if let i = best?.at {
                 groups[i].entries.append(e)
             } else {
                 groups.append(DeadlineGroup(entries: [e]))

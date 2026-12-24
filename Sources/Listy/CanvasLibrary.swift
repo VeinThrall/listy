@@ -156,6 +156,22 @@ enum CanvasReader {
         var problems: [String] = []
     }
 
+    /// One part of a course. What a course hides from students is empty. No internet, too many requests or a sign-in that just
+    /// ended isn't: then what was read before stays, and it's all tried again. When AnimoSpace itself has a problem with a
+    /// part, only one that's `needed` stops the rest.
+    static func part<T>(needed: Bool = false, _ read: () async throws -> [T]) async throws -> [T] {
+        do {
+            return try await read()
+        } catch let e as HTTPError {
+            let over = e.status == 401 && e.body.contains("unauthenticated")
+            let broken = needed && e.status >= 500
+            if e.isTooMuch || over || broken { throw e }
+            return []
+        } catch is DecodingError {
+            return []
+        }
+    }
+
     /// Reads every active course. Only GET requests. Parts a course hides from students are skipped quietly.
     static func read(client: CanvasClient, now: Date = Date()) async throws -> Result {
         let courses = try await client.getAll(Course.self, path: "api/v1/courses", query: [
@@ -168,66 +184,66 @@ enum CanvasReader {
             let code = CourseCode.fromCanvas(c.course_code) ?? CourseCode.fromCanvas(name) ?? (c.course_code ?? name)
             var lib = CourseLibrary(id: c.id.value, code: code, name: name)
 
-            if let list = try? await client.getAll(Assignment.self, path: "api/v1/courses/\(c.id.value)/assignments",
-                                                   query: [URLQueryItem(name: "include[]", value: "submission")]) {
-                for a in list {
-                    let desc = HTMLText.plain(a.description ?? "")
-                    if let u = a.html_url, !desc.isEmpty { lib.descriptions[u] = desc }
-                    collectLinks(from: a.description ?? "", course: code, title: a.name ?? "Assignment", date: nil, into: &lib, base: client.base)
-                    if let e = undatedEntry(a, course: code, courseName: name, now: now) { out.undated.append(e) }
+            // (What you have to do: when it can't be read, that's never "nothing".)
+            let work = try await part(needed: true) {
+                try await client.getAll(Assignment.self, path: "api/v1/courses/\(c.id.value)/assignments",
+                                        query: [URLQueryItem(name: "include[]", value: "submission")])
+            }
+            for a in work {
+                let desc = HTMLText.plain(a.description ?? "")
+                if let u = a.html_url, !desc.isEmpty { lib.descriptions[u] = desc }
+                collectLinks(from: a.description ?? "", course: code, title: a.name ?? "Assignment", date: nil, into: &lib, base: client.base)
+                if let e = undatedEntry(a, course: code, courseName: name, now: now) { out.undated.append(e) }
+            }
+            let quizzes = try await part { try await client.getAll(Quiz.self, path: "api/v1/courses/\(c.id.value)/quizzes", query: []) }
+            for q in quizzes where q.published != false {
+                let details = HTMLText.plain(q.description ?? "")
+                lib.quizzes.append(QuizInfo(id: q.id.value, course: code, title: q.title ?? "Quiz", due: ISO.parse(q.due_at),
+                                            timeLimit: q.time_limit, questions: q.question_count, attempts: q.allowed_attempts,
+                                            points: q.points_possible, details: details, url: q.html_url.flatMap { URL(string: $0) }))
+                collectLinks(from: q.description ?? "", course: code, title: q.title ?? "Quiz", date: nil, into: &lib, base: client.base)
+                // Practice quizzes have no due date and aren't in the assignment list.
+                if q.quiz_type == "practice_quiz", q.due_at == nil, !isLocked(q.lock_at, now: now) {
+                    var e = SourceEntry(id: "canvas:quiz:\(q.id.value)", source: .canvas, title: q.title ?? "Practice quiz", start: now)
+                    e.undated = true
+                    e.kind = "Quiz"
+                    e.course = code
+                    e.detail = name
+                    e.note = "Practice quiz"
+                    e.canvasURL = q.html_url.flatMap { URL(string: $0) }
+                    e.webURL = e.canvasURL
+                    out.undated.append(e)
                 }
             }
-            if let list = try? await client.getAll(Quiz.self, path: "api/v1/courses/\(c.id.value)/quizzes", query: []) {
-                for q in list where q.published != false {
-                    let details = HTMLText.plain(q.description ?? "")
-                    lib.quizzes.append(QuizInfo(id: q.id.value, course: code, title: q.title ?? "Quiz", due: ISO.parse(q.due_at),
-                                                timeLimit: q.time_limit, questions: q.question_count, attempts: q.allowed_attempts,
-                                                points: q.points_possible, details: details, url: q.html_url.flatMap { URL(string: $0) }))
-                    collectLinks(from: q.description ?? "", course: code, title: q.title ?? "Quiz", date: nil, into: &lib, base: client.base)
-                    // Practice quizzes have no due date and aren't in the assignment list.
-                    if q.quiz_type == "practice_quiz", q.due_at == nil, !isLocked(q.lock_at, now: now) {
-                        var e = SourceEntry(id: "canvas:quiz:\(q.id.value)", source: .canvas, title: q.title ?? "Practice quiz", start: now)
-                        e.undated = true
-                        e.kind = "Quiz"
-                        e.course = code
-                        e.detail = name
-                        e.note = "Practice quiz"
-                        e.canvasURL = q.html_url.flatMap { URL(string: $0) }
-                        e.webURL = e.canvasURL
-                        out.undated.append(e)
-                    }
-                }
+            let modules = try await part {
+                try await client.getAll(Module.self, path: "api/v1/courses/\(c.id.value)/modules", query: [URLQueryItem(name: "include[]", value: "items")])
             }
-            if let modules = try? await client.getAll(Module.self, path: "api/v1/courses/\(c.id.value)/modules",
-                                                      query: [URLQueryItem(name: "include[]", value: "items")]) {
-                for m in modules {
-                    for item in m.items ?? [] {
-                        let title = item.title ?? "Untitled"
-                        switch item.type {
-                        case "File":
-                            lib.files.append(StudyFile(id: "file:\(c.id.value):\(item.id.value)", course: code, name: title, module: m.name,
-                                                       apiURL: item.url.flatMap { URL(string: $0) }, directURL: nil,
-                                                       pageURL: item.html_url.flatMap { URL(string: $0) }, updated: nil))
-                        case "ExternalUrl", "ExternalTool":
-                            if let s = item.external_url, let u = URL(string: s) {
-                                if let kind = Recordings.kind(of: u) {
-                                    lib.recordings.append(Recording(id: "rec:\(item.id.value)", course: code, title: title, url: u, kind: kind, date: nil))
-                                } else if Recordings.soundsLikeRecording(title) {
-                                    lib.recordings.append(Recording(id: "rec:\(item.id.value)", course: code, title: title, url: u, kind: "Recording", date: nil))
-                                }
+            for m in modules {
+                for item in m.items ?? [] {
+                    let title = item.title ?? "Untitled"
+                    switch item.type {
+                    case "File":
+                        lib.files.append(StudyFile(id: "file:\(c.id.value):\(item.id.value)", course: code, name: title, module: m.name,
+                                                   apiURL: item.url.flatMap { URL(string: $0) }, directURL: nil,
+                                                   pageURL: item.html_url.flatMap { URL(string: $0) }, updated: nil))
+                    case "ExternalUrl", "ExternalTool":
+                        if let s = item.external_url, let u = URL(string: s) {
+                            if let kind = Recordings.kind(of: u) {
+                                lib.recordings.append(Recording(id: "rec:\(item.id.value)", course: code, title: title, url: u, kind: kind, date: nil))
+                            } else if Recordings.soundsLikeRecording(title) {
+                                lib.recordings.append(Recording(id: "rec:\(item.id.value)", course: code, title: title, url: u, kind: "Recording", date: nil))
                             }
-                        default:
-                            break
                         }
+                    default:
+                        break
                     }
                 }
             }
-            if let media = try? await client.getAll(Media.self, path: "api/v1/courses/\(c.id.value)/media_objects", query: []) {
-                for m in media {
-                    guard let id = m.media_id, let u = URL(string: "media_objects/\(id)", relativeTo: client.base)?.absoluteURL else { continue }
-                    lib.recordings.append(Recording(id: "media:\(id)", course: code, title: m.user_entered_title ?? m.title ?? "Recording",
-                                                    url: u, kind: "AnimoSpace media", date: ISO.parse(m.created_at)))
-                }
+            let media = try await part { try await client.getAll(Media.self, path: "api/v1/courses/\(c.id.value)/media_objects", query: []) }
+            for m in media {
+                guard let id = m.media_id, let u = URL(string: "media_objects/\(id)", relativeTo: client.base)?.absoluteURL else { continue }
+                lib.recordings.append(Recording(id: "media:\(id)", course: code, title: m.user_entered_title ?? m.title ?? "Recording",
+                                                url: u, kind: "AnimoSpace media", date: ISO.parse(m.created_at)))
             }
             byContext["course_\(c.id.value)"] = out.courses.count
             out.courses.append(lib)
@@ -235,11 +251,13 @@ enum CanvasReader {
 
         // Announcements for every course at once, from the last five months.
         if !byContext.isEmpty {
-            var q = byContext.keys.sorted().map { URLQueryItem(name: "context_codes[]", value: $0) }
-            q.append(URLQueryItem(name: "start_date", value: ISO.string(now.addingTimeInterval(-150 * 86_400))))
-            q.append(URLQueryItem(name: "end_date", value: ISO.string(now.addingTimeInterval(86_400))))
+            let dates = [URLQueryItem(name: "start_date", value: ISO.string(now.addingTimeInterval(-150 * 86_400))),
+                         URLQueryItem(name: "end_date", value: ISO.string(now.addingTimeInterval(86_400)))]
             do {
-                let list = try await client.getAll(Announcement.self, path: "api/v1/announcements", query: q)
+                let list = try await announcements(of: byContext.keys.sorted()) { (codes: [String]) async throws -> [Announcement] in
+                    let asked = codes.map { URLQueryItem(name: "context_codes[]", value: $0) } + dates
+                    return try await client.getAll(Announcement.self, path: "api/v1/announcements", query: asked)
+                }
                 for a in list {
                     guard let ctx = a.context_code, let i = byContext[ctx] else { continue }
                     let code = out.courses[i].code
@@ -256,8 +274,10 @@ enum CanvasReader {
                     }
                     collectLinks(from: a.message ?? "", course: code, title: a.title ?? "Announcement", date: posted, into: &out.courses[i], base: client.base)
                 }
-            } catch {
-                out.problems.append("Announcements: \(error.localizedDescription)")
+            } catch let e as HTTPError {
+                out.problems.append("Announcements: \(e.localizedDescription)")
+            } catch let e as DecodingError {
+                out.problems.append("Announcements: \(e.localizedDescription)")
             }
         }
         for i in out.courses.indices {
@@ -266,6 +286,18 @@ enum CanvasReader {
             out.courses[i].news.sort { ($0.posted ?? .distantPast) > ($1.posted ?? .distantPast) }
         }
         return out
+    }
+
+    /// Every course's announcements in one go. AnimoSpace refuses them all when one course hides its own: then each course is
+    /// asked by itself.
+    static func announcements<T>(of courses: [String], read: ([String]) async throws -> [T]) async throws -> [T] {
+        do {
+            return try await read(courses)
+        } catch let e as HTTPError where courses.count > 1 && (e.isRefused || e.status == 404) {
+            var all: [T] = []
+            for c in courses { all += try await part { try await read([c]) } }
+            return all
+        }
     }
 
     static func isLocked(_ lockAt: String?, now: Date) -> Bool {
@@ -407,8 +439,12 @@ final class LibraryStore: ObservableObject {
     @Published private(set) var loading = false
     @Published private(set) var problem: String?
 
-    func library(for code: String?) -> CourseLibrary? {
-        guard let code else { return nil }
+    /// The course a task is from. Two can have the same code (one you're taking again), so its link says which, also when that
+    /// one hasn't been read.
+    func library(for g: DeadlineGroup) -> CourseLibrary? {
+        let ids = g.entries.compactMap { e in e.canvasURL.flatMap { $0.path.firstGroups(#"/courses/(\d+)"#)?[1] } }
+        if let same = courses.first(where: { ids.contains($0.id) }) { return same }
+        guard ids.isEmpty, let code = g.course else { return nil }
         return courses.first { $0.code == code }
     }
 
@@ -419,16 +455,21 @@ final class LibraryStore: ObservableObject {
         guard !loading, let client = session.client() else { return }
         loading = true
         defer { loading = false }
+        // (Signed out meanwhile, or signed in as someone else: it isn't kept.)
+        let asked = session.cookies
         do {
             let r = try await CanvasReader.read(client: client)
+            guard session.cookies == asked else { return }
             courses = r.courses
             undated = r.undated
             updated = Date()
             problem = r.problems.first
-        } catch let e as HTTPError where e.status == 401 || e.status == 403 {
+        } catch let e as HTTPError where e.isRefused {
+            guard session.cookies == asked else { return }
             problem = "AnimoSpace signed you out. Sign in again in Connections."
             await session.verify()
         } catch {
+            guard session.cookies == asked else { return }
             problem = error.localizedDescription
         }
     }
@@ -444,5 +485,6 @@ final class LibraryStore: ObservableObject {
         courses = []
         undated = []
         updated = nil
+        problem = nil
     }
 }

@@ -21,7 +21,15 @@ final class CookTimer: ObservableObject {
 
     private var endAt: Date?
     private var ticker: Timer?
-    weak var completions: CompletionStore?
+    weak var completions: CompletionStore? {
+        didSet {
+            // However a task is finished, its timer stops first: its minutes print on the receipt, and no notice says
+            // "Mark it done" about it later.
+            completions?.finishing = { [weak self] key in
+                if let self, self.ticketKey == key { self.putAway() }
+            }
+        }
+    }
     /// What time it is. (The tests move it along by hand.)
     var now: () -> Date = { Date() }
 
@@ -45,8 +53,23 @@ final class CookTimer: ObservableObject {
 
     func pick(key: String?, title: String?) {
         guard !running else { return }
+        // Paused, and on to another ticket: the minutes so far are the old one's, and the new one gets the time that's left.
+        // (Started on nothing, it's for the ticket you pick now, minutes so far included.)
+        if started, let old = ticketKey, old != key {
+            let cooked = (total - left) / 60
+            completions?.logCooked(key: old, minutes: cooked)
+            total -= cooked * 60
+        }
         ticketKey = key
         ticketTitle = title
+    }
+
+    /// The task it's on goes by another key now (a repeating one that moved to another day).
+    func follow(_ old: String, to new: String) {
+        guard ticketKey == old, old != new else { return }
+        ticketKey = new
+        // (The notice for when the time is up has the key in it.)
+        if running { scheduleEndNotice() }
     }
 
     /// Starts on a task straight away, wherever you pressed it (nil: on nothing in particular). A timer that's going for
@@ -299,11 +322,11 @@ struct CookView: View {
 
             Spacer(minLength: 10)
 
-            Button { picking.toggle() } label: {
+            // (Not disabled while it runs: that would grey the ticket out, and it's what you're working on.)
+            Button { if !cook.running { picking.toggle() } } label: {
                 currentSlip(open: open)
             }
             .buttonStyle(.plain)
-            .disabled(cook.running)
             .help(cook.running ? "Pause the timer to change the ticket" : "Change ticket")
             .accessibilityLabel("Ticket: " + (cook.ticketTitle ?? "None"))
             .popover(isPresented: $picking, arrowEdge: .bottom) {
@@ -356,7 +379,7 @@ struct CookView: View {
     /// The ticket you're cooking, drawn as a paper slip. Click it to pick another.
     func currentSlip(open: [DeadlineGroup]) -> some View {
         let stations = Stations.list(store.config)
-        let g = cook.ticketKey.flatMap { key in engine.groups.first { $0.taskKey == key } }
+        let g = cook.ticketKey.flatMap { key in (engine.groups + engine.anytime).first { $0.taskKey == key } }
         return HStack(spacing: 14) {
             if let g {
                 TicketSlip(group: g, station: Rail.station(g, stations), steps: completions.steps(g),
@@ -419,7 +442,7 @@ struct CookView: View {
 
     @ViewBuilder var actions: some View {
         if cook.finished {
-            if let key = cook.ticketKey, let g = engine.groups.first(where: { $0.taskKey == key }), !completions.isDone(g) {
+            if let key = cook.ticketKey, let g = (engine.groups + engine.anytime).first(where: { $0.taskKey == key }), !completions.isDone(g) {
                 CookButton(symbol: "checkmark", name: "Done", primary: true) {
                     completions.toggle(g, cal: store.calendar, spike: AppModel.shared.hasRail)
                     cook.reset()
@@ -490,9 +513,10 @@ struct TicketSlip: View {
     var body: some View {
         let due = group.due(cal: cal)
         let now = Date()
-        let late = due < now
+        let late = due < now && !group.undated
         let hours = abs(due.timeIntervalSince(now)) / 3600
         let span: String = Rail.span(hours: hours)
+        let badge: String = group.undated ? "ANYTIME" : (late ? "LATE " : "DUE ") + span
         let cookedText: String? = cooked > 0 ? "Focused " + Report.duration(cooked) : nil
         let doneSteps: Int = steps.filter { $0.done }.count
         let stepText: String? = steps.isEmpty ? nil : "\(doneSteps)/\(steps.count) steps"
@@ -513,12 +537,12 @@ struct TicketSlip: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Text(late ? "LATE " + span : "DUE " + span)
+            Text(badge)
                 .font(.system(size: (big ? 14 : 13) * 0.8, weight: .semibold))
                 .tracking(0.6)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 2)
-                .background(Rail.ageColor(late: late, hours: due.timeIntervalSince(now) / 3600), in: RoundedRectangle(cornerRadius: 3))
+                .background(Rail.ageColor(late: late, hours: group.undated ? 1000 : due.timeIntervalSince(now) / 3600), in: RoundedRectangle(cornerRadius: 3))
                 .foregroundStyle(.white)
         }
         .foregroundStyle(station.text)

@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import ListyAccess
 
 // The menus at the top of the screen, and the About window.
 
@@ -38,7 +39,7 @@ struct ListyCommands: Commands {
             Button { AppModel.shared.openTimer() } label: { MenuLabel("Focus Timer", "timer") }
                 .keyboardShortcut("k")
                 .disabled(!gate.isOpen)
-            BurnCommand(completions: completions)
+            BurnCommand(completions: completions, store: store)
                 .disabled(!gate.isOpen)
             Divider()
             PeekCommand()
@@ -47,7 +48,9 @@ struct ListyCommands: Commands {
                 .disabled(!gate.isOpen)
         }
         CommandGroup(replacing: .help) {
-            Link(destination: About.guide) { MenuLabel("Listy Guide", "book") }
+            if let guide = About.guide {
+                Link(destination: guide) { MenuLabel("Listy Guide", "book") }
+            }
         }
         // Sample data only: starts each of the motions, to look at them closely.
         if Demo.isOn {
@@ -128,10 +131,11 @@ enum DemoMotion: String, CaseIterable {
 /// Lights the lighter now, if there's anything on the spike. (A view of its own, so only this follows the spike.)
 private struct BurnCommand: View {
     @ObservedObject var completions: CompletionStore
+    @ObservedObject var store: ConfigStore
 
     var body: some View {
         Button { AppModel.shared.burnSpike() } label: { MenuLabel("Burn the Done Tickets", "flame") }
-            .disabled(completions.spike.isEmpty)
+            .disabled(completions.spike.isEmpty || !store.config.hasSpike)
     }
 }
 
@@ -141,7 +145,8 @@ private struct BurnCommand: View {
 /// link and its licence is in Support/Sounds/CREDITS.md.)
 @MainActor
 enum About {
-    static let guide = URL(string: "https://github.com/VeinThrall/listy#readme")!
+    /// The guide comes with the app and opens in your browser: docs/GUIDE.md, made into a page by scripts/make-guide.py.
+    static let guide = Bundle.main.url(forResource: "Guide", withExtension: "html")
 
     /// One line of thanks: what it is, who made it, and the licence when it asks to be named.
     struct Thanks {
@@ -167,8 +172,11 @@ enum About {
     ]
 
     static func show() {
+        var options: [NSApplication.AboutPanelOptionKey: Any] = [.credits: credits]
+        // (Given the icon, it doesn't ask macOS for it. See BundledIcon.)
+        if let icon = BundledIcon.image { options[.applicationIcon] = icon }
         NSApp.activate()
-        NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
+        NSApp.orderFrontStandardAboutPanel(options: options)
     }
 
     /// Small centered lines, with a link on every name.

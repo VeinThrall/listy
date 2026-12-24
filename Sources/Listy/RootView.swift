@@ -126,13 +126,25 @@ struct RootView: View {
 
     /// Asks which courses to show when Listy finds ones it hasn't asked about, once nothing else is open.
     func checkNewCourses() {
-        guard store.config.onboardingDone, !askDesk, askCourses == nil, selection == nil, taskEdit == nil, draft == nil, taskList == nil else { return }
-        if engine.demo && !CommandLine.arguments.contains("--demo-ask-courses") { return }
-        let known = Set(store.config.knownCourses)
-        let fresh = engine.courses.filter { !known.contains($0.name) }
-        guard !fresh.isEmpty else { return }
-        runAfter(1.2) { askCourses = CourseAsk(courses: fresh) }
+        guard !newCourses.isEmpty else { return }
+        runAfter(1.2) {
+            // (Something may have opened meanwhile, or the courses changed.)
+            let fresh = newCourses
+            if !fresh.isEmpty { askCourses = CourseAsk(courses: fresh) }
+        }
     }
+
+    /// The courses to ask about now. None while something else is open.
+    private var newCourses: [CourseInfo] {
+        guard store.config.onboardingDone, !askDesk, askCourses == nil, selection == nil,
+              taskEdit == nil, draft == nil, taskList == nil else { return [] }
+        if engine.demo && !CommandLine.arguments.contains("--demo-ask-courses") { return [] }
+        let known = Set(store.config.knownCourses)
+        return engine.courses.filter { !known.contains($0.name) }
+    }
+
+    /// Changes once a day, at midnight in your time zone.
+    private var date: Date { store.calendar.startOfDay(for: Date()) }
 
     var visibleGroups: [DeadlineGroup] {
         engine.groups.filter { g in g.entries.contains { shown.contains($0.source) } }
@@ -150,6 +162,11 @@ struct RootView: View {
         if engine.syncing { return "Syncing…" }
         guard page == .orders else { return "" }
         let hanging = kitchen.open.count + kitchen.anytime.count
+        if hanging == 0 {
+            // (No orders is only good news when they could be read.)
+            let why = EmptyReason.now(engine: engine, store: store, session: session)
+            if why != .clear { return why.title }
+        }
         let cooking = (kitchen.open + kitchen.anytime).filter { completions.fired[$0.taskKey] != nil }.count
         let orders = hanging == 1 ? "1 order" : "\(hanging) orders"
         return cooking > 0 ? orders + " · \(cooking) cooking" : orders
@@ -170,6 +187,10 @@ struct RootView: View {
             detail
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .safeAreaInset(edge: .top, spacing: 0) { SignInsNote() }
+                // The calendar opens on today again once you've left it, and on a new day. (A day you click on Today is set
+                // together with the page, so it stays.)
+                .onChange(of: page) { was, _ in if was == .calendar { day = Date() } }
+                .onChange(of: date) { _, _ in day = Date() }
         }
         .background(DashboardBackground())
         // Your school's colors: redraw the window's content when they change (open sheets stay as they are).
@@ -194,6 +215,7 @@ struct RootView: View {
                 .environmentObject(engine)
                 .environmentObject(store)
                 .environmentObject(completions)
+                .environmentObject(session)
         }
         .sheet(isPresented: onboardingBinding) {
             OnboardingView()
@@ -305,11 +327,11 @@ struct RootView: View {
                 SourceFilter(shown: $shown)
                 if engine.newDraft() != nil {
                     Button { draft = engine.newDraft() } label: { Label("New event", systemImage: "calendar.badge.plus") }
-                        .help("New calendar event")
+                        .instantName("New calendar event")
                 }
             }
             Button(action: newTask) { Label("New task", systemImage: "plus") }
-                .help("New task (⌘N)")
+                .instantName("New task", keys: "⌘N")
             Button {
                 let g = engine.groups.first { completions.isFired($0) && !completions.isDone($0) }
                 cook.open(for: g)
@@ -323,9 +345,13 @@ struct RootView: View {
                     Label("Focus timer", systemImage: "timer")
                 }
             }
-            .help("Focus timer (⌘K)")
+            .instantName(timerName, keys: "⌘K")
             SyncStatusButton()
         }
+    }
+
+    private var timerName: String {
+        cook.running ? "Focus timer, \(CookTimer.clock(cook.left)) left" : "Focus timer"
     }
 
     func newTask() {
@@ -656,7 +682,7 @@ struct SourceFilter: View {
         } label: {
             Label("Sources", systemImage: "line.3.horizontal.decrease.circle")
         }
-        .help("Choose which sources the calendar shows")
+        .instantName("Sources on the calendar")
     }
 }
 

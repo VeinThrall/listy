@@ -93,7 +93,10 @@ uninstall() {
     rm -rf "$HOME/Library/Application Support/Listy" "$HOME/Library/Application Support/AnimoDeadlines"
     defaults delete local.listy.app >/dev/null 2>&1 || true
     defaults delete local.animodeadlines.app >/dev/null 2>&1 || true
-    for item in sign-ins accessCode canvasSession canvasToken canvasFeedURL googleClientSecret googleRefreshToken googleICSURL; do
+    # What macOS keeps for Listy: its web cache, and the cookies and pages of the AnimoSpace sign-in window.
+    rm -rf "$HOME/Library/Caches/local.listy.app" "$HOME/Library/WebKit/local.listy.app" \
+        "$HOME/Library/HTTPStorages/local.listy.app" "$HOME/Library/HTTPStorages/local.listy.app.binarycookies"
+    for item in sign-ins sign-ins-saving accessCode canvasSession canvasToken canvasFeedURL googleClientSecret googleRefreshToken googleICSURL; do
         security delete-generic-password -s "Listy" -a "$item" >/dev/null 2>&1 || true
         security delete-generic-password -s "AnimoDeadlines" -a "$item" >/dev/null 2>&1 || true
     done

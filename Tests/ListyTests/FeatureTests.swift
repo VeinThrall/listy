@@ -137,6 +137,30 @@ extension ListyUnitTests {
             #expect(PrepBuilder.details(nil) == [])
         }
 
+        /// Two course files with one name are both kept, and neither takes the place of Listy's own sheet.
+        @Test func testStudyFilesWithOneName() {
+            #expect(PrepDownloader.freeName("Notes.pdf", beside: []) == "Notes.pdf")
+            #expect(PrepDownloader.freeName("notes.pdf", beside: ["Notes.pdf"]) == "notes 2.pdf")
+            #expect(PrepDownloader.freeName("Notes.pdf", beside: ["Notes.pdf", "Notes 2.pdf"]) == "Notes 3.pdf")
+            #expect(PrepDownloader.freeName("Prep sheet.md", beside: []) == "Prep sheet 2.md")
+            #expect(PrepDownloader.freeName("Syllabus", beside: ["Syllabus"]) == "Syllabus 2")
+        }
+
+        /// The time limit on your card is this quiz's, never another's.
+        @Test func testQuizDetailsAreFromTheSameQuiz() {
+            func quiz(_ id: String, _ title: String) -> QuizInfo {
+                QuizInfo(id: id, course: "FDNACCT", title: title, due: nil, timeLimit: 45, questions: 30, attempts: 1, points: 20, details: "", url: nil)
+            }
+            func ticket(_ title: String) -> DeadlineGroup {
+                DeadlineGroup(entries: [SourceEntry(id: "manual:1", source: .manual, title: title, start: Date())])
+            }
+            let four = quiz("4", "Quiz 4: Ratio Analysis"), three = quiz("3", "Quiz 3: Ratio Analysis")
+            #expect(PrepBuilder.matchQuiz(ticket("Quiz 3"), in: [four]) == nil)
+            #expect(PrepBuilder.matchQuiz(ticket("Quiz 3: Ratio Analysis"), in: [four]) == nil, "only the number tells them apart")
+            #expect(PrepBuilder.matchQuiz(ticket("Quiz 3"), in: [four, three])?.id == "3")
+            #expect(PrepBuilder.matchQuiz(ticket("Ratio analysis quiz 4"), in: [three, four])?.id == "4")
+        }
+
         @Test func testPrepPackFromSampleClasses() {
             let now = Date()
             var quiz = SourceEntry(id: "q", source: .canvas, title: "Quiz 4: Ratio Analysis", start: now.addingTimeInterval(2 * 86_400))

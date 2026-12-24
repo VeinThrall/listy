@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import ImageIO
 import UniformTypeIdentifiers
 
 enum AppearanceMode: String, Codable, CaseIterable, Identifiable {
@@ -73,6 +74,26 @@ enum Backgrounds {
 
     static func imageURL(_ name: String) -> URL { folder.appendingPathComponent(name) }
 
+    /// The picture that's in use. (Kept: reading a photo again each time something on the page changes is slow.)
+    @MainActor private static var inUse: (name: String, picture: NSImage)?
+
+    @MainActor static func picture(_ name: String) -> NSImage? {
+        guard !name.isEmpty else { return nil }
+        if let inUse, inUse.name == name { return inUse.picture }
+        guard let picture = read(imageURL(name)) else { return nil }
+        inUse = (name, picture)
+        return picture
+    }
+
+    /// A picture, ready to draw and no larger than a big screen shows it: a camera's photo would fill hundreds of megabytes.
+    static func read(_ url: URL, longest: Int = 4096) -> NSImage? {
+        let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                       kCGImageSourceThumbnailMaxPixelSize: longest, kCGImageSourceShouldCacheImmediately: true] as [CFString: Any]
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return NSImage(contentsOf: url) }
+        return NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
+    }
+
     /// Lets the user pick a picture and keeps a private copy, so moving or deleting the original doesn't break it.
     @MainActor
     static func importImage(replacing old: String) -> String? {
@@ -94,8 +115,9 @@ enum Backgrounds {
         }
     }
 
-    static func removeImage(_ name: String) {
+    @MainActor static func removeImage(_ name: String) {
         guard !name.isEmpty else { return }
+        inUse = nil
         try? FileManager.default.removeItem(at: imageURL(name))
     }
 }
@@ -112,7 +134,7 @@ struct DashboardBackground: View {
             } else {
                 Theme.page
             }
-            if c.backgroundID == "image", let img = NSImage(contentsOf: Backgrounds.imageURL(c.backgroundImageName)) {
+            if c.backgroundID == "image", let img = Backgrounds.picture(c.backgroundImageName) {
                 Image(nsImage: img)
                     .resizable()
                     .scaledToFill()

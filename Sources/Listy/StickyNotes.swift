@@ -262,6 +262,35 @@ struct StickyNote: Codable, Identifiable, Hashable {
             return note
         }
     }
+
+    /// Notes changed on another Mac too (iCloud Drive): what was changed here since `base`, put on top of theirs.
+    static func merged(base: [StickyNote], mine: [StickyNote], theirs: [StickyNote]) -> [StickyNote] {
+        let before = Dictionary(base.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let here = Dictionary(mine.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var all: [StickyNote] = []
+        for note in theirs {
+            if let own = here[note.id] {
+                guard let old = before[note.id] else {
+                    all.append(own)
+                    continue
+                }
+                // (Part by part: moving a note here never takes back the words written on it there.)
+                var both = note
+                if own.content != old.content { both.content = own.content }
+                if own.text != old.text { both.text = own.text }
+                if own.style != old.style { both.style = own.style }
+                if own.onDesktop != old.onDesktop { both.onDesktop = own.onDesktop }
+                if own.frame != old.frame { both.frame = own.frame }
+                all.append(both)
+            } else if before[note.id] == nil || note.text != before[note.id]?.text {
+                // (New there, or thrown away here while words were written on it there. Those aren't lost.)
+                all.append(note)
+            }
+        }
+        let there = Set(theirs.map { $0.id })
+        all += mine.filter { !there.contains($0.id) && $0 != before[$0.id] }
+        return all
+    }
 }
 
 // MARK: - Keeping notes
@@ -273,26 +302,34 @@ final class NotesStore: ObservableObject {
     }
     @Published var selected: String?
     private var saveTask: Task<Void, Never>?
+    /// The notes as they were when they were last read or saved here.
+    private var base: [StickyNote]
+    private static let file = "notes.json"
 
     init() {
-        let saved = Storage.load([StickyNote].self, from: "notes.json")
-        notes = saved ?? StickyNote.starters
+        let saved = Storage.load([StickyNote].self, from: NotesStore.file)
+        let first = saved ?? StickyNote.starters
+        base = first
+        notes = first
         selected = notes.first?.id
         // Once, so tape you take off afterwards stays off.
         let once = "starterNoteTaped"
-        guard !UserDefaults.standard.bool(forKey: once) else { return }
-        UserDefaults.standard.set(true, forKey: once)
+        let defaults = Demo.isOn ? Demo.defaults : UserDefaults.standard
+        guard !defaults.bool(forKey: once) else { return }
+        defaults.set(true, forKey: once)
         if let saved {
             let taped = StickyNote.taped(saved)
             if taped != saved {
                 notes = taped
-                Storage.save(taped, to: "notes.json")
+                base = taped
+                Storage.save(taped, to: NotesStore.file)
             }
         }
     }
 
     func reload() {
-        notes = Storage.load([StickyNote].self, from: "notes.json") ?? notes
+        notes = Storage.load([StickyNote].self, from: NotesStore.file) ?? notes
+        base = notes
     }
 
     func binding(_ id: String) -> Binding<StickyNote>? {
@@ -363,8 +400,24 @@ final class NotesStore: ObservableObject {
         saveTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 400_000_000)
             guard let self, !Task.isCancelled else { return }
-            Storage.save(self.notes, to: "notes.json")
+            self.save()
         }
+    }
+
+    /// Changed on another Mac (iCloud Drive), and nothing here is waiting to be saved: show it as it is there.
+    func catchUp() {
+        guard notes == base, Storage.changedElsewhere(NotesStore.file) else { return }
+        reload()
+    }
+
+    /// Writes down what changed. (Also as Listy quits, so the last words you typed are in it.)
+    func save() {
+        guard notes != base else { return }
+        if Storage.changedElsewhere(NotesStore.file), let theirs = Storage.load([StickyNote].self, from: NotesStore.file) {
+            let both = StickyNote.merged(base: base, mine: notes, theirs: theirs)
+            if both != notes { notes = both }
+        }
+        if Storage.save(notes, to: NotesStore.file) { base = notes }
     }
 }
 
@@ -377,6 +430,16 @@ final class NotePanel: NSPanel {
 
     /// The empty room around what it shows, for shadows and swinging.
     var room = NSEdgeInsets()
+    /// What the paper on it moves it by.
+    weak var handle: WindowRef?
+
+    /// It won't be used again. What was on it may go on listening for a while, so that loses hold of it as well, or it
+    /// could bring the window back.
+    func discard() {
+        orderOut(nil)
+        handle?.window = nil
+    }
+
     /// Where its paper is on the screen.
     var paper: NSRect {
         NSRect(x: frame.minX + room.left, y: frame.minY + room.bottom,
@@ -488,7 +551,7 @@ final class NoteWindows {
     func stop() {
         watch = nil
         screens = nil
-        for (_, p) in panels { p.orderOut(nil) }
+        for (_, p) in panels { p.discard() }
         panels = [:]
         placements = [:]
     }
@@ -526,7 +589,7 @@ final class NoteWindows {
         let wanted = enabled ? list.filter(\.onDesktop) : []
         let ids = Set(wanted.map(\.id))
         for (id, panel) in panels where !ids.contains(id) {
-            panel.orderOut(nil)
+            panel.discard()
             panels[id] = nil
             placements[id] = nil
         }
@@ -596,6 +659,7 @@ final class NoteWindows {
         p.room = NSEdgeInsets(top: around, left: around, bottom: around, right: around)
         let ref = WindowRef()
         ref.window = p
+        p.handle = ref
         p.contentView = DeskHosting(rootView: wrap(AnyView(DesktopNote(id: note.id, window: ref))))
         p.orderFrontRegardless()
         panels[note.id] = p
@@ -813,6 +877,7 @@ struct DesktopNote: View {
     @GestureState private var dragging = false
     /// Dragging the corner to resize it.
     @State private var resizeStart: (mouse: NSPoint, frame: NSRect)?
+    @GestureState private var resizing = false
 
     var body: some View {
         if let note = notes.notes.first(where: { $0.id == id }) {
@@ -914,19 +979,24 @@ struct DesktopNote: View {
             .frame(width: 24, height: 24)
             .ridesOnSheet()
             .contentShape(Rectangle())
+            .instantName("Drag to resize the note")
             .padding(14)
             .opacity(lifted ? 0 : (hovering ? 1 : 0.35))
-            .help("Drag to resize the note")
             .gesture(
                 DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                    .updating($resizing) { _, down, _ in down = true }
                     .onChanged { _ in resize() }
-                    .onEnded { _ in
-                        resizeStart = nil
-                        NoteWindows.resizing.remove(id)
-                        if let w = window?.window { notes.setFrame(id, NoteWindows.noteFrame(for: w.frame)) }
-                    }
+                    .onEnded { _ in resized() }
             )
+            .onChange(of: resizing) { _, down in if !down { resized() } }
             .accessibilityHidden(true)
+    }
+
+    private func resized() {
+        guard resizeStart != nil else { return }
+        resizeStart = nil
+        NoteWindows.resizing.remove(id)
+        if let w = window?.window { notes.setFrame(id, NoteWindows.noteFrame(for: w.frame)) }
     }
 
     private func resize() {
@@ -997,9 +1067,10 @@ struct NoteCard: View {
     /// Room around the paper for its shadow.
     static let edge: CGFloat = 14
     @EnvironmentObject var kitchen: Kitchen
+    @EnvironmentObject var engine: SyncEngine
+    @EnvironmentObject var session: CanvasSession
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var notes: NotesStore
-    @EnvironmentObject var cook: CookTimer
 
     private var s: NoteStyle { note.style }
     private var size: CGFloat { CGFloat(s.size) }
@@ -1081,10 +1152,16 @@ struct NoteCard: View {
         case .week:
             weekView
         case .focus:
-            focusView
+            FocusFace(style: s, live: live)
         case .text:
             textView
         }
+    }
+
+    /// What a note with nothing on it says. (Its own words only when everything could be read.)
+    private func nothing(_ words: String) -> String {
+        let why = EmptyReason.now(engine: engine, store: store, session: session)
+        return why == .clear ? words : why.title
     }
 
     /// As many items as fit on the paper (up to your limit), then "+3 more", so nothing is ever cut off mid-line.
@@ -1116,12 +1193,12 @@ struct NoteCard: View {
         let list = Array(all.prefix(limit))
         return VStack(alignment: hAlign, spacing: size * s.spacing.factor) {
             if list.isEmpty {
-                Text(empty).font(s.font.font(size)).opacity(0.75)
+                Text(nothing(empty)).font(s.font.font(size)).opacity(0.75)
             }
             ForEach(list) { g in
                 HStack(alignment: .firstTextBaseline, spacing: size * 0.4) {
                     if live {
-                        // On the desktop each task has a box to tick: Done, and it goes on the spike.
+                        // On the desktop each task has a box to tick: Done, and with a rail it goes on the spike.
                         HandCheckButton(ink: s.ink, tickInk: Ink.red, size: size * 1.05, help: "Done: \(g.title)", action: { finish(g) })
                             .padding(-6)
                             .alignmentGuide(.firstTextBaseline) { d in d.height * 0.78 }
@@ -1153,7 +1230,7 @@ struct NoteCard: View {
     /// Done from a note on the desktop.
     private func finish(_ g: DeadlineGroup) {
         guard let c = AppModel.shared.completions, !c.isDone(g) else { return }
-        c.toggle(g, cal: cal, spike: true)
+        c.toggle(g, cal: cal, spike: AppModel.shared.hasRail)
         let key = g.taskKey
         DeskUndo.shared.offer(g.title) { c.undo(key) }
     }
@@ -1175,7 +1252,7 @@ struct NoteCard: View {
                     Color.clear.frame(height: 0)
                 }
             } else {
-                Text("No quizzes or exams coming up.").font(s.font.font(size)).opacity(0.75)
+                Text(nothing("No quizzes or exams coming up.")).font(s.font.font(size)).opacity(0.75)
             }
         }
     }
@@ -1212,27 +1289,6 @@ struct NoteCard: View {
         }
     }
 
-    private var focusView: some View {
-        VStack(alignment: .leading, spacing: size * 0.4) {
-            Text(CookTimer.clock(cook.isIdle ? cook.total : cook.left))
-                .font(.system(size: size * 2.6, weight: .heavy, design: .rounded).monospacedDigit())
-            Text(cook.ticketTitle ?? (cook.running ? "Focusing" : "Ready when you are"))
-                .font(s.font.font(size * 0.85))
-                .opacity(0.75)
-                .lineLimit(1)
-            if live {
-                Button(cook.running ? "Pause" : "Start") {
-                    if cook.running { cook.pause() } else { cook.start() }
-                }
-                    .buttonStyle(.plain)
-                    .font(.system(size: size * 0.85, weight: .bold, design: .rounded))
-                    .padding(.horizontal, size * 0.8)
-                    .padding(.vertical, size * 0.25)
-                    .background(s.ink.opacity(0.12), in: Capsule())
-            }
-        }
-    }
-
     @ViewBuilder
     private var textView: some View {
         if live, let b = notes.binding(note.id) {
@@ -1246,6 +1302,35 @@ struct NoteCard: View {
             Text(note.text.isEmpty ? "Write anything here." : note.text)
                 .font(s.font.font(size))
                 .lineLimit(8)
+        }
+    }
+}
+
+/// The focus timer on a note. (A view of its own: it changes every second, and the other notes don't have to.)
+private struct FocusFace: View {
+    let style: NoteStyle
+    let live: Bool
+    @EnvironmentObject var cook: CookTimer
+
+    var body: some View {
+        let size = CGFloat(style.size)
+        VStack(alignment: .leading, spacing: size * 0.4) {
+            Text(CookTimer.clock(cook.isIdle ? cook.total : cook.left))
+                .font(.system(size: size * 2.6, weight: .heavy, design: .rounded).monospacedDigit())
+            Text(cook.ticketTitle ?? (cook.running ? "Focusing" : "Ready when you are"))
+                .font(style.font.font(size * 0.85))
+                .opacity(0.75)
+                .lineLimit(1)
+            if live {
+                Button(cook.running ? "Pause" : "Start") {
+                    if cook.running { cook.pause() } else { cook.start() }
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: size * 0.85, weight: .bold, design: .rounded))
+                .padding(.horizontal, size * 0.8)
+                .padding(.vertical, size * 0.25)
+                .background(style.ink.opacity(0.12), in: Capsule())
+            }
         }
     }
 }

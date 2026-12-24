@@ -84,6 +84,301 @@ extension ListyUnitTests {
             #expect(g[0].conflict != nil, "different dates are flagged")
         }
 
+        // MARK: One task never hides another
+
+        @Test func testQuizzesWithOtherNumbersStaySeparate() {
+            let four = entry("canvas:1", .canvas, "Quiz 4: Ratio Analysis", at(2026, 12, 18, 15), course: "FDNACCT", kind: "Quiz")
+            func together(_ title: String, _ source: SourceKind = .manual, hour: Int = 15) -> Bool {
+                Grouper.group([four, entry("x", source, title, at(2026, 12, 18, hour), course: "FDNACCT", kind: "Quiz")], cal: cal).count == 1
+            }
+            #expect(!together("Quiz 3"))
+            #expect(!together("Quiz No. 3: Ratio Analysis"), "however alike the rest is")
+            #expect(!together("FDNACCT long quiz #5", .google))
+            #expect(!together("Quiz: Journal entries"), "it says what it's about, and that's something else")
+            // The same one, found somewhere else.
+            #expect(together("FDNACCT quiz", .google))
+            #expect(together("Quiz", .manual, hour: 16))
+            #expect(together("Quiz 4"))
+            #expect(together("Quiz #04 (Chapters 5-6)", .gmail))
+            #expect(together("Ratio analysis quiz", .apple))
+        }
+
+        @Test func testWorkWithOtherNumbersStaysSeparate() {
+            let ten = entry("canvas:1", .canvas, "Reflection Journal: Week 10", at(2026, 12, 18, 23, 59), course: "FDNECON")
+            let nine = entry("gmail:1", .gmail, "Reflection Journal: Week 9", at(2026, 12, 18, 23, 59), course: "FDNECON")
+            #expect(Grouper.group([ten, nine], cal: cal).count == 2)
+            #expect(Grouper.sameNumber("Problem set 2", "Problem Set 2 (due 11:59 PM)") == true)
+            #expect(Grouper.sameNumber("Quizzes 3 & 4", "Quiz 4") == true)
+            #expect(Grouper.sameNumber("Quiz 4", "Quiz on Dec 18") == nil, "a date isn't which quiz it is")
+            // Only "Quiz", and nothing says of which class.
+            let three = entry("canvas:3", .canvas, "Quiz 3", at(2026, 12, 18, 15), course: "FDNACCT", kind: "Quiz")
+            func tickets(_ title: String, _ course: String?) -> Int {
+                Grouper.group([three, entry("g", .google, title, at(2026, 12, 18, 15), course: course, kind: "Quiz")], cal: cal).count
+            }
+            #expect(tickets("Quiz", nil) == 2)
+            #expect(tickets("Quiz", "FDNACCT") == 1)
+            #expect(tickets("Quiz 3", nil) == 1)
+            #expect(Grouper.sameNumber("Essay due 11:59 PM", "Essay due 5:00 PM") == nil, "and neither is a time")
+            #expect(Grouper.sameNumber("Quiz 4 - 45 points", "Quiz 5") == false)
+            #expect(Grouper.numbers("Quiz No. 4 (Chapters 5-7)") == ["quiz": ["4"], "chapter": ["5", "6", "7"]])
+        }
+
+        /// Everything AnimoSpace lists is its own task, and so is everything you type in.
+        @Test func testTwoTasksFromOnePlaceAreTwoTasks() {
+            func two(_ source: SourceKind, _ a: String, _ b: String) -> [DeadlineGroup] {
+                Grouper.group([entry("\(source):1", source, a, at(2026, 12, 18, 23, 59), course: "FDNACCT", kind: "Quiz"),
+                               entry("\(source):2", source, b, at(2026, 12, 18, 23, 59), course: "FDNACCT", kind: "Quiz")], cal: cal)
+            }
+            #expect(two(.canvas, "Quiz: Ratios", "Quiz: Ledgers").count == 2)
+            #expect(two(.manual, "Quiz", "Quiz").count == 2)
+            #expect(two(.gmail, "Quiz: Ratios", "Reminder: Quiz Ratios").count == 1, "two emails about one quiz")
+            // An email goes with the one it's about, whichever comes first.
+            let mail = entry("gmail:1", .gmail, "Quiz: Ledgers", at(2026, 12, 18, 23, 0), course: "FDNACCT", kind: "Quiz")
+            let all = Grouper.group([mail] + two(.canvas, "Quiz: Ratios", "Quiz: Ledgers").flatMap(\.entries), cal: cal)
+            #expect(all.count == 2)
+            #expect(all.first { $0.entries.contains(mail) }?.title == "Quiz: Ledgers")
+        }
+
+        @Test func testOneThatStandsApartIsNeverTakenForAnother() {
+            var mine = entry("manual:1", .manual, "Quiz 4", at(2026, 12, 18, 15), course: "FDNACCT", kind: "Quiz")
+            let four = entry("canvas:1", .canvas, "Quiz 4", at(2026, 12, 18, 15), course: "FDNACCT", kind: "Quiz")
+            #expect(Grouper.group([mine, four], cal: cal).count == 1)
+            mine.apart = true
+            #expect(Grouper.group([mine, four], cal: cal).count == 2)
+        }
+
+        /// Events aren't on any list of things to do, so what you add never goes into one.
+        @Test func testAnEventNeverTakesInATask() {
+            func event(_ title: String, _ hour: Int, allDay: Bool = false, kind: String = "Event") -> SourceEntry {
+                var e = entry("google:1", .google, title, at(2026, 12, 25, hour), kind: kind)
+                e.allDay = allDay
+                return e
+            }
+            for (theirs, yours) in [(event("Thesis meeting", 15), "Thesis"), (event("Christmas", 0, allDay: true, kind: "Holiday"), "Buy Christmas gifts")] {
+                let all = Grouper.group([theirs, entry("manual:1", .manual, yours, at(2026, 12, 25, 16), kind: "Other")], cal: cal)
+                #expect(all.count == 2)
+                #expect(all.filter(\.isTask).map(\.title) == [yours])
+            }
+            // A copy of a school task in your calendar is still that task.
+            let both = Grouper.group([entry("canvas:1", .canvas, "Christmas essay", at(2026, 12, 25, 16)), event("Christmas essay", 16)], cal: cal)
+            #expect(both.count == 1)
+            #expect(both[0].isTask)
+            // Your own in a station that you called "Event" is one too.
+            #expect(DeadlineGroup(entries: [entry("manual:1", .manual, "Booth", at(2026, 12, 25, 16), kind: "Event")]).isTask)
+        }
+
+        /// The same words twice, with no due date: finishing one never finishes the other.
+        @Test func testTwoOfYoursWithNoDueDateAreTwo() {
+            func undated(_ id: String, _ source: SourceKind) -> SourceEntry {
+                var e = entry(id, source, "Buy milk", at(2026, 12, 18))
+                e.undated = true
+                return e
+            }
+            #expect(SyncEngine.anytimeGroups([undated("manual:1", .manual), undated("manual:2", .manual)]).count == 2)
+            #expect(SyncEngine.anytimeGroups([undated("classroom:1", .classroom), undated("classroom:2", .classroom)]).count == 2)
+            #expect(SyncEngine.anytimeGroups([undated("gmail:1", .gmail), undated("gmail:2", .gmail)]).count == 1, "two emails about one thing")
+        }
+
+        // MARK: Repeating tasks
+
+        private func repeating(_ rule: RepeatRule, from first: Date, until: Date, now: Date) -> [DeadlineGroup] {
+            var t = ManualTask(id: "manual:log", due: first)
+            t.title = "Reading log"
+            t.repeatRule = rule
+            return t.entries(stations: StationDef.defaults, until: until, cal: cal, now: now).map { DeadlineGroup(entries: [$0]) }
+        }
+
+        /// Missing one date doesn't hide today's.
+        @Test func testAMissedDateDoesntHideTheNextOne() {
+            let before = Storage.demoFolder
+            Storage.demoFolder = FileManager.default.temporaryDirectory.appendingPathComponent("listy-repeat-\(UUID().uuidString)")
+            defer { Storage.demoFolder = before }
+            let now = at(2026, 12, 18, 12)
+            let days = repeating(.daily, from: at(2026, 12, 16, 20), until: at(2026, 12, 25), now: now)
+            let hung = Rail.tickets(groups: days, completions: CompletionStore(demo: true), config: Config(), cal: cal, now: now)
+            #expect(hung.map(\.start) == [at(2026, 12, 16, 20), at(2026, 12, 18, 20)], "the one you missed, and tonight's")
+
+            // A school task that took in one of yours stands by itself.
+            var school = days[1]
+            school.entries.insert(entry("canvas:1", .canvas, "Reading log", at(2026, 12, 17, 20)), at: 0)
+            #expect(school.series == nil)
+        }
+
+        /// A daily task from long ago: today's is there, and not every day since then.
+        @Test func testAnOldRepeatingTaskGoesOn() {
+            let now = at(2026, 12, 18, 12)
+            let rules: [(RepeatRule, Int)] = [(.daily, 100), (.weekly, 20), (.biweekly, 12), (.monthly, 8)]
+            for (rule, most) in rules {
+                let first = rule.occurrence(rule == .daily ? -900 : -30, from: at(2026, 12, 18, 20), cal: cal)!
+                let days = repeating(rule, from: first, until: at(2027, 1, 20), now: now)
+                #expect(days.first?.start == first, "its first date names the task")
+                #expect(days.contains { $0.start == at(2026, 12, 18, 20) }, "\(rule)")
+                #expect(days.count <= most, "\(rule): \(days.count)")
+                #expect(Set(days.map(\.id)).count == days.count)
+                // None is skipped on the way: the same as counting from the start.
+                let all = (0..<2000).compactMap { rule.occurrence($0, from: first, cal: cal) }.filter { $0 >= at(2026, 11, 1) && $0 <= at(2027, 1, 20) }
+                #expect(days.map(\.start).filter { $0 >= at(2026, 11, 1) } == all, "\(rule)")
+            }
+            let before = Storage.demoFolder
+            Storage.demoFolder = FileManager.default.temporaryDirectory.appendingPathComponent("listy-old-\(UUID().uuidString)")
+            defer { Storage.demoFolder = before }
+            let days = repeating(.daily, from: at(2026, 1, 1, 20), until: at(2026, 12, 25), now: now)
+            #expect(Rail.missed(groups: days, completions: CompletionStore(demo: true), cal: cal, now: now).count == 21, "three weeks back")
+        }
+
+        // MARK: When AnimoSpace can't be read as usual
+
+        /// The calendar feed doesn't say what's turned in. What was known stays.
+        @Test func testTurnedInWorkStaysTurnedIn() {
+            var essay = entry("canvas:assignment:1", .canvas, "Essay", at(2026, 12, 21, 23, 59), course: "FDNECON")
+            essay.canvasURL = URL(string: "https://dlsu.instructure.com/courses/1/assignments/1")
+            essay.done = true
+            var quiz = entry("canvas:quiz:2", .canvas, "Quiz 2", at(2026, 12, 22, 15), course: "FDNACCT", kind: "Quiz")
+            quiz.done = true
+            var fromFeed = entry("canvas:ics:a1", .canvas, "Essay (new name)", essay.start, course: "FDNECON")
+            fromFeed.canvasURL = essay.canvasURL
+            let quizFeed = entry("canvas:ics:q2", .canvas, "Quiz 2", quiz.start, course: "FDNACCT", kind: "Quiz")
+            let other = entry("canvas:ics:q3", .canvas, "Quiz 3", quiz.start, course: "FDNACCT", kind: "Quiz")
+            let read = SyncEngine.keepingTurnedIn([fromFeed, quizFeed, other], from: [essay, quiz])
+            #expect(read.map(\.done) == [true, true, false])
+            essay.note = "Excused"
+            #expect(SyncEngine.keepingTurnedIn([fromFeed, quizFeed], from: [essay, quiz]).map(\.note) == ["Excused", "Submitted"])
+            #expect(SyncEngine.keepingTurnedIn([other], from: nil) == [other])
+            // Two with one name, due together: only the one you turned in is done, whatever its link looks like once it's graded.
+            var first = fromFeed, second = fromFeed
+            first.title = "Reflection"
+            second.title = "Reflection"
+            second.canvasURL = URL(string: "https://dlsu.instructure.com/courses/1/assignments/12")
+            var graded = first
+            graded.canvasURL = URL(string: "https://dlsu.instructure.com/courses/1/assignments/1/submissions/7")
+            graded.done = true
+            #expect(SyncEngine.keepingTurnedIn([second, first], from: [graded]).map(\.done) == [false, true])
+            // A quiz has another link in the feed than on its own page.
+            var online = quiz, inFeed = quizFeed
+            online.canvasURL = URL(string: "https://dlsu.instructure.com/courses/1/quizzes/2")
+            inFeed.canvasURL = URL(string: "https://dlsu.instructure.com/courses/1/assignments/9")
+            #expect(SyncEngine.keepingTurnedIn([inFeed], from: [online]).map(\.done) == [true])
+        }
+
+        /// A web page isn't an empty calendar, and a reminder's words aren't the event's.
+        @Test func testOnlyACalendarIsACalendar() throws {
+            #expect(throws: (any Error).self) { try ICS.calendar("<!doctype html><title>Log in</title>") }
+            let feed = """
+            BEGIN:VCALENDAR
+            BEGIN:VEVENT
+            UID:1
+            SUMMARY:Essay
+            DESCRIPTION:Two pages
+            DTSTART:20261218T120000Z
+            BEGIN:VALARM
+            DESCRIPTION:Reminder
+            SUMMARY:Alarm
+            END:VALARM
+            END:VEVENT
+            END:VCALENDAR
+            """
+            let found = ICS.parse(try ICS.calendar(feed), defaultTZ: tz)
+            #expect(found.map(\.summary) == ["Essay"])
+            #expect(found.first?.description == "Two pages")
+        }
+
+        /// A reminder that's never closed doesn't take its event along.
+        @Test func testAnAlarmWithoutAnEnd() {
+            let feed = """
+            BEGIN:VCALENDAR
+            BEGIN:VEVENT
+            SUMMARY:Essay
+            DTSTART:20261218T150000Z
+            BEGIN:VALARM
+            DESCRIPTION:Reminder
+            END:VEVENT
+            BEGIN:VEVENT
+            SUMMARY:Quiz
+            DTSTART:20261219T150000Z
+            END:VEVENT
+            END:VCALENDAR
+            """
+            #expect(ICS.parse(feed, defaultTZ: tz).map(\.summary) == ["Essay", "Quiz"])
+        }
+
+        /// A class that hides its classwork is left out. No internet, or too many requests, is never "nothing due".
+        @Test func testWhatClassroomHides() {
+            #expect(ClassroomClient.isHidden(HTTPError(status: 403, body: "")))
+            #expect(ClassroomClient.isHidden(HTTPError(status: 404, body: "")))
+            #expect(!ClassroomClient.isHidden(HTTPError(status: 429, body: "")))
+            #expect(!ClassroomClient.isHidden(HTTPError(status: 503, body: "")))
+            #expect(!ClassroomClient.isHidden(URLError(.notConnectedToInternet)))
+        }
+
+        // MARK: Dates in emails
+
+        @Test func testDatesInEmails() {
+            func found(_ subject: String, _ body: String = "", sent: Date? = nil) -> FoundDate? {
+                GmailParser.detectDate(subject: subject, body: body, sent: sent ?? at(2026, 12, 16, 10), tz: tz)
+            }
+            // The hour it says is the hour where you are, wherever the Mac is.
+            #expect(found("Exam on December 28, 2026 at 9:00 AM") == FoundDate(date: at(2026, 12, 28, 9), allDay: false))
+            #expect(found("Exam on December 28, 2026") == FoundDate(date: at(2026, 12, 28), allDay: true))
+            // Without a year it's the next one.
+            #expect(GmailParser.nextYear(at(2030, 1, 8, 17), sent: at(2026, 12, 16), cal: cal) == at(2027, 1, 8, 17))
+            #expect(GmailParser.nextYear(at(2030, 12, 16, 9), sent: at(2026, 12, 16, 10), cal: cal) == at(2026, 12, 16, 9))
+            #expect(found("Essay due January 8 at 5:00 PM")?.date == at(2027, 1, 8, 17))
+            // (macOS takes "due January 8" for the time from now until then.)
+            for said in ["due January 8, 2027 at 5:00 PM", "due on January 8 at 5:00 PM", "due by January 8 at 5:00 PM",
+                         "open until January 8 at 5:00 PM", "Submit before January 8 at 5:00 PM", "Submit by January 8 at 5:00 PM",
+                         "Deadline: January 8 at 5:00 PM"] {
+                #expect(found("Essay", said) == FoundDate(date: at(2027, 1, 8, 17), allDay: false), "\(said)")
+            }
+            #expect(found("Essay due January 8") == FoundDate(date: at(2027, 1, 8), allDay: true))
+            #expect(found("Essay until January 8, 2027") == FoundDate(date: at(2027, 1, 8), allDay: true))
+            // From one hour to another it's when it starts.
+            #expect(found("Exam on January 8 from 2:00 PM to 3:00 PM")?.date == at(2027, 1, 8, 14))
+            // Counted from today they'd be another day at every sync.
+            #expect(found("Quiz Friday 5:00 PM") == nil)
+            #expect(found("Submit until 5:00 PM") == nil)
+            let old = Date().addingTimeInterval(-13 * 86_400)
+            let next = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: old))!
+            #expect(found("Quiz tomorrow at 9:00 AM", sent: old)?.date == cal.date(bySettingHour: 9, minute: 0, second: 0, of: next))
+            // When another email was sent is no deadline.
+            #expect(found("Quiz coverage", "Noted po\n\nOn Wed, Dec 16, 2026 at 9:12 AM Maria Santos <\nmaria@example.com> wrote:\n> hi") == nil)
+            #expect(found("Quiz coverage", "Deadline: December 28, 2026\nOn Wed, Dec 16, 2026 at 9:12 AM Maria wrote:\n> hi")?.date == at(2026, 12, 28))
+            #expect(found("Fwd: Quiz", "From: Maria\nDate: Wed, Dec 16, 2026 at 9:12 AM\nSubject: Quiz\n\nSee you") == nil)
+            #expect(found("Org night", "Date: January 8, 2027\nVenue: Gym")?.date == at(2027, 1, 8))
+        }
+
+        /// A date read in the Mac's time zone, for someone with another one in Listy.
+        @Test func testADateMeansYourTimeZone() {
+            let la = TimeZone(identifier: "America/Los_Angeles")!
+            var there = Calendar(identifier: .gregorian)
+            there.timeZone = la
+            let noon = there.date(from: DateComponents(year: 2026, month: 12, day: 28, hour: 12))!
+            #expect(AppleCalendarService.sameClock(noon, from: la, in: tz) == at(2026, 12, 28, 12))
+            #expect(AppleCalendarService.sameClock(at(2026, 12, 28, 12), from: tz, in: la) == noon)
+        }
+
+        /// Nothing that someone sends can keep Listy busy for minutes.
+        @Test func testEndlessEmailsAreReadQuickly() {
+            func mail(_ subject: String, _ html: String) -> GmailMessage? {
+                let part: [String: Any] = ["mimeType": "text/html", "headers": [["name": "Subject", "value": subject]],
+                                           "body": ["data": Data(html.utf8).base64EncodedString()]]
+                let json: [String: Any] = ["id": "1", "threadId": "1", "payload": part]
+                return (try? JSONSerialization.data(withJSONObject: json)).flatMap { try? JSONDecoder().decode(GmailMessage.self, from: $0) }
+            }
+            let start = Date()
+            for m in [mail("Quiz", String(repeating: "<", count: 300_000)), mail("Quiz" + String(repeating: " ", count: 20_000) + "x", "hi")] {
+                #expect(m != nil)
+                if let m { _ = GmailParser.parse(m, account: nil, from: .distantPast, to: .distantFuture, tz: tz) }
+            }
+            #expect(Date().timeIntervalSince(start) < 5)
+        }
+
+        /// A repeating event that has gone isn't its first date.
+        @Test func testARepeatingEventIsTheDateYouPicked() {
+            #expect(!AppleCalendarService.isTheOne(repeats: true, picked: Date()))
+            #expect(AppleCalendarService.isTheOne(repeats: false, picked: Date()))
+            #expect(AppleCalendarService.isTheOne(repeats: true, picked: nil))
+        }
+
         @Test func testSimilarityIgnoresFillerWords() {
             #expect(Grouper.similarity("Reminder: the Reflection Paper", "Reflection paper") == 1.0)
             #expect(Grouper.similarity("", "Reflection") == 0)
@@ -274,6 +569,29 @@ extension ListyUnitTests {
             #expect(Report.duration(45) == "45m")
             #expect(Report.duration(60) == "1h")
             #expect(Report.duration(135) == "2h 15m")
+        }
+
+        /// The daily report's notice is written ahead, in the morning say, and goes by the time it shows.
+        @Test func testTheDailyNoticeGoesByWhenItShows() {
+            // (An empty folder, never your own ticks.)
+            let before = Storage.demoFolder
+            Storage.demoFolder = FileManager.default.temporaryDirectory.appendingPathComponent("listy-notice-\(UUID().uuidString)")
+            defer { Storage.demoFolder = before }
+            let done = CompletionStore(demo: true)
+            let groups = Grouper.group([
+                entry("canvas:1", .canvas, "Afternoon quiz", at(2026, 12, 18, 17, 0)),
+                entry("canvas:2", .canvas, "Essay", at(2026, 12, 18, 23, 59)),
+                entry("canvas:3", .canvas, "Reading", at(2026, 12, 19, 9, 0))
+            ], cal: cal)
+            func words(_ shows: Date, incomplete: Bool = false) -> String {
+                Reminders.dailyWords(groups: groups, completions: done, cal: cal, now: at(2026, 12, 18, 8, 0), shows: shows, incomplete: incomplete)
+            }
+            let evening = words(at(2026, 12, 18, 21, 0))
+            #expect(evening.contains("1 still due later today, and 1 slipped past its time."), "\(evening)")
+            #expect(evening.hasSuffix("Tomorrow: Reading."))
+            #expect(words(at(2026, 12, 18, 12, 0)).contains("2 still due later today."), "at noon neither has slipped")
+            #expect(words(at(2026, 12, 18, 21, 0), incomplete: true).contains("something may be missing"))
+            #expect(!words(at(2026, 12, 19, 21, 0)).contains("slipped"), "tomorrow's says nothing yet")
         }
 
         @Test func testMetaLineSkipsMissingParts() {

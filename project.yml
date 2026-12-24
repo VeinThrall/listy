@@ -13,8 +13,9 @@ settings:
     SWIFT_VERSION: "5.0"
     MACOSX_DEPLOYMENT_TARGET: "14.0"
     CODE_SIGN_STYLE: Automatic
-    MARKETING_VERSION: "1.1.0"
-    CURRENT_PROJECT_VERSION: "5"
+    # (The same as in Support/Info.plist; a test compares them.)
+    MARKETING_VERSION: "1.2.0"
+    CURRENT_PROJECT_VERSION: "13"
 targets:
   Listy:
     type: application
@@ -24,6 +25,8 @@ targets:
       - path: Support/Icon/AppIcon.icns
         buildPhase: resources
       - path: Support/PrivacyInfo.xcprivacy
+        buildPhase: resources
+      - path: Support/Guide.html
         buildPhase: resources
       - path: Support/Sounds
         type: folder
@@ -36,8 +39,19 @@ targets:
         CODE_SIGN_ENTITLEMENTS: Support/Listy.entitlements
         ENABLE_HARDENED_RUNTIME: YES
     dependencies:
+      - target: ListyAccess
       - target: ListyWidget
         embed: true
+  # Who may open Listy: invites, the admin's pass and the update notice.
+  ListyAccess:
+    type: library.static
+    platform: macOS
+    sources:
+      - path: Sources/ListyAccess
+    settings:
+      base:
+        PRODUCT_NAME: ListyAccess
+        SKIP_INSTALL: YES
   ListyWidget:
     type: app-extension
     platform: macOS

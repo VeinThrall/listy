@@ -60,14 +60,22 @@ enum Stations {
         return s + [other]
     }
 
+    /// The one you picked for it, if it's still there. Otherwise the first that catches it.
     static func station(for g: DeadlineGroup, in list: [StationDef]) -> StationDef {
-        list.first { $0.catches(g) } ?? list.last ?? StationDef.defaults.last!
+        picked(g, in: list) ?? list.first { $0.catches(g) } ?? list.last ?? StationDef.defaults.last!
+    }
+
+    private static func picked(_ g: DeadlineGroup, in list: [StationDef]) -> StationDef? {
+        guard let id = g.entries.compactMap({ $0.station }).first else { return nil }
+        return list.first { $0.id == id }
     }
 
     /// Exams get the review heads-up: a task of type Exam, one in a station named like "Exam",
     /// or one with exam, midterm or finals in its title.
     static func isExam(_ g: DeadlineGroup, in list: [StationDef]) -> Bool {
         if g.kind == "Exam" { return true }
+        // ("Print exam permit", which you've put with the deadlines, is no exam.)
+        if let picked = picked(g, in: list) { return picked.name.lowercased().contains("exam") }
         if station(for: g, in: list).name.lowercased().contains("exam") { return true }
         let t = g.title.lowercased()
         return ["exam", "midterm", "finals", "final test"].contains { t.contains($0) }
@@ -268,6 +276,8 @@ struct StationRow: View {
     let move: (Int) -> Void
     let delete: () -> Void
     @State private var picking = false
+    /// Its words, the way you typed them.
+    @State private var typed: String?
 
     var body: some View {
         HStack(alignment: .center, spacing: Space.m) {
@@ -319,8 +329,18 @@ struct StationRow: View {
     }
 
     private var words: Binding<String> {
-        Binding(get: { station.keywords.joined(separator: ", ") },
-                set: { station.keywords = $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } })
+        Binding(get: { Self.shown(station.keywords, typed: typed) },
+                set: { typed = $0; station.keywords = Self.list($0) })
+    }
+
+    static func list(_ text: String) -> [String] {
+        text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    /// The way you typed it, as long as it says the same: the comma you've just typed doesn't go away again.
+    static func shown(_ keywords: [String], typed: String?) -> String {
+        if let typed, list(typed) == keywords { return typed }
+        return keywords.joined(separator: ", ")
     }
 }
 

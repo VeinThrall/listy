@@ -2,8 +2,9 @@ Listy — how to install
 
 On a Mac (macOS 14 Sonoma or later):
   Double-click "Install Listy.command".
-  If macOS blocks it: right-click it, choose Open, then click Open.
-  It installs everything it needs, builds the app, puts it in Applications,
+  If macOS blocks it: go to System Settings > Privacy & Security and click Open Anyway.
+  If it asks for Apple's Command Line Tools: click Install, wait, then open this file again.
+  It builds the app, puts it in Applications,
   offers a Dock icon and a Desktop shortcut, saves a .dmg on your Desktop and opens the app.
   Next time, open it from the Dock, the Desktop shortcut, Launchpad or Spotlight.
 
@@ -11,11 +12,12 @@ Don't have a Mac to build on, or want a download link for friends?
   Use the GitHub build: see "Shipping an update" in docs/ADMIN.md.
 
 To remove it later: double-click "Uninstall Listy.command".
+(Exam Prep downloads stay in Documents > Listy Prep.)
 
 First launch: copy the invite message you were sent and press Paste (Listy is in beta,
 for invited testers only; each update comes with a new invite). Then sign in to
 AnimoSpace and allow Calendar access. Each is one button.
-Your data stays on this Mac (or your own iCloud Drive, if you choose). Nothing is uploaded.
+Your data stays on this Mac (or your own iCloud Drive, if you choose). Nothing about you is uploaded.
 
 Everything else (Exam Prep, sticky notes, calendars, widgets, Siri)
 is in docs/GUIDE.md.

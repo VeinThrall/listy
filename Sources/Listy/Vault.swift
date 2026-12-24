@@ -38,6 +38,8 @@ enum Keychain {
 
     static func get(_ key: SecretKey) -> String? { vault.get(key.rawValue) }
     static func set(_ value: String?, for key: SecretKey) { vault.set(value, for: key.rawValue) }
+    /// You signed out.
+    static func forget(_ key: SecretKey) { vault.forget(key.rawValue) }
 
     // MARK: Separate items, the way earlier builds kept them
 
@@ -215,6 +217,9 @@ private final class MemoryItems: @unchecked Sendable {
 /// Every secret in one Keychain item, read once and then remembered while Listy is open.
 final class SecretVault: @unchecked Sendable {
     static let account = "sign-ins"
+    /// A copy that's only there while the item is being replaced (replacing one is deleting it and adding it again), so
+    /// your sign-ins are still somewhere if that's cut short.
+    static let spare = "sign-ins-saving"
     let service: String
     let items: KeychainStore
     /// The build that's running and where the last one to save is remembered (nil in tests and sample data).
@@ -224,11 +229,22 @@ final class SecretVault: @unchecked Sendable {
     private var values: [String: String]?
     /// macOS didn't let Listy read it this time: don't ask again on every sync, and don't lose what's in there.
     private var refused = false
+    /// What you signed out of while Listy couldn't read them. They go as soon as it can. (Names only; remembered between
+    /// starts.)
+    private var leaving: Set<String> = []
+    private let leavingKey = "keychainLeaving"
 
     init(service: String, items: KeychainStore, build: String? = nil) {
         self.service = service
         self.items = items
         self.build = build
+        if build != nil { leaving = Set(UserDefaults.standard.stringArray(forKey: leavingKey) ?? []) }
+    }
+
+    private func leave(_ keys: Set<String>) {
+        guard keys != leaving else { return }
+        leaving = keys
+        if build != nil { UserDefaults.standard.set(keys.isEmpty ? nil : keys.sorted(), forKey: leavingKey) }
     }
 
     func get(_ key: String) -> String? {
@@ -266,6 +282,7 @@ final class SecretVault: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         items.delete(service, Self.account)
+        items.delete(service, Self.spare)
         for key in SecretKey.allCases {
             items.delete(service, key.rawValue)
             // (And any it had under its old name.)
@@ -273,26 +290,39 @@ final class SecretVault: @unchecked Sendable {
         }
         values = [:]
         refused = false
+        leave([])
     }
 
-    func set(_ value: String?, for key: String) {
+    /// Says whether it's kept. (Not when macOS won't let Listy read what's already in there: that stays as it is.)
+    @discardableResult
+    func set(_ value: String?, for key: String) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         let new = (value?.isEmpty ?? true) ? nil : value
         var all = loaded()
         if refused {
-            // Nothing to forget in something Listy can't read. To keep something new, ask once more, so what's
-            // already in there isn't lost.
-            guard new != nil else { return }
+            // Nothing to forget in something Listy can't read. (Signing out does: see `forget`.) To keep something new, ask
+            // once more, so what's already in there isn't lost.
+            guard new != nil else { return true }
             values = nil
             refused = false
             all = loaded()
-            refused = false
+            // Denied again: writing now would put this one in place of all of them.
+            guard !refused else { return false }
         }
-        guard all[key] != new else { return }
+        if new != nil { leave(leaving.subtracting([key])) }
+        guard all[key] != new else { return true }
         all[key] = new
         values = all
-        save(all)
+        return save(all)
+    }
+
+    /// You signed out. One that Listy may not read now goes the next time it may.
+    func forget(_ key: String) {
+        set(nil, for: key)
+        lock.lock()
+        defer { lock.unlock() }
+        if refused { leave(leaving.union([key])) }
     }
 
     private func loaded() -> [String: String] {
@@ -304,7 +334,20 @@ final class SecretVault: @unchecked Sendable {
             // Saved by an earlier build: saved again by this one, so macOS never asks about it twice.
             if let build, !all.isEmpty, UserDefaults.standard.string(forKey: buildKey) != build { save(all) }
         case .refused: refused = true
-        case .missing: all = gathered()
+        case .missing:
+            switch items.read(service, Self.spare) {
+            case .value(let d):
+                // Listy was stopped while it was replacing them.
+                all = (try? JSONDecoder().decode([String: String].self, from: d)) ?? [:]
+                if !all.isEmpty { save(all) }
+            case .refused: refused = true
+            case .missing: all = gathered()
+            }
+        }
+        if !refused, !leaving.isEmpty {
+            let stay = all.filter { !leaving.contains($0.key) }
+            if stay.count == all.count || save(stay) { leave([]) }
+            all = stay
         }
         values = all
         return all
@@ -314,9 +357,12 @@ final class SecretVault: @unchecked Sendable {
     private func save(_ all: [String: String]) -> Bool {
         if all.isEmpty {
             items.delete(service, Self.account)
+            items.delete(service, Self.spare)
             return true
         }
-        guard let d = try? JSONEncoder().encode(all), items.write(d, service, Self.account) else { return false }
+        guard let d = try? JSONEncoder().encode(all), items.write(d, service, Self.spare),
+              items.write(d, service, Self.account) else { return false }
+        items.delete(service, Self.spare)
         if let build { UserDefaults.standard.set(build, forKey: buildKey) }
         return true
     }

@@ -80,7 +80,10 @@ final class GoogleAuth: ObservableObject {
         guard !scopes.isEmpty else { throw AppError.setup("Turn on Gmail, Google Classroom or Google Calendar first.") }
 
         busy = true
-        defer { busy = false }
+        defer {
+            busy = false
+            self.server = nil
+        }
 
         let verifier = PKCE.verifier()
         let state = UUID().uuidString
@@ -136,11 +139,14 @@ final class GoogleAuth: ObservableObject {
         }
     }
 
+    /// You closed Google's page: Listy stops waiting for it.
+    func cancelConnect() { server?.cancel() }
+
     func accessToken() async throws -> String {
         if let t = accessTokenValue, Date() < expiry { return t }
         await SignIns.shared.open()
         guard let refresh = Keychain.get(.googleRefreshToken) else {
-            throw AppError.setup("Connect your Google account in Settings → Google.")
+            throw AppError.setup("Connect your Google account in Connections.")
         }
         let clientID = store.config.googleClientID.trimmed
         let secret = Keychain.get(.googleClientSecret) ?? ""
@@ -157,7 +163,7 @@ final class GoogleAuth: ObservableObject {
         } catch let e as HTTPError where e.status == 400 || e.status == 401 {
             Keychain.set(nil, for: .googleRefreshToken)
             isConnected = false
-            throw AppError.auth("Google access expired or was removed. Reconnect in Settings → Google.")
+            throw AppError.auth("Google access expired or was removed. Reconnect in Connections.")
         }
     }
 
@@ -166,11 +172,12 @@ final class GoogleAuth: ObservableObject {
         if let refresh = Keychain.get(.googleRefreshToken) {
             var r = URLRequest(url: URL(string: "https://oauth2.googleapis.com/revoke")!)
             r.httpMethod = "POST"
+            r.timeoutInterval = 10
             r.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
             r.httpBody = FormEncoding.encode(["token": refresh]).data(using: .utf8)
             _ = try? await HTTP.data(r)
         }
-        Keychain.set(nil, for: .googleRefreshToken)
+        Keychain.forget(.googleRefreshToken)
         accessTokenValue = nil
         expiry = .distantPast
         isConnected = false
@@ -225,12 +232,27 @@ final class LoopbackServer: @unchecked Sendable {
                     if once.claim() {
                         cont.resume(throwing: err)
                     }
+                case .cancelled:
+                    if once.claim() {
+                        cont.resume(throwing: CancellationError())
+                    }
                 default:
                     break
                 }
             }
             l.start(queue: .main)
         }
+    }
+
+    private var cancelled = false
+
+    /// Stops waiting for Google's answer.
+    func cancel() {
+        cancelled = true
+        listener?.cancel()
+        let waiting = continuation
+        continuation = nil
+        waiting?.resume(throwing: CancellationError())
     }
 
     func waitForCallback(timeout: TimeInterval) async throws -> [String: String] {
@@ -243,7 +265,13 @@ final class LoopbackServer: @unchecked Sendable {
         }
         return try await withCheckedThrowingContinuation { cont in
             DispatchQueue.main.async {
-                if let p = self.pending { cont.resume(returning: p) } else { self.continuation = cont }
+                if let p = self.pending {
+                    cont.resume(returning: p)
+                } else if self.cancelled {
+                    cont.resume(throwing: CancellationError())
+                } else {
+                    self.continuation = cont
+                }
             }
         }
     }

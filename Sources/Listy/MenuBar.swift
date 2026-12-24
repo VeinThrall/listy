@@ -89,8 +89,13 @@ struct MenuBarLabel: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
 
+    /// How many are due today or late. (One whose time passed this afternoon is both, and counts once.)
+    static func soon(today: [DeadlineGroup], missed: [DeadlineGroup]) -> Int {
+        Set((today + missed).map(\.id)).count
+    }
+
     var body: some View {
-        let soon = kitchen.today.count + kitchen.missed.count
+        let soon = Self.soon(today: kitchen.today, missed: kitchen.missed)
         Group {
             if !gate.isOpen {
                 // (Signed out, it doesn't say anything about your tasks.)
@@ -109,6 +114,7 @@ struct MenuBarLabel: View {
             let window = openWindow, settings = openSettings
             AppModel.shared.openMain = { window(id: "main") }
             AppModel.shared.openSettings = { settings() }
+            if AppModel.shared.wantsWindow { AppModel.shared.open() }
         }
     }
 }
@@ -124,6 +130,8 @@ struct MenuBarPanel: View {
     @EnvironmentObject var completions: CompletionStore
     @EnvironmentObject var kitchen: Kitchen
     @EnvironmentObject var session: CanvasSession
+    @EnvironmentObject var engine: SyncEngine
+    @ObservedObject private var signIns = SignIns.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var list = Listed.next
     /// What you just ticked, for a few seconds.
@@ -163,6 +171,7 @@ struct MenuBarPanel: View {
         }
         .padding(Space.l)
         .frame(width: 348)
+        .background(MenuBarWindow.Mark())
     }
 
     // MARK: The ticket
@@ -173,7 +182,7 @@ struct MenuBarPanel: View {
         let tasks = tasks(now: now, cal: cal)
         return VStack(alignment: .leading, spacing: 9) {
             QuickLine(autofocus: true)
-            if needsSignIn { signIn }
+            if needsSignIn { signIn } else if refused { allowSignIns }
             if let cook = AppModel.shared.cook { TimerStrip(cook: cook) }
             DashedRule()
             heading
@@ -229,11 +238,7 @@ struct MenuBarPanel: View {
 
     @ViewBuilder private func rows(_ tasks: [DeadlineGroup], now: Date, cal: Calendar) -> some View {
         if tasks.isEmpty {
-            HStack(spacing: 7) {
-                Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(Ink.red)
-                Text(list == .late ? "Nothing's late." : "Nothing due. Enjoy the break.").font(.receipt(11.5))
-            }
-            .padding(.vertical, 6)
+            nothing
         } else if list == .next {
             VStack(alignment: .leading, spacing: 7) {
                 ForEach(tasks.prefix(Self.shown)) { g in row(g, now: now, cal: cal).transition(.opacity) }
@@ -249,6 +254,26 @@ struct MenuBarPanel: View {
                 .scrollIndicators(.never)
                 .scrollBounceBehavior(.basedOnSize)
             }
+        }
+    }
+
+    /// Nothing on the list: there's nothing to do, or your tasks couldn't be read.
+    @ViewBuilder private var nothing: some View {
+        let why = EmptyReason.now(engine: engine, store: store, session: session)
+        if why == .clear {
+            HStack(spacing: 7) {
+                Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(Ink.red)
+                Text(list == .late ? "Nothing's late." : "Nothing due. Enjoy the break.").font(.receipt(11.5))
+            }
+            .padding(.vertical, 6)
+        } else if needsSignIn || !signIns.ready {
+            // (What to press for it is at the top, or macOS is asking right now.)
+            Text("Your school tasks aren't here yet.")
+                .font(.receipt(11.5))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, 6)
+        } else {
+            PaperWhy(why: why)
         }
     }
 
@@ -280,18 +305,38 @@ struct MenuBarPanel: View {
     private var needsSignIn: Bool {
         if signInDemo { return true }
         let c = store.config
-        // (With a token or a calendar address there's nothing to sign in to.)
-        return c.canvasEnabled && c.canvasMode == .signIn && session.needsSignIn
+        // (With a token or a calendar address there's nothing to sign in to. And until macOS lets Listy read your sign-ins,
+        // you may well be signed in.)
+        return c.canvasEnabled && c.canvasMode == .signIn && session.needsSignIn && signIns.ready
     }
 
+    /// You pressed Deny when macOS asked whether Listy may read your sign-ins.
+    private var refused: Bool { signIns.state == .refused }
+
     private var signIn: some View {
-        Button {
+        ask("key.fill", "Sign in to AnimoSpace") {
             session.showingSignIn = true
             AppModel.shared.open()
-        } label: {
+        }
+        .help("Your school tasks can't update until you do")
+    }
+
+    private var allowSignIns: some View {
+        ask("lock.fill", "Let Listy read your sign-ins") {
+            Task {
+                await signIns.askAgain()
+                await engine.refresh()
+            }
+        }
+        .help("macOS asks you once more. Until then, new school tasks wait")
+    }
+
+    /// Something only you can do, in highlighter.
+    private func ask(_ symbol: String, _ words: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             HStack(spacing: 8) {
-                Image(systemName: "key.fill").font(.system(size: 12, weight: .semibold))
-                Text("Sign in to AnimoSpace").font(.receipt(11.5, weight: .bold))
+                Image(systemName: symbol).font(.system(size: 12, weight: .semibold))
+                Text(words).font(.receipt(11.5, weight: .bold))
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).opacity(0.6)
             }
@@ -301,7 +346,6 @@ struct MenuBarPanel: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Your school tasks can't update until you do")
     }
 
     // MARK: Done
@@ -338,6 +382,7 @@ private struct MenuBarRow: View {
     let fmt: Fmt
     let done: () -> Void
     @State private var hovering = false
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         let due = group.due(cal: cal)
@@ -346,7 +391,7 @@ private struct MenuBarRow: View {
         HStack(alignment: .top, spacing: 4) {
             HandCheckButton(ink: Ink.print, tickInk: Ink.red, size: 17, help: "Done", action: done)
                 .padding(EdgeInsets(top: -5, leading: -6, bottom: -6, trailing: 0))
-            Button { AppModel.shared.showTask(group.taskKey) } label: {
+            Button(action: open) {
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(group.title)
@@ -374,6 +419,41 @@ private struct MenuBarRow: View {
         .padding(.horizontal, -4)
         .onHover { hovering = $0 }
     }
+
+    /// Its card takes over from the ticket. (macOS 27 leaves the ticket open, and over the card, if it isn't told.)
+    private func open() {
+        MenuBarWindow.goUnder(TaskCard.level)
+        AppModel.shared.showTask(group.taskKey)
+        // (After the card: with the ticket gone first, Listy's own window could have the keyboard, and it'd open there.)
+        dismiss()
+    }
+}
+
+/// The window macOS keeps the menu bar's ticket in.
+@MainActor
+enum MenuBarWindow {
+    private static weak var window: NSWindow?
+
+    /// If it's still there, it's under what opens now.
+    static func goUnder(_ level: NSWindow.Level) {
+        guard let window, window.level.rawValue >= level.rawValue else { return }
+        window.level = NSWindow.Level(rawValue: level.rawValue - 1)
+    }
+
+    /// In the ticket, to know which window it's in.
+    struct Mark: NSViewRepresentable {
+        final class Finder: NSView {
+            override func viewDidMoveToWindow() {
+                super.viewDidMoveToWindow()
+                if let window { MenuBarWindow.window = window }
+            }
+
+            override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        }
+
+        func makeNSView(context: Context) -> Finder { Finder() }
+        func updateNSView(_ view: Finder, context: Context) {}
+    }
 }
 
 // MARK: - The symbols under it
@@ -381,6 +461,8 @@ private struct MenuBarRow: View {
 /// Your paper forward and the timer on the left; Listy itself on the right.
 private struct MenuBarTools: View {
     @EnvironmentObject var engine: SyncEngine
+    /// What opens takes over from the ticket, which would stay in front of it.
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         HStack(spacing: Space.s) {
@@ -392,8 +474,14 @@ private struct MenuBarTools: View {
             } else {
                 IconButton(symbol: "arrow.clockwise", name: "Refresh. " + engine.subtitle, size: 30) { AppModel.shared.refresh() }
             }
-            IconButton(symbol: "macwindow", name: "Open Listy", size: 30) { AppModel.shared.open() }
-            IconButton(symbol: "gearshape", name: "Settings", size: 30) { AppModel.shared.settings() }
+            IconButton(symbol: "macwindow", name: "Open Listy", size: 30) {
+                AppModel.shared.open()
+                dismiss()
+            }
+            IconButton(symbol: "gearshape", name: "Settings", size: 30) {
+                AppModel.shared.settings()
+                dismiss()
+            }
             IconButton(symbol: "power", name: "Quit Listy", size: 30) { NSApp.terminate(nil) }
         }
     }
@@ -402,11 +490,15 @@ private struct MenuBarTools: View {
 /// Brings your paper in front of everything, or puts it back.
 private struct PeekTool: View {
     @ObservedObject private var peek = Peek.shared
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         IconButton(symbol: peek.up ? "square.stack.3d.up.fill" : "square.stack.3d.up",
                    name: peek.up ? "Put your paper back" : "Bring your paper forward",
-                   keys: peek.shortcut == .off ? nil : peek.shortcut.title, prominent: true, size: 30) { peek.toggle() }
+                   keys: peek.shortcut == .off ? nil : peek.shortcut.title, prominent: true, size: 30) {
+            peek.toggle()
+            dismiss()
+        }
     }
 }
 

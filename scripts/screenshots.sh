@@ -2,6 +2,7 @@
 # Opens the app in demo mode (sample data, nothing of yours) on each page and takes a screenshot of the window.
 # Each picture is also printed into the log as a small JPEG in base64, between SCREENSHOT-BEGIN/END lines.
 #   ./scripts/screenshots.sh "build/Listy.app" [out-folder]
+#   ONLY="today|desk-.*" takes just those; PART=2/3 takes the second third (so three Macs can share the work).
 set -uo pipefail
 APP="${1:?app}"
 OUT="${2:-build/screens}"
@@ -52,8 +53,16 @@ exit(CGImageDestinationFinalize(dst) ? 0 : 1)
 SWIFT
 swiftc -O "$OUT/crop.swift" -o "$OUT/crop" 2>&1 | grep "error" | head -5
 
+COUNT=0
+wanted() {
+    [[ "$1" =~ ^(${ONLY:-.*})$ ]] || return 1
+    COUNT=$((COUNT + 1))
+    [ -z "${PART:-}" ] || [ $((COUNT % ${PART#*/})) -eq $((${PART%/*} % ${PART#*/})) ]
+}
+
 shot() { # shot NAME [window|screen] args…   (NOWAIT=1: SHOT_WAIT counts from launch, not from the window appearing)
     local name="$1" kind="$2"; shift 2
+    wanted "$name" || return 0
     pkill -x Listy >/dev/null 2>&1; sleep 1
     open -n "$APP" --args --demo "$@"
     local id=0
@@ -192,6 +201,7 @@ shot "list-missing" screen --demo-page orders --demo-list missing
 ADMIN="$(dirname "$APP")/Listy Admin.app"
 if [ -d "$ADMIN" ]; then
     for look in locked open; do
+        wanted "admin-$look" || continue
         if [ "$look" = "locked" ]; then open -n "$ADMIN" --args --demo --demo-locked; else open -n "$ADMIN" --args --demo; fi
         sleep 5
         screencapture -x "$OUT/admin-$look.png"
