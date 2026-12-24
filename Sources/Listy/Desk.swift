@@ -272,7 +272,7 @@ final class DeskWindows {
     private var notes: [String: NotePanel] = [:]
     private var rail: NotePanel?
     private var spike: NotePanel?
-    /// The notes that were there when Listy opened are up; any after that are new, so their tape is put on as you watch.
+    /// The notes that were there when Listy opened are up; any after that are new, so they're taped up as you watch.
     private var settled = false
     private var watch: AnyCancellable?
     private var screens: AnyCancellable?
@@ -572,7 +572,7 @@ struct WindowDrag {
 struct DeskNoteView: View {
     let key: String
     let window: WindowRef
-    /// Just put up (not one that was there when Listy opened): its tape goes on as you watch.
+    /// Just put up (not one that was there when Listy opened): it's taped up as you watch.
     let fresh: Bool
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var completions: CompletionStore
@@ -608,6 +608,7 @@ struct DeskNoteView: View {
         c.keep = 20
         _carrier = State(initialValue: c)
         _peel = State(initialValue: fresh ? 1 : 0)
+        _lifted = State(initialValue: fresh)
     }
 
     var group: DeadlineGroup? { (kitchen.open + kitchen.anytime).first { $0.taskKey == key } }
@@ -637,8 +638,8 @@ struct DeskNoteView: View {
         return face(g)
             .frame(width: DeskWindows.notePaper.width, height: DeskWindows.notePaper.height)
             .overlay(alignment: .top) {
-                // (Its end lifts a little under your pointer.)
-                CarriedTape(carrier: carrier, seed: seed, lift: hovering && !editing ? max(peel, TapeSpot.hover) : peel)
+                // (If you peel it, its end lifts a little under your pointer.)
+                CarriedTape(carrier: carrier, seed: seed, lift: hovering && !editing ? max(peel, way.hover) : peel, way: way)
             }
             .modifier(HeldSheet(carrier: carrier, scale: scale))
             .modifier(BurnAway(progress: burn, embers: true, seed: seed, slant: -0.3))
@@ -669,7 +670,13 @@ struct DeskNoteView: View {
                 if finishing { done(g) } else { save(g) }
             }
             .onAppear {
-                if fresh, peel > 0 { withAnimation(.easeOut(duration: 0.34).delay(0.12)) { peel = 0 } }
+                if fresh, peel > 0 {
+                    // The paper comes down onto the wall with its tape.
+                    withAnimation(.easeOut(duration: 0.34).delay(0.12)) {
+                        peel = 0
+                        lifted = false
+                    }
+                }
                 if DeskWindows.editOnOpen.remove(key) != nil {
                     text = ""
                     editing = true
@@ -701,7 +708,10 @@ struct DeskNoteView: View {
 
     // MARK: Moving
 
-    /// Press and drag: the wall lets go of the tape and the note comes away with it, bending and swinging from your hand.
+    /// How its tape comes off the wall.
+    var way: TapeWay { store.config.tapeWay }
+
+    /// Press and drag: the note and its tape come off the wall together, bending and swinging from your hand.
     /// Let go and it's taped up right there.
     func moveGesture() -> some Gesture {
         DragGesture(minimumDistance: 2, coordinateSpace: .global)
@@ -718,7 +728,7 @@ struct DeskNoteView: View {
         Demo.log("drag note:" + key)
         // In front of the other paper while you carry it.
         w.orderFrontRegardless()
-        carrier.grab(window: w, jolt: PaperCarrier.glue) {
+        carrier.grab(window: w, jolt: way.jolt, clings: way.peels) {
             Sounds.play(.peel)
             peel = TapeSpot.held
         }

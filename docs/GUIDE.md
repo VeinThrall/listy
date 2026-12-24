@@ -30,7 +30,7 @@ Everything Listy does, page by page.
 
 With **Settings → Reminders → Download my review files that day** on, a pack downloads by itself on the day you should start reviewing (at least three days before).
 
-**Sticky Notes.** Notes that keep themselves up to date on your desktop: Up next, Today & tomorrow, Exams countdown, No due date, This week, the focus timer, or your own text. Each has its own paper, pattern, lettering, size, tape and tilt. The eye under a note puts it on your desktop or takes it off.
+**Sticky Notes.** Notes that keep themselves up to date on your desktop: Up next, Today & tomorrow, Exams countdown, No due date, This week, the focus timer, or your own text. Each has its own paper, pattern, lettering, size, tape and tilt. The eye under a note puts it on your desktop or takes it off. Pick a note up and its tape comes with it; **Settings → Look** can peel the tape from the right or the left instead.
 
 **Report.** Your day (what's done, what's still due, what's tomorrow) and your week. The switch at the top picks **School week** or **Whole week** for a look back, or **Week ahead**. A notice brings your week on **Friday evening**, **Sunday evening** or **Monday morning**: choose in **Settings → Reminders → Weekly**.
 

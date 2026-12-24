@@ -241,6 +241,7 @@ struct LookSettings: View {
                 Toggle(isOn: $store.config.deskPrinter) { SettingLabel("Receipt printer", "printer") }
                 Toggle(isOn: $store.config.notesOnDesktop) { SettingLabel("My sticky notes", "note.text") }
             }
+            Section("Picking up a sticky note") { tape }
             Section("Colors") {
                 LabeledContent { SchoolPicker() } label: { SettingLabel("School", "building.columns") }
                 LabeledContent { AppearancePicker() } label: { SettingLabel("Appearance", "circle.lefthalf.filled") }
@@ -248,6 +249,13 @@ struct LookSettings: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    private var tape: some View {
+        Picker(selection: $store.config.tapeWay) {
+            ForEach(TapeWay.allCases) { w in Text(w.title).tag(w) }
+        } label: { SettingLabel("Tape comes off", "hand.draw") }
+        .pickerStyle(.segmented)
     }
 
     /// Only for sticky notes: a rail holds every task anyway.

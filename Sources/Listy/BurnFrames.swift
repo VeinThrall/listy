@@ -131,9 +131,11 @@ enum PaperFrames {
         (CGPoint(x: 0.5, y: 0.5), 0, 0), (CGPoint(x: 0.5, y: 0.06), 13, 17), (CGPoint(x: 0.5, y: 0.06), -13, -17),
         (CGPoint(x: 0.92, y: 0.5), 9, -17), (CGPoint(x: 0.2, y: 0.95), -13, 14),
     ]
-    /// Pressed on; lifting under the pointer; pulled down, and sideways, while the wall holds on; and in your hand.
-    static let tapes: [(lift: CGFloat, pull: CGSize)] = [
-        (0, .zero), (TapeSpot.hover, .zero), (0, CGSize(width: -2, height: -10)), (0, CGSize(width: -9, height: -3)), (TapeSpot.held, .zero),
+    /// In your hand, together with its paper. Then peeled from the right: lifting under the pointer, pulled while the
+    /// wall holds on, and off. Then pulled and off from the left.
+    static let tapes: [(way: TapeWay, lift: CGFloat, pull: CGSize)] = [
+        (.together, TapeSpot.held, .zero), (.right, TapeSpot.hover, .zero), (.right, 0, CGSize(width: -2, height: -10)),
+        (.right, TapeSpot.held, .zero), (.left, 0, CGSize(width: -9, height: -3)), (.left, TapeSpot.held, .zero),
     ]
     static let scrunches: [CGFloat] = [0, 0.12, 0.28, 0.48, 0.7, 0.88]
 
@@ -181,9 +183,9 @@ enum PaperFrames {
             }
             HStack(alignment: .top, spacing: 60) {
                 ForEach(Array(tapes.enumerated()), id: \.offset) { i, tape in
-                    note(i, lifted: i > 1, urgent: i == 1)
-                        .overlay(alignment: .top) { NoteTape(seed: 20 + i * 7, lift: tape.lift, pull: tape.pull) }
-                        .rotationEffect(.degrees(i == 4 ? 6 : -1.4), anchor: .topLeading)
+                    note(i, lifted: tape.lift == TapeSpot.held, urgent: i == 1)
+                        .overlay(alignment: .top) { NoteTape(seed: 20 + i * 7, lift: tape.lift, way: tape.way, pull: tape.pull) }
+                        .rotationEffect(.degrees(tape.lift == TapeSpot.held ? 6 : -1.4), anchor: .topLeading)
                 }
             }
             .padding(.leading, 60)

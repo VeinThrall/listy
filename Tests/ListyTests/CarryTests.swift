@@ -193,7 +193,7 @@ extension ListyUnitTests {
             var all: [TapeSheet] = []
             for lift in [-0.3, 0, 0.1, TapeSpot.hover, 0.6, TapeSpot.held, 1.3] as [CGFloat] {
                 for pull in [CGSize.zero, CGSize(width: -9, height: -3), CGSize(width: 4, height: 11), CGSize(width: 0, height: -12)] {
-                    for lead in [-1, 1] as [CGFloat] { all.append(TapeSheet(lift: lift, pull: pull, lead: lead)) }
+                    for way in TapeWay.allCases { all.append(TapeSheet(lift: lift, pull: pull, way: way)) }
                 }
             }
             return all
@@ -223,36 +223,69 @@ extension ListyUnitTests {
             }
         }
 
-        @Test func testOnlyItsLooseEndLifts() {
-            let flat = TapeSheet()
-            #expect(flat.isFlat)
-            #expect(flat.top == 0)
-            #expect(flat.strain == 0)
-            for lead in [-1, 1] as [CGFloat] {
-                var last: CGFloat = 0
-                for step in 1...10 {
-                    let tape = TapeSheet(lift: CGFloat(step) / 10, lead: lead)
-                    #expect(!tape.isFlat)
-                    #expect(tape.top > last, "it curls up toward you more and more")
-                    #expect(tape.top < tape.edge, "and still stands up from the note")
-                    last = tape.top
+        /// The way it comes unless you choose otherwise: paper and tape are one piece, so no part of the tape ever moves
+        /// on the note, however you pull.
+        @Test func testLiftedTogetherTheTapeNeverPeels() {
+            #expect(TapeSheet().way == .together)
+            for tape in tapes where tape.way == .together {
+                #expect(tape.isFlat)
+                #expect(tape.top == 0)
+                for u in [0, 0.3, 0.5, 1] as [CGFloat] {
+                    for y in [0, 4, 11, 20] as [CGFloat] {
+                        #expect(tape.point(u: u, y: y) == CGPoint(x: TapeSheet.size.width * u, y: y), "\(tape)")
+                    }
                 }
-                let held = TapeSheet(lift: TapeSpot.held, lead: lead)
-                let left = held.point(u: 0, y: 0).y, right = held.point(u: 1, y: 0).y
-                #expect(lead > 0 ? right > left : left > right, "one corner comes up the most")
+            }
+            #expect(!TapeWay.together.peels)
+            #expect(TapeWay.together.hover == 0, "nor under your pointer")
+        }
+
+        /// Peeled, one end comes up first and the other one last, and the left is the right in a mirror.
+        @Test func testItPeelsFromTheEndYouChose() {
+            for way in [TapeWay.right, .left] {
+                let first: CGFloat = way == .right ? 1 : 0, last: CGFloat = 1 - first
+                let flat = TapeSheet(way: way)
+                #expect(flat.isFlat)
+                #expect(flat.top == 0)
+                #expect(flat.strain == 0)
+                let hover = TapeSheet(lift: TapeSpot.hover, way: way)
+                #expect(hover.point(u: first, y: 0).y > 1, "its end is up")
+                #expect(hover.point(u: last, y: 0).y == 0, "the other one is still on the wall")
+                var before: CGFloat = 0
+                for step in 1...10 {
+                    let tape = TapeSheet(lift: CGFloat(step) / 10, way: way)
+                    #expect(!tape.isFlat)
+                    let one = tape.point(u: first, y: 0).y, middle = tape.point(u: 0.5, y: 0).y, other = tape.point(u: last, y: 0).y
+                    #expect(one > middle || middle == 0)
+                    #expect(one > other)
+                    #expect(one >= before, "it never goes back down")
+                    #expect(one < tape.edge, "and still stands up from the note")
+                    before = one
+                }
+                let held = TapeSheet(lift: TapeSpot.held, way: way)
+                #expect(held.top > 1, "in your hand, all of it is off")
+            }
+            for lift in [0.2, 0.5, 0.8, 1] as [CGFloat] {
+                let right = TapeSheet(lift: lift, way: .right), left = TapeSheet(lift: lift, way: .left)
+                for u in [0, 0.2, 0.5, 0.9] as [CGFloat] {
+                    let a = right.point(u: u, y: 0), b = left.point(u: 1 - u, y: 0)
+                    #expect(distance(a, CGPoint(x: TapeSheet.size.width - b.x, y: b.y)) < 0.0001)
+                }
             }
         }
 
-        /// While you start to pull, the end on the wall stays exactly where it was and the tape goes tight.
+        /// While you start to peel, the end still on the wall stays exactly where it was and the tape goes tight.
         @Test func testTheWallKeepsItsEnd() {
             for moved in [CGSize(width: 2, height: 10), CGSize(width: -9, height: 3), CGSize(width: 5, height: -8)] {
-                let tape = TapeSheet(pull: CGSize(width: -moved.width, height: -moved.height))
-                for u in [0, 0.5, 1] as [CGFloat] {
-                    let end = tape.point(u: u, y: 0)
+                for way in [TapeWay.right, .left] {
+                    let tape = TapeSheet(pull: CGSize(width: -moved.width, height: -moved.height), way: way)
+                    let first: CGFloat = way == .right ? 1 : 0, last: CGFloat = 1 - first
+                    let end = tape.point(u: last, y: 0)
                     let onTheWall = CGPoint(x: end.x + moved.width, y: end.y + moved.height)
-                    #expect(distance(onTheWall, CGPoint(x: TapeSheet.size.width * u, y: 0)) < 0.0001)
+                    #expect(distance(onTheWall, CGPoint(x: TapeSheet.size.width * last, y: 0)) < 0.0001)
+                    #expect(tape.off(at: first) > 0.5, "the end you peel is already up")
+                    #expect(tape.strain > 0.5 && tape.strain < 1)
                 }
-                #expect(tape.strain > 0.5 && tape.strain < 1)
             }
             #expect(TapeSheet(pull: CGSize(width: 0, height: TapeSpot.reach * 3)).strain == 1, "as tight as it gets")
         }
@@ -312,6 +345,21 @@ extension ListyUnitTests {
             c.letGo()
             #expect(hand.freed == 1, "it only comes off once")
             #expect(c.cling == .zero)
+            c.stop()
+        }
+
+        /// Lifted together, there's nothing to wait for: the tape is off as soon as you pick the note up.
+        @Test func testTogetherItComesOffStraightAway() {
+            _ = NSApplication.shared
+            let hand = Hand()
+            let c = PaperCarrier(paper: BoardLayout.note, room: CGSize(width: 110, height: 110))
+            c.pointer = { hand.at }
+            c.grab(grip: CGPoint(x: 80, y: 10), jolt: TapeWay.together.jolt, clings: TapeWay.together.peels) { hand.freed += 1 }
+            #expect(c.held)
+            #expect(hand.freed == 1)
+            #expect(c.cling == .zero, "it never holds the note back")
+            c.letGo()
+            #expect(hand.freed == 1)
             c.stop()
         }
 
