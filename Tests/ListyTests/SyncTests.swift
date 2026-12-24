@@ -60,7 +60,7 @@ extension ListyUnitTests {
         }
 
         @Test func testTheCacheIsADataFile() {
-            #expect(Storage.dataFiles.contains(SourceCache.file), "moved with your data and deleted by Delete all my data")
+            #expect(Storage.dataFiles.contains(SourceCache.file), "deleted by Delete all my data")
         }
 
         @Test func testFailureNoteSaysWhatIsStillShown() {

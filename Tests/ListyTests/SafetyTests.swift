@@ -1,6 +1,8 @@
+import AppIntents
 import CryptoKit
 import Foundation
 import Testing
+import UserNotifications
 @testable import ListyAccess
 @testable import Listy
 
@@ -21,6 +23,78 @@ extension ListyUnitTests {
                 try? fm.removeItem(at: dir)
             }
             try body(dir)
+        }
+
+        // MARK: What was read stays here
+
+        @Test func testWhatWasReadFromSchoolAndMailNeverGoesToICloud() {
+            let before = (Storage.demoFolder, Storage.current)
+            Storage.demoFolder = nil
+            defer { (Storage.demoFolder, Storage.current) = before }
+            for place in DataLocation.allCases {
+                Storage.current = place
+                #expect(Storage.url(SourceCache.file).deletingLastPathComponent().path == Storage.applicationSupport.path)
+                #expect(Storage.url("notes.json").deletingLastPathComponent().path == Storage.folder(for: place).path)
+            }
+        }
+
+        // MARK: Saying what went wrong
+
+        @Test func testAFileThatCantBeReadIsSaidOutLoud() throws {
+            try withFolder { dir in
+                defer { Storage.deleteAllData(includingPrep: false) }
+                #expect(Storage.load([StickyNote].self, from: "notes.json") == nil)
+                #expect(Storage.trouble == nil, "no file yet is nothing wrong")
+                try Data("not a list".utf8).write(to: dir.appendingPathComponent("notes.json"))
+                #expect(Storage.load([StickyNote].self, from: "notes.json") == nil)
+                #expect(Storage.trouble?.contains("couldn't read your sticky notes") == true)
+                #expect(Storage.save([StickyNote](), to: "notes.json"))
+                #expect(Storage.trouble?.contains(".kept") == true, "the old one was set aside, which is still said")
+                #expect(Storage.save([StickyNote](), to: "notes.json"))
+                #expect(Storage.trouble?.contains(".kept") == true)
+                #expect(Storage.load([StickyNote].self, from: "notes.json") != nil)
+                #expect(Storage.trouble == nil)
+                try Data("junk".utf8).write(to: dir.appendingPathComponent(SourceCache.file))
+                #expect(Storage.load(SourceCache.self, from: SourceCache.file) == nil)
+                #expect(Storage.trouble == nil, "what was read from school is only read again")
+            }
+        }
+
+        /// A damaged tasks file makes an empty list say so. One with only your receipts in it doesn't.
+        @Test func testOnlyTheTasksFileExplainsAnEmptyList() async throws {
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("listy-safety-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let before = Storage.demoFolder
+            Storage.demoFolder = dir
+            defer {
+                Storage.deleteAllData(includingPrep: false)
+                Storage.demoFolder = before
+                try? FileManager.default.removeItem(at: dir)
+            }
+            func told() async { await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } } }
+            try Data("junk".utf8).write(to: dir.appendingPathComponent("receipt.json"))
+            #expect(Storage.load(ReceiptBook.self, from: "receipt.json") == nil)
+            await told()
+            #expect(StorageTrouble.shared.words?.contains("receipts") == true)
+            #expect(StorageTrouble.shared.tasks == nil)
+            try Data("junk".utf8).write(to: dir.appendingPathComponent(ManualTaskFile.name))
+            #expect(Storage.load([ManualTask].self, from: ManualTaskFile.name) == nil)
+            await told()
+            #expect(StorageTrouble.shared.tasks?.contains("the tasks you added") == true)
+        }
+
+        // MARK: Signing in to Google
+
+        @Test func testOnlyGooglesOwnAnswerEndsTheSignIn() {
+            func answer(_ line: String) -> [String: String]? { LoopbackServer.answer(line + "\r\nHost: 127.0.0.1\r\n\r\n", state: "mine") }
+            #expect(answer("GET /?state=mine&code=abc HTTP/1.1")?["code"] == "abc")
+            #expect(answer("GET /?error=access_denied&state=mine HTTP/1.1")?["error"] == "access_denied")
+            #expect(answer("GET /?code=abc HTTP/1.1") == nil, "another program or page can't answer for Google")
+            #expect(answer("GET /?state=other&code=abc HTTP/1.1") == nil)
+            #expect(answer("GET /?error=stop HTTP/1.1") == nil, "or stop the sign-in")
+            #expect(answer("GET /?state=mine HTTP/1.1") == nil)
+            #expect(answer("POST /?state=mine&code=abc HTTP/1.1") == nil)
+            #expect(answer("") == nil)
         }
 
         // MARK: On the way to your school
@@ -154,22 +228,12 @@ extension ListyUnitTests {
 
         // MARK: The lock
 
-        @Test func testAnOldAdminPassNeedsTouchID() {
-            let now = Date()
-            func pass(_ ago: TimeInterval) -> AccessCodes.AdminPass {
-                AccessCodes.AdminPass(name: "Admin", mac: "this-mac", issued: now.addingTimeInterval(-ago))
-            }
-            #expect(AccessGate.isFresh(pass(10), now: now))
-            #expect(!AccessGate.isFresh(pass(600), now: now), "whatever date its file has")
-            #expect(!AccessGate.isFresh(pass(-600), now: now))
-        }
-
         @Test func testListySaysOnceThatItsLocked() throws {
             let name = "listy-safety-\(UUID().uuidString)"
             let defaults = try #require(UserDefaults(suiteName: name))
             defer { defaults.removePersistentDomain(forName: name) }
             let key = Curve25519.Signing.PrivateKey().publicKey
-            let gate = AccessGate(release: "1.2.0", publicKey: key, mac: "this-mac", defaults: defaults)
+            let gate = AccessGate(release: "1.2.0", publicKey: key, defaults: defaults)
             var locked = 0, closed = 0
             gate.onLocked = { locked += 1 }
             gate.onClose = { closed += 1 }
@@ -434,6 +498,15 @@ extension ListyUnitTests {
             #expect(why(everRead: false) == .reading)
             #expect(EmptyReason.trouble("Offline").detail == "Offline")
             #expect(TodayFirst.of(nil, nothingSetUp: false, signedOut: true, syncing: false, everRead: true, problem: nil) == .signIn)
+        }
+
+        /// macOS runs these from the lock screen too, unless they say not to.
+        @Test func testNothingAboutYourTasksWorksFromTheLockScreen() {
+            let intents: [any AppIntent.Type] = [AddTaskIntent.self, NextUpIntent.self, ServeNextIntent.self, GetCookingIntent.self]
+            for i in intents { #expect(i.authenticationPolicy == .requiresAuthentication, "\(i)") }
+            for b in Notice.Button.allCases {
+                #expect(Notice.options(b).contains(.authenticationRequired) == (b != .again), "\(b)")
+            }
         }
 
         @Test func testOnlyTheSchoolSignInNeedsOne() {

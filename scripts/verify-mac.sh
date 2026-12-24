@@ -108,6 +108,7 @@ eq "Beta release name" "$(plist "$INFO" ListyRelease)" "$(/usr/libexec/PlistBudd
 if [ -s Support/access-public-key.txt ]; then
     eq "The app carries the admin's public key, so it can check invites" "$(plist "$INFO" ListyAccessKey)" "$(tr -d ' \n\r' < Support/access-public-key.txt)"
 fi
+t "Nothing of Listy Admin is in the app" ./scripts/check-separate.sh "$A"
 eq "Minimum macOS" "$(plist "$INFO" LSMinimumSystemVersion)" "14.0"
 eq "Icon file named" "$(plist "$INFO" CFBundleIconFile)" "AppIcon"
 eq "Principal class" "$(plist "$INFO" NSPrincipalClass)" "NSApplication"
@@ -140,6 +141,8 @@ t "Privacy manifest is valid" plutil -lint "$A/Contents/Resources/PrivacyInfo.xc
 eq "Privacy manifest: no tracking" "$(plist "$A/Contents/Resources/PrivacyInfo.xcprivacy" NSPrivacyTracking)" "false"
 t "Code signature is valid" codesign --verify --strict --deep "$A"
 eq "Signature identifier" "$(codesign -dv "$A" 2>&1 | awk -F= '/^Identifier=/ {print $2}')" "$BUNDLE_ID"
+t "Hardened runtime is on" sh -c "codesign -dv '$A' 2>&1 | grep -q 'flags=.*runtime'"
+t "It has only the calendar permission, and no way round the hardened runtime" sh -c "[ \"\$(codesign -d --entitlements - --xml '$A' 2>/dev/null | grep -o '<key>[^<]*</key>')\" = '<key>com.apple.security.personal-information.calendars</key>' ]"
 t "Signature covers the Info.plist" sh -c "codesign -dv '$A' 2>&1 | grep -q 'Info.plist entries='"
 t "App is smaller than 50 MB" test "$(du -sk "$A" | cut -f1)" -lt 51200
 log "info: Gatekeeper says: $(spctl -a -vv "$A" 2>&1 | tr '\n' ' ')(expected for an app not notarized by a paid Apple account)"

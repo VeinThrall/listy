@@ -1,30 +1,10 @@
 import SwiftUI
 import AppKit
 import CryptoKit
-import LocalAuthentication
 import ListyAccess
 
-// Who may open Listy. Two separate ways in (see ListyAccess/AccessCodes.swift for how each is signed and checked):
-// - Testers paste the invite they were sent, once for each update.
-// - The admin signs in with Touch ID or their Mac's password, on the Mac Listy Admin set up. It opens every release.
-
-/// Who's using this copy of Listy.
-enum Person: Equatable {
-    case tester(AccessCodes.Code)
-    case admin(AccessCodes.AdminPass)
-
-    var name: String {
-        switch self {
-        case .tester(let c): return c.name
-        case .admin(let p): return p.name
-        }
-    }
-
-    var isAdmin: Bool {
-        if case .admin = self { return true }
-        return false
-    }
-}
+// Who may open Listy: you paste the invite you were sent, once for each update (see ListyAccess/AccessCodes.swift for how
+// it's signed and checked). Making invites is another app altogether, Listy Admin, and none of it is in here.
 
 @MainActor
 final class AccessGate: ObservableObject {
@@ -37,17 +17,9 @@ final class AccessGate: ObservableObject {
         case open
     }
 
-    /// What the admin's sign-in needs next.
-    enum AdminAnswer: Equatable {
-        case signedIn
-        /// Listy Admin hasn't set up this Mac (or its pass ran out).
-        case needsListyAdmin(String)
-        case cancelled
-        case failed(String)
-    }
-
     @Published private(set) var state: State = .checking
-    @Published private(set) var person: Person?
+    /// The invite that's in use, with who it's for.
+    @Published private(set) var person: AccessCodes.Code?
     @Published private(set) var busy = false
 
     /// The release this copy is, like 1.2.0-beta.1.
@@ -59,6 +31,8 @@ final class AccessGate: ObservableObject {
     /// Whether this Listy goes by the update notice. Without one (no ListyStatusURL in Info.plist) nothing is looked up
     /// online: an invite's end date is what stops it, so an invite without one isn't taken.
     let readsNotice: Bool
+    /// Where Listy asks the time when this Mac's clock was changed. (With a notice, GitHub's answer says it.)
+    private let timeURL: URL?
     /// How long a tester's copy keeps working without reaching the update notice.
     static let offlineDays = 3
     /// Sample-data mode and the self-test show no real data, so they need no sign-in.
@@ -69,13 +43,17 @@ final class AccessGate: ObservableObject {
     /// Runs each time Listy turns out to be locked, also when it was already locked as it started.
     var onLocked: (() -> Void)?
     private var opened = false
+    /// How many times the notice is being read right now (opening, the timer and Try again can come together).
+    private var reading = 0
 
     private let defaults: UserDefaults
-    private let mac: String?
+    /// This Mac's ID, for invites that open Listy on one Mac only.
+    let mac: String?
     private let statusKey = "accessStatus"
     private let checkedKey = "accessChecked"
     private let testerKey = "testerCode"
-    private let adminKey = "adminPass"
+    private let clockKey = "accessClockOff"
+    private let seenKey = "accessLatestTime"
 
     init(bundle: Bundle = .main, bypass: Bool, defaults: UserDefaults = .standard) {
         let info = bundle.infoDictionary ?? [:]
@@ -84,34 +62,44 @@ final class AccessGate: ObservableObject {
         publicKey = AccessCodes.publicKey(base64: (info["ListyAccessKey"] as? String) ?? "")
         statusURL = (info["ListyStatusURL"] as? String).flatMap(URL.init(string:))
         readsNotice = statusURL != nil
-        mac = AccessCodes.thisMac
+        timeURL = readsNotice ? nil : URL(string: "https://www.apple.com/")
         self.bypass = bypass
+        mac = AccessCodes.thisMac
         self.defaults = defaults
     }
 
     /// For tests: a gate with its own key, release and settings, that never goes online.
-    init(release: String, alsoOpens: [String] = [], publicKey: Curve25519.Signing.PublicKey, mac: String?, readsNotice: Bool = true, defaults: UserDefaults) {
+    init(release: String, alsoOpens: [String] = [], publicKey: Curve25519.Signing.PublicKey, mac: String? = "MAC-TEST-TEST-TEST-TEST",
+         readsNotice: Bool = true, defaults: UserDefaults) {
         self.release = release
         self.alsoOpens = alsoOpens
         self.publicKey = publicKey
-        self.mac = mac
         self.readsNotice = readsNotice
+        timeURL = nil
         self.defaults = defaults
+        self.mac = mac
         statusURL = nil
         bypass = false
     }
 
     var isOpen: Bool { state == .open }
-    var isAdmin: Bool { person?.isAdmin ?? false }
 
     /// Called once at launch.
     func start() {
         if bypass { setOpen(); return }
         // (Checking from the start, so an older notice shows "Checking…" for a moment and not "Connect to the internet".)
-        busy = statusURL != nil
-        if freshAdminPass { takeAdminPass() }
+        busy = statusURL != nil || (timeURL != nil && clockIsOff)
+        // (Test builds before 1.2.0-beta.1 came out could be opened with a pass from Listy Admin. Nothing reads it now.)
+        defaults.removeObject(forKey: "adminPass")
         evaluate()
         Task { await refresh() }
+        // (An invite's end is by the real time, so a changed clock is looked into straight away.)
+        NotificationCenter.default.addObserver(forName: .NSSystemClockDidChange, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.clockIsOff || self.state == .mustGoOnline else { return }
+                await self.refresh()
+            }
+        }
         // Look for a newer notice now and then while Listy is running.
         Task { [weak self] in
             var minutes = 0
@@ -120,19 +108,11 @@ final class AccessGate: ObservableObject {
                 guard let self else { return }
                 minutes += 1
                 // (An invite stops on time, not at the next look.)
-                if let end = self.inviteEnds, end < Date() { self.evaluate() }
+                if minutes % 30 == 0 || (self.inviteEnds.map { $0 < self.time } ?? false) { self.evaluate() }
                 // (Every minute while it's locked for want of the internet, so it opens by itself once you're back online.)
                 guard self.state == .mustGoOnline || minutes >= 6 * 60 else { continue }
                 minutes = 0
                 await self.refresh()
-            }
-        }
-        // Listy Admin says this Mac is ready: the admin's already unlocked it there, so come straight in.
-        DistributedNotificationCenter.default().addObserver(forName: AccessCodes.adminReady, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in
-                // (Any program can say so, so the pass itself has to be new.)
-                guard let self, self.freshAdminPass, self.takeAdminPass() == nil else { return }
-                NSApp.activate()
             }
         }
     }
@@ -145,7 +125,7 @@ final class AccessGate: ObservableObject {
         guard let key = publicKey else { return AccessCodes.Problem.noKey.message }
         do {
             let c = try AccessCodes.read(text, publicKey: key)
-            if let p = AccessCodes.problem(with: c, release: release, alsoOpens: alsoOpens, status: cachedStatus, mustEnd: !readsNotice) {
+            if let p = AccessCodes.problem(with: c, release: release, alsoOpens: alsoOpens, mac: mac, status: cachedStatus, now: time, mustEnd: !readsNotice) {
                 if case .wrongRelease(let r) = p, AccessCodes.compare(r, release) == .orderedDescending {
                     return "That invite is for a newer Listy, \(r). Open the Listy.dmg that came with it, then paste the invite there."
                 }
@@ -175,82 +155,35 @@ final class AccessGate: ObservableObject {
         return problem
     }
 
-    // MARK: The admin
-
-    /// Whether Listy Admin has set up this Mac.
-    var adminIsReady: Bool {
-        guard let key = publicKey, let text = try? String(contentsOf: AccessCodes.adminPassFile, encoding: .utf8),
-              let pass = try? AccessCodes.readAdmin(text, publicKey: key) else { return false }
-        return AccessCodes.problem(with: pass, mac: mac, status: cachedStatus) == nil
-    }
-
-    /// Listy Admin just made a pass (in the last two minutes) and opened Listy: the admin's already unlocked it there.
-    private var freshAdminPass: Bool {
-        guard let key = publicKey, let text = try? String(contentsOf: AccessCodes.adminPassFile, encoding: .utf8),
-              let pass = try? AccessCodes.readAdmin(text, publicKey: key) else { return false }
-        return Self.isFresh(pass)
-    }
-
-    /// Goes by the time signed into the pass. (The file's own date is easy to change.)
-    static func isFresh(_ pass: AccessCodes.AdminPass, now: Date = Date()) -> Bool {
-        abs(now.timeIntervalSince(pass.issued)) < 120
-    }
-
-    /// The admin's way in: Touch ID or this Mac's password, then the pass Listy Admin signed for this Mac.
-    func signInAsAdmin() async -> AdminAnswer {
-        guard adminIsReady else { return .needsListyAdmin("Listy Admin sets this up. Open it, unlock it, and press “Open Listy as admin”.") }
-        let check = LAContext()
-        check.localizedCancelTitle = "Cancel"
-        do {
-            guard try await check.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "sign in as Listy's admin") else { return .cancelled }
-        } catch let e as LAError where e.code == .userCancel || e.code == .appCancel || e.code == .systemCancel {
-            return .cancelled
-        } catch {
-            return .failed(error.localizedDescription)
-        }
-        if let problem = takeAdminPass() { return .needsListyAdmin(problem) }
-        return .signedIn
-    }
-
-    /// Reads the pass Listy Admin left on this Mac. Returns what's wrong with it, or nil when the admin's in.
-    @discardableResult
-    func takeAdminPass(from file: URL = AccessCodes.adminPassFile) -> String? {
-        guard let key = publicKey else { return AccessCodes.Problem.noKey.message }
-        guard let text = try? String(contentsOf: file, encoding: .utf8) else { return "Listy Admin hasn't set up this Mac yet." }
-        do {
-            let pass = try AccessCodes.readAdmin(text, publicKey: key)
-            if let p = AccessCodes.problem(with: pass, mac: mac, status: cachedStatus) { return p.message }
-            defaults.set(AccessCodes.find(in: text, prefix: AccessCodes.adminPrefix), forKey: adminKey)
-            evaluate()
-            return nil
-        } catch {
-            return "The admin pass on this Mac isn't valid. Make a new one in Listy Admin."
-        }
-    }
-
     // MARK: Signing out
 
     /// Forgets who's signed in on this Mac. Your tasks and settings stay.
     func signOut() {
         defaults.removeObject(forKey: testerKey)
-        defaults.removeObject(forKey: adminKey)
         evaluate()
     }
 
     // MARK: The update notice
 
-    /// Reads the update notice from GitHub.
+    /// Reads the update notice from GitHub. In a Listy without one, only asks the time, and only if this Mac's clock was changed.
     func refresh() async {
-        guard !bypass, let url = statusURL, let key = publicKey else { evaluate(); return }
+        guard !bypass, let key = publicKey, let url = statusURL ?? (clockIsOff ? timeURL : nil) else { evaluate(); return }
+        reading += 1
         busy = true
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
-        req.setValue("Listy/\(release)", forHTTPHeaderField: "User-Agent")
+        if readsNotice {
+            req.setValue("Listy/\(release)", forHTTPHeaderField: "User-Agent")
+        } else {
+            req.httpMethod = "HEAD"
+        }
         if let reply = try? await HTTP.session.data(for: req, delegate: SafeRedirects.shared),
-           (reply.1 as? HTTPURLResponse)?.statusCode == 200 {
-            keep(notice: reply.0, key: key)
+           let answer = reply.1 as? HTTPURLResponse, answer.statusCode == 200 {
+            setClock(by: answer.value(forHTTPHeaderField: "Date"))
+            if readsNotice { keep(notice: reply.0, key: key, now: time) }
         }
         // (No longer checking, so if that failed it says to go online instead of checking forever.)
-        busy = false
+        reading -= 1
+        busy = reading > 0
         evaluate()
     }
 
@@ -273,20 +206,46 @@ final class AccessGate: ObservableObject {
         return t > 0 ? Date(timeIntervalSince1970: t) : nil
     }
 
+    // MARK: The time
+
+    /// The time by a web server's clock, so an invite that ran out can't be brought back by setting this Mac's clock back.
+    var time: Date { Date().addingTimeInterval(defaults.double(forKey: clockKey)) }
+
+    /// The latest time Listy has seen. A clock that says it's earlier than that was set back.
+    private var latestSeen: Date { Date(timeIntervalSince1970: defaults.double(forKey: seenKey)) }
+
+    func clockWentBack(_ now: Date) -> Bool { now < latestSeen.addingTimeInterval(-3600) }
+
+    /// Whether this Mac's clock was changed, now or the last time Listy asked.
+    var clockIsOff: Bool { defaults.double(forKey: clockKey) != 0 || clockWentBack(time) }
+
+    /// Compares this Mac's clock with the date a web server answered with. (An hour either way is nothing to worry about.)
+    func setClock(by header: String?, now: Date = Date()) {
+        guard let header, let there = Self.webDate.date(from: header) else { return }
+        let off = there.timeIntervalSince(now)
+        defaults.set(abs(off) > 3600 ? off : 0, forKey: clockKey)
+        // (It counts from here, also if the clock was far ahead for a while.)
+        defaults.set(there.timeIntervalSince1970, forKey: seenKey)
+    }
+
+    /// Dates as web servers write them, like "Wed, 23 Dec 2026 12:00:00 GMT".
+    private static let webDate: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "GMT")
+        f.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        return f
+    }()
+
     // MARK: Deciding
 
     /// Decides what the window shows.
-    func evaluate(now: Date = Date()) {
+    func evaluate(now at: Date? = nil) {
+        let now = at ?? time
         if bypass { setOpen(); return }
+        if at == nil, defaults.double(forKey: clockKey) == 0, now > latestSeen { defaults.set(now.timeIntervalSince1970, forKey: seenKey) }
         guard let key = publicKey else { close(.signedOut(AccessCodes.Problem.noKey.message)); return }
         let status = cachedStatus
-        // The admin first: every release opens, online or not.
-        if let text = defaults.string(forKey: adminKey), let pass = try? AccessCodes.readAdmin(text, publicKey: key),
-           AccessCodes.problem(with: pass, mac: mac, status: status, now: now) == nil {
-            person = .admin(pass)
-            setOpen()
-            return
-        }
         guard let text = defaults.string(forKey: testerKey) else { close(.signedOut(nil)); return }
         guard let c = try? AccessCodes.read(text, publicKey: key) else {
             close(.signedOut(AccessCodes.Problem.badSignature.message))
@@ -296,12 +255,12 @@ final class AccessGate: ObservableObject {
             close(.updateRequired(latest: s.latest, download: s.download, message: s.message))
             return
         }
-        if let p = AccessCodes.problem(with: c, release: release, alsoOpens: alsoOpens, status: status, now: now, mustEnd: !readsNotice) {
+        if let p = AccessCodes.problem(with: c, release: release, alsoOpens: alsoOpens, mac: mac, status: status, now: now, mustEnd: !readsNotice) {
             close(.signedOut(p.message))
             return
         }
-        person = .tester(c)
-        if readsNotice, !noticeIsRecent(now) {
+        person = c
+        if readsNotice ? !noticeIsRecent(now) : clockWentBack(now) {
             close(busy ? .checking : .mustGoOnline, person: person)
             return
         }
@@ -316,20 +275,19 @@ final class AccessGate: ObservableObject {
 
     // MARK: When an invite ends
 
-    /// When the invite in use ends. (The admin has a pass instead.)
+    /// When the invite in use ends.
     var inviteEnds: Date? {
-        guard case .tester(let c)? = person else { return nil }
-        return c.expires
+        person?.expires
     }
 
     /// The same, once it's less than five days away: time to ask for the next one, before Listy locks.
-    func endsSoon(now: Date = Date()) -> Date? {
-        guard isOpen, let end = inviteEnds, end.timeIntervalSince(now) < 5 * 86_400 else { return nil }
+    func endsSoon(now: Date? = nil) -> Date? {
+        guard isOpen, let end = inviteEnds, end.timeIntervalSince(now ?? time) < 5 * 86_400 else { return nil }
         return end
     }
 
     /// The next invite, pasted while this one still works. Returns what's wrong, or nil when it lasts longer.
-    func renew(_ text: String, now: Date = Date()) -> String? {
+    func renew(_ text: String, now: Date? = nil) -> String? {
         if let problem = submit(text) { return problem }
         return endsSoon(now: now) == nil ? nil : "That one ends soon too. Ask the person who invited you for a new one."
     }
@@ -342,7 +300,7 @@ final class AccessGate: ObservableObject {
         }
     }
 
-    private func close(_ why: State, person who: Person? = nil) {
+    private func close(_ why: State, person who: AccessCodes.Code? = nil) {
         person = who
         let isNew = state != why
         if isNew { state = why }
@@ -402,10 +360,10 @@ struct LockedNote: View {
 
 // MARK: - Signing in
 
-/// The first thing a tester sees: one box to paste their invite into. The admin's way in is a separate screen.
+/// The first thing you see: one box to paste your invite into.
 struct SignInView: View {
     @ObservedObject var gate: AccessGate
-    @State private var adminDoor = false
+    @State private var copied = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -417,39 +375,35 @@ struct SignInView: View {
                     .accessibilityHidden(true)
                 HStack(spacing: Space.s) {
                     Text("Listy").font(.system(size: 30, weight: .bold))
-                    if adminDoor { AccessBadge(text: "ADMIN", admin: true) } else { ReleaseBadge(release: gate.release) }
+                    ReleaseBadge(release: gate.release)
                 }
-                Group {
-                    if adminDoor {
-                        AdminSignIn(gate: gate)
-                    } else {
-                        TesterSignIn(gate: gate)
-                    }
-                }
-                .frame(maxWidth: 420)
+                TesterSignIn(gate: gate)
+                    .frame(maxWidth: 420)
             }
             .frame(maxWidth: .infinity)
             Spacer(minLength: Space.xl)
             HStack(alignment: .firstTextBaseline) {
-                Text(adminDoor ? "Testers don't need this. They only need their invite."
-                               : "For invited testers. Please keep Listy and your invite to yourself.")
-                    .font(.caption)
+                Text("For invited testers. Please keep Listy and your invite to yourself.")
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button(adminDoor ? "I'm a tester" : "Admin sign-in") {
-                    withAnimation(.easeOut(duration: 0.18)) { adminDoor.toggle() }
+                if let mac = gate.mac {
+                    Button(copied ? "Copied" : "Copy this Mac's ID") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(mac, forType: .string)
+                        copied = true
+                    }
+                    .buttonStyle(.plain)
+                    .fontWeight(.medium)
+                    .foregroundStyle(Theme.ink)
+                    .help("Send it to the person who invites you: your invite is then made for this Mac")
                 }
-                .buttonStyle(.plain)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(Theme.ink)
-                .help(adminDoor ? "Back to pasting an invite" : "For the person who makes Listy")
             }
-            .padding(.horizontal, Space.xl)
-            .padding(.bottom, Space.l)
+                .font(.caption)
+                .padding(.horizontal, Space.xl)
+                .padding(.bottom, Space.l)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.page)
-        .onAppear { if Demo.argument("--demo-sign-in") == "admin" { adminDoor = true } }
     }
 }
 
@@ -472,14 +426,16 @@ struct TesterSignIn: View {
             case .signedOut(let why):
                 invite(why)
             case .updateRequired(let latest, let download, let message):
-                heading("There's a new Listy", "Listy \(latest) is out, and this one (\(gate.release)) no longer opens. Download the new one and ask for its invite.")
+                heading("There's a new Listy", "Listy \(latest) is out, and this one (\(gate.release)) no longer opens. Ask the person who invited you for the new one and its invite.")
                 if let m = message, !m.isEmpty { Text(m).font(.callout).multilineTextAlignment(.center) }
                 if let url = URL(string: download), url.scheme == "https" {
                     Link(destination: url) { Label("Download the update", systemImage: "arrow.down.circle.fill") }
                         .buttonStyle(PillButtonStyle(prominent: true))
                 }
             case .mustGoOnline:
-                heading("Connect to the internet", "The Listy beta checks for updates at least every \(AccessGate.offlineDays) days. Connect, then try again.")
+                heading("Connect to the internet", gate.readsNotice
+                        ? "The Listy beta checks for updates at least every \(AccessGate.offlineDays) days. Connect, then try again."
+                        : "This Mac's clock was set back, so Listy has to check the time. Connect, then try again.")
                 Button {
                     Task { await gate.refresh() }
                 } label: {
@@ -578,84 +534,11 @@ struct TesterSignIn: View {
     }
 }
 
-/// The admin's way in: Touch ID or this Mac's password.
-struct AdminSignIn: View {
-    @ObservedObject var gate: AccessGate
-    @State private var note: String?
-    @State private var needsApp = false
-    @State private var asking = false
-
-    var body: some View {
-        VStack(spacing: Space.l) {
-            VStack(spacing: Space.xs) {
-                Text("Admin sign-in").font(.title3.weight(.semibold))
-                Text("For the person who makes Listy, on their own Mac. It opens every version and never needs an invite.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Button {
-                signIn()
-            } label: {
-                Label("Sign in with Touch ID or password", systemImage: "touchid")
-            }
-            .buttonStyle(PillButtonStyle(prominent: true))
-            .disabled(asking)
-            .keyboardShortcut(.defaultAction)
-            if let note {
-                Text(note)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if needsApp, let app = AdminApp.url {
-                Button("Open Listy Admin") { AdminApp.open(app) }
-                    .buttonStyle(PillButtonStyle())
-            }
-        }
-    }
-
-    func signIn() {
-        asking = true
-        Task { @MainActor in
-            let answer = await gate.signInAsAdmin()
-            asking = false
-            switch answer {
-            case .signedIn:
-                Sounds.play(.toggleOn)
-            case .cancelled:
-                note = nil
-            case .failed(let why):
-                note = why
-                Sounds.play(.error)
-            case .needsListyAdmin(let why):
-                note = AdminApp.url == nil ? "This Mac doesn't have Listy Admin, so it can't sign in as the admin." : why
-                needsApp = true
-            }
-        }
-    }
-}
-
-/// Finding and opening Listy Admin (only on the admin's Mac).
-@MainActor
-enum AdminApp {
-    static let bundleID = "local.listy.codes"
-
-    static var url: URL? { NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) }
-
-    static func open(_ app: URL) {
-        NSWorkspace.shared.openApplication(at: app, configuration: NSWorkspace.OpenConfiguration())
-    }
-}
-
 // MARK: - Badges, and who's signed in
 
 /// A small tag next to the app's name.
 struct AccessBadge: View {
     let text: String
-    var admin = false
 
     var body: some View {
         Text(text)
@@ -664,7 +547,7 @@ struct AccessBadge: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
-            .background(admin ? Theme.accent : Theme.soon, in: Capsule())
+            .background(Theme.soon, in: Capsule())
     }
 }
 
@@ -679,37 +562,6 @@ struct ReleaseBadge: View {
     var label: String? { AccessCodes.badge(for: release) }
 }
 
-/// The badge at the top of the sidebar: which release this is, or that you're the admin. Click it for who's signed in.
-struct AccessMenu: View {
-    @ObservedObject var gate: AccessGate
-    @State private var showing = false
-
-    var body: some View {
-        if gate.isAdmin || ReleaseBadge(release: gate.release).label != nil {
-            Button { showing.toggle() } label: {
-                HStack(spacing: Space.xs) {
-                    if gate.isAdmin {
-                        AccessBadge(text: "ADMIN", admin: true)
-                    } else {
-                        ReleaseBadge(release: gate.release)
-                    }
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(.tertiary)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("Who's signed in")
-            .popover(isPresented: $showing, arrowEdge: .bottom) {
-                AccessCard(gate: gate)
-                    .padding(Space.l)
-                    .frame(width: 300)
-            }
-        }
-    }
-}
-
 /// Who's signed in, what that opens, and signing out.
 struct AccessCard: View {
     @ObservedObject var gate: AccessGate
@@ -718,9 +570,9 @@ struct AccessCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.m) {
             HStack(spacing: Space.m) {
-                Image(systemName: gate.isAdmin ? "person.badge.key.fill" : "person.crop.circle.fill")
+                Image(systemName: "person.crop.circle.fill")
                     .font(.system(size: 22))
-                    .foregroundStyle(gate.isAdmin ? Theme.accent : Theme.soon)
+                    .foregroundStyle(Theme.soon)
                     .frame(width: 28)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(gate.person?.name ?? "Sample data").font(.system(size: 13, weight: .semibold))
@@ -729,10 +581,6 @@ struct AccessCard: View {
             }
             if gate.person != nil {
                 HStack(spacing: Space.s) {
-                    if gate.isAdmin, let app = AdminApp.url {
-                        Button("Invite a tester…") { AdminApp.open(app) }
-                            .help("Opens Listy Admin")
-                    }
                     Spacer(minLength: 0)
                     Button("Sign out") { confirming = true }
                 }
@@ -743,16 +591,12 @@ struct AccessCard: View {
             Button("Sign out") { gate.signOut() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(gate.isAdmin ? "You can sign in again with Touch ID. Your tasks and settings stay on this Mac."
-                              : "You'll need your invite to open Listy again. Your tasks and settings stay on this Mac.")
+            Text("You'll need your invite to open Listy again. Your tasks and settings stay on this Mac.")
         }
     }
 
     var detail: String {
-        switch gate.person {
-        case .admin: return "Admin on this Mac · Listy \(gate.release)"
-        case .tester: return "Beta tester · Listy \(gate.release)" + (gate.inviteEnds.map { " · until \($0.formatted(date: .long, time: .omitted))" } ?? "")
-        case nil: return "Listy \(gate.release)"
-        }
+        guard gate.person != nil else { return "Listy \(gate.release)" }
+        return "Beta tester · Listy \(gate.release)" + (gate.inviteEnds.map { " · until \($0.formatted(date: .long, time: .omitted))" } ?? "")
     }
 }

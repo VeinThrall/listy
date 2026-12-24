@@ -61,7 +61,6 @@ look --demo-page orders --demo-look-picker
 look --demo-page orders --demo-look-popover
 look --demo-page connections --demo-keychain refused
 look --demo-page today --demo-sign-in tester
-look --demo-page today --demo-sign-in admin
 look --demo-page today --demo-onboarding
 look --demo-page today --demo-onboarding ready
 # (Settings is a window of its own, in front of the main one.)

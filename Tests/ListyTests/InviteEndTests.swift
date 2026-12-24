@@ -15,14 +15,14 @@ extension ListyUnitTests {
 
         func invite(_ release: String = "1.2.0-beta.1", days: Double?) throws -> String {
             let c = AccessCodes.Code(name: "Juan Dela Cruz", release: release, expires: days.map { Date().addingTimeInterval($0 * day) })
-            return try AccessCodes.make(c, key: key)
+            return try Signed.invite(c, key: key)
         }
 
         func withGate(readsNotice: Bool = false, _ body: (AccessGate, UserDefaults) throws -> Void) throws {
             let name = "listy-ends-\(UUID().uuidString)"
             let defaults = try #require(UserDefaults(suiteName: name))
             defer { defaults.removePersistentDomain(forName: name) }
-            try body(AccessGate(release: release, publicKey: key.publicKey, mac: "mac-1", readsNotice: readsNotice, defaults: defaults), defaults)
+            try body(AccessGate(release: release, publicKey: key.publicKey, readsNotice: readsNotice, defaults: defaults), defaults)
         }
 
         @Test func testAnInviteOpensListyWithoutAnyNotice() throws {
@@ -51,6 +51,34 @@ extension ListyUnitTests {
             try withGate(readsNotice: true) { gate, _ in
                 #expect(gate.submit(forever) == nil)
                 #expect(gate.state == .mustGoOnline)
+            }
+        }
+
+        /// Without a notice nothing else would notice: the clock may only go on from the latest time Listy has seen.
+        @Test func testAClockSetBackNeverMakesAnInviteLast() throws {
+            let month = try invite(days: 30)
+            let web = DateFormatter()
+            web.locale = Locale(identifier: "en_US_POSIX")
+            web.timeZone = TimeZone(identifier: "GMT")
+            web.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+            try withGate { gate, defaults in
+                #expect(gate.submit(month) == nil)
+                #expect(gate.isOpen)
+                #expect(!gate.clockIsOff)
+                // Ten days on, the clock is set back to today.
+                defaults.set(Date().addingTimeInterval(10 * day).timeIntervalSince1970, forKey: "accessLatestTime")
+                #expect(gate.clockIsOff)
+                gate.evaluate()
+                #expect(gate.state == .mustGoOnline)
+                // The real date is past the invite's end.
+                gate.setClock(by: web.string(from: Date().addingTimeInterval(31 * day)))
+                gate.evaluate()
+                #expect(gate.state == .signedOut(AccessCodes.Problem.expired.message))
+                // The clock was only wrong (far ahead for a while), and is right again.
+                gate.setClock(by: web.string(from: Date()))
+                gate.evaluate()
+                #expect(gate.isOpen)
+                #expect(!gate.clockIsOff)
             }
         }
 

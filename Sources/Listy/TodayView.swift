@@ -113,6 +113,7 @@ struct TodayView: View {
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var session: CanvasSession
     @EnvironmentObject var completions: CompletionStore
+    @ObservedObject private var files = StorageTrouble.shared
     @EnvironmentObject var gate: AccessGate
     /// What was wrong with the new invite that was pasted.
     @State private var inviteProblem: String?
@@ -171,6 +172,11 @@ struct TodayView: View {
     /// Something's in the way of your school tasks: said above whatever else there is. (With nothing else, the front ticket
     /// says it.)
     @ViewBuilder private var notice: some View {
+        if !engine.demo, let why = files.words {
+            strip("externaldrive.badge.exclamationmark", why) {
+                IconButton(symbol: "folder", name: "Show my data in Finder") { Storage.reveal(Storage.folder) }
+            }
+        }
         // (With sample data `--demo-invite soon` shows it, for a picture.)
         if let end = gate.endsSoon() ?? (Demo.isOn && Demo.argument("--demo-invite") != nil ? Date().addingTimeInterval(3 * 86_400) : nil) {
             let day: String = Fmt(tz: store.timeZone).string(end, "EEEE, MMMM d")

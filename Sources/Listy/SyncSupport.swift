@@ -42,7 +42,7 @@ struct CourseInfo: Identifiable, Hashable {
 // MARK: - The last update, kept on this Mac
 
 /// What the sources sent last time, so Listy shows your tasks the moment it opens (and while offline) instead of
-/// an empty rail. Saved in your data folder (on this Mac or in your iCloud Drive), never anywhere else.
+/// an empty rail. Always on this Mac, also when your own tasks and notes are in iCloud Drive.
 struct SourceCache: Codable {
     var dated: [SourceEntry]
     var undated: [SourceEntry]
@@ -97,6 +97,8 @@ enum EmptyReason: Equatable {
     @MainActor static func now(engine: SyncEngine, store: ConfigStore, session: CanvasSession) -> EmptyReason {
         // (Sample data is always all there.)
         guard !engine.demo else { return .clear }
+        // (Your own tasks count too, also with nothing connected.)
+        if let why = StorageTrouble.shared.tasks { return .trouble(why) }
         let c = store.config
         if c.wantsSchoolSignIn, session.needsSignIn, SignIns.shared.state == .refused {
             return .trouble("Listy can't read your sign-ins. Try again, then press Always Allow.")
