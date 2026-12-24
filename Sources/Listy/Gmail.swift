@@ -60,6 +60,9 @@ struct GmailMessage: Decodable {
     let labelIds: [String]?
     let payload: GmailPart?
 
+    /// When it came.
+    var sent: Date { Double(internalDate ?? "").map { Date(timeIntervalSince1970: $0 / 1000) } ?? Date() }
+
     func header(_ name: String) -> String? {
         payload?.headers?.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame })?.value
     }
@@ -125,8 +128,7 @@ enum GmailParser {
         let whole = (m.header("Subject") ?? "(no subject)").split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
         let subject = String(whole.prefix(300))
         let fromHeader = m.header("From") ?? ""
-        let millis = Double(m.internalDate ?? "") ?? Date().timeIntervalSince1970 * 1000
-        let sent = Date(timeIntervalSince1970: millis / 1000)
+        let sent = m.sent
         if subject.range(of: ignorePattern, options: [.regularExpression, .caseInsensitive]) != nil { return .skip }
 
         let body = String(m.plainText().prefix(6000))
@@ -152,6 +154,15 @@ enum GmailParser {
         e.allDay = f.allDay
         guard e.start >= from, e.start <= to else { return .skip }
         return .dated(e)
+    }
+
+    /// Of several emails about one AnimoSpace task, only the last: it knows when the task is due now ("due date changed").
+    static func latest(_ found: [(sent: Date, entry: SourceEntry)]) -> [SourceEntry] {
+        var last: [URL: Date] = [:]
+        for f in found {
+            if let task = f.entry.canvasURL { last[task] = max(last[task] ?? f.sent, f.sent) }
+        }
+        return found.filter { f in f.entry.canvasURL.map { last[$0] == f.sent } ?? true }.map(\.entry)
     }
 
     static func webURL(thread: String, account: String?) -> URL? {
