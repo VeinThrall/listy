@@ -525,21 +525,24 @@ final class SyncEngine: ObservableObject {
     nonisolated static func fetchFeed(link: String?, source: SourceKind, from: Date, to: Date, tz: TimeZone) async -> Result<[SourceEntry], Error> {
         do {
             guard let link else { throw AppError.setup("Add the calendar's secret iCal address in Connections.") }
-            let text = try await ICS.fetch(link)
-            let out: [SourceEntry] = ICS.parse(text, defaultTZ: tz).compactMap { ev in
-                guard let start = ev.start, max(start, ev.end ?? start) >= from, start <= to else { return nil }
-                var e = SourceEntry(id: "\(source.rawValue):ics:\(ev.uid):\(Int(start.timeIntervalSince1970))", source: source, title: ev.summary, start: start)
-                e.end = ev.end
-                e.allDay = ev.allDay
-                e.note = ev.description
-                e.webURL = safeLink(ev.url)
-                e.detail = "Read-only calendar address"
-                if Stations.saysExam(ev.summary) { e.kind = "Exam" }
-                return e
-            }
-            return .success(out)
+            return .success(feedEntries(try await ICS.fetch(link), source: source, from: from, to: to, tz: tz))
         } catch {
             return .failure(error)
+        }
+    }
+
+    /// What's in a calendar from `from` to `to`. Something that repeats is there once for each of its dates.
+    nonisolated static func feedEntries(_ text: String, source: SourceKind, from: Date, to: Date, tz: TimeZone) -> [SourceEntry] {
+        ICS.between(ICS.parse(text, defaultTZ: tz), from: from, to: to, tz: tz).compactMap { ev in
+            guard let start = ev.start else { return nil }
+            var e = SourceEntry(id: "\(source.rawValue):ics:\(ev.uid):\(Int(start.timeIntervalSince1970))", source: source, title: ev.summary, start: start)
+            e.end = ev.end
+            e.allDay = ev.allDay
+            e.note = ev.description
+            e.webURL = safeLink(ev.url)
+            e.detail = "Read-only calendar address"
+            if Stations.saysExam(ev.summary) { e.kind = "Exam" }
+            return e
         }
     }
 
@@ -583,6 +586,29 @@ final class SyncEngine: ObservableObject {
         } catch {
             return "Couldn't update Canvas copies in Google Calendar: \(error.localizedDescription)"
         }
+    }
+
+    /// You picked another calendar for the copies of your deadlines, or none: the ones that are still to come leave the
+    /// calendar they're in now. (Only Listy's own. The next sync puts them in the new one.)
+    func leaveCopies(in calendarID: String?, of kind: SourceKind) async {
+        guard !demo, started, let calendarID else { return }
+        // (A sync that's still going doesn't put any more of them there.)
+        signOuts += 1
+        let now = Date(), to = now.addingTimeInterval(400 * 86_400)
+        var trouble: String?
+        if kind == .apple {
+            trouble = apple.mirror(items: [], calendarID: calendarID, from: now, to: to)
+        } else {
+            do {
+                let token = try await google.accessToken()
+                trouble = await Self.mirrorToGoogle(token: token, calendarID: calendarID, items: [], tz: store.timeZone, cal: store.calendar,
+                                                    from: now, to: to, wanted: { true })
+            } catch {
+                trouble = error.localizedDescription
+            }
+        }
+        await refresh()
+        if let trouble { lastMessage = trouble }
     }
 
     // MARK: Editing (two-way sync)
@@ -684,7 +710,8 @@ final class SyncEngine: ObservableObject {
     }
 
     /// Another time zone in Settings: your all-day tasks stay on their day. (They're saved as the moment it begins, which is
-    /// the day before in a zone further west.)
+    /// the day before in a zone further west.) One that repeats at a time goes on counting its days where it was made, so
+    /// what you ticked stays ticked: 11:59 PM can be the next day in the new zone.
     func keepAllDay(from old: TimeZone, to new: TimeZone) {
         guard old != new else { return }
         catchUp()
@@ -697,6 +724,10 @@ final class SyncEngine: ObservableObject {
             // (Your other Mac may have done this already, and then it begins with the day there.)
             if due == after.startOfDay(for: due), due != before.startOfDay(for: due) { continue }
             manualTasks[i].due = AppleCalendarService.sameClock(due, from: old, in: new)
+            moved = true
+        }
+        for i in manualTasks.indices where !manualTasks[i].allDay && manualTasks[i].repeatRule != nil && manualTasks[i].zone == nil {
+            manualTasks[i].zone = old.identifier
             moved = true
         }
         guard moved else { return }

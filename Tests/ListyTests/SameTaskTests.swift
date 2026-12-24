@@ -207,6 +207,37 @@ extension ListyUnitTests {
             }
         }
 
+        /// 11:59 PM in Manila is the next day in Tokyo. What you ticked stays ticked.
+        @Test func testAnotherTimeZoneKeepsTheTicks() throws {
+            let today = cal.startOfDay(for: Date())
+            var t = ManualTask(id: "manual:log", due: cal.date(bySettingHour: 23, minute: 59, second: 0, of: cal.date(byAdding: .day, value: -3, to: today)!)!)
+            t.title = "Reading log"
+            t.repeatRule = .daily
+            try withListy([t]) { engine, done, settings in
+                let tokyo = try #require(TimeZone(identifier: "Asia/Tokyo"))
+                let before = engine.groups.map(\.taskKey), first = try #require(engine.groups.first)
+                #expect(before.count > 5)
+                done.toggle(first, cal: cal)
+                engine.keepAllDay(from: tz, to: tokyo)
+                settings.config.timeZoneID = "Asia/Tokyo"
+                defer { settings.config.timeZoneID = "Asia/Manila" }
+                engine.regroup()
+                #expect(engine.groups.map(\.taskKey) == before)
+                #expect(engine.groups.filter { done.isDone($0) }.map(\.start) == [first.start])
+                // Your other Mac does the same with the same file, and nothing changes any more.
+                engine.keepAllDay(from: tz, to: tokyo)
+                #expect(engine.groups.map(\.taskKey) == before)
+                // On another day, it's counted where you are.
+                let kept = try #require(engine.manualTask(id: t.id))
+                #expect(kept.zone == "Asia/Manila")
+                let there = settings.calendar
+                #expect(TaskDates.moved(kept, to: kept.due.addingTimeInterval(3 * 86_400), shown: kept.due, cal: there).zone == nil)
+                let sooner = TaskDates.moved(kept, to: kept.due.addingTimeInterval(-3600), shown: kept.due, cal: there)
+                #expect(sooner.zone == "Asia/Manila", "only another time")
+                #expect(sooner.due == kept.due.addingTimeInterval(-3600))
+            }
+        }
+
         /// A note stands for the next date. One you missed is only shown when nothing's coming.
         @Test func testANoteShowsTheNextDate() {
             let now = at(2026, 12, 13, 13)

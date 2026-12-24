@@ -94,18 +94,20 @@ enum TaskDates {
         t.noDueDate = nil
         if let shown, onlyTime(task, shown: shown, to: due, cal: cal) {
             guard !t.allDay else { return t }
+            let cal = task.days(cal)
             let at = cal.dateComponents([.hour, .minute], from: due)
             t.due = cal.date(bySettingHour: at.hour ?? 0, minute: at.minute ?? 0, second: 0, of: task.due) ?? task.due
             return t
         }
         t.due = t.allDay ? cal.startOfDay(for: due) : due
+        t.zone = nil
         return t
     }
 
     /// Whether a repeating task only gets another time, on the day it's shown for.
     static func onlyTime(_ task: ManualTask, shown: Date, to due: Date?, cal: Calendar) -> Bool {
         guard let due, task.repeatRule != nil, !task.isUndated else { return false }
-        return cal.isDate(due, inSameDayAs: shown)
+        return task.days(cal).isDate(due, inSameDayAs: shown)
     }
 
     /// The key it goes by. (A repeating task's has the day in it.)
@@ -225,6 +227,7 @@ final class CardState: ObservableObject {
             now.due = t.due
             now.noDueDate = t.noDueDate
             now.repeatRule = t.repeatRule
+            now.zone = t.zone
             engine.saveManual(now)
             app.cook?.follow(new, to: old)
         }

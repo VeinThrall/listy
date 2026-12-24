@@ -10,6 +10,10 @@ struct ICSEvent {
     var start: Date?
     var end: Date?
     var allDay = false
+    /// How it repeats, the dates it isn't on, and the time zone it was made in.
+    var rule: ICSRule?
+    var skips: Set<Date> = []
+    var zone: TimeZone?
 }
 
 enum ICS {
@@ -29,13 +33,18 @@ enum ICS {
         // (A reminder inside an event has a description of its own.)
         var alarm = false
         var cancelled = false
+        // One date of an event that repeats can have a time of its own: that's an event by itself, which says which date it's
+        // for. The rest isn't on that date then.
+        var insteadOf: Date?
+        var changed: [String: Set<Date>] = [:]
         for line in lines {
-            if line == "BEGIN:VEVENT" { cur = ICSEvent(); alarm = false; cancelled = false; continue }
+            if line == "BEGIN:VEVENT" { cur = ICSEvent(); alarm = false; cancelled = false; insteadOf = nil; continue }
             if line == "BEGIN:VALARM" { alarm = true; continue }
             if line == "END:VALARM" { alarm = false; continue }
             if alarm && line != "END:VEVENT" { continue }
             if line == "END:VEVENT" {
                 alarm = false
+                if let c = cur, let date = insteadOf { changed[c.uid, default: []].insert(date) }
                 if let c = cur, c.start != nil, !cancelled { out.append(c) }
                 cur = nil
                 continue
@@ -61,11 +70,18 @@ enum ICS {
                 let r = date(value, params, defaultTZ)
                 event.start = r.date
                 event.allDay = r.allDay
+                event.zone = value.hasSuffix("Z") ? TimeZone(identifier: "UTC") : params["TZID"].flatMap { TimeZone(identifier: $0) }
             case "DTEND":
                 event.end = date(value, params, defaultTZ).date
+            case "RRULE": event.rule = ICSRule(value, tz: defaultTZ)
+            case "EXDATE": event.skips.formUnion(value.split(separator: ",").compactMap { date(String($0), params, defaultTZ).date })
+            case "RECURRENCE-ID": insteadOf = date(value, params, defaultTZ).date
             default: break
             }
             cur = event
+        }
+        for i in out.indices where out[i].rule != nil {
+            if let dates = changed[out[i].uid] { out[i].skips.formUnion(dates) }
         }
         return out
     }

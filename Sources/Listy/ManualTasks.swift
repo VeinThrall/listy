@@ -25,7 +25,19 @@ struct ManualTask: Codable, Identifiable, Hashable {
     /// You added it when one just like it was done already, so it's another one: it's never taken for that one.
     var apart: Bool?
 
+    /// The time zone its dates are counted in, since you picked another one in Settings. (Only for one that repeats at a
+    /// time. Optional so older files still load.)
+    var zone: String?
+
     var isUndated: Bool { noDueDate == true }
+
+    /// The calendar its dates are counted in: yours, or the one from before you changed your time zone.
+    func days(_ cal: Calendar) -> Calendar {
+        guard !allDay, repeatRule != nil, let tz = zone.flatMap({ TimeZone(identifier: $0) }) else { return cal }
+        var own = cal
+        own.timeZone = tz
+        return own
+    }
 
     /// The series id inside an occurrence id like "manual:…@2026-12-18".
     static func seriesID(of id: String) -> String {
@@ -47,6 +59,7 @@ struct ManualTask: Codable, Identifiable, Hashable {
             return [e]
         }
         guard let rule = repeatRule else { return [entry(stations: stations, at: due, id: id)] }
+        let cal = days(cal)
         let f = DateFormatter()
         f.calendar = cal
         f.timeZone = cal.timeZone
@@ -220,8 +233,10 @@ struct NewTaskSheet: View {
         if let rule = was.repeatRule, t.repeatRule == nil, !t.isUndated, t.due == was.due {
             // The day that's next is the one that stays, not the first one there ever was.
             let done = completions.isDone(before) || before.taskKey == was.id
-            t.due = done ? rule.next(after: Date(), from: was.due, cal: store.calendar) ?? was.due : before.start
+            t.due = done ? rule.next(after: Date(), from: was.due, cal: was.days(store.calendar)) ?? was.due : before.start
         }
+        // (On another day, it's counted where you are now.)
+        if t.due != was.due, !TaskDates.onlyTime(was, shown: was.due, to: t.due, cal: store.calendar) { t.zone = nil }
         engine.saveManual(t)
         let after = TaskNotes.group(for: t, engine: engine, completions: completions, config: store.config)
         let old = before.taskKey
