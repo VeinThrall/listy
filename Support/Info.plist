@@ -39,7 +39,7 @@
     <string></string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
-    <!-- Files Exam Prep downloads get macOS's "from the internet" mark, so macOS checks them before they open. -->
+    <!-- Files Listy saves get macOS's "from the internet" mark, so macOS checks them before they open. -->
     <key>LSFileQuarantineEnabled</key>
     <true/>
     <key>LSApplicationCategoryType</key>
@@ -60,7 +60,7 @@
     <key>NSCalendarsFullAccessUsageDescription</key>
     <string>Listy shows your Apple Calendar events next to your AnimoSpace deadlines. If you turn on two-way sync, it also saves the events you create or edit in the app.</string>
     <key>NSDocumentsFolderUsageDescription</key>
-    <string>Listy saves the Exam Prep files and prep sheets you download into a folder in Documents.</string>
+    <string>Listy saves your Exam Prep sheets into a folder in Documents.</string>
     <key>NSCalendarsUsageDescription</key>
     <string>Listy shows your Apple Calendar events next to your AnimoSpace deadlines.</string>
 </dict>

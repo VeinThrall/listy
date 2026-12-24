@@ -3,166 +3,90 @@ import Testing
 @testable import Listy
 
 extension ListyUnitTests {
-    /// Signing in to AnimoSpace, what's read with it, and what happens when a part of it can't be. No network, and a pretend
-    /// Keychain.
+    /// AnimoSpace's calendar link, and what's left of the sign-in earlier versions had. No network, and a pretend Keychain.
     @MainActor
     struct SignInTests {
-        // MARK: Whose sign-in it is
+        // MARK: The link
 
-        /// Only the site of an address counts, the way it's typed or copied from the browser.
-        @Test func testASchoolsAddress() {
-            func site(_ typed: String) -> String? { CanvasSession.site(typed)?.absoluteString }
-            #expect(site("https://dlsu.instructure.com") == "https://dlsu.instructure.com")
-            #expect(site(" https://DLSU.instructure.com/courses/12/assignments?x=1#top ") == "https://dlsu.instructure.com")
-            #expect(site("https://school.example.edu:8443/login") == "https://school.example.edu:8443")
-            #expect(site("https://someone:secret@school.example.edu/") == "https://school.example.edu")
-            #expect(site("http://dlsu.instructure.com") == nil)
-            #expect(site("dlsu.instructure.com") == nil)
-            #expect(site("") == nil)
-            // The way it's kept once you're done typing.
-            #expect(CanvasSession.address(typed: " dlsu.instructure.com/ ") == "https://dlsu.instructure.com")
-            #expect(CanvasSession.address(typed: "https://DLSU.instructure.com/login") == "https://dlsu.instructure.com")
-            #expect(CanvasSession.address(typed: "http://dlsu.instructure.com") == "http://dlsu.instructure.com", "it stays, to be put right")
-            #expect(CanvasSession.address(typed: "  ") == nil)
+        @Test func testWhatYouPaste() {
+            func link(_ typed: String) -> String? { SchoolCalendar.link(typed: typed) }
+            let feed = "https://dlsu.instructure.com/feeds/calendars/user_abc.ics"
+            #expect(link(feed) == feed)
+            #expect(link("  \(feed)\n") == feed)
+            #expect(link("webcal://dlsu.instructure.com/feeds/calendars/user_abc.ics") == feed)
+            #expect(link("https://canvas.school.example/feeds/calendars/user_abc.ics") != nil, "a school can run it at an address of its own")
+            #expect(link("http://dlsu.instructure.com/feeds/calendars/user_abc.ics") == nil, "never over plain http")
+            #expect(link("https://someone:secret@dlsu.instructure.com/feeds/calendars/user_abc.ics") == nil)
+            #expect(link("https://dlsu.instructure.com/calendar") == nil, "the calendar's page isn't its link")
+            #expect(link("https://calendar.google.com/calendar/ical/me/private-abc/basic.ics") == nil)
+            #expect(link("feeds/calendars/user_abc.ics") == nil)
+            #expect(link("") == nil)
         }
 
-        @Test func testASignInIsKeptWithItsSchool() {
-            let kept = SavedSignIn(site: CanvasSession.site("https://dlsu.instructure.com"), cookies: "a=b; c=d")
-            #expect(SavedSignIn(kept.text) == kept)
-            // From before Listy wrote the school down.
-            #expect(SavedSignIn("a=b; c=d") == SavedSignIn(site: nil, cookies: "a=b; c=d"))
+        @Test func testTheSchoolALinkIsFrom() {
+            #expect(SchoolCalendar.school(of: "https://DLSU.instructure.com/feeds/calendars/user_abc.ics") == "https://dlsu.instructure.com")
+            #expect(SchoolCalendar.school(of: "https://school.example.edu:8443/feeds/calendars/a.ics") == "https://school.example.edu:8443")
+            #expect(SchoolCalendar.school(of: nil) == nil)
         }
 
-        /// Another address in Options never gets the sign-in of your school, not even while you're typing it.
-        @Test func testASignInNeverGoesToAnotherSchool() {
-            var c = Config()
-            c.soundEffects = false
-            c.canvasBaseURL = "https://dlsu.instructure.com"
-            let settings = ConfigStore(demo: true, initial: c)
-            Keychain.set("a=b", for: .canvasSession)
-            defer {
-                Keychain.set(nil, for: .canvasSession)
-                Sounds.enabled = true
-            }
-            let school = CanvasSession(store: settings)
-            school.wake()
-            #expect(school.client()?.base.absoluteString == "https://dlsu.instructure.com")
-            for typed in ["https://dlsu.instructure.co", "https://other.example.edu", "https://", ""] {
-                settings.config.canvasBaseURL = typed
-                let reads = school.client() != nil
-                #expect(!reads, "\(typed)")
-            }
-            school.addressChanged()
-            #expect(school.needsSignIn)
-            // It's still there for its own school, and the next time Listy opens it still knows which that is.
-            settings.config.canvasBaseURL = "https://DLSU.instructure.com/"
-            school.addressChanged()
-            #expect(school.client() != nil)
-            settings.config.canvasBaseURL = "https://other.example.edu"
-            let next = CanvasSession(store: settings)
-            next.wake()
-            let reads = next.client() != nil
-            #expect(!reads)
+        // MARK: The sign-in Listy used to have
+
+        /// It goes when the new version opens. The calendar link and Google stay.
+        @Test func testTheOldSignInIsDeleted() async {
+            let service = "listy-tests", old = LegacyMigration.oldKeychainService
+            let items = KeychainStore.memory([:], service: service)
+            let before = SecretVault(service: service, items: items)
+            for key in ["canvasSession", "canvasToken", "canvasFeedURL", "googleRefreshToken"] { before.set("kept", for: key) }
+            _ = items.write(Data("older".utf8), service, "canvasSession")
+            _ = items.write(Data("oldest".utf8), old, "canvasToken")
+            await SignIns(vault: SecretVault(service: service, items: items), moment: 30).open()
+            let next = SecretVault(service: service, items: items)
+            #expect(next.get("canvasSession") == nil)
+            #expect(next.get("canvasToken") == nil)
+            #expect(next.get("canvasFeedURL") == "kept")
+            #expect(next.get("googleRefreshToken") == "kept")
+            #expect(!items.exists(service, "canvasSession") && !items.exists(old, "canvasToken"))
         }
 
-        /// You sign out, or pick another school, while AnimoSpace is still answering: that sign-in doesn't come back.
-        @Test func testASignInThatsNoLongerWanted() {
-            var c = Config()
-            c.canvasBaseURL = "https://dlsu.instructure.com"
-            let settings = ConfigStore(demo: true, initial: c)
-            Keychain.set(nil, for: .canvasSession)
-            defer { Keychain.set(nil, for: .canvasSession) }
-            let school = CanvasSession(store: settings)
-            let new = SavedSignIn(site: CanvasSession.site("https://dlsu.instructure.com"), cookies: "a=b")
-            let asked = school.round
-            settings.config.canvasBaseURL = "https://other.example.edu"
-            school.addressChanged()
-            let late = school.keep(new, as: "Ana", asked: asked)
-            #expect(!late)
-            #expect(school.cookies == nil && !school.isSignedIn)
-            settings.config.canvasBaseURL = "https://dlsu.instructure.com"
-            let wanted = school.keep(new, as: "Ana", asked: school.round)
-            #expect(wanted)
-            #expect(school.signIn == new)
+        /// macOS never asks about a sign-in that's only going to be deleted.
+        @Test func testTheOldSignInIsDeletedUnread() {
+            let service = "listy-tests"
+            let inner = KeychainStore.memory(["canvasSession": "cookies", "googleRefreshToken": "token"], service: service)
+            let asked = VaultTests.Asked()
+            let items = KeychainStore(exists: inner.exists, read: { s, a in
+                if a == "canvasSession" { asked.reads += 1 }
+                return inner.read(s, a)
+            }, write: inner.write, delete: inner.delete)
+            let vault = SecretVault(service: service, items: items)
+            OldSchoolSignIn.forget(in: vault)
+            #expect(asked.reads == 0)
+            #expect(!inner.exists(service, "canvasSession"))
+            #expect(vault.get("googleRefreshToken") == "token")
         }
 
-        /// A sign-in page that sends you on before it's done loading isn't the end of signing in.
-        @Test func testAPageThatMovesOn() {
-            #expect(!WebSignIn.isOver(URLError(.cancelled)))
-            #expect(WebSignIn.isOver(URLError(.notConnectedToInternet)))
-            #expect(WebSignIn.isOver(URLError(.timedOut)))
+        /// After Deny, Listy can't open the item it's in. It goes as soon as it can.
+        @Test func testTheOldSignInGoesAfterDenyToo() async {
+            let service = "listy-tests"
+            let real = KeychainStore.memory([:], service: service)
+            SecretVault(service: service, items: real).set("cookies", for: "canvasSession")
+            let asked = VaultTests.Asked()
+            asked.refusing = [SecretVault.account]
+            let shy = KeychainStore(exists: real.exists, read: { s, a in asked.refusing.contains(a) ? .refused : real.read(s, a) },
+                                    write: real.write, delete: real.delete)
+            let signIns = SignIns(vault: SecretVault(service: service, items: shy), moment: 30)
+            await signIns.open()
+            #expect(signIns.state == .refused)
+            asked.refusing = []
+            await signIns.askAgain()
+            #expect(signIns.state == .open)
+            #expect(SecretVault(service: service, items: real).get("canvasSession") == nil)
         }
 
-        /// Asking too much in a short time isn't being signed out.
-        @Test func testBusyIsNotSignedOut() {
-            #expect(HTTPError(status: 401, body: "").isRefused)
-            #expect(HTTPError(status: 403, body: "{\"status\":\"unauthorized\"}").isRefused)
-            #expect(!HTTPError(status: 403, body: "403 Forbidden (Rate Limit Exceeded)").isRefused)
-            #expect(HTTPError(status: 429, body: "").isTooMuch)
-            #expect(!HTTPError(status: 500, body: "").isRefused)
-        }
-
-        // MARK: What's read
-
-        /// What a course hides is empty. What couldn't be read never is.
-        @Test func testAPartThatCantBeRead() async {
-            func read(_ error: Error, needed: Bool = false) async -> [Int]? {
-                try? await CanvasReader.part(needed: needed) { () async throws -> [Int] in throw error }
-            }
-            for status in [401, 403, 404] {
-                let hidden = await read(HTTPError(status: status, body: ""))
-                #expect(hidden == [], "\(status)")
-            }
-            let offline = await read(URLError(.notConnectedToInternet))
-            #expect(offline == nil)
-            let busy = await read(HTTPError(status: 403, body: "403 Forbidden (Rate Limit Exceeded)"))
-            #expect(busy == nil)
-            let over = await read(HTTPError(status: 401, body: "{\"status\":\"unauthenticated\"}"))
-            #expect(over == nil, "the sign-in ended halfway")
-            let broken = await read(HTTPError(status: 500, body: "")), work = await read(HTTPError(status: 500, body: ""), needed: true)
-            #expect(broken == [])
-            #expect(work == nil, "your work is never \"nothing\"")
-        }
-
-        /// One course that hides its announcements doesn't take the others' away.
-        @Test func testOneCourseHidesItsAnnouncements() async throws {
-            let news = try await CanvasReader.announcements(of: ["course_1", "course_2", "course_3"]) { (codes: [String]) async throws -> [String] in
-                if codes.contains("course_2") { throw HTTPError(status: 403, body: "") }
-                return codes.map { "news of " + $0 }
-            }
-            #expect(news == ["news of course_1", "news of course_3"])
-        }
-
-        /// Two courses with one code: a task's own link says which it's from.
-        @Test func testTheCourseATaskIsFrom() {
-            let library = LibraryStore()
-            library.load(courses: [CourseLibrary(id: "1", code: "FDNACCT", name: "Last term"), CourseLibrary(id: "2", code: "FDNACCT", name: "This term"),
-                                   CourseLibrary(id: "3", code: "FDNECON", name: "Economics")], undated: [])
-            func course(_ link: String?, _ code: String?) -> String? {
-                var e = SourceEntry(id: "canvas:1", source: .canvas, title: "Quiz", start: Date())
-                e.canvasURL = link.flatMap { URL(string: $0) }
-                e.course = code
-                return library.library(for: DeadlineGroup(entries: [e]))?.name
-            }
-            #expect(course("https://dlsu.instructure.com/courses/2/quizzes/9", "FDNACCT") == "This term")
-            #expect(course("https://dlsu.instructure.com/courses/9/quizzes/9", "FDNACCT") == nil, "not another course's files")
-            #expect(course("https://dlsu.instructure.com/calendar", "FDNECON") == "Economics")
-            #expect(course(nil, "FDNACCT") == "Last term")
-            #expect(course(nil, "FDNECON") == "Economics")
-            #expect(course(nil, nil) == nil)
-        }
-
-        /// Excused, or graded on paper: there's nothing left to do. Missing work can have a zero and still be handed in.
-        @Test func testWorkThatsOver() throws {
-            func over(_ json: String) throws -> String? {
-                try JSONDecoder().decode([CanvasClient.Submissions].self, from: Data("[\(json)]".utf8)).first?.over
-            }
-            #expect(try over(#"{"submitted":true,"graded":true}"#) == "Submitted")
-            #expect(try over(#"{"submitted":false,"excused":true}"#) == "Excused")
-            #expect(try over(#"{"submitted":false,"graded":true,"missing":false}"#) == "Graded")
-            #expect(try over(#"{"submitted":false,"graded":true,"missing":true}"#) == nil)
-            #expect(try over(#"{"submitted":false}"#) == nil)
-            #expect(try over("false") == nil)
+        /// Settings from a version that could sign in still load.
+        @Test func testSettingsFromTheSignInLoad() throws {
+            let c = try JSONDecoder().decode(Config.self, from: Data(#"{"canvasEnabled":true,"canvasMode":"signIn","canvasBaseURL":"https://dlsu.instructure.com"}"#.utf8))
+            #expect(c.canvasEnabled)
+            #expect(c.canvasBaseURL == "https://dlsu.instructure.com")
         }
 
         // MARK: The printer's pad

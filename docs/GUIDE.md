@@ -21,14 +21,14 @@ Everything Listy does, page by page.
 
 **Calendar.** Everything by week or month. What you've finished is crossed out. The filter button at the top right hides a source.
 
-**Exam Prep.** Every quiz and exam in the next 45 days gets a pack. Listy gathers them from AnimoSpace at most every three hours, and you need the school sign-in for that:
+**Exam Prep.** Every quiz and exam in the next 45 days gets a pack, put together from the instructions your teacher wrote in AnimoSpace and from your Gmail, if it's connected:
 
-- what to expect: time limit, questions, attempts, points, and the sentences that say what's covered
-- the announcements about it (and matching emails, if Gmail is connected)
-- its files, reviewers first, and the class recordings
-- one button to download them all into a folder, with a one-page prep sheet
+- the sentences that say what's covered
+- the emails about it
+- the class recordings its instructions link to
+- a button to save it all as a one-page prep sheet, in a folder of its own
 
-With **Settings → Reminders → Download my review files that day** on, a pack downloads by itself on the day you should start reviewing (at least three days before).
+With **Settings → Reminders → Save my prep sheet that day** on, the sheet is saved by itself on the day you should start reviewing (at least three days before).
 
 **Sticky Notes.** Notes that keep themselves up to date on your desktop: Up next, Today & tomorrow, Exams countdown, No due date, This week, the focus timer, or your own text. Each has its own paper, pattern, lettering, size, tape and tilt. The eye under a note puts it on your desktop or takes it off.
 
@@ -46,8 +46,8 @@ The picture button at the top right changes how your tasks look: **Rail**, **Sti
 - **Steps** break a task into parts. Add them in Details or on the task's card, and tick them on the ticket.
 - **The spike** holds seven done tickets. It turns see-through when you point at a ticket behind it. At seven, a lighter comes in and burns them. The flame beside it burns them sooner. Your tasks stay done; only the paper burns.
 - **The tick at the top**, beside the stations, opens everything you've finished. Held and missed tasks show beside it when there are any.
-- **Work with no due date** hangs on its own rail at the end. AnimoSpace's own calendar never shows it.
-- **Work you've turned in** on AnimoSpace or Classroom is marked done for you.
+- **Work with no due date** hangs on its own rail at the end: your own, and what Classroom has.
+- **Work you've turned in** on Classroom is marked done for you. AnimoSpace's calendar doesn't say, so tick that yourself.
 
 **Stations** are the colored groups above the rail: Exam, Quiz, Assignment, Discussion, Deadline and Other. Change their names, colors, order and the words that send a task there in **Settings → Stations**. A ticket goes to the station you pick for it, or else to the first one its words match.
 
@@ -92,9 +92,21 @@ Everything is in **Connections**, at the bottom of the sidebar.
 
 ### AnimoSpace
 
-Press **Sign in** and use AnimoSpace's own page, two-step sign-in included. Listy only reads it: it never submits, posts or changes anything. When your sign-in runs out, Listy renews it if AnimoSpace allows, or asks you to sign in again. **Sign out** forgets the sign-in and takes AnimoSpace's tasks off your list until you sign in again; your own tasks, ticks and notes stay.
+Listy reads the calendar link that AnimoSpace gives you for other calendar apps:
 
-Another school on Canvas? Put its address under **Options** and sign in the same way. (A sign-in is only ever used with the address it was made for, so after changing the address you sign in again.) You can also use a calendar feed link or an access token there, but those only bring work with a due date: Exam Prep's news, files and recordings, and activities with no due date, need the school sign-in.
+1. Press **Connect**, then **Open the calendar**. Your browser opens AnimoSpace's calendar, and you sign in there if it asks.
+2. Click **Calendar Feed**, at the bottom right, and copy the link.
+3. Press **Paste** in Listy.
+
+Listy never asks for your school password, and it can only read that calendar. Keep the link to yourself: whoever has it can see your calendar. **Disconnect** forgets the link and takes AnimoSpace's tasks off your list until you connect it again; your own tasks, ticks and notes stay.
+
+The link brings assignments, quizzes, exams, graded discussions and class events that have a date, with their instructions. It doesn't have:
+
+- **what you've turned in**, so tick a task when it's done
+- work with no due date
+- announcements and course files
+
+If a new course doesn't show, copy the link again under **Options → Use another link**. Another school on Canvas works the same way: copy the link from its own calendar.
 
 ### Calendars
 
@@ -161,11 +173,11 @@ macOS only loads these from an app signed in Xcode, so the Listy you get as a .d
 | Tasks, notes, receipts, reports | `~/Library/Application Support/Listy`, in a folder only you can open, or `iCloud Drive/Listy` |
 | What was last read from school, mail and calendars | `~/Library/Application Support/Listy`, always on this Mac only |
 | Exam Prep downloads | `Documents/Listy Prep`, or `iCloud Drive/Listy/Prep packs` |
-| Sign-ins, tokens and feed links | One item in your Mac's Keychain. After an update, macOS may ask once for your Mac's password: press **Always Allow** |
+| Sign-ins and calendar links | One item in your Mac's Keychain. After an update, macOS may ask once for your Mac's password: press **Always Allow** |
 
 If you move your data to iCloud Drive and there's some there already, the newer files are used. The older ones stay beside them, with `.kept` in their names, and so does a file Listy can't read.
 
-Listy talks to AnimoSpace (or your school's Canvas), and Google if you connect it. Some versions also read a small update notice from GitHub: **Settings → Privacy** says if yours does. Nothing else.
+Listy fetches your AnimoSpace calendar link (or your school's), and talks to Google if you connect it. Some versions also read a small update notice from GitHub: **Settings → Privacy** says if yours does. Nothing else.
 
 ## Your invite and updates
 
@@ -178,6 +190,7 @@ Listy used to be called Animo Deadlines. Its tasks, notes, settings and sign-ins
 ## Known limits
 
 - Calendar feeds don't expand repeating events. Canvas due dates don't repeat, so this mostly affects class schedules.
-- Exam Prep finds files and recordings posted on or linked from AnimoSpace. Zoom and Stream recordings open in your browser.
+- AnimoSpace's calendar link goes about 30 days back and a year ahead, with at most 1,000 items.
+- Exam Prep finds the recordings that a task's instructions link to. They open in your browser.
 - Finding dates in emails that aren't from Canvas is a best effort. Each task links to its email.
 - Canvas emails don't say which year, so Listy takes the nearest one.

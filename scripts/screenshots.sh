@@ -116,7 +116,7 @@ done
 shot "today-dark" window --demo-page today --demo-appearance dark
 shot "tasks-spike-dark" window --demo-page orders --demo-spike 5 --demo-appearance dark
 # Today when there's nothing to show yet, and a symbol's name.
-for day in setup reading trouble clear; do shot "today-$day" window --demo-page today --demo-today "$day"; done
+for day in setup nolink reading trouble clear; do shot "today-$day" window --demo-page today --demo-today "$day"; done
 shot "symbol-name" screen --demo-page today --demo-point "Settings"
 # The Tasks page three ways, the rail's two chef looks, the one question about looks, and the course picker.
 shot "tasks-notes" window --demo-page orders --demo-tasks-view notes

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<!-- Made by scripts/make-guide.py from docs/GUIDE.md 57867a825b1ba7406f15e95beb9be73597f9d629f5b7bea3d18409805c6ea48d -->
+<!-- Made by scripts/make-guide.py from docs/GUIDE.md 3936a8ada29031aaf087988708a301bf685c82b2e07471c193df3f681aa2cbd7 -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
 <meta name="viewport" content="width=device-width">
 <title>The Listy guide</title>
@@ -47,14 +47,14 @@ th { color: var(--soft); font-size: 13px; font-weight: 600; }
 <h2 id="the-pages">The pages</h2>
 <p><strong>Today.</strong> The next thing due and your next seven days, a line to type a new task on, what's due today and tomorrow, work with no due date, your sticky notes, and the exams coming up. At the top it counts what's done, to do and missed, for this week, two weeks or the term.</p>
 <p><strong>Calendar.</strong> Everything by week or month. What you've finished is crossed out. The filter button at the top right hides a source.</p>
-<p><strong>Exam Prep.</strong> Every quiz and exam in the next 45 days gets a pack. Listy gathers them from AnimoSpace at most every three hours, and you need the school sign-in for that:</p>
+<p><strong>Exam Prep.</strong> Every quiz and exam in the next 45 days gets a pack, put together from the instructions your teacher wrote in AnimoSpace and from your Gmail, if it's connected:</p>
 <ul>
-<li>what to expect: time limit, questions, attempts, points, and the sentences that say what's covered</li>
-<li>the announcements about it (and matching emails, if Gmail is connected)</li>
-<li>its files, reviewers first, and the class recordings</li>
-<li>one button to download them all into a folder, with a one-page prep sheet</li>
+<li>the sentences that say what's covered</li>
+<li>the emails about it</li>
+<li>the class recordings its instructions link to</li>
+<li>a button to save it all as a one-page prep sheet, in a folder of its own</li>
 </ul>
-<p>With <strong>Settings → Reminders → Download my review files that day</strong> on, a pack downloads by itself on the day you should start reviewing (at least three days before).</p>
+<p>With <strong>Settings → Reminders → Save my prep sheet that day</strong> on, the sheet is saved by itself on the day you should start reviewing (at least three days before).</p>
 <p><strong>Sticky Notes.</strong> Notes that keep themselves up to date on your desktop: Up next, Today &amp; tomorrow, Exams countdown, No due date, This week, the focus timer, or your own text. Each has its own paper, pattern, lettering, size, tape and tilt. The eye under a note puts it on your desktop or takes it off.</p>
 <p><strong>Report.</strong> Your day (what's done, what's still due, what's tomorrow) and your week. The switch at the top picks <strong>School week</strong> or <strong>Whole week</strong> for a look back, or <strong>Week ahead</strong>. A notice brings your week on <strong>Friday evening</strong>, <strong>Sunday evening</strong> or <strong>Monday morning</strong>: choose in <strong>Settings → Reminders → Weekly</strong>.</p>
 <h2 id="tasks-the-kitchen">Tasks: the kitchen</h2>
@@ -68,8 +68,8 @@ th { color: var(--soft); font-size: 13px; font-weight: 600; }
 <li><strong>Steps</strong> break a task into parts. Add them in Details or on the task's card, and tick them on the ticket.</li>
 <li><strong>The spike</strong> holds seven done tickets. It turns see-through when you point at a ticket behind it. At seven, a lighter comes in and burns them. The flame beside it burns them sooner. Your tasks stay done; only the paper burns.</li>
 <li><strong>The tick at the top</strong>, beside the stations, opens everything you've finished. Held and missed tasks show beside it when there are any.</li>
-<li><strong>Work with no due date</strong> hangs on its own rail at the end. AnimoSpace's own calendar never shows it.</li>
-<li><strong>Work you've turned in</strong> on AnimoSpace or Classroom is marked done for you.</li>
+<li><strong>Work with no due date</strong> hangs on its own rail at the end: your own, and what Classroom has.</li>
+<li><strong>Work you've turned in</strong> on Classroom is marked done for you. AnimoSpace's calendar doesn't say, so tick that yourself.</li>
 </ul>
 <p><strong>Stations</strong> are the colored groups above the rail: Exam, Quiz, Assignment, Discussion, Deadline and Other. Change their names, colors, order and the words that send a task there in <strong>Settings → Stations</strong>. A ticket goes to the station you pick for it, or else to the first one its words match.</p>
 <p><strong>Courses.</strong> The filter button at the top right lists your courses. Untick one to hide its tasks everywhere.</p>
@@ -96,8 +96,20 @@ th { color: var(--soft); font-size: 13px; font-weight: 600; }
 <h2 id="connecting-your-accounts">Connecting your accounts</h2>
 <p>Everything is in <strong>Connections</strong>, at the bottom of the sidebar.</p>
 <h3 id="animospace">AnimoSpace</h3>
-<p>Press <strong>Sign in</strong> and use AnimoSpace's own page, two-step sign-in included. Listy only reads it: it never submits, posts or changes anything. When your sign-in runs out, Listy renews it if AnimoSpace allows, or asks you to sign in again. <strong>Sign out</strong> forgets the sign-in and takes AnimoSpace's tasks off your list until you sign in again; your own tasks, ticks and notes stay.</p>
-<p>Another school on Canvas? Put its address under <strong>Options</strong> and sign in the same way. (A sign-in is only ever used with the address it was made for, so after changing the address you sign in again.) You can also use a calendar feed link or an access token there, but those only bring work with a due date: Exam Prep's news, files and recordings, and activities with no due date, need the school sign-in.</p>
+<p>Listy reads the calendar link that AnimoSpace gives you for other calendar apps:</p>
+<ol>
+<li>Press <strong>Connect</strong>, then <strong>Open the calendar</strong>. Your browser opens AnimoSpace's calendar, and you sign in there if it asks.</li>
+<li>Click <strong>Calendar Feed</strong>, at the bottom right, and copy the link.</li>
+<li>Press <strong>Paste</strong> in Listy.</li>
+</ol>
+<p>Listy never asks for your school password, and it can only read that calendar. Keep the link to yourself: whoever has it can see your calendar. <strong>Disconnect</strong> forgets the link and takes AnimoSpace's tasks off your list until you connect it again; your own tasks, ticks and notes stay.</p>
+<p>The link brings assignments, quizzes, exams, graded discussions and class events that have a date, with their instructions. It doesn't have:</p>
+<ul>
+<li><strong>what you've turned in</strong>, so tick a task when it's done</li>
+<li>work with no due date</li>
+<li>announcements and course files</li>
+</ul>
+<p>If a new course doesn't show, copy the link again under <strong>Options → Use another link</strong>. Another school on Canvas works the same way: copy the link from its own calendar.</p>
 <h3 id="calendars">Calendars</h3>
 <p>Press <strong>Allow</strong>. Listy reads your Mac's own Calendar, so iCloud, Google and Outlook all work once they're in <strong>System Settings → Internet Accounts</strong>. <strong>Add Google or Outlook</strong>, under <strong>Options</strong>, opens that page.</p>
 <h3 id="gmail-and-google-classroom">Gmail and Google Classroom</h3>
@@ -151,10 +163,10 @@ th { color: var(--soft); font-size: 13px; font-weight: 600; }
 <tr><td>Tasks, notes, receipts, reports</td><td><code>~/Library/Application Support/Listy</code>, in a folder only you can open, or <code>iCloud Drive/Listy</code></td></tr>
 <tr><td>What was last read from school, mail and calendars</td><td><code>~/Library/Application Support/Listy</code>, always on this Mac only</td></tr>
 <tr><td>Exam Prep downloads</td><td><code>Documents/Listy Prep</code>, or <code>iCloud Drive/Listy/Prep packs</code></td></tr>
-<tr><td>Sign-ins, tokens and feed links</td><td>One item in your Mac's Keychain. After an update, macOS may ask once for your Mac's password: press <strong>Always Allow</strong></td></tr>
+<tr><td>Sign-ins and calendar links</td><td>One item in your Mac's Keychain. After an update, macOS may ask once for your Mac's password: press <strong>Always Allow</strong></td></tr>
 </tbody></table></div>
 <p>If you move your data to iCloud Drive and there's some there already, the newer files are used. The older ones stay beside them, with <code>.kept</code> in their names, and so does a file Listy can't read.</p>
-<p>Listy talks to AnimoSpace (or your school's Canvas), and Google if you connect it. Some versions also read a small update notice from GitHub: <strong>Settings → Privacy</strong> says if yours does. Nothing else.</p>
+<p>Listy fetches your AnimoSpace calendar link (or your school's), and talks to Google if you connect it. Some versions also read a small update notice from GitHub: <strong>Settings → Privacy</strong> says if yours does. Nothing else.</p>
 <h2 id="your-invite-and-updates">Your invite and updates</h2>
 <p>Listy opens with the invite you were sent. It's for one version, and it ends on a date: click the version in the sidebar, like <strong>Beta 1</strong>, to see which. In the last five days Today reminds you, with a <strong>Paste</strong> button for the next one. If an invite ends before you have a new one, Listy locks, and nothing of yours is lost: paste the new one and everything is back.</p>
 <p>A new version comes from the person who invited you, as a new <strong>Listy.dmg</strong> with a new invite. Quit Listy, open the .dmg, drag Listy onto <strong>Applications</strong>, choose <strong>Replace</strong>, then open it and paste the invite. Your tasks, notes and settings stay.</p>
@@ -162,7 +174,8 @@ th { color: var(--soft); font-size: 13px; font-weight: 600; }
 <h2 id="known-limits">Known limits</h2>
 <ul>
 <li>Calendar feeds don't expand repeating events. Canvas due dates don't repeat, so this mostly affects class schedules.</li>
-<li>Exam Prep finds files and recordings posted on or linked from AnimoSpace. Zoom and Stream recordings open in your browser.</li>
+<li>AnimoSpace's calendar link goes about 30 days back and a year ahead, with at most 1,000 items.</li>
+<li>Exam Prep finds the recordings that a task's instructions link to. They open in your browser.</li>
 <li>Finding dates in emails that aren't from Canvas is a best effort. Each task links to its email.</li>
 <li>Canvas emails don't say which year, so Listy takes the nearest one.</li>
 </ul>

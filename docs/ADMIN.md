@@ -60,7 +60,8 @@ Sources/Listy/
   Printer, Receipt                              the receipt printer
   Paper, Carry, Tape, Crumple, Burn, Flight     how paper looks and moves
   Steel, Spike, Lighter                         the rail, the spike and the lighter
-  SyncEngine, Canvas*, Google*, Gmail,
+  SyncEngine, SchoolCalendar, CanvasFeed,
+  Google*, Gmail,
   Classroom, AppleCalendar, ICS                 reading your accounts
   Kitchen, Tasks, ManualTasks, Stations,
   QuickAdd, Prep, Cook                          tasks, stations, quick add, exam packs, the timer

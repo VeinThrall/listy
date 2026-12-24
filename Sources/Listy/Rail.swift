@@ -149,7 +149,7 @@ struct RailView: View {
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var completions: CompletionStore
     @EnvironmentObject var kitchen: Kitchen
-    @EnvironmentObject var session: CanvasSession
+    @EnvironmentObject var school: SchoolCalendar
     @Binding var selection: DeadlineGroup?
     @Binding var taskList: TaskListKind?
     /// Opens the Get cooking page for a ticket.
@@ -253,7 +253,7 @@ struct RailView: View {
 
     /// A bare rail: there's nothing, or this is why your tasks aren't on it.
     @ViewBuilder private func emptyRail(_ current: StationDef?) -> some View {
-        let why = EmptyReason.now(engine: engine, store: store, session: session)
+        let why = EmptyReason.now(engine: engine, store: store, school: school)
         if why == .clear {
             EmptyRail(text: emptyText(current))
         } else {
@@ -320,7 +320,7 @@ struct RailView: View {
     /// Tasks as sticky notes: a wall (Sticky notes) or a strip under the rail (Rail + notes).
     @ViewBuilder func notesArea(_ groups: [DeadlineGroup], list: [StationDef], now: Date, cal: Calendar, horizontal: Bool) -> some View {
         if groups.isEmpty {
-            WhyEmpty(why: EmptyReason.now(engine: engine, store: store, session: session), symbol: "note.text",
+            WhyEmpty(why: EmptyReason.now(engine: engine, store: store, school: school), symbol: "note.text",
                      title: "No sticky notes", message: "Kitchen's clean. Nothing cooking.")
         } else {
             StickyWall(

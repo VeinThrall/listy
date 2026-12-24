@@ -36,10 +36,10 @@ extension ListyUnitTests {
             }, write: inner.write, delete: inner.delete)
         }
 
-        /// The Keychain of someone who's signed in to AnimoSpace, after an update.
+        /// The Keychain of someone who connected AnimoSpace, after an update.
         func signedIn(_ asked: Asked) -> KeychainStore {
             let s = store([:], asked: asked)
-            SecretVault(service: service, items: s).set("cookies", for: "canvasSession")
+            SecretVault(service: service, items: s).set("link", for: "canvasFeedURL")
             asked.reads = 0
             asked.onMain = false
             return s
@@ -72,53 +72,53 @@ extension ListyUnitTests {
         @Test func testTheKeychainIsReadOnceWhileListyIsOpen() {
             let asked = Asked()
             let s = store([:], asked: asked)
-            SecretVault(service: service, items: s).set("x", for: "canvasSession")
+            SecretVault(service: service, items: s).set("x", for: "canvasFeedURL")
             asked.reads = 0
             let v = SecretVault(service: service, items: s)
-            for _ in 0..<50 { _ = v.get("canvasSession") }
+            for _ in 0..<50 { _ = v.get("canvasFeedURL") }
             _ = v.get("googleRefreshToken")
             #expect(asked.reads == 1)
         }
 
         @Test func testSeparateItemsAreBroughtTogetherOnce() {
             let asked = Asked()
-            let s = store(["canvasSession": "cookies", "canvasFeedURL": "https://feed", "accessCode": "LISTY1-x"], asked: asked)
+            let s = store(["canvasFeedURL": "link", "googleClientSecret": "https://feed", "accessCode": "LISTY1-x"], asked: asked)
             let v = SecretVault(service: service, items: s)
-            #expect(v.get("canvasSession") == "cookies")
-            #expect(v.get("canvasFeedURL") == "https://feed")
-            #expect(!s.exists(service, "canvasSession"))
+            #expect(v.get("canvasFeedURL") == "link")
+            #expect(v.get("googleClientSecret") == "https://feed")
             #expect(!s.exists(service, "canvasFeedURL"))
+            #expect(!s.exists(service, "googleClientSecret"))
             #expect(s.exists(service, "accessCode"), "the old invite waits until you ask for it")
             asked.reads = 0
-            #expect(SecretVault(service: service, items: s).get("canvasSession") == "cookies")
+            #expect(SecretVault(service: service, items: s).get("canvasFeedURL") == "link")
             #expect(asked.reads == 1)
         }
 
         @Test func testAnItemYouDontAllowStaysWhereItIs() {
             let asked = Asked()
-            asked.refusing = ["canvasFeedURL"]
-            let s = store(["canvasSession": "cookies", "canvasFeedURL": "https://feed"], asked: asked)
+            asked.refusing = ["googleClientSecret"]
+            let s = store(["canvasFeedURL": "link", "googleClientSecret": "https://feed"], asked: asked)
             let v = SecretVault(service: service, items: s)
-            #expect(v.get("canvasSession") == "cookies")
-            #expect(v.get("canvasFeedURL") == nil)
-            #expect(s.exists(service, "canvasFeedURL"))
+            #expect(v.get("canvasFeedURL") == "link")
+            #expect(v.get("googleClientSecret") == nil)
+            #expect(s.exists(service, "googleClientSecret"))
         }
 
         @Test func testDenyingOnceDoesntNagOrLoseAnything() {
             let asked = Asked()
             let s = store([:], asked: asked)
-            SecretVault(service: service, items: s).set("cookies", for: "canvasSession")
+            SecretVault(service: service, items: s).set("link", for: "canvasFeedURL")
             asked.refusing = [SecretVault.account]
             asked.reads = 0
             let v = SecretVault(service: service, items: s)
-            for _ in 0..<10 { _ = v.get("canvasSession") }
+            for _ in 0..<10 { _ = v.get("canvasFeedURL") }
             #expect(asked.reads == 1, "asked once, not on every sync")
-            v.set(nil, for: "canvasSession")
+            v.set(nil, for: "canvasFeedURL")
             // Signing in to something else later, and allowing it this time: what was there is still there.
             asked.refusing = []
             v.set("token", for: "googleRefreshToken")
             let again = SecretVault(service: service, items: s)
-            #expect(again.get("canvasSession") == "cookies")
+            #expect(again.get("canvasFeedURL") == "link")
             #expect(again.get("googleRefreshToken") == "token")
         }
 
@@ -128,15 +128,15 @@ extension ListyUnitTests {
             let s = signedIn(asked)
             asked.refusing = [SecretVault.account]
             let v = SecretVault(service: service, items: s)
-            #expect(v.get("canvasSession") == nil)
+            #expect(v.get("canvasFeedURL") == nil)
             v.erase()
             #expect(!s.exists(service, SecretVault.account))
             asked.refusing = []
-            #expect(SecretVault(service: service, items: s).get("canvasSession") == nil)
+            #expect(SecretVault(service: service, items: s).get("canvasFeedURL") == nil)
         }
 
         @Test func testTestsNeverSeeYourKeychain() {
-            #expect(Keychain.get(.canvasSession) == nil)
+            #expect(Keychain.get(.canvasFeedURL) == nil)
             #expect(!Keychain.hasSeparate(.accessCode))
         }
 
@@ -160,7 +160,7 @@ extension ListyUnitTests {
             #expect(signIns.ready)
             #expect(!asked.onMain, "the window never freezes")
             #expect(asked.reads == 1)
-            #expect(vault.get("canvasSession") == "cookies")
+            #expect(vault.get("canvasFeedURL") == "link")
             #expect(asked.reads == 1, "and it isn't read again")
         }
 
@@ -200,7 +200,7 @@ extension ListyUnitTests {
             #expect(signIns.state == .refused)
             #expect(!signIns.ready)
             for _ in 0..<5 { await signIns.open() }
-            #expect(vault.get("canvasSession") == nil)
+            #expect(vault.get("canvasFeedURL") == nil)
             #expect(asked.reads == 1, "it doesn't nag")
             await signIns.askAgain()
             #expect(signIns.state == .refused, "you pressed Deny again")
@@ -208,7 +208,7 @@ extension ListyUnitTests {
             asked.refusing = []
             await signIns.askAgain()
             #expect(signIns.state == .open)
-            #expect(vault.get("canvasSession") == "cookies", "nothing was lost")
+            #expect(vault.get("canvasFeedURL") == "link", "nothing was lost")
             await signIns.askAgain()
             #expect(asked.reads == 3, "nothing left to ask")
             #expect(!asked.onMain)
@@ -230,7 +230,7 @@ extension ListyUnitTests {
             #expect(asked.reads == 2)
             #expect(!asked.onMain, "keeping it asks nothing more")
             let next = SecretVault(service: service, items: s)
-            #expect(next.get("canvasSession") == "cookies")
+            #expect(next.get("canvasFeedURL") == "link")
             #expect(next.get("googleRefreshToken") == "token")
         }
 
@@ -240,19 +240,19 @@ extension ListyUnitTests {
             let s = signedIn(asked)
             asked.refusing = [SecretVault.account]
             let vault = SecretVault(service: service, items: s)
-            #expect(vault.get("canvasSession") == nil)
+            #expect(vault.get("canvasFeedURL") == nil)
             let kept = vault.set("token", for: "googleRefreshToken")
             #expect(!kept, "and it says it wasn't kept")
             #expect(asked.reads == 2, "asked once more first")
-            _ = vault.get("canvasSession")
+            _ = vault.get("canvasFeedURL")
             #expect(asked.reads == 2, "it doesn't nag")
             #expect(s.exists(service, SecretVault.account))
             asked.refusing = []
-            #expect(SecretVault(service: service, items: s).get("canvasSession") == "cookies", "nothing was lost")
+            #expect(SecretVault(service: service, items: s).get("canvasFeedURL") == "link", "nothing was lost")
             // Allowed after all: both are there.
             vault.set("token", for: "googleRefreshToken")
             let next = SecretVault(service: service, items: s)
-            #expect(next.get("canvasSession") == "cookies")
+            #expect(next.get("canvasFeedURL") == "link")
             #expect(next.get("googleRefreshToken") == "token")
         }
 
@@ -272,7 +272,7 @@ extension ListyUnitTests {
             let read = Asked()
             let shared = await SecretVault(service: service, items: s).load { vault in
                 read.onMain = Thread.isMainThread
-                if vault.get("canvasSession") == "cookies" { read.reads += 1 }
+                if vault.get("canvasFeedURL") == "link" { read.reads += 1 }
             }
             #expect(shared)
             #expect(read.reads == 1, "with everything already there")
@@ -292,37 +292,33 @@ extension ListyUnitTests {
             c.soundEffects = false
             c.googleGrantedScopes = [GoogleAuth.calendarReadScope]
             let settings = ConfigStore(demo: true, initial: c)
-            Keychain.set("a=b", for: .canvasSession)
+            Keychain.set("https://feed", for: .canvasFeedURL)
             defer {
-                Keychain.set(nil, for: .canvasSession)
+                Keychain.set(nil, for: .canvasFeedURL)
                 Sounds.enabled = true
             }
-            let google = GoogleAuth(config: settings), school = CanvasSession(store: settings)
+            let google = GoogleAuth(config: settings), school = SchoolCalendar(store: settings)
             #expect(google.isConnected, "as it was last time")
-            #expect(school.cookies == nil, "not read yet")
+            #expect(school.link == nil, "not read yet")
             #expect(school.state == .checking)
-            #expect(!school.needsSignIn, "no \"Sign in\" flashing up")
+            #expect(!school.isMissing, "no \"Connect\" flashing up")
             google.wake()
             school.wake()
             #expect(!google.isConnected, "its sign-in turned out to be gone")
-            #expect(school.cookies == "a=b")
-            #expect(school.state == .checking)
-            #expect(!school.needsSignIn)
+            #expect(school.link == "https://feed")
+            #expect(school.isReady)
         }
 
-        @Test func testSignedOutIsOnlySaidOnceItsKnown() {
+        @Test func testNotConnectedIsOnlySaidOnceItsKnown() {
             var c = Config()
             c.soundEffects = false
             let settings = ConfigStore(demo: true, initial: c)
             defer { Sounds.enabled = true }
-            let google = GoogleAuth(config: settings), school = CanvasSession(store: settings)
+            let google = GoogleAuth(config: settings), school = SchoolCalendar(store: settings)
             #expect(!google.isConnected)
-            #expect(!school.needsSignIn)
+            #expect(!school.isMissing)
             school.wake()
-            #expect(school.state == .signedOut)
-            #expect(school.needsSignIn)
-            let reads = school.client() != nil
-            #expect(!reads, "nothing to read AnimoSpace with")
+            #expect(school.isMissing)
         }
 
         // MARK: From Animo Deadlines
@@ -340,37 +336,37 @@ extension ListyUnitTests {
                 let asked = Asked()
                 let s = store([:], asked: asked)
                 let old = LegacyMigration.oldKeychainService
-                for (key, value) in ["canvasSession": "old cookies", "googleRefreshToken": "old token"] {
+                for (key, value) in ["canvasFeedURL": "old link", "googleRefreshToken": "old token"] {
                     _ = s.write(Data(value.utf8), old, key)
                 }
                 let vault = SecretVault(service: service, items: s)
                 vault.set("new token", for: "googleRefreshToken")
                 LegacyMigration.signIns(into: vault, defaults: defaults)
-                #expect(vault.get("canvasSession") == "old cookies")
+                #expect(vault.get("canvasFeedURL") == "old link")
                 #expect(vault.get("googleRefreshToken") == "new token", "yours is never replaced")
-                #expect(!s.exists(old, "canvasSession"), "moved, not copied")
-                #expect(SecretVault(service: service, items: s).get("canvasSession") == "old cookies", "and kept")
+                #expect(!s.exists(old, "canvasFeedURL"), "moved, not copied")
+                #expect(SecretVault(service: service, items: s).get("canvasFeedURL") == "old link", "and kept")
                 // The next time Listy opens there's nothing to ask about.
-                vault.set(nil, for: "canvasSession")
-                _ = s.write(Data("very old".utf8), old, "canvasSession")
+                vault.set(nil, for: "canvasFeedURL")
+                _ = s.write(Data("very old".utf8), old, "canvasFeedURL")
                 asked.reads = 0
                 LegacyMigration.signIns(into: vault, defaults: defaults)
                 #expect(asked.reads == 0)
-                #expect(vault.get("canvasSession") == nil)
+                #expect(vault.get("canvasFeedURL") == nil)
             }
         }
 
         @Test func testAnEarlierSignInYouDenyIsNotAskedAboutAgain() throws {
             try withSettings { defaults in
                 let asked = Asked()
-                asked.refusing = ["canvasSession"]
+                asked.refusing = ["canvasFeedURL"]
                 let s = store([:], asked: asked)
                 let old = LegacyMigration.oldKeychainService
-                _ = s.write(Data("old cookies".utf8), old, "canvasSession")
+                _ = s.write(Data("old link".utf8), old, "canvasFeedURL")
                 let vault = SecretVault(service: service, items: s)
                 LegacyMigration.signIns(into: vault, defaults: defaults)
-                #expect(vault.get("canvasSession") == nil)
-                #expect(s.exists(old, "canvasSession"), "it stays where it is")
+                #expect(vault.get("canvasFeedURL") == nil)
+                #expect(s.exists(old, "canvasFeedURL"), "it stays where it is")
                 asked.reads = 0
                 LegacyMigration.signIns(into: vault, defaults: defaults)
                 #expect(asked.reads == 0)

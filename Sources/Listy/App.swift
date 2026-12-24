@@ -9,14 +9,13 @@ struct Parts {
     let store: ConfigStore
     let google: GoogleAuth
     let apple: AppleCalendarService
-    let session: CanvasSession
-    let library: LibraryStore
+    let school: SchoolCalendar
     let engine: SyncEngine
     let completions: CompletionStore
     let cook: CookTimer
     let kitchen: Kitchen
     let notes: NotesStore
-    let downloader: PrepDownloader
+    let saver: PrepSaver
     let receipts: ReceiptStore
     /// Who may open Listy: nothing loads until an invite is in.
     let gate: AccessGate
@@ -28,14 +27,13 @@ struct Parts {
             .environmentObject(store)
             .environmentObject(google)
             .environmentObject(apple)
-            .environmentObject(session)
-            .environmentObject(library)
+            .environmentObject(school)
             .environmentObject(engine)
             .environmentObject(completions)
             .environmentObject(cook)
             .environmentObject(kitchen)
             .environmentObject(notes)
-            .environmentObject(downloader)
+            .environmentObject(saver)
             .environmentObject(receipts)
             .environmentObject(gate)
     }
@@ -62,13 +60,13 @@ struct ListyApp: App {
         let demo = Demo.isOn
         self.demo = demo
         if demo { Storage.demoFolder = Demo.prepareFolder() } else { LegacyMigration.run() }
+        if !demo { OldSchoolSignIn.forgetPages() }
 
         let s = demo ? ConfigStore(demo: true, initial: Demo.config) : ConfigStore()
         let g = GoogleAuth(config: s)
         let a = AppleCalendarService()
-        let cs = CanvasSession(store: s, demo: demo)
-        let lib = LibraryStore()
-        let e = SyncEngine(config: s, google: g, apple: a, session: cs, library: lib, demo: demo)
+        let sc = SchoolCalendar(store: s, demo: demo)
+        let e = SyncEngine(config: s, google: g, apple: a, school: sc, demo: demo)
         let done = CompletionStore(demo: demo)
         e.completions = done
         done.onChange = { [weak e] in e?.publish() }
@@ -76,14 +74,13 @@ struct ListyApp: App {
         ck.completions = done
         let k = Kitchen(engine: e, completions: done, store: s)
         let n = NotesStore()
-        let dl = PrepDownloader()
+        let sv = PrepSaver()
         // (`--demo-sign-in` shows the sign-in screens, for screenshots.)
         let gt = AccessGate(bypass: demo && Demo.argument("--demo-sign-in") == nil, defaults: demo ? Demo.defaults : .standard)
 
         if demo {
             let cal = s.calendar
             let now = Date()
-            lib.load(courses: Demo.library(now: now), undated: [])
             e.loadDemo(dated: Demo.dated(cal: cal), undated: Demo.undated(now: now))
             e.loadDemoBoard(Demo.board(cal: cal, now: now))
             done.loadDemoSpike(Demo.spike(now: now))
@@ -110,8 +107,8 @@ struct ListyApp: App {
         let rs = ReceiptStore(demo: demo)
         if demo && CommandLine.arguments.contains("--demo-receipt") { rs.demoFill() }
 
-        let parts = Parts(store: s, google: g, apple: a, session: cs, library: lib, engine: e, completions: done, cook: ck,
-                          kitchen: k, notes: n, downloader: dl, receipts: rs, gate: gt)
+        let parts = Parts(store: s, google: g, apple: a, school: sc, engine: e, completions: done, cook: ck,
+                          kitchen: k, notes: n, saver: sv, receipts: rs, gate: gt)
         self.parts = parts
 
         // The desktop's windows get the same parts as the main window.
@@ -163,16 +160,15 @@ struct ListyApp: App {
         AppModel.shared.notes = n
         AppModel.shared.receipts = rs
         AppModel.shared.gate = gt
-        // Exam Prep: after each AnimoSpace read, get the packs for quizzes and exams in their review window ready.
-        AppModel.shared.autoPrepWatch = lib.$updated
+        // Exam Prep: after each read, save the prep sheets of quizzes and exams in their review window.
+        AppModel.shared.autoPrepWatch = e.$lastSync
             .dropFirst()
             .compactMap { $0 }
             .debounce(for: .seconds(2), scheduler: RunLoop.main)
             .sink { [weak k, weak e] _ in
                 Task { @MainActor in
                     guard let k, let e else { return }
-                    let mail = e.groups.flatMap { $0.entries }.filter { $0.source == .gmail }
-                    await AutoPrep.run(exams: k.exams, library: lib, session: cs, downloader: dl, store: s, mail: mail)
+                    AutoPrep.run(exams: k.exams, saver: sv, store: s, mail: e.mail)
                 }
             }
     }

@@ -159,16 +159,9 @@ private struct OptionSwitch: View {
 
 struct SchoolRow: View {
     @EnvironmentObject var store: ConfigStore
-    @EnvironmentObject var session: CanvasSession
+    @EnvironmentObject var school: SchoolCalendar
     @EnvironmentObject var engine: SyncEngine
-    @EnvironmentObject var library: LibraryStore
-    @ObservedObject private var signIns = SignIns.shared
     @State private var open = false
-    @State private var feed = ""
-    @State private var token = ""
-    /// The school's address while you're typing it.
-    @State private var address: String?
-    @FocusState private var typingAddress: Bool
     @State private var result: String?
     @State private var testing = false
 
@@ -176,134 +169,63 @@ struct SchoolRow: View {
         ConnectionRow(symbol: "graduationcap.fill", title: "AnimoSpace", state: state, problem: problem, open: $open, action: { button }) {
             options
         }
-        .task(id: signIns.ready) {
-            await signIns.open()
-            guard signIns.ready else { return }
-            // (What you typed while they couldn't be read yet is kept now.)
-            if feed.isEmpty { feed = Keychain.get(.canvasFeedURL) ?? "" } else { Keychain.set(feed.trimmed, for: .canvasFeedURL) }
-            if token.isEmpty { token = Keychain.get(.canvasToken) ?? "" } else { Keychain.set(token.trimmed, for: .canvasToken) }
-        }
-        .onChange(of: feed) { _, v in if signIns.ready { Keychain.set(v.trimmed, for: .canvasFeedURL) } }
-        .onChange(of: token) { _, v in if signIns.ready { Keychain.set(v.trimmed, for: .canvasToken) } }
     }
 
     private var state: SourceMood {
         if !store.config.canvasEnabled { return .off("Off") }
-        let failed: Bool = engine.status[.canvas]?.isError ?? false
-        switch store.config.canvasMode {
-        case .icsFeed: return failed ? .trouble("Calendar feed") : .on("Calendar feed")
-        case .apiToken: return failed ? .trouble("Access token") : .on("Access token")
-        case .signIn: break
-        }
-        switch session.state {
-        case .signedIn(let name): return failed ? .trouble("Couldn't be read") : .on(name)
+        switch school.state {
         case .checking: return .checking()
-        case .expired: return .trouble("Signed out")
-        case .signedOut: return .off("Not connected")
+        case .missing: return .off("Not connected")
+        case .ready: return engine.status[.canvas]?.isError ?? false ? .trouble("Couldn't be read") : .on("Calendar link")
         }
     }
 
-    /// Your saved sign-in is still being looked at, just after Listy opens. (Only the school sign-in needs that.)
-    private var checking: Bool { store.config.wantsSchoolSignIn && session.state == .checking }
-
+    /// (With no link there's nothing wrong: the button says what to do.)
     private var problem: String? {
-        guard store.config.canvasEnabled, !checking else { return nil }
-        return engine.status[.canvas]?.trouble ?? (session.isSignedIn ? library.problem : nil)
+        guard store.config.canvasEnabled, school.isReady else { return nil }
+        return engine.status[.canvas]?.trouble
     }
 
     @ViewBuilder private var button: some View {
-        if session.isSignedIn {
-            Button("Sign out", action: signOut).buttonStyle(PillButtonStyle())
-        } else if !checking {
-            Button(session.state == .expired ? "Sign in again" : "Sign in") {
-                // (Pressing a button doesn't end the typing: without this, the page of the school from before would open.)
-                keepAddress()
-                session.showingSignIn = true
-            }
-                .buttonStyle(PillButtonStyle(prominent: store.config.canvasMode == .signIn))
+        switch school.state {
+        case .checking: EmptyView()
+        case .missing: Button("Connect") { school.showingLink = true }.buttonStyle(PillButtonStyle(prominent: true))
+        case .ready: Button("Disconnect", action: disconnect).buttonStyle(PillButtonStyle())
         }
     }
 
-    private func signOut() {
+    private func disconnect() {
+        result = nil
         Task {
-            await session.signOut()
-            library.clear()
-            // (The link it came with is gone too.)
-            if store.config.canvasMode != .icsFeed { feed = "" }
+            await school.forget()
             engine.forgetSchool()
         }
-    }
-
-    /// The address you typed is used once you're done with it, never halfway: your access token goes there.
-    private func keepAddress() {
-        guard let typed = address else { return }
-        address = nil
-        guard let new = CanvasSession.address(typed: typed), new != store.config.canvasBaseURL else { return }
-        store.config.canvasBaseURL = new
-        session.addressChanged()
-        library.clear()
-        Task { await engine.refresh() }
     }
 
     private var options: some View {
         VStack(alignment: .leading, spacing: Space.m) {
             OptionSwitch(title: "Show AnimoSpace work", symbol: "eye", on: $store.config.canvasEnabled)
-            // AnimoSpace ended it: this forgets the rest of it too, before someone else signs in.
-            if session.state == .expired {
-                Button("Sign out and forget it", action: signOut).buttonStyle(PillButtonStyle())
-            }
-            HStack(spacing: Space.s) {
-                Image(systemName: "link").foregroundStyle(Theme.ink).frame(width: 20)
-                TextField("Your school's address", text: Binding(get: { address ?? store.config.canvasBaseURL }, set: { address = $0 }))
-                    .textFieldStyle(.roundedBorder)
-                    .focused($typingAddress)
-                    .onSubmit(keepAddress)
-                    .onChange(of: typingAddress) { _, typing in if !typing { keepAddress() } }
-                    .onDisappear(perform: keepAddress)
-                    .help("Your school's address on AnimoSpace (Canvas)")
-            }
-            Picker("Connect with", selection: $store.config.canvasMode) {
-                Text("School sign-in (recommended)").tag(CanvasMode.signIn)
-                Text("Calendar feed link").tag(CanvasMode.icsFeed)
-                Text("Access token").tag(CanvasMode.apiToken)
-            }
-            .pickerStyle(.radioGroup)
-            if store.config.canvasMode == .icsFeed {
-                SecureField("Calendar feed link (…/feeds/calendars/user_….ics)", text: $feed)
-                    .textFieldStyle(.roundedBorder)
-                HelpText("AnimoSpace → Calendar → Calendar Feed. Due dates only.")
-            }
-            if store.config.canvasMode == .apiToken {
-                SecureField("Access token", text: $token)
-                    .textFieldStyle(.roundedBorder)
-                HelpText("Account → Settings → New Access Token (if your school allows it).")
-            }
-            HStack(spacing: Space.s) {
-                Button(testing ? "Testing…" : "Test connection", action: test)
-                    .buttonStyle(PillButtonStyle())
-                    .disabled(testing)
-                if let result { HelpText(result) }
+            HelpText("Brings what has a due date, up to a year ahead. It can't see what you've turned in, so tick tasks when they're done.")
+            if school.isReady {
+                HStack(spacing: Space.s) {
+                    Button("Use another link") { school.showingLink = true }
+                        .buttonStyle(PillButtonStyle())
+                    Button(testing ? "Testing…" : "Test connection", action: test)
+                        .buttonStyle(PillButtonStyle())
+                        .disabled(testing)
+                    if let result { HelpText(result) }
+                }
+                HelpText("A new course doesn't show? Copy the link again.")
             }
         }
     }
 
     private func test() {
         testing = true
-        keepAddress()
         Task {
-            await keepTyped()
             result = await engine.testCanvas()
             testing = false
         }
-    }
-
-    /// After Deny, macOS asks once more here, so a link or token you've typed isn't lost. (Only what you typed is kept:
-    /// what's empty here may only be unread.)
-    private func keepTyped() async {
-        await signIns.openToKeep()
-        guard signIns.ready else { return }
-        if !feed.trimmed.isEmpty { Keychain.set(feed.trimmed, for: .canvasFeedURL) }
-        if !token.trimmed.isEmpty { Keychain.set(token.trimmed, for: .canvasToken) }
     }
 }
 

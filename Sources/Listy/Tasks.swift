@@ -288,7 +288,7 @@ final class CompletionStore: ObservableObject {
         extras.spike = slips + extras.spike
     }
 
-    /// Done because the source says so (turned in on Classroom, submitted on Canvas with a token).
+    /// Done because the source says so (turned in on Classroom, or on AnimoSpace when Listy could still see that).
     func isAutoDone(_ g: DeadlineGroup) -> Bool { g.done && items[g.taskKey] == nil }
 
     /// Done or not done. `spike: false` is for a ticket that burned away on the board or desktop: it's done,
@@ -491,7 +491,7 @@ struct TaskListSheet: View {
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var completions: CompletionStore
-    @EnvironmentObject var session: CanvasSession
+    @EnvironmentObject var school: SchoolCalendar
     @Environment(\.dismiss) private var dismiss
     let kind: TaskListKind
 
@@ -583,10 +583,13 @@ struct TaskListSheet: View {
         case .pending, .missing:
             let items = kind == .pending ? o.pending : Rail.missed(groups: engine.groups, completions: completions, cal: cal)
             if items.isEmpty {
-                WhyEmpty(why: EmptyReason.now(engine: engine, store: store, session: session),
+                WhyEmpty(why: EmptyReason.now(engine: engine, store: store, school: school),
                          symbol: kind == .pending ? "tray" : "hand.thumbsup",
                          title: kind == .pending ? "Nothing to do" : "Nothing missed",
                          message: kind == .pending ? "" : "Nice work.") { fix($0) }
+            }
+            if kind == .missing, !items.isEmpty, store.config.canvasEnabled {
+                HelpText("AnimoSpace's calendar doesn't say what you've turned in. Tick what's done.")
             }
             ForEach(items) { g in
                 TaskListRow(symbol: kind == .missing ? "exclamationmark.circle.fill" : "circle", tint: kind == .missing ? Theme.late : Theme.quiet,
@@ -606,9 +609,9 @@ struct TaskListSheet: View {
     /// Half of a double click. (Pressed with the keyboard or by VoiceOver, it never is.)
     static func isSecondClick(_ type: NSEvent.EventType?, count: Int) -> Bool { type == .leftMouseUp && count > 1 }
 
-    /// (The sign-in is a sheet too, and the window has one at a time: this one goes first.)
+    /// (The calendar link is pasted in a sheet too, and the window has one at a time: this one goes first.)
     private func fix(_ why: EmptyReason) {
-        guard why == .signIn else {
+        guard why == .noLink else {
             EmptyFix.run(why)
             return
         }
