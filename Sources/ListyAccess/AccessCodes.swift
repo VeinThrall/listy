@@ -95,6 +95,8 @@ public enum AccessCodes {
         case badSignature
         case wrongRelease(String)
         case expired
+        /// It never ends, and this Listy has no other way to stop it.
+        case noEnd
         case switchedOff
         case noKey
         case wrongMac
@@ -217,10 +219,11 @@ public enum AccessCodes {
     }
 
     /// Whether a (signed, already read) code may open this release now. `alsoOpens` names earlier releases whose codes
-    /// still count (a release that was only renamed).
-    public static func problem(with code: Code, release: String, alsoOpens: [String] = [], status: Status?, now: Date = Date()) -> Problem? {
+    /// still count (a release that was only renamed). `mustEnd`: an invite without an end date isn't taken.
+    public static func problem(with code: Code, release: String, alsoOpens: [String] = [], status: Status?, now: Date = Date(), mustEnd: Bool = false) -> Problem? {
         if code.release != release && !alsoOpens.contains(code.release) { return .wrongRelease(code.release) }
         if let x = code.expires, x < now { return .expired }
+        if mustEnd && code.expires == nil { return .noEnd }
         if let s = status, s.revoked.contains(code.id) { return .switchedOff }
         return nil
     }
@@ -345,9 +348,10 @@ extension AccessCodes.Problem {
         case .notACode: return "There's no Listy invite in that. Copy the whole message you got and paste it again."
         case .badSignature: return "That invite isn't valid. Ask for a new one."
         case .wrongRelease(let r): return "That invite is for Listy \(r). Each update comes with a new invite; ask for this version's."
-        case .expired: return "That invite has expired. Ask for a new one."
+        case .expired: return "That invite has ended. Ask the person who invited you for a new one."
+        case .noEnd: return "That invite is an older kind, without an end date. Ask for a new one."
         case .switchedOff: return "That invite has been switched off. Ask for a new one."
-        case .noKey: return "This copy of Listy can't check invites. Download Listy again from the official link."
+        case .noKey: return "This copy of Listy can't check invites. Ask the person who invited you for a new copy."
         case .wrongMac: return "That admin pass was made for another Mac."
         }
     }
