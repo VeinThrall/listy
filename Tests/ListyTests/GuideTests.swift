@@ -33,6 +33,14 @@ extension ListyUnitTests {
             }
         }
 
+        /// With three digits, two of thirty tickets shared a number about every third time.
+        @Test func testTicketsRarelyShareANumber() {
+            #expect(Rail.number(PaperTone.seed("quiz 3")) == Rail.number(PaperTone.seed("quiz 3")), "the same everywhere a task shows up")
+            #expect(Rail.number(123_450_007) == "#0007")
+            let numbers = Set((0..<200).map { Rail.number(PaperTone.seed("task-\($0)")) })
+            #expect(numbers.count > 190)
+        }
+
         /// The code may be private, so Listy sends nobody to its page.
         @Test func testListyLinksToNoPageOfItsCode() throws {
             let folder = Self.root.appendingPathComponent("Sources/Listy")
