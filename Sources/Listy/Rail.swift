@@ -76,7 +76,8 @@ enum Rail {
     }
 
     /// The order number printed on a task's ticket, the same everywhere the task shows up.
-    static func number(_ seed: Int) -> String { String(format: "#%03ld", seed % 1000) }
+    /// (Four digits: with three, two of thirty tickets had the same one about every third time.)
+    static func number(_ seed: Int) -> String { String(format: "#%04ld", seed % 10_000) }
 
     /// For your own task: saves the title and note you wrote on its ticket. Nil for tasks from school.
     @MainActor
@@ -458,6 +459,7 @@ struct StationBar: View {
             .frame(height: 28)
             .foregroundStyle(on ? Color.white : Color.primary)
             .background(on ? Theme.accent : Theme.fill, in: Capsule())
+            .plated(Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -969,6 +971,7 @@ struct CounterBar: View {
             .padding(.horizontal, Space.xs)
             .frame(height: 28)
             .background(Theme.fill, in: Capsule())
+            .plated(Capsule())
             .fixedSize()
         }
     }

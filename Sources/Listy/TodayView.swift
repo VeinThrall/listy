@@ -171,7 +171,8 @@ struct TodayView: View {
     /// Something's in the way of your school tasks: said above whatever else there is. (With nothing else, the front ticket
     /// says it.)
     @ViewBuilder private var notice: some View {
-        if let end = gate.endsSoon() {
+        // (With sample data `--demo-invite soon` shows it, for a picture.)
+        if let end = gate.endsSoon() ?? (Demo.isOn && Demo.argument("--demo-invite") != nil ? Date().addingTimeInterval(3 * 86_400) : nil) {
             let day: String = Fmt(tz: store.timeZone).string(end, "EEEE, MMMM d")
             strip("envelope", inviteProblem ?? "Your invite ends on \(day). Ask the person who invited you for a new one, and paste it here.") {
                 // (macOS's own Paste button, so it never has to ask whether Listy may read the clipboard.)

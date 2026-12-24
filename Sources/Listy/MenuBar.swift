@@ -171,6 +171,7 @@ struct MenuBarPanel: View {
         }
         .padding(Space.l)
         .frame(width: 348)
+        .background(MenuBarWindow.Mark())
     }
 
     // MARK: The ticket
@@ -381,6 +382,7 @@ private struct MenuBarRow: View {
     let fmt: Fmt
     let done: () -> Void
     @State private var hovering = false
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         let due = group.due(cal: cal)
@@ -389,7 +391,7 @@ private struct MenuBarRow: View {
         HStack(alignment: .top, spacing: 4) {
             HandCheckButton(ink: Ink.print, tickInk: Ink.red, size: 17, help: "Done", action: done)
                 .padding(EdgeInsets(top: -5, leading: -6, bottom: -6, trailing: 0))
-            Button { AppModel.shared.showTask(group.taskKey) } label: {
+            Button(action: open) {
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(group.title)
@@ -416,6 +418,41 @@ private struct MenuBarRow: View {
         .background(Ink.print.opacity(hovering ? 0.06 : 0), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
         .padding(.horizontal, -4)
         .onHover { hovering = $0 }
+    }
+
+    /// Its card takes over from the ticket. (macOS 27 leaves the ticket open, and over the card, if it isn't told.)
+    private func open() {
+        MenuBarWindow.goUnder(TaskCard.level)
+        AppModel.shared.showTask(group.taskKey)
+        // (After the card: with the ticket gone first, Listy's own window could have the keyboard, and it'd open there.)
+        dismiss()
+    }
+}
+
+/// The window macOS keeps the menu bar's ticket in.
+@MainActor
+enum MenuBarWindow {
+    private static weak var window: NSWindow?
+
+    /// If it's still there, it's under what opens now.
+    static func goUnder(_ level: NSWindow.Level) {
+        guard let window, window.level.rawValue >= level.rawValue else { return }
+        window.level = NSWindow.Level(rawValue: level.rawValue - 1)
+    }
+
+    /// In the ticket, to know which window it's in.
+    struct Mark: NSViewRepresentable {
+        final class Finder: NSView {
+            override func viewDidMoveToWindow() {
+                super.viewDidMoveToWindow()
+                if let window { MenuBarWindow.window = window }
+            }
+
+            override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        }
+
+        func makeNSView(context: Context) -> Finder { Finder() }
+        func updateNSView(_ view: Finder, context: Context) {}
     }
 }
 
