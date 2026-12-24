@@ -117,7 +117,9 @@ struct ListyWidgetView: View {
     }
 
     private func when(_ i: WidgetItem) -> String {
-        fmt(i.due, i.allDay ? "EEE MMM d" : "EEE h:mm a")
+        // ("Fri 3:00 PM" is this week's.)
+        let soon = i.due.timeIntervalSinceNow < 6 * 86_400
+        return fmt(i.due, i.allDay || !soon ? "EEE MMM d" : "EEE h:mm a")
     }
 
     private var counts: some View {

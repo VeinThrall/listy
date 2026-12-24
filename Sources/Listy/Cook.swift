@@ -72,6 +72,14 @@ final class CookTimer: ObservableObject {
         if running { scheduleEndNotice() }
     }
 
+    /// The task it's on has another title now.
+    func rename(_ key: String, to title: String) {
+        guard ticketKey == key, ticketTitle != title else { return }
+        ticketTitle = title
+        // (The notice for when the time is up has the title in it.)
+        if running { scheduleEndNotice() }
+    }
+
     /// Starts on a task straight away, wherever you pressed it (nil: on nothing in particular). A timer that's going for
     /// something else makes way: its minutes are kept first.
     func begin(key: String?, title: String?) {

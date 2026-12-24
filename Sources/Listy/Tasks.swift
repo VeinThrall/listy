@@ -84,8 +84,11 @@ struct CompletedTask: Codable, Identifiable, Hashable {
     var id: String
     var title: String
     var course: String?
+    /// The day and time it was due. (For an all-day one, its day.)
     var due: Date
     var completedAt: Date
+    /// It had no due date: `due` only says when it was found. (Optional so older files still load.)
+    var undated: Bool?
 }
 
 /// Ticks are stored in Application Support/Listy/completed.json. Nothing is sent to Canvas, Classroom or any calendar.
@@ -151,6 +154,8 @@ final class CompletionStore: ObservableObject {
 
     func setNote(_ g: DeadlineGroup, _ text: String?) {
         let t = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        // (Nothing was changed here, so what may be written on another Mac stays.)
+        guard t != (extras.notes[g.taskKey] ?? "") else { return }
         catchUp()
         if t.isEmpty { extras.notes.removeValue(forKey: g.taskKey) } else { extras.notes[g.taskKey] = t }
         saveExtras(notify: true)
@@ -197,6 +202,56 @@ final class CompletionStore: ObservableObject {
         extras.steps[g.taskKey]?.removeAll { $0.id == id }
         if extras.steps[g.taskKey]?.isEmpty == true { extras.steps.removeValue(forKey: g.taskKey) }
         saveExtras()
+    }
+
+    // MARK: The same task by another key
+
+    /// What you did with a ticket goes along to the key it goes by from now on. What's written there already stays.
+    func carry(from old: String, to new: String) {
+        guard old != new else { return }
+        catchUp()
+        move(old, new)
+        saveMoved()
+        onChange?()
+    }
+
+    /// Another email about a task can be the one its ticket goes by from now on: it stays done, on hold or started. (Called
+    /// while the tickets are put together, so nobody's told.)
+    func adopt(_ groups: [DeadlineGroup]) {
+        func isUsed(_ key: String) -> Bool {
+            items[key] != nil || fired[key] != nil || extras.steps[key] != nil || extras.notes[key] != nil
+                || extras.held[key] != nil || extras.voided[key] != nil
+        }
+        let mail = groups.filter { $0.entries.count > 1 && $0.lead.source == .gmail && !isUsed($0.taskKey) }
+        guard !mail.isEmpty else { return }
+        let keys = Set(groups.map(\.taskKey))
+        let moves = mail.compactMap { g in
+            g.entries.first { $0.source == .gmail && !keys.contains($0.id) && isUsed($0.id) }.map { (from: $0.id, to: g.taskKey) }
+        }
+        guard !moves.isEmpty else { return }
+        catchUp()
+        for m in moves { move(m.from, m.to) }
+        saveMoved()
+    }
+
+    private func move(_ old: String, _ new: String) {
+        if var t = items.removeValue(forKey: old), items[new] == nil {
+            t.id = new
+            items[new] = t
+        }
+        if let v = extras.steps.removeValue(forKey: old), extras.steps[new] == nil { extras.steps[new] = v }
+        if let v = extras.notes.removeValue(forKey: old), extras.notes[new] == nil { extras.notes[new] = v }
+        if let v = extras.held.removeValue(forKey: old), extras.held[new] == nil { extras.held[new] = v }
+        if let v = extras.voided.removeValue(forKey: old), extras.voided[new] == nil { extras.voided[new] = v }
+        if let v = fired.removeValue(forKey: old), fired[new] == nil { fired[new] = v }
+        for i in extras.cooked.indices where extras.cooked[i].key == old { extras.cooked[i].key = new }
+        if let i = extras.spike.firstIndex(where: { $0.id == old }), !extras.spike.contains(where: { $0.id == new }) { extras.spike[i].id = new }
+    }
+
+    private func saveMoved() {
+        Storage.save(Array(items.values), to: "completed.json")
+        saveExtras()
+        saveFired()
     }
 
     // MARK: Hold and void
@@ -304,7 +359,7 @@ final class CompletionStore: ObservableObject {
             Sounds.play(.undo)
             NotificationCenter.default.post(name: .listyTaskUnfinished, object: nil, userInfo: ["key": key])
         } else if !g.done, items[key] == nil {
-            items[key] = CompletedTask(id: key, title: g.title, course: g.course, due: g.due(cal: cal), completedAt: Date())
+            items[key] = CompletedTask(id: key, title: g.title, course: g.course, due: g.start, completedAt: Date(), undated: g.undated ? true : nil)
             if fired.removeValue(forKey: key) != nil { saveFired() }
             if spike {
                 spikeIt(key: key, title: g.title, course: g.course, kind: g.kind)
@@ -419,7 +474,8 @@ enum Overview {
             if completions.isDone(g) {
                 r.completed.append(g)
             } else if due < now {
-                r.missing.append(g)
+                // (On hold, you've put it off yourself.)
+                if !completions.isHeld(g, now: now) { r.missing.append(g) }
             } else {
                 r.pending.append(g)
             }
@@ -558,7 +614,7 @@ struct TaskListSheet: View {
             }
             ForEach(completions.history) { t in
                 TaskListRow(symbol: "checkmark.circle.fill", tint: Theme.ink, title: t.title, struck: true,
-                            meta: metaLine(t.course, "Due " + fmt.string(t.due, "MMM d"), "Done " + fmt.string(t.completedAt, "MMM d, h:mm a"))) {
+                            meta: metaLine(t.course, t.undated == true ? "No due date" : "Due " + fmt.string(t.due, "MMM d"), "Done " + fmt.string(t.completedAt, "MMM d, h:mm a"))) {
                     IconButton(symbol: "arrow.uturn.backward", name: "Bring it back", size: 28) { completions.undo(t.id) }
                 }
             }
@@ -594,8 +650,7 @@ struct TaskListSheet: View {
                             meta: metaLine(g.course, "Due " + fmt.string(g.start, g.allDay ? "EEE MMM d" : "EEE MMM d, h:mm a"))) {
                     IconButton(symbol: "checkmark", name: "Done", prominent: true, size: 28) {
                         // (The next one moves up under your pointer, and a second click isn't meant for it.)
-                        let click = NSApp.currentEvent
-                        guard !Self.isSecondClick(click?.type, count: click?.type == .leftMouseUp ? click?.clickCount ?? 1 : 1) else { return }
+                        guard !Self.isSecondClickNow else { return }
                         completions.toggle(g, cal: cal)
                     }
                 }
@@ -605,6 +660,12 @@ struct TaskListSheet: View {
 
     /// Half of a double click. (Pressed with the keyboard or by VoiceOver, it never is.)
     static func isSecondClick(_ type: NSEvent.EventType?, count: Int) -> Bool { type == .leftMouseUp && count > 1 }
+
+    /// Whether what's being done right now is that.
+    @MainActor static var isSecondClickNow: Bool {
+        let click = NSApp.currentEvent
+        return isSecondClick(click?.type, count: click?.type == .leftMouseUp ? click?.clickCount ?? 1 : 1)
+    }
 
     /// (The sign-in is a sheet too, and the window has one at a time: this one goes first.)
     private func fix(_ why: EmptyReason) {

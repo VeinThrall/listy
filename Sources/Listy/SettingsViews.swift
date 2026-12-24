@@ -439,7 +439,11 @@ struct PrivacySettings: View {
 
     private var promises: some View {
         VStack(alignment: .leading, spacing: Space.s) {
-            promise("icloud.slash", "Nothing about you is uploaded. Listy has no server.")
+            if store.config.dataLocation == .iCloud {
+                promise("icloud", "Your tasks and notes are in your own iCloud Drive, because you chose it. Listy has no server.")
+            } else {
+                promise("icloud.slash", "Nothing about you is uploaded. Listy has no server.")
+            }
             promise("eye", "It reads AnimoSpace, your Mac's Calendar, and Google if you connect it.")
             if store.config.googleWriteEnabled || store.config.appleWriteEnabled {
                 promise("calendar.badge.plus", "It adds events to your own calendars, because you let it.")
@@ -502,8 +506,11 @@ struct PrivacySettings: View {
         Storage.deleteAllData(includingPrep: deleteDownloads)
         // (With sample data, what's outside its own folder is yours.)
         if !Demo.isOn {
-            for key in ["firedTasks", "deskPlaces", "prepSelection"] { UserDefaults.standard.removeObject(forKey: key) }
+            for key in ["firedTasks", "prepSelection"] { UserDefaults.standard.removeObject(forKey: key) }
+            // (Notices about your tasks say what they're called.)
+            Reminders.clear()
         }
+        DeskPlaces.shared.forget()
         completions.reload()
         notes.notes = StickyNote.starters
         AppModel.shared.receipts?.reload()

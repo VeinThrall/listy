@@ -11,7 +11,8 @@ struct HTTPError: LocalizedError {
         switch status {
         case 401: return "Not authorized (401). Check the token or reconnect."
         case 403: return "Access denied (403). Your school or account may block this."
-        default: return "Server returned \(status). \(body.prefix(160))"
+        // (A whole web page says nothing in 160 letters.)
+        default: return body.trimmed.hasPrefix("<") ? "Server returned \(status)." : "Server returned \(status). \(body.prefix(160))"
         }
     }
 }
@@ -404,6 +405,7 @@ final class ConfigStore: ObservableObject {
         Sounds.enabled = config.soundEffects
         Sounds.volume = Float(config.soundVolume)
         Countdown.calendar = calendar
+        ReceiptFormat.zone = timeZone
     }
 
     private func save() {

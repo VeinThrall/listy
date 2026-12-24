@@ -89,9 +89,12 @@ struct ClassroomClient {
         return out
     }
 
-    /// Google says this class doesn't show it to you.
+    /// Google says this class doesn't show it to you. (Not when it says that Listy wasn't allowed to look, or asked too often:
+    /// then every class would seem to have nothing.)
     static func isHidden(_ error: Error) -> Bool {
         guard let e = error as? HTTPError else { return false }
+        let said = e.body.lowercased()
+        if e.status == 403, ["scope", "quota", "ratelimit", "rate limit", "service_disabled"].contains(where: { said.contains($0) }) { return false }
         return e.status == 403 || e.status == 404
     }
 
@@ -161,7 +164,7 @@ struct ClassroomClient {
 
     static func kind(_ w: CourseWork) -> String {
         let t = (w.title ?? "").lowercased()
-        if t.contains("exam") { return "Exam" }
+        if Stations.saysExam(t) { return "Exam" }
         if t.contains("quiz") { return "Quiz" }
         switch w.workType {
         case "SHORT_ANSWER_QUESTION", "MULTIPLE_CHOICE_QUESTION": return "Question"

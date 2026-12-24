@@ -80,7 +80,8 @@ struct GlanceDay: Identifiable {
         let start = cal.startOfDay(for: now)
         return (0..<7).compactMap { n in
             guard let day = cal.date(byAdding: .day, value: n, to: start) else { return nil }
-            let due = tasks.filter { cal.isDate($0.start, inSameDayAs: day) }
+            // (Exams from Monday to Friday are on every day of it.)
+            let due = tasks.filter { $0.occurs(on: day, cal: cal) }
             let open = due.filter { !isDone($0) }
             return GlanceDay(date: day, open: open, done: due.count - open.count, exam: open.contains(where: isExam))
         }
@@ -218,8 +219,11 @@ struct TodayView: View {
 
     private var first: TodayFirst {
         if let demo = TodayFirst.demo { return demo }
-        return TodayFirst.of(plan.first, nothingSetUp: nothingSetUp, signedOut: needsSignIn, syncing: engine.syncing,
-                             everRead: engine.lastSync != nil, problem: engine.problem)
+        // (Just opened, the first read hasn't begun yet. That isn't "nothing to do", and neither are tasks of yours that couldn't
+        // be read.)
+        let waiting = store.config.readsAnything && engine.problem == nil
+        return TodayFirst.of(plan.first, nothingSetUp: nothingSetUp, signedOut: needsSignIn, syncing: engine.syncing || waiting,
+                             everRead: engine.lastSync != nil, problem: files.tasks ?? engine.problem)
     }
 
     private var nothingSetUp: Bool {
@@ -402,6 +406,8 @@ struct WeekTally: View {
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .help("Change how far ahead this counts")
+            // (A longer one has tasks in it that haven't been read yet.)
+            .onChange(of: store.config.overviewRange) { AppModel.shared.refresh() }
             number(o.completed.count, "checkmark.circle.fill", Theme.ink, "done") { taskList = .completed }
             number(o.pending.count, "circle", Theme.quiet, "to do") { taskList = .pending }
             if !kitchen.missed.isEmpty {

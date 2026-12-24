@@ -29,10 +29,7 @@ struct StationDef: Codable, Identifiable, Hashable {
         let kind = g.kind.lowercased()
         if kind == name.lowercased() { return true }
         let haystack = (g.title + " " + g.kind).lowercased()
-        return keywords.contains { k in
-            let k = k.trimmingCharacters(in: .whitespaces).lowercased()
-            return !k.isEmpty && haystack.contains(k)
-        }
+        return keywords.contains { Stations.says($0, in: haystack) }
     }
 
     static let defaults: [StationDef] = [
@@ -65,6 +62,24 @@ enum Stations {
         picked(g, in: list) ?? list.first { $0.catches(g) } ?? list.last ?? StationDef.defaults.last!
     }
 
+    /// Whether a station's word is in a title. (In small letters already.)
+    static func says(_ keyword: String, in title: String) -> Bool {
+        let k = keyword.trimmingCharacters(in: .whitespaces).lowercased()
+        return k == "exam" ? saysExam(title) : !k.isEmpty && title.contains(k)
+    }
+
+    /// Whether it says "exam", "exams" or "examination", and not only "example" or "examine".
+    static func saysExam(_ title: String) -> Bool {
+        let t = title.lowercased()
+        var from = t.startIndex
+        while let r = t.range(of: "exam", range: from..<t.endIndex) {
+            from = r.upperBound
+            if r.lowerBound > t.startIndex, t[t.index(before: r.lowerBound)].isLetter { continue }
+            if ["", "s", "ination", "inations"].contains(String(t[r.upperBound...].prefix { $0.isLetter })) { return true }
+        }
+        return false
+    }
+
     private static func picked(_ g: DeadlineGroup, in list: [StationDef]) -> StationDef? {
         guard let id = g.entries.compactMap({ $0.station }).first else { return nil }
         return list.first { $0.id == id }
@@ -78,7 +93,7 @@ enum Stations {
         if let picked = picked(g, in: list) { return picked.name.lowercased().contains("exam") }
         if station(for: g, in: list).name.lowercased().contains("exam") { return true }
         let t = g.title.lowercased()
-        return ["exam", "midterm", "finals", "final test"].contains { t.contains($0) }
+        return saysExam(t) || ["midterm", "finals", "final test"].contains { t.contains($0) }
     }
 }
 

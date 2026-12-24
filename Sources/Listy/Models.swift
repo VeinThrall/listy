@@ -193,6 +193,15 @@ enum Grouper {
         return Double(wa.intersection(wb).count) / Double(min(wa.count, wb.count))
     }
 
+    /// How surely two titles are about the same thing, or nil when they aren't. When each says something the other doesn't,
+    /// more of the rest has to be alike: "Module 3 Quiz" isn't "Module 3 Reflection".
+    static func alike(_ a: String, _ b: String) -> Double? {
+        let alike = similarity(a, b)
+        let wa = words(a), wb = words(b)
+        let oneInTheOther = wa.isSubset(of: wb) || wb.isSubset(of: wa)
+        return alike >= (oneInTheOther ? 0.6 : 0.75) ? alike : nil
+    }
+
     static func stripCourse(_ e: SourceEntry) -> String {
         guard let c = e.course else { return e.title }
         return e.title.replacingOccurrences(of: c, with: "", options: .caseInsensitive)
@@ -268,8 +277,9 @@ enum Grouper {
         // An event never takes in a task ("Christmas" and "Buy Christmas gifts"): events aren't on any list of things to do.
         if e.isTask && !lead.isTask { return nil }
         if !lead.allDay && !e.allDay && abs(lead.start.timeIntervalSince(e.start)) > 3 * 3600 { return nil }
-        // Two that AnimoSpace lists are two tasks, however alike: two quizzes due the same night. So are two you typed in.
-        if e.apart == true || g.entries.contains(where: { $0.apart == true || ($0.source == e.source && listsTasks($0) && listsTasks(e)) }) { return nil }
+        // Two that AnimoSpace lists are two tasks, however alike: two quizzes due the same night. So are two you typed in, and
+        // two in the same calendar.
+        if e.apart == true || g.entries.contains(where: { $0.apart == true || sameList($0, e) }) { return nil }
         let title = stripCourse(e)
         let same = g.entries.map { sameNumber(stripCourse($0), title) }
         if same.contains(false) { return nil }
@@ -280,7 +290,7 @@ enum Grouper {
         }
         if g.entries.contains(where: { x in
             let other = stripCourse(x)
-            return similarity(other, title) >= 0.6 && !isAnyones(other)
+            return alike(other, title) != nil && !isAnyones(other)
         }) { return .title }
         // "FDNACCT quiz" in your calendar is the quiz AnimoSpace has for that class at that time.
         if let a = lead.course, a == e.course, lead.kind == e.kind, ["Exam", "Quiz"].contains(e.kind),
@@ -288,9 +298,19 @@ enum Grouper {
         return nil
     }
 
-    /// From a place that has each task once. (Emails and calendars can have several about one task.)
-    private static func listsTasks(_ e: SourceEntry) -> Bool {
-        [.canvas, .classroom, .manual].contains(e.source) && e.isTask
+    /// Both from one place that has each thing once. (There can be several emails about one task.)
+    private static func sameList(_ a: SourceEntry, _ b: SourceEntry) -> Bool {
+        guard a.source == b.source else { return false }
+        switch a.source {
+        case .canvas, .classroom, .manual: return a.isTask && b.isTask
+        case .google, .apple: return a.calendarID == b.calendarID
+        default: return false
+        }
+    }
+
+    /// How alike the title is to the one in the ticket that's most like it.
+    private static func closeness(_ g: DeadlineGroup, _ e: SourceEntry) -> Double {
+        g.entries.map { similarity(stripCourse($0), stripCourse(e)) }.max() ?? 0
     }
 
     static func group(_ entries: [SourceEntry], cal: Calendar) -> [DeadlineGroup] {
@@ -299,7 +319,12 @@ enum Grouper {
         for e in entries.sorted(by: { ($0.source.rank, $0.start) < ($1.source.rank, $1.start) }) {
             var best: (at: Int, how: Match)?
             for i in groups.indices {
-                guard let how = match(groups[i], e, cal: cal), how.rawValue < (best?.how.rawValue ?? Int.max) else { continue }
+                guard let how = match(groups[i], e, cal: cal) else { continue }
+                if let best {
+                    // (Two with a title like it: the one that's most like it.)
+                    let closer = how == .title && best.how == .title && closeness(groups[i], e) > closeness(groups[best.at], e)
+                    guard how.rawValue < best.how.rawValue || closer else { continue }
+                }
                 best = (i, how)
                 if how == .link { break }
             }

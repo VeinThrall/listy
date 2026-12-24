@@ -325,8 +325,11 @@ final class SyncEngine: ObservableObject {
         }
 
         // Apple Calendar (on this Mac, so it's read directly)
+        apple.look()
         if !cfg.appleEnabled {
             newStatus[.apple] = .off
+        } else if apple.isGone(cfg.appleCalendarIDs) {
+            newStatus[.apple] = .error("The calendars you picked aren't on this Mac any more. Pick others in Connections.")
         } else if apple.hasAccess {
             apple.zone = tz
             let e = apple.entries(calendarIDs: cfg.appleCalendarIDs, from: from, to: to, writable: cfg.appleWriteEnabled)
@@ -838,6 +841,7 @@ final class SyncEngine: ObservableObject {
         let dated = CourseInfo.visible(fetched, hiding: hidden) + manual.filter { !$0.undated }
         groups = Grouper.group(dated, cal: store.calendar)
         anytime = Self.anytimeGroups(CourseInfo.visible(fetchedUndated, hiding: hidden) + manual.filter { $0.undated })
+        completions?.adopt(groups)
         publish()
     }
 

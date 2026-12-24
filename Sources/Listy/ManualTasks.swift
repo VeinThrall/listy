@@ -38,8 +38,8 @@ struct ManualTask: Codable, Identifiable, Hashable {
         return ManualTask(due: tonight)
     }
 
-    /// One entry per date. A repeating task gets an entry for its first date and for every one from two months ago up to
-    /// `until`; each date is served on its own.
+    /// One entry per date. A repeating task gets an entry for its first date (however far away) and for every one from two
+    /// months ago up to `until`; each date is served on its own.
     func entries(stations: [StationDef], until: Date, cal: Calendar, now: Date = Date()) -> [SourceEntry] {
         if isUndated {
             var e = entry(stations: stations, at: due, id: id)
@@ -55,7 +55,7 @@ struct ManualTask: Codable, Identifiable, Hashable {
         var out: [SourceEntry] = []
         let oldest = min(until, now).addingTimeInterval(-60 * 86_400)
         var n = 0
-        while let d = rule.occurrence(n, from: due, cal: cal), d <= until {
+        while let d = rule.occurrence(n, from: due, cal: cal), n == 0 || d <= until {
             defer { n = n == 0 ? max(1, rule.dates(from: due, to: oldest)) : n + 1 }
             if n > 0 && d < oldest { continue }
             var e = entry(stations: stations, at: d, id: id + "@" + f.string(from: d))
@@ -102,6 +102,8 @@ struct NewTaskSheet: View {
     @State var task: ManualTask
     let isNew: Bool
     @State private var quick = ""
+    /// What the words on the line said, up to the last key you pressed.
+    @State private var read: ManualTask?
     /// Title, course, repeat and note: filled in from what you typed, there if you want to change them.
     @State private var more = false
     @FocusState private var titleFocused: Bool
@@ -198,11 +200,35 @@ struct NewTaskSheet: View {
         t.title = t.title.trimmingCharacters(in: .whitespacesAndNewlines)
         t.course = t.course.map { $0.trimmingCharacters(in: .whitespaces) }.flatMap { $0.isEmpty ? nil : $0 }
         if t.allDay { t.due = cal.startOfDay(for: t.due) }
-        engine.saveManual(t)
+        if !isNew, let completions = AppModel.shared.completions, let was = engine.manualTask(id: t.id) {
+            Self.change(was, to: t, engine: engine, completions: completions, store: store)
+        } else {
+            engine.saveManual(t)
+        }
         if isNew {
             NotificationCenter.default.post(name: .animoTaskAdded, object: nil, userInfo: ["title": t.title, "id": t.id])
         }
         dismiss()
+    }
+
+    /// Saves a task you've changed. When it starts or stops repeating, or moves to other days, its ticket goes by another key:
+    /// its steps, its note and the time you spent on it go along.
+    @MainActor
+    static func change(_ was: ManualTask, to new: ManualTask, engine: SyncEngine, completions: CompletionStore, store: ConfigStore) {
+        let before = TaskNotes.group(for: was, engine: engine, completions: completions, config: store.config)
+        var t = new
+        if let rule = was.repeatRule, t.repeatRule == nil, !t.isUndated, t.due == was.due {
+            // The day that's next is the one that stays, not the first one there ever was.
+            let done = completions.isDone(before) || before.taskKey == was.id
+            t.due = done ? rule.next(after: Date(), from: was.due, cal: store.calendar) ?? was.due : before.start
+        }
+        engine.saveManual(t)
+        let after = TaskNotes.group(for: t, engine: engine, completions: completions, config: store.config)
+        let old = before.taskKey
+        AppModel.shared.cook?.rename(old, to: t.title)
+        guard after.taskKey != old, !(engine.groups + engine.anytime).contains(where: { $0.taskKey == old }) else { return }
+        completions.carry(from: old, to: after.taskKey)
+        AppModel.shared.cook?.follow(old, to: after.taskKey)
     }
 
     @ViewBuilder private var moreFields: some View {
@@ -279,19 +305,31 @@ struct NewTaskSheet: View {
         return stations.first(where: { $0.name == task.kind })?.id
     }
 
-    /// Fills the form from a Quick add line as you type.
+    /// Fills the form from the line as you type. (The words mean the same here as anywhere else.)
     func applyQuick(_ text: String, cal: Calendar) {
-        guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-        let list = Stations.list(store.config)
-        let p = QuickAdd.parse(text, now: Date(), cal: cal, stations: list, courses: courses)
-        task.title = p.title
-        task.course = p.course
-        task.due = p.due
-        task.allDay = false
-        task.repeatRule = p.repeatRule
-        if let id = p.stationID, let name = p.stationName {
-            task.stationID = id
-            task.kind = name
+        let blank = ManualTask.blank(cal: cal)
+        let words = NewTask.read(text, engine: engine, store: store) ?? blank
+        task = Self.filled(task, from: words, before: read ?? blank)
+        read = words
+    }
+
+    /// The form after another key on the line. What the words say now, and didn't before, is filled in. The rest stays the way
+    /// you picked it.
+    static func filled(_ form: ManualTask, from words: ManualTask, before: ManualTask) -> ManualTask {
+        var t = form
+        if words.title != before.title { t.title = words.title }
+        if words.course != before.course { t.course = words.course }
+        if words.stationID != before.stationID {
+            t.stationID = words.stationID
+            t.kind = words.kind
         }
+        if words.due != before.due || words.isUndated != before.isUndated {
+            t.due = words.due
+            t.noDueDate = words.noDueDate
+            t.allDay = false
+        }
+        if words.repeatRule != before.repeatRule { t.repeatRule = words.repeatRule }
+        if t.isUndated { t.repeatRule = nil }
+        return t
     }
 }

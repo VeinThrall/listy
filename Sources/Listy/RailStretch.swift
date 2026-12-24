@@ -31,6 +31,12 @@ enum RailStretch {
         max(1, Int(((width - ends / 2 - clear + gap) / (TicketView.width + gap)).rounded(.down)))
     }
 
+    /// Which ticket comes first after "Back" (-1) or "More tickets" (1), when the one at `at` does now: on by as many as show.
+    static func slid(from at: Int, by direction: Int, fits: Int, of count: Int) -> Int {
+        let last = max(0, count - fits)
+        return max(0, min(last, min(last, max(0, at)) + direction * fits))
+    }
+
     /// The rail after your hand has moved `dx` with an end in it. The other end stays where it is, and the end you're
     /// holding stops at the edge of the screen.
     static func pulled(_ start: NSRect, end: RailEnd, by dx: CGFloat, screen: NSRect) -> NSRect {
