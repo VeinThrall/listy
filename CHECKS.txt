@@ -1,5 +1,5 @@
 Listy 1.2.0-beta.1: the checks run on the code before it's packed.
-Then the app is built, and its 300 built-in checks and 439 unit tests run on a Mac. Before a release, GitHub's Macs also
+Then the app is built, and its 300 built-in checks and 502 unit tests run on a Mac. Before a release, GitHub's Macs also
 open every screen with sample data, and install, update and remove the .dmg. See docs/ADMIN.md and scripts/verify-mac.sh.
 
   #  Result  Group            Check
@@ -97,153 +97,156 @@ open every screen with sample data, and install, update and remove the .dmg. See
  92  PASS    Swift source     Brackets balance in Tests/ListyTests/GuideTests.swift
  93  PASS    Swift source     Brackets balance in Tests/ListyTests/HouseRulesTests.swift
  94  PASS    Swift source     Brackets balance in Tests/ListyTests/InviteEndTests.swift
- 95  PASS    Swift source     Brackets balance in Tests/ListyTests/ListyUnitTests.swift
- 96  PASS    Swift source     Brackets balance in Tests/ListyTests/LookPickerTests.swift
- 97  PASS    Swift source     Brackets balance in Tests/ListyTests/PagesTests.swift
- 98  PASS    Swift source     Brackets balance in Tests/ListyTests/PaperTests.swift
- 99  PASS    Swift source     Brackets balance in Tests/ListyTests/PeekTests.swift
-100  PASS    Swift source     Brackets balance in Tests/ListyTests/QuickAddTests.swift
-101  PASS    Swift source     Brackets balance in Tests/ListyTests/RailLookTests.swift
-102  PASS    Swift source     Brackets balance in Tests/ListyTests/RailStretchTests.swift
-103  PASS    Swift source     Brackets balance in Tests/ListyTests/ReceiptTests.swift
-104  PASS    Swift source     Brackets balance in Tests/ListyTests/SafetyTests.swift
-105  PASS    Swift source     Brackets balance in Tests/ListyTests/SignInTests.swift
-106  PASS    Swift source     Brackets balance in Tests/ListyTests/SpeedTests.swift
-107  PASS    Swift source     Brackets balance in Tests/ListyTests/SyncTests.swift
-108  PASS    Swift source     Brackets balance in Tests/ListyTests/VaultTests.swift
-109  PASS    Swift source     Brackets balance in Widget/ListyWidget.swift
-110  PASS    Apple APIs       No APIs newer than macOS 14 (the minimum)
-111  PASS    Apple APIs       No deprecated NSApp.activate(ignoringOtherApps:)
-112  PASS    Apple APIs       No private or undocumented APIs (no dlopen, NSClassFromString, valueForKey hacks)
-113  PASS    Apple APIs       No 3D turns (at launch they put buttons nowhere, and macOS 27 stops the app)
-114  PASS    Apple APIs       Nothing is drawn with Canvas or drawingGroup (blank or slow on some Macs)
-115  PASS    Apple APIs       Paper on the desktop never lets clicks through (only the little name beside a symbol does)
-116  PASS    Apple APIs       Notification delegate callbacks are nonisolated
-117  PASS    Apple APIs       App Intents use constant metadata (static let)
-118  PASS    Apple APIs       Only https links are opened from source data
-119  PASS    Apple APIs       Secrets go to the Keychain, this device only
-120  PASS    Apple APIs       Calendar uses the macOS 14 full-access request
-121  PASS    Apple APIs       Widget adopts containerBackground (required on macOS 14)
-122  PASS    Apple APIs       Swift package targets macOS 14
-123  PASS    Swift source     Nothing reads the Keychain in an init
-124  PASS    Swift source     Every button that is only a symbol has a name (for VoiceOver, and when you point at it)
-125  PASS    Swift source     The self-test looks up every picture the app uses (symbols.py --write brings its list up to date)
-126  PASS    Names            Nothing that was taken out is mentioned any more (sources, tests, scripts, docs)
-127  PASS    Names            Every --demo flag in the scripts, the workflows and the docs is one the app knows
-128  PASS    Names            What follows a --demo flag in the scripts is one of the app's own words
-129  PASS    Names            Every event verify-mac.sh waits for is one the app notes down
-130  PASS    Names            verify-mac.sh knows the quick bar and the paper tab by their size
-131  PASS    App bundle       App-Info.plist is a valid property list
-132  PASS    App bundle       Info.plist is a valid property list
-133  PASS    App bundle       Listy.entitlements is a valid property list
-134  PASS    App bundle       PrivacyInfo.xcprivacy is a valid property list
-135  PASS    App bundle       Release.entitlements is a valid property list
-136  PASS    App bundle       Widget-Info.plist is a valid property list
-137  PASS    App bundle       Widget.entitlements is a valid property list
-138  PASS    App bundle       Info.plist CFBundleIdentifier = local.listy.app
-139  PASS    App bundle       Info.plist CFBundleExecutable = Listy
-140  PASS    App bundle       Info.plist CFBundlePackageType = APPL
-141  PASS    App bundle       Info.plist CFBundleInfoDictionaryVersion = 6.0
-142  PASS    App bundle       Info.plist CFBundleIconFile = AppIcon
-143  PASS    App bundle       Info.plist LSMinimumSystemVersion = 14.0
-144  PASS    App bundle       Info.plist NSPrincipalClass = NSApplication
-145  PASS    App bundle       Info.plist has NSCalendarsFullAccessUsageDescription
-146  PASS    App bundle       Info.plist has NSCalendarsUsageDescription
-147  PASS    App bundle       Info.plist has CFBundleShortVersionString
-148  PASS    App bundle       Info.plist has CFBundleVersion
-149  PASS    App bundle       Info.plist has LSApplicationCategoryType
-150  PASS    App bundle       Info.plist registers the listy:// link the widget opens
-151  PASS    App bundle       App-Info.plist has CFBundleInfoDictionaryVersion
-152  PASS    App bundle       Widget-Info.plist has CFBundleInfoDictionaryVersion
-153  PASS    App bundle       Privacy manifest: no tracking, no data collected
-154  PASS    App bundle       Privacy manifest declares UserDefaults with reason CA92.1
-155  PASS    App bundle       File dates are declared in the privacy manifest (C617.1, files the app itself made)
-156  PASS    App bundle       No other required-reason APIs left undeclared
-157  PASS    Sounds           All 20 interface sounds are in the project
-158  PASS    Sounds           Every sound is a Core Audio file (CAF)
-159  PASS    Sounds           Every sound is small (under 600 KB)
-160  PASS    Sounds           The app knows every sound file by name
-161  PASS    Sounds           The build copies the sounds into the app
-162  PASS    Sounds           The Xcode project bundles the sounds
-163  PASS    Sounds           The recipe for the sounds is kept (scripts/make-sounds.py)
-164  PASS    Privacy          The app only talks to AnimoSpace and Google, and asks apple.com the time if the clock was changed
-165  PASS    Privacy          The guide and the sound credits are plain links that open in your browser
-166  PASS    Privacy          Your sign-in never follows a request to another address
-167  PASS    Privacy          GitHub refuses a build with a data file, a sign-in or a key in the repository
-168  PASS    Privacy          No analytics, tracking or crash-reporting libraries
-169  PASS    Privacy          No GitHub address is in the code, and the guide comes with the app
-170  PASS    Privacy          The only GitHub address is the read-only update notice, over https (or there is none)
-171  PASS    Privacy          The app sends nothing with the update check (a plain download)
-172  PASS    Privacy          Data folder is created private to you (700)
-173  PASS    Privacy          Data files are written private to you (600)
-174  PASS    Privacy          Data lives in Application Support or your own iCloud Drive only
-175  PASS    Privacy          AnimoSpace is only read through its calendar link (no Canvas API, no school sign-in)
-176  PASS    Privacy          The calendar link is kept in the Keychain
-177  PASS    Privacy          An older version's AnimoSpace sign-in is deleted
-178  PASS    Privacy          .gitignore keeps data files out of the repository
-179  PASS    Privacy          No data files are committed to GitHub
-180  PASS    Privacy          Demo mode uses a throwaway folder
-181  PASS    App bundle       Release entitlements allow Calendar under the hardened runtime
-182  PASS    App bundle       Release entitlements ask for nothing else
-183  PASS    App bundle       Widget extension is sandboxed
-184  PASS    App bundle       Xcode project uses a valid SWIFT_VERSION (5.0)
-185  PASS    App bundle       Xcode project turns on the hardened runtime
-186  PASS    App bundle       Xcode project bundles the icon and privacy manifest
-187  PASS    App icon         AppIcon.icns has a valid header and length
-188  PASS    App icon         AppIcon.icns has the 16×16 image
-189  PASS    App icon         AppIcon.icns has the 32×32 image
-190  PASS    App icon         AppIcon.icns has the 128×128 image
-191  PASS    App icon         AppIcon.icns has the 256×256 image
-192  PASS    App icon         AppIcon.icns has the 512×512 image
-193  PASS    App icon         AppIcon.icns has the 1024×1024 image
-194  PASS    Scripts          Install Listy.command has valid shell syntax
-195  PASS    Scripts          Install Listy.command is executable
-196  PASS    Scripts          Uninstall Listy.command has valid shell syntax
-197  PASS    Scripts          Uninstall Listy.command is executable
-198  PASS    Scripts          build/Install Listy.command has valid shell syntax
-199  PASS    Scripts          build/Install Listy.command is executable
-200  PASS    Scripts          scripts/build-app.sh has valid shell syntax
-201  PASS    Scripts          scripts/build-app.sh is executable
-202  PASS    Scripts          scripts/check-private.sh has valid shell syntax
-203  PASS    Scripts          scripts/check-private.sh is executable
-204  PASS    Scripts          scripts/check-separate.sh has valid shell syntax
-205  PASS    Scripts          scripts/check-separate.sh is executable
-206  PASS    Scripts          scripts/installer-header.sh has valid shell syntax
-207  PASS    Scripts          scripts/installer-header.sh is executable
-208  PASS    Scripts          scripts/make-dmg.sh has valid shell syntax
-209  PASS    Scripts          scripts/make-dmg.sh is executable
-210  PASS    Scripts          scripts/make-installer.sh has valid shell syntax
-211  PASS    Scripts          scripts/make-installer.sh is executable
-212  PASS    Scripts          scripts/open-every-page.sh has valid shell syntax
-213  PASS    Scripts          scripts/open-every-page.sh is executable
-214  PASS    Scripts          scripts/screenshots.sh has valid shell syntax
-215  PASS    Scripts          scripts/screenshots.sh is executable
-216  PASS    Scripts          scripts/swift-release.sh has valid shell syntax
-217  PASS    Scripts          scripts/swift-release.sh is executable
-218  PASS    Scripts          scripts/test-backtrace.sh has valid shell syntax
-219  PASS    Scripts          scripts/test-backtrace.sh is executable
-220  PASS    Scripts          scripts/verify-mac.sh has valid shell syntax
-221  PASS    Scripts          scripts/verify-mac.sh is executable
-222  PASS    Scripts          No $variable runs into a non-ASCII character (old macOS bash misreads it)
-223  PASS    Scripts          Installer body runs as one function
-224  PASS    Swift source     Every file that uses SwiftUI types imports SwiftUI
-225  PASS    Swift source     Objective-C classes don't reuse NSObject's method names (release, hash, copy…)
-226  PASS    Scripts          Every GitHub workflow is valid YAML, and its steps are valid shell
-227  PASS    Scripts          Release workflow runs the tests before building
-228  PASS    Scripts          App build verifies its own signature
-229  PASS    Scripts          Developer ID build signs with the hardened runtime and a timestamp
-230  PASS    Source readers   Canvas email: "has changed to: Dec 9 at 1pm"
-231  PASS    Source readers   Canvas email: "due: Dec 10 at 11:59pm"
-232  PASS    Source readers   Canvas email with no due line finds nothing
-233  PASS    Source readers   Course code from a Canvas sender
-234  PASS    Source readers   Course code with digits (NSTP101)
-235  PASS    Source readers   AnimoSpace assignment link found in an email
-236  PASS    Source readers   File preview links are not mistaken for assignments
-237  PASS    Source readers   Feed title split into task and course
-238  PASS    Source readers   Feed link turned into the assignment page
-239  PASS    Source readers   Calendar links: webcal:// is read over https
-240  PASS    Source readers   Calendar feed refuses plain http
-241  PASS    Source readers   Canvas copies are only changed when they carry the app's tag
-242  PASS    Source readers   Gmail is read-only (gmail.readonly scope only)
+ 95  PASS    Swift source     Brackets balance in Tests/ListyTests/KeepingTests.swift
+ 96  PASS    Swift source     Brackets balance in Tests/ListyTests/ListyUnitTests.swift
+ 97  PASS    Swift source     Brackets balance in Tests/ListyTests/LookPickerTests.swift
+ 98  PASS    Swift source     Brackets balance in Tests/ListyTests/PagesTests.swift
+ 99  PASS    Swift source     Brackets balance in Tests/ListyTests/PaperTests.swift
+100  PASS    Swift source     Brackets balance in Tests/ListyTests/PeekTests.swift
+101  PASS    Swift source     Brackets balance in Tests/ListyTests/QuickAddTests.swift
+102  PASS    Swift source     Brackets balance in Tests/ListyTests/RailLookTests.swift
+103  PASS    Swift source     Brackets balance in Tests/ListyTests/RailStretchTests.swift
+104  PASS    Swift source     Brackets balance in Tests/ListyTests/ReceiptTests.swift
+105  PASS    Swift source     Brackets balance in Tests/ListyTests/SafetyTests.swift
+106  PASS    Swift source     Brackets balance in Tests/ListyTests/SameTaskTests.swift
+107  PASS    Swift source     Brackets balance in Tests/ListyTests/SignInTests.swift
+108  PASS    Swift source     Brackets balance in Tests/ListyTests/SmallThingsTests.swift
+109  PASS    Swift source     Brackets balance in Tests/ListyTests/SpeedTests.swift
+110  PASS    Swift source     Brackets balance in Tests/ListyTests/SyncTests.swift
+111  PASS    Swift source     Brackets balance in Tests/ListyTests/VaultTests.swift
+112  PASS    Swift source     Brackets balance in Tests/ListyTests/WordsTests.swift
+113  PASS    Swift source     Brackets balance in Widget/ListyWidget.swift
+114  PASS    Apple APIs       No APIs newer than macOS 14 (the minimum)
+115  PASS    Apple APIs       No deprecated NSApp.activate(ignoringOtherApps:)
+116  PASS    Apple APIs       No private or undocumented APIs (no dlopen, NSClassFromString, valueForKey hacks)
+117  PASS    Apple APIs       No 3D turns (at launch they put buttons nowhere, and macOS 27 stops the app)
+118  PASS    Apple APIs       Nothing is drawn with Canvas or drawingGroup (blank or slow on some Macs)
+119  PASS    Apple APIs       Paper on the desktop never lets clicks through (only the little name beside a symbol does)
+120  PASS    Apple APIs       Notification delegate callbacks are nonisolated
+121  PASS    Apple APIs       App Intents use constant metadata (static let)
+122  PASS    Apple APIs       Only https links are opened from source data
+123  PASS    Apple APIs       Secrets go to the Keychain, this device only
+124  PASS    Apple APIs       Calendar uses the macOS 14 full-access request
+125  PASS    Apple APIs       Widget adopts containerBackground (required on macOS 14)
+126  PASS    Apple APIs       Swift package targets macOS 14
+127  PASS    Swift source     Nothing reads the Keychain in an init
+128  PASS    Swift source     Every button that is only a symbol has a name (for VoiceOver, and when you point at it)
+129  PASS    Swift source     The self-test looks up every picture the app uses (symbols.py --write brings its list up to date)
+130  PASS    Names            Nothing that was taken out is mentioned any more (sources, tests, scripts, docs)
+131  PASS    Names            Every --demo flag in the scripts, the workflows and the docs is one the app knows
+132  PASS    Names            What follows a --demo flag in the scripts is one of the app's own words
+133  PASS    Names            Every event verify-mac.sh waits for is one the app notes down
+134  PASS    Names            verify-mac.sh knows the quick bar and the paper tab by their size
+135  PASS    App bundle       App-Info.plist is a valid property list
+136  PASS    App bundle       Info.plist is a valid property list
+137  PASS    App bundle       Listy.entitlements is a valid property list
+138  PASS    App bundle       PrivacyInfo.xcprivacy is a valid property list
+139  PASS    App bundle       Release.entitlements is a valid property list
+140  PASS    App bundle       Widget-Info.plist is a valid property list
+141  PASS    App bundle       Widget.entitlements is a valid property list
+142  PASS    App bundle       Info.plist CFBundleIdentifier = local.listy.app
+143  PASS    App bundle       Info.plist CFBundleExecutable = Listy
+144  PASS    App bundle       Info.plist CFBundlePackageType = APPL
+145  PASS    App bundle       Info.plist CFBundleInfoDictionaryVersion = 6.0
+146  PASS    App bundle       Info.plist CFBundleIconFile = AppIcon
+147  PASS    App bundle       Info.plist LSMinimumSystemVersion = 14.0
+148  PASS    App bundle       Info.plist NSPrincipalClass = NSApplication
+149  PASS    App bundle       Info.plist has NSCalendarsFullAccessUsageDescription
+150  PASS    App bundle       Info.plist has NSCalendarsUsageDescription
+151  PASS    App bundle       Info.plist has CFBundleShortVersionString
+152  PASS    App bundle       Info.plist has CFBundleVersion
+153  PASS    App bundle       Info.plist has LSApplicationCategoryType
+154  PASS    App bundle       Info.plist registers the listy:// link the widget opens
+155  PASS    App bundle       App-Info.plist has CFBundleInfoDictionaryVersion
+156  PASS    App bundle       Widget-Info.plist has CFBundleInfoDictionaryVersion
+157  PASS    App bundle       Privacy manifest: no tracking, no data collected
+158  PASS    App bundle       Privacy manifest declares UserDefaults with reason CA92.1
+159  PASS    App bundle       File dates are declared in the privacy manifest (C617.1, files the app itself made)
+160  PASS    App bundle       No other required-reason APIs left undeclared
+161  PASS    Sounds           All 20 interface sounds are in the project
+162  PASS    Sounds           Every sound is a Core Audio file (CAF)
+163  PASS    Sounds           Every sound is small (under 600 KB)
+164  PASS    Sounds           The app knows every sound file by name
+165  PASS    Sounds           The build copies the sounds into the app
+166  PASS    Sounds           The Xcode project bundles the sounds
+167  PASS    Sounds           The recipe for the sounds is kept (scripts/make-sounds.py)
+168  PASS    Privacy          The app only talks to AnimoSpace and Google, and asks apple.com the time if the clock was changed
+169  PASS    Privacy          The guide and the sound credits are plain links that open in your browser
+170  PASS    Privacy          Your sign-in never follows a request to another address
+171  PASS    Privacy          GitHub refuses a build with a data file, a sign-in or a key in the repository
+172  PASS    Privacy          No analytics, tracking or crash-reporting libraries
+173  PASS    Privacy          No GitHub address is in the code, and the guide comes with the app
+174  PASS    Privacy          The only GitHub address is the read-only update notice, over https (or there is none)
+175  PASS    Privacy          The app sends nothing with the update check (a plain download)
+176  PASS    Privacy          Data folder is created private to you (700)
+177  PASS    Privacy          Data files are written private to you (600)
+178  PASS    Privacy          Data lives in Application Support or your own iCloud Drive only
+179  PASS    Privacy          AnimoSpace's calendar link is kept in the Keychain
+180  PASS    Privacy          AnimoSpace is only read (no POST, PUT or DELETE)
+181  PASS    Privacy          .gitignore keeps data files out of the repository
+182  PASS    Privacy          No data files are committed to GitHub
+183  PASS    Privacy          Demo mode uses a throwaway folder
+184  PASS    App bundle       Release entitlements allow Calendar under the hardened runtime
+185  PASS    App bundle       Release entitlements ask for nothing else
+186  PASS    App bundle       Widget extension is sandboxed
+187  PASS    App bundle       Xcode project uses a valid SWIFT_VERSION (5.0)
+188  PASS    App bundle       Xcode project turns on the hardened runtime
+189  PASS    App bundle       Xcode project bundles the icon and privacy manifest
+190  PASS    App icon         AppIcon.icns has a valid header and length
+191  PASS    App icon         AppIcon.icns has the 16×16 image
+192  PASS    App icon         AppIcon.icns has the 32×32 image
+193  PASS    App icon         AppIcon.icns has the 128×128 image
+194  PASS    App icon         AppIcon.icns has the 256×256 image
+195  PASS    App icon         AppIcon.icns has the 512×512 image
+196  PASS    App icon         AppIcon.icns has the 1024×1024 image
+197  PASS    Scripts          Install Listy.command has valid shell syntax
+198  PASS    Scripts          Install Listy.command is executable
+199  PASS    Scripts          Uninstall Listy.command has valid shell syntax
+200  PASS    Scripts          Uninstall Listy.command is executable
+201  PASS    Scripts          build/Install Listy.command has valid shell syntax
+202  PASS    Scripts          build/Install Listy.command is executable
+203  PASS    Scripts          scripts/build-app.sh has valid shell syntax
+204  PASS    Scripts          scripts/build-app.sh is executable
+205  PASS    Scripts          scripts/check-private.sh has valid shell syntax
+206  PASS    Scripts          scripts/check-private.sh is executable
+207  PASS    Scripts          scripts/check-separate.sh has valid shell syntax
+208  PASS    Scripts          scripts/check-separate.sh is executable
+209  PASS    Scripts          scripts/installer-header.sh has valid shell syntax
+210  PASS    Scripts          scripts/installer-header.sh is executable
+211  PASS    Scripts          scripts/make-dmg.sh has valid shell syntax
+212  PASS    Scripts          scripts/make-dmg.sh is executable
+213  PASS    Scripts          scripts/make-installer.sh has valid shell syntax
+214  PASS    Scripts          scripts/make-installer.sh is executable
+215  PASS    Scripts          scripts/open-every-page.sh has valid shell syntax
+216  PASS    Scripts          scripts/open-every-page.sh is executable
+217  PASS    Scripts          scripts/screenshots.sh has valid shell syntax
+218  PASS    Scripts          scripts/screenshots.sh is executable
+219  PASS    Scripts          scripts/swift-release.sh has valid shell syntax
+220  PASS    Scripts          scripts/swift-release.sh is executable
+221  PASS    Scripts          scripts/test-backtrace.sh has valid shell syntax
+222  PASS    Scripts          scripts/test-backtrace.sh is executable
+223  PASS    Scripts          scripts/verify-mac.sh has valid shell syntax
+224  PASS    Scripts          scripts/verify-mac.sh is executable
+225  PASS    Scripts          No $variable runs into a non-ASCII character (old macOS bash misreads it)
+226  PASS    Scripts          Installer body runs as one function
+227  PASS    Swift source     Every file that uses SwiftUI types imports SwiftUI
+228  PASS    Swift source     Objective-C classes don't reuse NSObject's method names (release, hash, copy…)
+229  PASS    Scripts          Every GitHub workflow is valid YAML, and its steps are valid shell
+230  PASS    Scripts          Release workflow runs the tests before building
+231  PASS    Scripts          App build verifies its own signature
+232  PASS    Scripts          Developer ID build signs with the hardened runtime and a timestamp
+233  PASS    Source readers   Canvas email: "has changed to: Dec 9 at 1pm"
+234  PASS    Source readers   Canvas email: "due: Dec 10 at 11:59pm"
+235  PASS    Source readers   Canvas email with no due line finds nothing
+236  PASS    Source readers   Course code from a Canvas sender
+237  PASS    Source readers   Course code with digits (NSTP101)
+238  PASS    Source readers   AnimoSpace assignment link found in an email
+239  PASS    Source readers   File preview links are not mistaken for assignments
+240  PASS    Source readers   Feed title split into task and course
+241  PASS    Source readers   Feed link turned into the assignment page
+242  PASS    Source readers   Calendar links: webcal:// is read over https
+243  PASS    Source readers   Calendar feed refuses plain http
+244  PASS    Source readers   Canvas copies are only changed when they carry the app's tag
+245  PASS    Source readers   Gmail is read-only (gmail.readonly scope only)
 
-242 of 242 checks passed
+245 of 245 checks passed
