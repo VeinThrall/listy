@@ -471,7 +471,7 @@ enum SelfTest {
         clock clock.arrow.circlepath cup.and.saucer cursorarrow doc.on.doc dock.rectangle envelope envelope.fill
         exclamationmark.arrow.circlepath exclamationmark.circle.fill exclamationmark.triangle
         externaldrive.badge.exclamationmark eye eye.slash flame flame.fill folder frying.pan frying.pan.fill gearshape
-        graduationcap graduationcap.fill hand.thumbsup icloud.slash infinity info.circle key.fill line.3.horizontal
+        graduationcap graduationcap.fill hand.draw hand.thumbsup icloud.slash infinity info.circle key.fill line.3.horizontal
         line.3.horizontal.decrease.circle line.3.horizontal.decrease.circle.fill link list.bullet.rectangle list.clipboard
         lock.fill lock.shield lock.slash macwindow magnifyingglass menubar.dock.rectangle menubar.rectangle minus moon
         moon.stars moon.zzz note.text note.text.badge.plus paintbrush paintpalette pause pause.circle pause.circle.fill
@@ -663,8 +663,9 @@ enum SelfTest {
         let note = PaperBend(size: DeskWindows.notePaper, grip: CGPoint(x: 4, y: 4), lean: 5)
         check("A sticky note's window has room for its tape and its swing", note.fits(room: DeskWindows.noteRoom, tilt: 3.4, keep: 10)
               && DeskWindows.noteWindow.width + DeskWindows.swingRoom * 2 == DeskWindows.notePaper.width + DeskWindows.noteRoom.width * 2)
-        let flat = TapeSheet(), loose = TapeSheet(lift: TapeSpot.held)
-        check("Tape stays on the note and only its loose end lifts", flat.point(u: 0.5, y: 20) == loose.point(u: 0.5, y: 20)
+        let flat = TapeSheet(), whole = TapeSheet(lift: TapeSpot.held), loose = TapeSheet(lift: TapeSpot.held, way: .right)
+        check("Picked up, a note's tape stays flat on it", whole.isFlat && whole.top == flat.top && Config().tapeWay == .together)
+        check("Peeled, tape stays on the note and only its loose end lifts", flat.point(u: 0.5, y: 20) == loose.point(u: 0.5, y: 20)
               && loose.top > flat.top && !TapeOutline(sheet: loose, looseOnly: true).path(in: CGRect(x: 0, y: 0, width: 78, height: 24)).isEmpty)
     }
 

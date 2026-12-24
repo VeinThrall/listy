@@ -129,6 +129,7 @@ enum Demo {
         if let v = argument("--demo-desk-view"), let view = TasksView(rawValue: v) { c.deskView = view }
         if let n = argument("--demo-desk-count").flatMap(Int.init) { c.deskNoteCount = n }
         if let l = argument("--demo-rail-look"), let look = RailLook(rawValue: l) { c.railLook = look }
+        if let w = argument("--demo-tape"), let way = TapeWay(rawValue: w) { c.tapeWay = way }
         c.deskPrinter = CommandLine.arguments.contains("--demo-printer")
         if let a = argument("--demo-appearance"), let mode = AppearanceMode(rawValue: a) { c.appearance = mode }
         if let sch = argument("--demo-school"), let t = SchoolTheme(rawValue: sch) { c.school = t }
