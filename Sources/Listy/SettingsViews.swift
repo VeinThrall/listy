@@ -436,7 +436,12 @@ struct PrivacySettings: View {
             if store.config.googleWriteEnabled || store.config.appleWriteEnabled {
                 promise("calendar.badge.plus", "It adds events to your own calendars, because you let it.")
             }
-            promise("arrow.down.circle", "It downloads a small update notice from GitHub about every six hours.")
+            if gate.readsNotice {
+                promise("arrow.down.circle", "It downloads a small update notice from GitHub about every six hours.")
+            } else {
+                promise("envelope", "New versions come from the person who invited you. Listy doesn't look for them.")
+                promise("clock", "If this Mac's clock was changed, it asks apple.com what time it is.")
+            }
             promise("key", "Your sign-ins stay in this Mac's Keychain.")
         }
         .padding(.vertical, Space.xs)

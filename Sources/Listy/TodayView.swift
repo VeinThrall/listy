@@ -114,6 +114,9 @@ struct TodayView: View {
     @EnvironmentObject var session: CanvasSession
     @EnvironmentObject var completions: CompletionStore
     @ObservedObject private var files = StorageTrouble.shared
+    @EnvironmentObject var gate: AccessGate
+    /// What was wrong with the new invite that was pasted.
+    @State private var inviteProblem: String?
     @AppStorage("prepSelection") private var prepSelection: String = ""
     @State private var undo: UndoOffer?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -172,6 +175,16 @@ struct TodayView: View {
         if !engine.demo, let why = files.words {
             strip("externaldrive.badge.exclamationmark", why) {
                 IconButton(symbol: "folder", name: "Show my data in Finder") { Storage.reveal(Storage.folder) }
+            }
+        }
+        if let end = gate.endsSoon() {
+            let day: String = Fmt(tz: store.timeZone).string(end, "EEEE, MMMM d")
+            strip("envelope", inviteProblem ?? "Your invite ends on \(day). Ask the person who invited you for a new one, and paste it here.") {
+                // (macOS's own Paste button, so it never has to ask whether Listy may read the clipboard.)
+                PasteButton(payloadType: String.self) { pasted in
+                    Task { @MainActor in inviteProblem = gate.renew(pasted.first ?? "") }
+                }
+                .buttonBorderShape(.capsule)
             }
         }
         if case .task = first {

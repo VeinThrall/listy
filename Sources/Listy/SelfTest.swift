@@ -852,6 +852,7 @@ enum SelfTest {
         same("App name", b.object(forInfoDictionaryKey: "CFBundleName") as? String, "Listy")
         let missing = SoundEffect.allCases.filter { Sounds.url($0) == nil }.map(\.rawValue)
         check("Every interface sound is in the app (\(SoundEffect.allCases.count))", missing.isEmpty, "missing: \(missing)")
+        check("The guide is in the app", About.guide.flatMap { try? String(contentsOf: $0, encoding: .utf8) }?.contains("The Listy guide") == true)
         // Opened the way the app opens them, but not played.
         let takes = SoundEffect.allCases.flatMap(Sounds.takes)
         let broken = takes.filter { u in

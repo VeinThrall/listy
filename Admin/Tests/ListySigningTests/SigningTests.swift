@@ -29,6 +29,29 @@ struct SigningTests {
         #expect(AccessCodes.find(in: message + "\n\nSee you!") == text)
     }
 
+    @Test func testWithoutALinkTheMessagesTellThemToUseTheFileYouSent() throws {
+        let text = try Signing.invite(AccessCodes.Code(name: "Juan", release: "1.2.0-beta.1", expires: Signing.end(in: 30)), key: key)
+        for message in [Signing.message(name: "Juan", code: text, release: "1.2.0-beta.1", download: " "), Signing.question(download: "")] {
+            #expect(message.contains("Listy.dmg I sent you"))
+            #expect(!message.contains("Download"))
+            #expect(!message.contains("http"))
+        }
+        #expect(AccessCodes.find(in: Signing.message(name: "Juan", code: text, release: "1.2.0-beta.1", download: "")) == text)
+        #expect(Signing.question(download: "https://example.com/listy").contains("Download Listy: https://example.com/listy"))
+    }
+
+    @Test func testAnInviteWorksAllThroughItsLastDay() throws {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = try #require(TimeZone(identifier: "Asia/Manila"))
+        let now = try #require(cal.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 17)))
+        let end = Signing.end(in: 30, from: now, calendar: cal)
+        #expect(cal.dateComponents([.year, .month, .day, .hour, .minute], from: end) == DateComponents(year: 2027, month: 1, day: 23, hour: 23, minute: 59))
+        let code = AccessCodes.Code(name: "Juan", release: "1.2.0-beta.1", expires: end)
+        func problem(_ at: Date) -> AccessCodes.Problem? { AccessCodes.problem(with: code, release: "1.2.0-beta.1", mac: nil, status: nil, now: at, mustEnd: true) }
+        #expect(problem(end.addingTimeInterval(-60)) == nil)
+        #expect(problem(end.addingTimeInterval(60)) == .expired)
+    }
+
     @Test func testListyAcceptsANoticeMadeHere() throws {
         let status = AccessCodes.Status(latest: "1.2.0-beta.2", minimum: "1.2.0-beta.1", download: "https://example.com", revoked: ["ABC234"], message: "Please update")
         let data = try Signing.notice(status, key: key)

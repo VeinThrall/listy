@@ -78,7 +78,9 @@ final class AdminModel: ObservableObject {
         let saved = demo ? nil : UserDefaults.standard.string(forKey: "release")
         // The newer of the release this was built with and the one you last used.
         release = saved.map { AccessCodes.compare($0, built) == .orderedDescending ? $0 : built } ?? built
-        download = (demo ? nil : UserDefaults.standard.string(forKey: "download")) ?? "https://github.com/VeinThrall/listy/releases"
+        // (Empty: you send Listy.dmg along yourself. Earlier versions filled in a page that testers can't use.)
+        let link = demo ? nil : UserDefaults.standard.string(forKey: "download")
+        download = link == "https://github.com/VeinThrall/listy/releases" ? "" : link ?? ""
         if demo {
             if !CommandLine.arguments.contains("--demo-locked") { startDemo() }
             return
@@ -183,9 +185,9 @@ final class AdminModel: ObservableObject {
             ("Miguel Santos", release, 2, true), ("Bea Lim", "1.2.0-alpha.1", 9, false)
         ]
         for p in people {
-            let c = AccessCodes.Code(name: p.name, release: p.release, issued: Date().addingTimeInterval(-p.daysAgo * 86_400))
+            let c = AccessCodes.Code(name: p.name, release: p.release, issued: Date().addingTimeInterval(-p.daysAgo * 86_400), expires: Signing.end(in: 30))
             guard let text = try? Signing.invite(c, key: k) else { continue }
-            issued.append(IssuedCode(id: c.id, name: c.name, release: c.release, issued: c.issued, expires: nil, switchedOff: p.off, code: text))
+            issued.append(IssuedCode(id: c.id, name: c.name, release: c.release, issued: c.issued, expires: c.expires, switchedOff: p.off, code: text))
         }
         unlocked = true
     }
@@ -418,7 +420,7 @@ final class AdminModel: ObservableObject {
     // MARK: Invites
 
     /// `mac` is the tester's Mac's ID, when the invite may open Listy on that one Mac only.
-    func makeInvite(name: String, mac: String?, expires: Date?) -> IssuedCode? {
+    func makeInvite(name: String, mac: String?, expires: Date) -> IssuedCode? {
         guard let k = key else { say("Make your signing key first.", problem: true); return nil }
         guard keyStanding != .notTrusted else { say("Listy would refuse this invite: it trusts another key. See “Your signing key” below.", problem: true); return nil }
         let who = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -445,13 +447,15 @@ final class AdminModel: ObservableObject {
 
     func copyInvite(_ c: IssuedCode) {
         copyQuietly(message(for: c), hereOnly: false)
-        say("Copied \(c.name)'s invite. Paste it in a message to them, with Listy.dmg.")
+        say("Copied \(c.name)'s invite. Paste it in a message to them, with Listy.dmg. (Never “Install Listy.command”: Listy's code is in it.)")
     }
 
     /// Your own invite for this version: the one you have, or a new one. It only works on this Mac.
     func copyMyInvite() {
         let me = NSFullUserName().isEmpty ? "Me" : String(NSFullUserName().prefix(60))
-        guard let c = issued.first(where: { $0.name == me && $0.mac == AccessCodes.thisMac && standing($0) == .works }) ?? makeInvite(name: me, mac: AccessCodes.thisMac, expires: nil) else { return }
+        let soon = Date().addingTimeInterval(30 * 86_400)
+        let have = issued.first { $0.name == me && $0.mac == AccessCodes.thisMac && standing($0) == .works && ($0.expires ?? .distantPast) > soon }
+        guard let c = have ?? makeInvite(name: me, mac: AccessCodes.thisMac, expires: Signing.end(in: 365)) else { return }
         copyQuietly(c.code, hereOnly: true)
         say("Your invite for Listy \(c.release) is copied. Open Listy and press Paste.")
     }
@@ -459,14 +463,8 @@ final class AdminModel: ObservableObject {
     /// What to send someone before their invite, to get their Mac's ID.
     func copyQuestion() {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString("""
-        Hi! To get into the Listy beta:
-
-        1. Download Listy: \(download)
-        2. Open Listy.dmg, drag Listy onto Applications, then open it from there. If your Mac says it can't check Listy, go to System Settings > Privacy & Security and click Open Anyway.
-        3. Click "Copy this Mac's ID" at the bottom of Listy's window, and send it to me. I'll send your invite back.
-        """, forType: .string)
-        say("Copied. Send it to them, and paste the ID they send back here.")
+        NSPasteboard.general.setString(Signing.question(download: download), forType: .string)
+        say("Copied. Send it to them with Listy.dmg, and paste the ID they send back here.")
     }
 
     func setSwitchedOff(_ id: String, _ off: Bool) {
@@ -543,7 +541,7 @@ final class AdminModel: ObservableObject {
             revoked: switchedOff(since: lastNotice(documents: true)),
             message: message.isEmpty ? nil : message
         )
-        guard s.download.hasPrefix("https://") else { say("The download link has to start with https://.", problem: true); return }
+        guard s.download.isEmpty || s.download.hasPrefix("https://") else { say("The download link has to start with https://.", problem: true); return }
         guard AccessCodes.compare(s.minimum, s.latest) != .orderedDescending else {
             say("The oldest version that still opens can't be newer than the newest one.", problem: true)
             return
@@ -682,8 +680,7 @@ struct AdminView: View {
     @State private var macID = ""
     /// (Not remembered: turned off for one person, it must not stay off for the next.)
     @State private var oneMac = true
-    @State private var expires = true
-    @State private var expiry = Date().addingTimeInterval(60 * 86_400)
+    @State private var expiry = Signing.end(in: 30)
     @State private var made: IssuedCode?
     @State private var latest = ""
     @State private var minimum = ""
@@ -762,7 +759,7 @@ struct AdminView: View {
                         .onSubmit(make)
                     Button("Copy how to get it") { model.copyQuestion() }
                         .buttonStyle(AdminPill())
-                        .help("A message for them: download Listy, and send you their Mac's ID")
+                        .help("A message for them: install Listy, and send you their Mac's ID")
                 }
                 if !macID.isEmpty, AccessCodes.macID(in: macID) == nil {
                     Text("That isn't a Mac's ID. It starts with MAC-.").font(.caption).foregroundStyle(.red)
@@ -784,11 +781,10 @@ struct AdminView: View {
             DisclosureGroup("Options", isExpanded: $showOptions) {
                 VStack(alignment: .leading, spacing: 8) {
                     labelled("For version") { TextField("1.2.0-beta.1", text: $model.release).modifier(Field()) }
-                    labelled("Download link") { TextField("https://…", text: $model.download).modifier(Field()) }
+                    labelled("Download link") { TextField("Optional: empty if you send Listy.dmg yourself", text: $model.download).modifier(Field()) }
                     Toggle("Works on one Mac only, so it can't be passed on", isOn: $oneMac)
-                    HStack {
-                        Toggle("Stops working on", isOn: $expires)
-                        DatePicker("", selection: $expiry, in: Date()..., displayedComponents: .date).labelsHidden().disabled(!expires)
+                    labelled("Last day") {
+                        DatePicker("Last day", selection: $expiry, in: Date()...Signing.end(in: 365), displayedComponents: .date).labelsHidden()
                         Spacer(minLength: 0)
                     }
                 }
@@ -801,14 +797,13 @@ struct AdminView: View {
     func make() {
         let mac = oneMac ? AccessCodes.macID(in: macID) : nil
         if oneMac, mac == nil { return }
-        guard let m = model.makeInvite(name: name, mac: mac, expires: expires ? expiry : nil) else { return }
+        guard let m = model.makeInvite(name: name, mac: mac, expires: Signing.endOfDay(expiry)) else { return }
         withAnimation(.easeOut(duration: 0.18)) { made = m }
         name = ""
         macID = ""
         // The next invite starts strict again.
         oneMac = true
-        expires = true
-        expiry = Date().addingTimeInterval(60 * 86_400)
+        expiry = Signing.end(in: 30)
         model.copyInvite(m)
     }
 
@@ -840,7 +835,7 @@ struct AdminView: View {
             Circle().fill(color(standing)).frame(width: 8, height: 8)
             VStack(alignment: .leading, spacing: 1) {
                 Text(c.name).fontWeight(.medium).strikethrough(standing == .off)
-                Text("\(words(standing, c)) · \(c.issued.formatted(date: .abbreviated, time: .omitted))")
+                Text("\(words(standing, c)) · made \(c.issued.formatted(date: .abbreviated, time: .omitted))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -869,7 +864,7 @@ struct AdminView: View {
 
     func words(_ s: AdminModel.Standing, _ c: IssuedCode) -> String {
         switch s {
-        case .works: return "Opens \(c.release)" + (c.mac == nil ? " on any Mac" : " on one Mac")
+        case .works: return "Opens \(c.release)" + (c.mac == nil ? " on any Mac" : " on one Mac") + (c.expires.map { " until \($0.formatted(date: .abbreviated, time: .omitted))" } ?? ", with no end date")
         case .off: return "Switched off"
         case .expired: return "Expired"
         case .olderVersion: return "For \(c.release)"

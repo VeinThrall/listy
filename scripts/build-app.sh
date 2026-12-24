@@ -20,6 +20,8 @@ cp Support/PrivacyInfo.xcprivacy "$APP/Contents/Resources/PrivacyInfo.xcprivacy"
 # The app's sounds (made by scripts/make-sounds.py), and who recorded them.
 mkdir -p "$APP/Contents/Resources/Sounds"
 cp Support/Sounds/*.caf Support/Sounds/CREDITS.md "$APP/Contents/Resources/Sounds/"
+# The guide (made from docs/GUIDE.md by scripts/make-guide.py).
+cp Support/Guide.html "$APP/Contents/Resources/Guide.html"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 # The public half of the admin's signing key, so the app can check invites (it can't make them).

@@ -26,6 +26,8 @@ targets:
         buildPhase: resources
       - path: Support/PrivacyInfo.xcprivacy
         buildPhase: resources
+      - path: Support/Guide.html
+        buildPhase: resources
       - path: Support/Sounds
         type: folder
         buildPhase: resources
