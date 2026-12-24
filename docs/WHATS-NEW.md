@@ -1,6 +1,6 @@
 For invited testers. You need the invite you were sent; invites for 1.2.0 alpha still work.
 
-**Install:** download **Listy.dmg**, open it, and drag Listy onto Applications. The first time, macOS may say it can't check the app: go to System Settings → Privacy & Security and press **Open Anyway**. Needs macOS 14 Sonoma or later, Apple silicon or Intel.
+**Install:** open the **Listy.dmg** you were sent, and drag Listy onto Applications. The first time, macOS may say it can't check the app: go to System Settings → Privacy & Security and press **Open Anyway**. Needs macOS 14 Sonoma or later, Apple silicon or Intel.
 
 ### What's new
 
@@ -34,4 +34,4 @@ For invited testers. You need the invite you were sent; invites for 1.2.0 alpha 
 - Dragging a receipt no longer cuts it off
 - Listy opens on macOS 27 even if you quit it on the Tasks page
 
-Your tasks, notes and settings carry over. Nothing about you leaves your Mac: see [Your data stays yours](https://github.com/VeinThrall/listy#your-data-stays-yours).
+Your tasks, notes and settings carry over. Nothing about you leaves your Mac: see Settings → Privacy.

@@ -48,7 +48,9 @@ struct ListyCommands: Commands {
                 .disabled(!gate.isOpen)
         }
         CommandGroup(replacing: .help) {
-            Link(destination: About.guide) { MenuLabel("Listy Guide", "book") }
+            if let guide = About.guide {
+                Link(destination: guide) { MenuLabel("Listy Guide", "book") }
+            }
         }
         // Sample data only: starts each of the motions, to look at them closely.
         if Demo.isOn {
@@ -143,7 +145,8 @@ private struct BurnCommand: View {
 /// link and its licence is in Support/Sounds/CREDITS.md.)
 @MainActor
 enum About {
-    static let guide = URL(string: "https://github.com/VeinThrall/listy#readme")!
+    /// The guide comes with the app and opens in your browser: docs/GUIDE.md, made into a page by scripts/make-guide.py.
+    static let guide = Bundle.main.url(forResource: "Guide", withExtension: "html")
 
     /// One line of thanks: what it is, who made it, and the licence when it asks to be named.
     struct Thanks {

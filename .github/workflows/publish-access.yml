@@ -24,7 +24,7 @@ jobs:
           assert len(base64.b64decode(e['sig'])) == 64, 'no signature'
           for k in ('latest', 'minimum', 'download', 'revoked'):
               assert k in s, k
-          assert s['download'].startswith('https://'), 'download link must be https'
+          assert not s['download'] or s['download'].startswith('https://'), 'a download link must be https'
           print('Notice: latest', s['latest'], '| oldest allowed', s['minimum'], '|', len(s['revoked']), 'codes switched off')
           PY
       - name: Publish it

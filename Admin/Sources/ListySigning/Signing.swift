@@ -29,14 +29,48 @@ public enum Signing {
         return Set(off + gone).sorted()
     }
 
+    // MARK: When an invite ends
+
+    /// The end of the day this many days from now. Every invite ends: a Listy without an update notice has no other way
+    /// to stop one.
+    public static func end(in days: Int, from now: Date = Date(), calendar: Calendar = .current) -> Date {
+        endOfDay(calendar.date(byAdding: .day, value: days, to: now) ?? now.addingTimeInterval(Double(days) * 86_400), calendar: calendar)
+    }
+
+    /// Its last second, so an invite still works all through its last day.
+    public static func endOfDay(_ day: Date, calendar: Calendar = .current) -> Date {
+        calendar.dateInterval(of: .day, for: day).map { $0.end.addingTimeInterval(-1) } ?? day
+    }
+
+    // MARK: Messages
+
+    /// Where they get Listy: a link, or the file you send along.
+    private static func getting(_ download: String) -> String {
+        let link = download.trimmingCharacters(in: .whitespacesAndNewlines)
+        return link.isEmpty ? "Save the Listy.dmg I sent you." : "Download Listy: \(link)"
+    }
+
+    private static let installing = "Quit Listy if it's open. Open Listy.dmg, drag Listy onto Applications (choose Replace if it asks), then open it from there. If your Mac says it can't check Listy, go to System Settings > Privacy & Security and click Open Anyway."
+
+    /// What to send someone before their invite, to get their Mac's ID.
+    public static func question(download: String) -> String {
+        """
+        Hi! To get into the Listy beta:
+
+        1. \(getting(download))
+        2. \(installing)
+        3. Click "Copy this Mac's ID" at the bottom of Listy's window, and send it to me. I'll send your invite back.
+        """
+    }
+
     /// The message to send a tester: three steps and their code. Listy reads the whole message, so they can paste it all.
     public static func message(name: String, code: String, release: String, download: String) -> String {
         let first = name.split(separator: " ").first.map(String.init) ?? name
         return """
         Hi \(first)! You're invited to the Listy beta.
 
-        1. Download Listy: \(download)
-        2. Open Listy.dmg, drag Listy onto Applications, then open it from there. If your Mac says it can't check Listy, go to System Settings > Privacy & Security and click Open Anyway.
+        1. \(getting(download))
+        2. \(installing)
         3. Copy this whole message, then click Paste in Listy.
 
         Your invite (only for you, for Listy \(release)):

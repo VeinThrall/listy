@@ -14,11 +14,13 @@ It isn't published anywhere, so you build it on your own Mac: run `./Admin/build
 
 ## Inviting a tester
 
-1. Press **Copy how to get it** and send that to them. They download Listy, click **Copy this Mac's ID** at the bottom of its window, and send you the ID.
-2. Type their name, paste the ID and press **Make invite**. The whole message is copied: the download link, the steps and their invite.
+1. Press **Copy how to get it** and send that to them. Send **Listy.dmg** with it. They install Listy, click **Copy this Mac's ID** at the bottom of its window, and send you the ID.
+2. Type their name, paste the ID and press **Make invite**. The whole message is copied: the steps and their invite. (With a download link under **Options**, the message gives that instead of asking for the file you sent.)
 3. Paste it to them.
 
-The invite opens Listy on that one Mac only, so passing it on is no use, and it stops after 60 days. Under **Options** you can change the date, or turn off **Works on one Mac only** for someone you'd rather not ask.
+Send testers **Listy.dmg** only, never **Install Listy.command**: that one has all of Listy's code in it.
+
+The invite opens Listy on that one Mac only, so passing it on is no use, and every invite ends: after 30 days, or on the last day you choose under **Options**, up to a year away. Your own lasts a year. Today reminds a tester in the last five days, so you can send a new one in time. Under **Options** you can also turn off **Works on one Mac only** for someone you'd rather not ask.
 
 An invite opens one version of Listy. The switch beside a name turns it off; save and publish the update notice for that to take effect.
 
