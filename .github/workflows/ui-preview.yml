@@ -2,9 +2,8 @@
 # and takes screenshots of every page in demo mode (sample data only). Publishes nothing.
 name: UI preview
 
+# Started by hand only: once the repository is private, GitHub's Macs are limited to about 190 free minutes a month.
 on:
-  push:
-    branches: [dev]
   workflow_dispatch:
     inputs:
       mac:

@@ -34,7 +34,7 @@
         <string>1.2.0-alpha.1</string>
     </array>
     <key>ListyStatusURL</key>
-    <string>https://github.com/VeinThrall/listy/releases/download/access/status.json</string>
+    <string>https://raw.githubusercontent.com/VeinThrall/listy-notice/main/status.json</string>
     <key>ListyAccessKey</key>
     <string>kD3l3u+F1iDZBfrgB2+9HjaTO2yjVYwwr6VMyZ7n9WY=</string>
     <key>LSMinimumSystemVersion</key>

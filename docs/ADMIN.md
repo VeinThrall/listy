@@ -22,7 +22,7 @@ Send testers **Listy.dmg** only, never **Install Listy.command**: that one has a
 
 The invite opens Listy on that one Mac only, so passing it on is no use, and every invite ends: after 30 days, or on the last day you choose under **Options**, up to a year away. Your own lasts a year. Today reminds a tester in the last five days, so you can send a new one in time. Under **Options** you can also turn off **Works on one Mac only** for someone you'd rather not ask.
 
-An invite opens one version of Listy. The switch beside a name turns it off; save and publish the update notice for that to take effect.
+An invite opens one version of Listy. The switch beside a name turns it off; press **Save update notice** and upload the file to [listy-notice](https://github.com/VeinThrall/listy-notice) for that to take effect. Listy looks about every six hours. That page is public on purpose, so that every copy of Listy can read it: it holds the version numbers and the ids of stopped invites, never names, invites or code.
 
 ## Shipping an update
 
@@ -33,7 +33,7 @@ To look a release over before anyone else sees it, make these changes with `[ski
 1. Raise `ListyRelease` in `Support/Info.plist`, for example to `1.2.0-beta.2`, empty `ListyAlsoOpensWith`, and write what's new in [WHATS-NEW.md](WHATS-NEW.md).
 2. Run the **Build Mac app** workflow on GitHub with **draft** on. It builds the .dmg, then installs, opens, tests, updates and removes it on real Macs. Nothing is published unless everything passes.
 3. On **Releases**, press the pencil on the new draft, then **Publish release**. The bin beside an older one removes it.
-4. Build the new Listy Admin on your Mac with `./Admin/build.sh`. In it, make new invites and press **Save update notice** with the newest version and the oldest one that may still open. Put the file in `access/status.json` and run **Publish access notice**.
+4. Build the new Listy Admin on your Mac with `./Admin/build.sh`. In it, make new invites and press **Save update notice** with the newest version and the oldest one that may still open. Then upload the file to [listy-notice](https://github.com/VeinThrall/listy-notice): **Add file**, **Upload files**, **Commit changes**. Do this before anyone opens the new Listy, because Listy locks without a notice. A release checks for it with `scripts/check-notice.py`.
 
 Older versions then show **There's a new Listy** with a download button.
 

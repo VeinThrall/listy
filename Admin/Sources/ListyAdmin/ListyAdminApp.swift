@@ -552,7 +552,7 @@ final class AdminModel: ObservableObject {
             try data.write(to: Self.projectFolder.appendingPathComponent("status.json"), options: .atomic)
             try writePrivately(data, to: Self.noticeFile)
             noticeIsStale = false
-            say("Saved status.json in Documents, Project Listy. Upload it to the “access” release on GitHub, or ask Claude to.")
+            say("Saved status.json in Documents, Project Listy. Now upload it: open github.com/VeinThrall/listy-notice, then Add file, Upload files. Or ask Claude to.")
         } catch {
             say("Couldn't save status.json: \(error.localizedDescription)", problem: true)
         }
@@ -874,7 +874,7 @@ struct AdminView: View {
     // MARK: Updates
 
     var notice: some View {
-        Card(title: "Update notice", detail: "Save a new one when you ship an update or switch an invite off, then upload it to GitHub. Every copy of Listy reads it, and versions older than the oldest one here stop opening.") {
+        Card(title: "Update notice", detail: "Save a new one when you ship an update or switch an invite off, then upload it to listy-notice on GitHub. Every copy of Listy reads it, and versions older than the oldest one here stop opening.") {
             if model.noticeIsStale {
                 Label("Something changed since the last one.", systemImage: "circle.fill")
                     .font(.callout)
