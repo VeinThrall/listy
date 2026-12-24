@@ -310,7 +310,11 @@ enum Grouper {
 
     /// How alike the title is to the one in the ticket that's most like it.
     private static func closeness(_ g: DeadlineGroup, _ e: SourceEntry) -> Double {
-        g.entries.map { similarity(stripCourse($0), stripCourse(e)) }.max() ?? 0
+        // (Counting all their words: "Reading log reflection" is more like itself than like "Reading log".)
+        g.entries.map { x in
+            let a = words(stripCourse(x)), b = words(stripCourse(e))
+            return Double(a.intersection(b).count) / Double(max(1, a.union(b).count))
+        }.max() ?? 0
     }
 
     static func group(_ entries: [SourceEntry], cal: Calendar) -> [DeadlineGroup] {
