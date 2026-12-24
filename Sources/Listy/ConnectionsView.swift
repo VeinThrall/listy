@@ -318,7 +318,12 @@ struct CalendarsRow: View {
     /// Copies of school deadlines in a calendar of yours, so they're on your phone too.
     private func copies(_ cals: [EKCalendar]) -> some View {
         VStack(alignment: .leading, spacing: Space.xs) {
-            Picker(selection: $store.config.appleMirrorCalendarID) {
+            Picker(selection: Binding(get: { store.config.appleMirrorCalendarID }, set: { new in
+                let old = store.config.appleMirrorCalendarID
+                guard new != old else { return }
+                store.config.appleMirrorCalendarID = new
+                Task { await engine.leaveCopies(in: old, of: .apple) }
+            })) {
                 Text("Don't copy").tag(String?.none)
                 ForEach(cals.filter { $0.allowsContentModifications }, id: \.calendarIdentifier) { c in
                     Text(c.title).tag(Optional(c.calendarIdentifier))
@@ -610,7 +615,12 @@ struct GoogleRow: View {
 
     private var copies: some View {
         VStack(alignment: .leading, spacing: Space.xs) {
-            Picker(selection: $store.config.googleMirrorCalendarID) {
+            Picker(selection: Binding(get: { store.config.googleMirrorCalendarID }, set: { new in
+                let old = store.config.googleMirrorCalendarID
+                guard new != old else { return }
+                store.config.googleMirrorCalendarID = new
+                Task { await engine.leaveCopies(in: old, of: .google) }
+            })) {
                 Text("Don't copy").tag(String?.none)
                 ForEach(engine.googleCalendars.filter { $0.isWritable }) { c in Text(c.name).tag(Optional(c.id)) }
             } label: { SettingLabel("Copy school deadlines into", "doc.on.doc") }

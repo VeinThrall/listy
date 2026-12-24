@@ -220,6 +220,85 @@ extension ListyUnitTests {
             #expect(throws: (any Error).self) { try ICS.calendar(String(whole.dropLast(20))) }
         }
 
+        // MARK: Events that repeat
+
+        /// The days in December 2026 and January 2027 that an event is on, as "Dec 14".
+        func days(_ rule: String, start: String = "TZID=Asia/Manila:20261214T090000", more: String = "", from: Date? = nil) -> [String] {
+            let feed = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:1\nSUMMARY:Class\nDTSTART;\(start)\nRRULE:\(rule)\n\(more)END:VEVENT\nEND:VCALENDAR"
+            let fmt = Fmt(tz: tz)
+            return SyncEngine.feedEntries(feed, source: .google, from: from ?? at(2026, 12, 1), to: at(2027, 1, 31), tz: tz).map { fmt.string($0.start, "MMM d") }
+        }
+
+        @Test func testAnEventIsOnEachOfItsDates() {
+            #expect(days("FREQ=WEEKLY;UNTIL=20270105T155959Z") == ["Dec 14", "Dec 21", "Dec 28", "Jan 4"])
+            #expect(days("FREQ=WEEKLY;BYDAY=MO,WE;COUNT=5") == ["Dec 14", "Dec 16", "Dec 21", "Dec 23", "Dec 28"])
+            #expect(days("FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,FR;WKST=SU;UNTIL=20270115") == ["Dec 14", "Dec 18", "Dec 28", "Jan 1", "Jan 11", "Jan 15"])
+            #expect(days("FREQ=DAILY;INTERVAL=3;COUNT=4") == ["Dec 14", "Dec 17", "Dec 20", "Dec 23"])
+            #expect(days("FREQ=DAILY;COUNT=2", start: "VALUE=DATE:20261214") == ["Dec 14", "Dec 15"])
+            #expect(days("FREQ=MONTHLY;BYDAY=3MO") == ["Dec 21", "Jan 18"])
+            #expect(days("FREQ=MONTHLY;BYDAY=-1FR") == ["Dec 25", "Jan 29"])
+            #expect(days("FREQ=MONTHLY;BYMONTHDAY=15,-1") == ["Dec 15", "Dec 31", "Jan 15"], "January 31 is past the end")
+            #expect(days("FREQ=MONTHLY", start: "TZID=Asia/Manila:20261031T090000") == ["Dec 31"], "there's no November 31")
+        }
+
+        /// One that began years ago is only on the dates you look at.
+        @Test func testAnEventFromLongAgo() {
+            #expect(days("FREQ=WEEKLY", start: "TZID=Asia/Manila:20200106T090000", from: at(2027, 1, 10)) == ["Jan 11", "Jan 18", "Jan 25"])
+            #expect(days("FREQ=YEARLY", start: "VALUE=DATE:20081225") == ["Dec 25"])
+            #expect(days("FREQ=YEARLY", start: "VALUE=DATE:20040229").isEmpty)
+            #expect(days("FREQ=WEEKLY;COUNT=3", start: "TZID=Asia/Manila:20200106T090000").isEmpty, "over long ago")
+        }
+
+        /// A rule that Listy doesn't know shows the first date, and nothing it isn't sure of.
+        @Test func testARuleListyDoesntKnow() {
+            #expect(days("FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1") == ["Dec 14"])
+            #expect(days("FREQ=WEEKLY;COUNT=x") == ["Dec 14"])
+            for bad in ["", "WEEKLY", "FREQ=HOURLY", "FREQ=WEEKLY;INTERVAL=0", "FREQ=WEEKLY;BYDAY=2MO", "FREQ=YEARLY;BYDAY=MO", "FREQ=DAILY;UNTIL=soon"] {
+                #expect(ICSRule(bad, tz: tz) == nil, "\(bad)")
+            }
+        }
+
+        /// A class that's cancelled once, one that's moved, and one that's called off.
+        @Test func testDatesThatChanged() {
+            #expect(days("FREQ=WEEKLY;COUNT=4", more: "EXDATE;TZID=Asia/Manila:20261221T090000,20270104T090000\n") == ["Dec 14", "Dec 28"])
+            let feed = """
+            BEGIN:VCALENDAR
+            BEGIN:VEVENT
+            UID:1
+            SUMMARY:Class
+            DTSTART;TZID=Asia/Manila:20261214T090000
+            DTEND;TZID=Asia/Manila:20261214T103000
+            RRULE:FREQ=WEEKLY;COUNT=3
+            END:VEVENT
+            BEGIN:VEVENT
+            UID:1
+            SUMMARY:Class in another room
+            DTSTART;TZID=Asia/Manila:20261222T130000
+            RECURRENCE-ID;TZID=Asia/Manila:20261221T090000
+            END:VEVENT
+            BEGIN:VEVENT
+            UID:1
+            SUMMARY:Class
+            STATUS:CANCELLED
+            DTSTART;TZID=Asia/Manila:20261228T090000
+            RECURRENCE-ID;TZID=Asia/Manila:20261228T090000
+            END:VEVENT
+            END:VCALENDAR
+            """
+            let found = SyncEngine.feedEntries(feed, source: .google, from: at(2026, 12, 1), to: at(2027, 1, 31), tz: tz)
+            #expect(found.map(\.start) == [at(2026, 12, 14, 9), at(2026, 12, 22, 13)])
+            #expect(found.map(\.title) == ["Class", "Class in another room"])
+            #expect(found.first?.end == at(2026, 12, 14, 10, 30))
+            #expect(Set(found.map(\.id)).count == 2)
+        }
+
+        /// Nine o'clock in New York is nine o'clock there all year, whatever time that is for you.
+        @Test func testTheClocksChangeWhereItsHeld() throws {
+            let feed = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:1\nSUMMARY:Call\nDTSTART;TZID=America/New_York:20270307T090000\nRRULE:FREQ=WEEKLY;COUNT=2\nEND:VEVENT\nEND:VCALENDAR"
+            let found = SyncEngine.feedEntries(feed, source: .google, from: at(2027, 3, 1), to: at(2027, 3, 31), tz: tz)
+            #expect(found.map(\.start) == [at(2027, 3, 7, 22), at(2027, 3, 14, 21)])
+        }
+
         // MARK: Emails
 
         func mail(_ id: String, _ subject: String, _ text: String, sent: Date, html: Bool = false, from: String = "Prof <prof@example.com>") throws -> GmailMessage {

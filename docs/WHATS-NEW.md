@@ -38,6 +38,8 @@ For invited testers. You need the invite you were sent; invites for 1.2.0 alpha 
 - Two different tasks on the same day aren't taken for one, and neither are two events in one calendar
 - Your ticks, steps, notes and minutes stay with a task when another email about it comes, or when you make it repeat or stop repeating
 - What you put on hold isn't counted as missed
+- With Google Calendar's secret address, what repeats is there on each of its dates
+- Tasks that repeat keep their ticks when you pick another time zone
 - Cancelled events are left out, and a calendar that only came in halfway is read again instead of looking empty
 - Copies of school deadlines in your own calendar: never twice, nothing from courses you hid, and they move along when a due date does
 
