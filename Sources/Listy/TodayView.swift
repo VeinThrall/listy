@@ -34,28 +34,28 @@ enum TodayFirst: Equatable {
     case setUp
     /// The very first read is still going.
     case reading
-    /// AnimoSpace needs you to sign in.
-    case signIn
+    /// AnimoSpace's calendar link isn't there yet.
+    case noLink
     /// Nothing could be read, and why.
     case trouble(String)
     case clear
 
-    static func of(_ first: DeadlineGroup?, nothingSetUp: Bool, signedOut: Bool = false, syncing: Bool, everRead: Bool, problem: String?) -> TodayFirst {
+    static func of(_ first: DeadlineGroup?, nothingSetUp: Bool, linkMissing: Bool = false, syncing: Bool, everRead: Bool, problem: String?) -> TodayFirst {
         if let first { return .task(first) }
         if nothingSetUp { return .setUp }
-        if signedOut { return .signIn }
+        if linkMissing { return .noLink }
         if syncing && !everRead { return .reading }
         if let problem { return .trouble(problem) }
         return .clear
     }
 
-    /// For pictures of each (sample data only): `--demo-today setup`, `reading`, `signin`, `trouble` or `clear`.
+    /// For pictures of each (sample data only): `--demo-today setup`, `reading`, `nolink`, `trouble` or `clear`.
     static var demo: TodayFirst? {
         guard Demo.isOn, let what = Demo.argument("--demo-today") else { return nil }
         switch what {
         case "setup": return .setUp
         case "reading": return .reading
-        case "signin": return .signIn
+        case "nolink": return .noLink
         case "trouble": return .trouble("The Internet connection appears to be offline.")
         case "clear": return .clear
         default: return nil
@@ -111,7 +111,7 @@ struct TodayView: View {
     @EnvironmentObject var kitchen: Kitchen
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var store: ConfigStore
-    @EnvironmentObject var session: CanvasSession
+    @EnvironmentObject var school: SchoolCalendar
     @EnvironmentObject var completions: CompletionStore
     @ObservedObject private var files = StorageTrouble.shared
     @EnvironmentObject var gate: AccessGate
@@ -163,11 +163,10 @@ struct TodayView: View {
     private var greeting: String {
         let h = store.calendar.component(.hour, from: Date())
         let hello: String = h < 12 ? "Good morning" : (h < 18 ? "Good afternoon" : "Good evening")
-        guard let name = session.displayName?.components(separatedBy: " ").first, !name.isEmpty else { return hello }
-        return hello + ", " + name
+        return hello
     }
 
-    private var needsSignIn: Bool { !engine.demo && EmptyReason.mustSignIn(store, session) }
+    private var needsLink: Bool { !engine.demo && EmptyReason.needsLink(store, school) }
 
     /// Something's in the way of your school tasks: said above whatever else there is. (With nothing else, the front ticket
     /// says it.)
@@ -189,9 +188,9 @@ struct TodayView: View {
             }
         }
         if case .task = first {
-            if needsSignIn {
-                strip("graduationcap", "Sign in to AnimoSpace to see your school tasks") {
-                    Button("Sign in") { session.showingSignIn = true }.buttonStyle(PillButtonStyle(prominent: true))
+            if needsLink {
+                strip("graduationcap", "Connect AnimoSpace to see your school tasks") {
+                    Button("Connect") { school.showingLink = true }.buttonStyle(PillButtonStyle(prominent: true))
                 }
             } else if !engine.demo, let why = engine.problem {
                 strip("exclamationmark.triangle", why) {
@@ -218,7 +217,7 @@ struct TodayView: View {
 
     private var first: TodayFirst {
         if let demo = TodayFirst.demo { return demo }
-        return TodayFirst.of(plan.first, nothingSetUp: nothingSetUp, signedOut: needsSignIn, syncing: engine.syncing,
+        return TodayFirst.of(plan.first, nothingSetUp: nothingSetUp, linkMissing: needsLink, syncing: engine.syncing,
                              everRead: engine.lastSync != nil, problem: engine.problem)
     }
 
@@ -277,10 +276,10 @@ struct TodayView: View {
                 SlipWords(title: "Reading your tasks", detail: "The first time takes a moment.")
                 ProgressView().controlSize(.small)
             }
-        case .signIn:
+        case .noLink:
             FrontPaper(seed: 5) {
-                SlipWords(title: EmptyReason.signIn.title, detail: EmptyReason.signIn.detail)
-                Button("Sign in") { session.showingSignIn = true }.buttonStyle(PillButtonStyle(prominent: true))
+                SlipWords(title: EmptyReason.noLink.title, detail: EmptyReason.noLink.detail)
+                Button("Connect") { school.showingLink = true }.buttonStyle(PillButtonStyle(prominent: true))
             }
         case .trouble(let why):
             FrontPaper(seed: 5) {

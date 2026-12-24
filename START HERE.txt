@@ -15,8 +15,8 @@ To remove it later: double-click "Uninstall Listy.command".
 (Exam Prep downloads stay in Documents > Listy Prep.)
 
 First launch: copy the invite message you were sent and press Paste (Listy is in beta,
-for invited testers only; each update comes with a new invite). Then sign in to
-AnimoSpace and allow Calendar access. Each is one button.
+for invited testers only; each update comes with a new invite). Then paste your
+AnimoSpace calendar link (Listy shows you where it is) and allow Calendar access.
 Your data stays on this Mac (or your own iCloud Drive, if you choose). Nothing about you is uploaded.
 
 Everything else (Exam Prep, sticky notes, calendars, widgets, Siri)

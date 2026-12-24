@@ -54,7 +54,6 @@ enum HTTP {
 }
 
 /// Sent on to another address, a request leaves your sign-in behind, and it only ever goes on over https.
-/// (AnimoSpace keeps its files on another server, so this happens with every download.)
 final class SafeRedirects: NSObject, URLSessionTaskDelegate, Sendable {
     static let shared = SafeRedirects()
 
@@ -207,12 +206,6 @@ func safeLink(_ u: URL?) -> URL? {
 
 // MARK: - Settings
 
-enum CanvasMode: String, Codable, CaseIterable, Hashable {
-    /// Sign in with your school account inside the app (recommended): everything, including undated work and files.
-    case signIn
-    case apiToken, icsFeed
-}
-
 struct Config: Codable, Equatable {
     var timeZoneID: String = "Asia/Manila"
     var refreshMinutes: Int = 15
@@ -279,7 +272,7 @@ struct Config: Codable, Equatable {
     /// Download each quiz's and exam's prep pack on its own once its review window starts.
     var autoPrep: Bool = true
     var canvasEnabled: Bool = false
-    var canvasMode: CanvasMode = .signIn
+    /// Your school, from its calendar link: where you copy it, and whose links in emails are real.
     var canvasBaseURL: String = "https://dlsu.instructure.com"
     var classroomEnabled: Bool = false
     var googleClientID: String = ""
@@ -301,7 +294,7 @@ struct Config: Codable, Equatable {
     init() {}
 
     enum CodingKeys: String, CodingKey {
-        case timeZoneID, refreshMinutes, daysAhead, daysBack, onboardingDone, appearance, backgroundID, backgroundImageName, backgroundDim, overviewRange, termStart, termEnd, keepInMenuBar, hideDockIcon, reminderLead, soundEffects, soundVolume, school, stations, reportDay, dailyReport, dailyReportMinute, examHeadsUpDays, examHeadsUpMinute, cookMinutes, dataLocation, notesOnDesktop, taskNoteLook, taskNotesOnDesktop, tasksView, tasksViewAsked, hiddenCourses, knownCourses, deskView, deskAsked, deskNoteCount, railLook, tapeWay, peekKey, peekTab, loginItemSet, deskPrinter, autoPrep, canvasEnabled, canvasMode, canvasBaseURL, classroomEnabled, googleClientID, googleGrantedScopes, googleEmail, gmailEnabled, gmailQuery, gmailMax, googleCalendarEnabled, googleCalendarIDs, googleWriteEnabled, googleMirrorCalendarID, googleICSFallback, appleEnabled, appleCalendarIDs, appleWriteEnabled, appleMirrorCalendarID
+        case timeZoneID, refreshMinutes, daysAhead, daysBack, onboardingDone, appearance, backgroundID, backgroundImageName, backgroundDim, overviewRange, termStart, termEnd, keepInMenuBar, hideDockIcon, reminderLead, soundEffects, soundVolume, school, stations, reportDay, dailyReport, dailyReportMinute, examHeadsUpDays, examHeadsUpMinute, cookMinutes, dataLocation, notesOnDesktop, taskNoteLook, taskNotesOnDesktop, tasksView, tasksViewAsked, hiddenCourses, knownCourses, deskView, deskAsked, deskNoteCount, railLook, tapeWay, peekKey, peekTab, loginItemSet, deskPrinter, autoPrep, canvasEnabled, canvasBaseURL, classroomEnabled, googleClientID, googleGrantedScopes, googleEmail, gmailEnabled, gmailQuery, gmailMax, googleCalendarEnabled, googleCalendarIDs, googleWriteEnabled, googleMirrorCalendarID, googleICSFallback, appleEnabled, appleCalendarIDs, appleWriteEnabled, appleMirrorCalendarID
     }
 
     // Missing keys fall back to defaults, so adding settings in an update never resets the user's setup.
@@ -352,7 +345,6 @@ struct Config: Codable, Equatable {
         deskPrinter = (try? c.decodeIfPresent(Bool.self, forKey: .deskPrinter)) ?? d.deskPrinter
         autoPrep = (try? c.decodeIfPresent(Bool.self, forKey: .autoPrep)) ?? d.autoPrep
         canvasEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .canvasEnabled)) ?? d.canvasEnabled
-        canvasMode = (try? c.decodeIfPresent(CanvasMode.self, forKey: .canvasMode)) ?? d.canvasMode
         canvasBaseURL = (try? c.decodeIfPresent(String.self, forKey: .canvasBaseURL)) ?? d.canvasBaseURL
         classroomEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .classroomEnabled)) ?? d.classroomEnabled
         googleClientID = (try? c.decodeIfPresent(String.self, forKey: .googleClientID)) ?? d.googleClientID

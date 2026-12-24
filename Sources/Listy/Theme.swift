@@ -334,7 +334,7 @@ enum EmptyFix {
     static func name(_ why: EmptyReason) -> String? {
         switch why {
         case .clear, .reading: return nil
-        case .signIn: return "Sign in"
+        case .noLink: return "Connect"
         case .trouble: return "Try again"
         }
     }
@@ -343,7 +343,7 @@ enum EmptyFix {
         switch why {
         case .clear: return "checkmark"
         case .reading: return "ellipsis"
-        case .signIn: return "key.fill"
+        case .noLink: return "link"
         case .trouble: return "exclamationmark.triangle"
         }
     }
@@ -352,9 +352,9 @@ enum EmptyFix {
         let app = AppModel.shared
         switch why {
         case .clear, .reading: break
-        case .signIn:
-            app.engine?.session.showingSignIn = true
-            // (The sign-in is a sheet in Listy's own window.)
+        case .noLink:
+            app.engine?.school.showingLink = true
+            // (It's pasted in a sheet in Listy's own window.)
             if !OwnWindows.shared.mainIsKey { app.open() }
         case .trouble:
             Task {
@@ -382,7 +382,7 @@ struct WhyEmpty: View {
             EmptyState(symbol: symbol, title: title, message: message)
         case .reading:
             WaitingLine(text: why.title).padding(Space.xl).frame(maxWidth: .infinity)
-        case .signIn, .trouble:
+        case .noLink, .trouble:
             EmptyState(symbol: EmptyFix.symbol(why), title: why.title, message: why.detail, actionTitle: EmptyFix.name(why)) {
                 if let fix { fix(why) } else { EmptyFix.run(why) }
             }
