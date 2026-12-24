@@ -286,7 +286,7 @@ struct NotificationSettings: View {
             Section("Quizzes and exams") {
                 review
                 if store.config.examHeadsUpDays > 0 {
-                    Toggle(isOn: $store.config.autoPrep) { SettingLabel("Download my review files that day", "arrow.down.circle") }
+                    Toggle(isOn: $store.config.autoPrep) { SettingLabel("Save my prep sheet that day", "arrow.down.circle") }
                 }
             }
             Section("Reports") {
@@ -380,9 +380,8 @@ struct PrivacySettings: View {
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var completions: CompletionStore
     @EnvironmentObject var notes: NotesStore
-    @EnvironmentObject var session: CanvasSession
+    @EnvironmentObject var school: SchoolCalendar
     @EnvironmentObject var google: GoogleAuth
-    @EnvironmentObject var library: LibraryStore
     @State private var problem: String?
     @State private var confirmDelete = false
     @State private var deleteDownloads = false
@@ -432,7 +431,7 @@ struct PrivacySettings: View {
     private var promises: some View {
         VStack(alignment: .leading, spacing: Space.s) {
             promise("icloud.slash", "Nothing about you is uploaded. Listy has no server.")
-            promise("eye", "It reads AnimoSpace, your Mac's Calendar, and Google if you connect it.")
+            promise("eye", "It reads AnimoSpace's calendar link, your Mac's Calendar, and Google if you connect it.")
             if store.config.googleWriteEnabled || store.config.appleWriteEnabled {
                 promise("calendar.badge.plus", "It adds events to your own calendars, because you let it.")
             }
@@ -503,9 +502,8 @@ struct PrivacySettings: View {
         guard !Demo.isOn else { return }
         Task {
             await google.disconnect()
-            await session.signOut()
+            await school.forget()
             await SignIns.shared.eraseAll()
-            library.clear()
             await engine.refresh()
         }
     }
@@ -515,7 +513,6 @@ struct PrivacySettings: View {
         let fresh = Config()
         var c = old
         c.canvasEnabled = false
-        c.canvasMode = fresh.canvasMode
         c.gmailEnabled = false
         c.classroomEnabled = false
         c.googleCalendarEnabled = false

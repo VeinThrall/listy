@@ -4,7 +4,7 @@ import Testing
 @testable import Listy
 
 extension ListyUnitTests {
-    /// Checks of the newer features: work with no due date, AnimoSpace reading, Exam Prep, sticky notes and storage.
+    /// Checks of the newer features: work with no due date, Exam Prep, sticky notes and storage.
     /// Nothing here touches the network, your Keychain or your saved data. Run with `swift test`.
     @MainActor
     struct FeatureTests {
@@ -17,18 +17,6 @@ extension ListyUnitTests {
 
         func at(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 0, _ min: Int = 0) -> Date {
             cal.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: min))!
-        }
-
-        func flexID(_ n: Int) -> CanvasClient.FlexID {
-            try! JSONDecoder().decode(CanvasClient.FlexID.self, from: Data("\(n)".utf8))
-        }
-
-        func assignment(name: String = "Reading log", due: String? = nil, lock: String? = nil, published: Bool = true,
-                        types: [String] = ["online_text_entry"], submission: CanvasReader.Submission? = nil,
-                        description: String? = nil) -> CanvasReader.Assignment {
-            CanvasReader.Assignment(id: flexID(12), name: name, due_at: due, lock_at: lock,
-                                    html_url: "https://dlsu.instructure.com/courses/1/assignments/12", description: description,
-                                    published: published, is_quiz_assignment: false, submission_types: types, submission: submission)
         }
 
         // MARK: No due date
@@ -52,24 +40,6 @@ extension ListyUnitTests {
             #expect(e[0].undated)
         }
 
-        @Test func testOpenUndatedAssignmentIsKept() {
-            let a = assignment(description: "<p>Read <b>chapter 7</b></p>")
-            let e = CanvasReader.undatedEntry(a, course: "FDNECON", courseName: "Economics", now: Date())
-            #expect(e?.undated == true)
-            #expect(e?.course == "FDNECON")
-            #expect(e?.note == "Read chapter 7")
-        }
-
-        @Test func testUndatedAssignmentsThatShouldNotShow() {
-            let now = Date()
-            #expect(CanvasReader.undatedEntry(assignment(due: "2026-12-20T15:59:00Z"), course: "X", courseName: "X", now: now) == nil, "dated work goes to the calendar instead")
-            #expect(CanvasReader.undatedEntry(assignment(published: false), course: "X", courseName: "X", now: now) == nil, "unpublished")
-            #expect(CanvasReader.undatedEntry(assignment(types: ["not_graded"]), course: "X", courseName: "X", now: now) == nil, "not graded")
-            #expect(CanvasReader.undatedEntry(assignment(lock: "2020-01-01T00:00:00Z"), course: "X", courseName: "X", now: now) == nil, "closed")
-            let sub = CanvasReader.Submission(workflow_state: "submitted", submitted_at: "2026-12-01T00:00:00Z")
-            #expect(CanvasReader.undatedEntry(assignment(submission: sub), course: "X", courseName: "X", now: now) == nil, "turned in")
-        }
-
         @Test func testUndatedDuplicatesAreGrouped() {
             var a = SourceEntry(id: "a", source: .canvas, title: "Reading log", start: Date())
             a.undated = true
@@ -82,24 +52,7 @@ extension ListyUnitTests {
             #expect(groups.first?.entries.count == 2, "both sources are kept inside the group")
         }
 
-        // MARK: AnimoSpace reading
-
-        @Test func testUnguard() {
-            #expect(String(decoding: CanvasClient.unguard(Data("while(1);{\"a\":1}".utf8)), as: UTF8.self) == "{\"a\":1}")
-            #expect(String(decoding: CanvasClient.unguard(Data("{\"a\":1}".utf8)), as: UTF8.self) == "{\"a\":1}")
-        }
-
-        @Test func testHTMLToPlainText() {
-            #expect(HTMLText.plain("<p>Hi&nbsp;&amp; welcome</p><script>x()</script>") == "Hi & welcome")
-            #expect(HTMLText.plain("<ul><li>One</li><li>Two</li></ul>") == "• One\n• Two")
-            #expect(HTMLText.plain("") == "")
-        }
-
-        @Test func testLinksInHTML() {
-            let links = HTMLText.links("<a href=\"https://dlsu.zoom.us/rec/share/x\">Rec</a> <a href='https://a.org/?p=1&amp;q=2'>A</a>")
-            #expect(links.map(\.url) == ["https://dlsu.zoom.us/rec/share/x", "https://a.org/?p=1&q=2"])
-            #expect(links.first?.text == "Rec")
-        }
+        // MARK: Exam Prep
 
         @Test func testRecordingKinds() {
             #expect(Recordings.kind(of: URL(string: "https://dlsu.zoom.us/rec/play/abc")!) == "Zoom recording")
@@ -110,13 +63,17 @@ extension ListyUnitTests {
             #expect(Recordings.kind(of: URL(string: "https://dlsu.instructure.com/courses/1/pages/syllabus")!) == nil)
         }
 
-        @Test func testCanvasFileLinks() {
-            let base = URL(string: "https://dlsu.instructure.com")!
-            #expect(CanvasFiles.apiURL(for: URL(string: "https://dlsu.instructure.com/courses/12/files/345?wrap=1")!, base: base)?.absoluteString == "https://dlsu.instructure.com/api/v1/courses/12/files/345")
-            #expect(CanvasFiles.apiURL(for: URL(string: "https://other.example/courses/12/files/345")!, base: base) == nil, "only your school's own site")
+        /// The way AnimoSpace writes links in its calendar, and plain addresses.
+        @Test func testRecordingsInATasksInstructions() {
+            let found = Recordings.found(in: """
+            Watch [Week 9 class] (https://dlsu.zoom.us/rec/share/abc), then https://youtu.be/xyz.
+            The slides: [Week 9 slides](https://dlsu.instructure.com/courses/1/files/3). [Recorded review](https://files.example/9)
+            Again: https://youtu.be/xyz
+            """)
+            #expect(found.map(\.url.absoluteString) == ["https://dlsu.zoom.us/rec/share/abc", "https://youtu.be/xyz", "https://files.example/9"])
+            #expect(found.map(\.title) == ["Week 9 class", "YouTube", "Recorded review"])
+            #expect(Recordings.found(in: "http://dlsu.zoom.us/rec/share/abc").isEmpty, "never over plain http")
         }
-
-        // MARK: Exam Prep
 
         @Test func testKeywords() {
             let k = PrepBuilder.keywords("Quiz 4: Ratio Analysis")
@@ -131,51 +88,37 @@ extension ListyUnitTests {
             #expect(PrepBuilder.dedupe(["Coverage: Chapters 5 and 6.", "Coverage: Chapters 5 and 6 and the Week 9 set."]) == ["Coverage: Chapters 5 and 6 and the Week 9 set."])
         }
 
-        @Test func testQuizDetails() {
-            let q = QuizInfo(id: "1", course: nil, title: "Q", due: nil, timeLimit: 30, questions: 1, attempts: -1, points: 12.5, details: "", url: nil)
-            #expect(PrepBuilder.details(q) == ["Time limit: 30 minutes", "1 question", "Unlimited attempts", "12.5 points"])
-            #expect(PrepBuilder.details(nil) == [])
-        }
-
-        /// Two course files with one name are both kept, and neither takes the place of Listy's own sheet.
-        @Test func testStudyFilesWithOneName() {
-            #expect(PrepDownloader.freeName("Notes.pdf", beside: []) == "Notes.pdf")
-            #expect(PrepDownloader.freeName("notes.pdf", beside: ["Notes.pdf"]) == "notes 2.pdf")
-            #expect(PrepDownloader.freeName("Notes.pdf", beside: ["Notes.pdf", "Notes 2.pdf"]) == "Notes 3.pdf")
-            #expect(PrepDownloader.freeName("Prep sheet.md", beside: []) == "Prep sheet 2.md")
-            #expect(PrepDownloader.freeName("Syllabus", beside: ["Syllabus"]) == "Syllabus 2")
-        }
-
-        /// The time limit on your card is this quiz's, never another's.
-        @Test func testQuizDetailsAreFromTheSameQuiz() {
-            func quiz(_ id: String, _ title: String) -> QuizInfo {
-                QuizInfo(id: id, course: "FDNACCT", title: title, due: nil, timeLimit: 45, questions: 30, attempts: 1, points: 20, details: "", url: nil)
-            }
-            func ticket(_ title: String) -> DeadlineGroup {
-                DeadlineGroup(entries: [SourceEntry(id: "manual:1", source: .manual, title: title, start: Date())])
-            }
-            let four = quiz("4", "Quiz 4: Ratio Analysis"), three = quiz("3", "Quiz 3: Ratio Analysis")
-            #expect(PrepBuilder.matchQuiz(ticket("Quiz 3"), in: [four]) == nil)
-            #expect(PrepBuilder.matchQuiz(ticket("Quiz 3: Ratio Analysis"), in: [four]) == nil, "only the number tells them apart")
-            #expect(PrepBuilder.matchQuiz(ticket("Quiz 3"), in: [four, three])?.id == "3")
-            #expect(PrepBuilder.matchQuiz(ticket("Ratio analysis quiz 4"), in: [three, four])?.id == "4")
-        }
-
-        @Test func testPrepPackFromSampleClasses() {
-            let now = Date()
-            var quiz = SourceEntry(id: "q", source: .canvas, title: "Quiz 4: Ratio Analysis", start: now.addingTimeInterval(2 * 86_400))
-            quiz.course = "FDNACCT"
-            quiz.kind = "Quiz"
-            quiz.canvasURL = URL(string: "https://dlsu.instructure.com/courses/1/quizzes/44")
-            let p = PrepBuilder.build(group: DeadlineGroup(entries: [quiz]), library: Demo.library(now: now).first, mail: [],
-                                      headsUpDays: 3, cal: cal, now: now)
-            #expect(p.quiz?.id == "44")
-            #expect(!p.news.isEmpty)
-            #expect(!p.files.isEmpty)
-            #expect(!p.recordings.isEmpty)
+        @Test func testPrepPackFromSampleClasses() throws {
+            let dated = Demo.dated(cal: cal)
+            let quiz = try #require(Grouper.group(dated, cal: cal).first { $0.title.hasPrefix("Quiz 4") })
+            let p = PrepBuilder.build(group: quiz, mail: dated.filter { $0.source == .gmail }, headsUpDays: 3, cal: cal)
+            #expect(p.news.count == 1, "the email about it, and not the one about NSTP")
+            #expect(p.recordings.count == 2)
             #expect(p.coverage.contains { $0.contains("Chapters 5 and 6") })
-            let sheet = PrepBuilder.sheet(p, fmt: Fmt(tz: tz), savedFiles: [])
+            let sheet = PrepBuilder.sheet(p, fmt: Fmt(tz: tz))
             #expect(sheet.hasPrefix("# Quiz 4: Ratio Analysis"))
+        }
+
+        /// A task with no course isn't about every email that has none either.
+        @Test func testNewsWithoutACourseIsntAboutEverything() {
+            let quiz = SourceEntry(id: "q", source: .canvas, title: "Quiz 4", start: at(2026, 12, 18))
+            let fee = SourceEntry(id: "gmail:1", source: .gmail, title: "Org fee", start: at(2026, 12, 17))
+            #expect(PrepBuilder.build(group: DeadlineGroup(entries: [quiz]), mail: [fee], headsUpDays: 3, cal: cal).news.isEmpty)
+        }
+
+        /// The files earlier versions downloaded stay, and the sheet names them.
+        @Test func testThePrepSheetIsSavedBesideWhatsThere() throws {
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("listy-prep-\(UUID().uuidString)", isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: dir) }
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try Data("reviewer".utf8).write(to: dir.appendingPathComponent("Reviewer.pdf"))
+            let quiz = SourceEntry(id: "q", source: .canvas, title: "Quiz 4", start: at(2026, 12, 18))
+            let p = PrepBuilder.build(group: DeadlineGroup(entries: [quiz]), mail: [], headsUpDays: 3, cal: cal)
+            for _ in 0..<2 { try PrepSaver.write(p, to: dir, fmt: Fmt(tz: tz)) }
+            let sheet = try String(contentsOf: dir.appendingPathComponent(PrepSaver.sheetName), encoding: .utf8)
+            #expect(sheet.contains("- Reviewer.pdf"))
+            #expect(!sheet.contains("- " + PrepSaver.sheetName))
+            #expect(try Data(contentsOf: dir.appendingPathComponent("Reviewer.pdf")) == Data("reviewer".utf8))
         }
 
         @MainActor
@@ -373,7 +316,6 @@ extension ListyUnitTests {
             let c = Config()
             #expect(c.dataLocation == .thisMac)
             #expect(Storage.folder(for: .thisMac).path.contains("Library/Application Support/Listy"))
-            #expect(c.canvasMode == .signIn, "sign in, no links or tokens to paste")
         }
 
         @Test func testICloudIsYourOwnDrive() {

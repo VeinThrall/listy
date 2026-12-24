@@ -13,7 +13,7 @@ You need a Mac with macOS 14 Sonoma or later, Apple silicon or Intel.
 1. Open the **Listy.dmg** you were sent and drag Listy onto **Applications**.
 2. Open Listy. The first time, macOS may say it can't check the app: go to **System Settings → Privacy & Security** and press **Open Anyway**.
 3. Copy the whole invite message you were sent and press **Paste**.
-4. Sign in to AnimoSpace and allow Calendar access. Each is one button, and either can wait.
+4. Paste your AnimoSpace calendar link and allow Calendar access. Listy shows you where the link is, and either can wait.
 
 ## What's inside
 
@@ -22,7 +22,7 @@ You need a Mac with macOS 14 Sonoma or later, Apple silicon or Intel.
 | **Today** | What's next, your next seven days, your sticky notes, and work with no due date |
 | **Tasks** | Every task as a ticket on the rail, as a sticky note, or both |
 | **Calendar** | Everything together, by week or month |
-| **Exam Prep** | For each quiz and exam: what it covers, its news, its files and its recordings, ready to download together |
+| **Exam Prep** | For each quiz and exam: what it covers, the emails about it and its recordings, on one sheet |
 | **Sticky Notes** | Notes for your desktop that keep themselves up to date: up next, exam countdown, this week, or your own words |
 | **Report** | What you finished today, and a look back or ahead once a week |
 
@@ -74,7 +74,7 @@ Press **+** (⌘N) and type it the way you'd say it. Listy picks out the kind, t
 ## Your data stays yours
 
 - Tasks, notes and settings are kept on your Mac, or in your own iCloud Drive if you choose (**Settings → Privacy**).
-- Sign-ins are in your Mac's Keychain. Your AnimoSpace password is typed into AnimoSpace's own page; Listy never sees it.
+- Sign-ins and your AnimoSpace calendar link are in your Mac's Keychain. Listy never asks for your school password.
 - Listy only reads your school and Google accounts. The one exception is two-way calendar sync, which is off until you turn it on.
 - Nothing about you is uploaded: Listy has no server, no analytics and no tracking. About every six hours it downloads one small signed notice from GitHub saying which versions may open.
 - This repository holds the app's code and nothing else. A check fails the build if a data file is ever added.

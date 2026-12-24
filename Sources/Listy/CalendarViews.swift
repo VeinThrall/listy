@@ -43,7 +43,7 @@ enum CalDays {
 struct CalendarPane: View {
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var engine: SyncEngine
-    @EnvironmentObject var session: CanvasSession
+    @EnvironmentObject var school: SchoolCalendar
     let groups: [DeadlineGroup]
     @Binding var selection: DeadlineGroup?
     /// The week or month around this day is showing.
@@ -80,7 +80,7 @@ struct CalendarPane: View {
 
     /// In the middle of days with nothing on them: that it's coming, what's in the way, or that it's a quiet week.
     @ViewBuilder private var nothing: some View {
-        let why = EmptyReason.now(engine: engine, store: store, session: session)
+        let why = EmptyReason.now(engine: engine, store: store, school: school)
         if why == .reading {
             WaitingLine(text: "Reading your calendars…").card(padding: Space.m).fixedSize()
         } else if why != .clear || mode == .week {

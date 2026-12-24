@@ -64,8 +64,8 @@ enum EmptyReason: Equatable {
     case clear
     /// It hasn't all been read yet.
     case reading
-    /// AnimoSpace needs you to sign in (again).
-    case signIn
+    /// AnimoSpace's calendar link isn't there yet.
+    case noLink
     /// Something couldn't be read, and what it said.
     case trouble(String)
 
@@ -73,7 +73,7 @@ enum EmptyReason: Equatable {
         switch self {
         case .clear: return "All clear"
         case .reading: return "Reading your tasks…"
-        case .signIn: return "You're signed out of AnimoSpace"
+        case .noLink: return "AnimoSpace isn't connected"
         case .trouble: return "Couldn't read all your tasks"
         }
     }
@@ -81,43 +81,41 @@ enum EmptyReason: Equatable {
     var detail: String {
         switch self {
         case .clear, .reading: return ""
-        case .signIn: return "Sign in to see your school tasks."
+        case .noLink: return "Paste its calendar link to see your school tasks."
         case .trouble(let why): return why
         }
     }
 
     /// `anySource`: whether there's anything to read. (With only tasks of your own, nothing can go wrong.)
-    static func of(anySource: Bool, signedOut: Bool, everRead: Bool, problem: String?) -> EmptyReason {
+    static func of(anySource: Bool, linkMissing: Bool, everRead: Bool, problem: String?) -> EmptyReason {
         guard anySource else { return .clear }
-        if signedOut { return .signIn }
+        if linkMissing { return .noLink }
         if let problem { return .trouble(problem) }
         return everRead ? .clear : .reading
     }
 
-    @MainActor static func now(engine: SyncEngine, store: ConfigStore, session: CanvasSession) -> EmptyReason {
+    @MainActor static func now(engine: SyncEngine, store: ConfigStore, school: SchoolCalendar) -> EmptyReason {
         // (Sample data is always all there.)
         guard !engine.demo else { return .clear }
         // (Your own tasks count too, also with nothing connected.)
         if let why = StorageTrouble.shared.tasks { return .trouble(why) }
         let c = store.config
-        if c.wantsSchoolSignIn, session.needsSignIn, SignIns.shared.state == .refused {
+        if c.canvasEnabled, school.isMissing, SignIns.shared.state == .refused {
             return .trouble("Listy can't read your sign-ins. Try again, then press Always Allow.")
         }
-        return of(anySource: c.readsAnything, signedOut: mustSignIn(store, session),
+        return of(anySource: c.readsAnything, linkMissing: needsLink(store, school),
                   everRead: engine.lastSync != nil, problem: engine.problem)
     }
 
-    /// AnimoSpace needs you to sign in. (After Deny, when macOS asked about your sign-ins, you may well be signed in still.)
-    @MainActor static func mustSignIn(_ store: ConfigStore, _ session: CanvasSession) -> Bool {
-        store.config.wantsSchoolSignIn && session.needsSignIn && SignIns.shared.state != .refused
+    /// You still have to paste AnimoSpace's calendar link. (After Deny, when macOS asked about your sign-ins, it may well be there.)
+    @MainActor static func needsLink(_ store: ConfigStore, _ school: SchoolCalendar) -> Bool {
+        store.config.canvasEnabled && school.isMissing && SignIns.shared.state != .refused
     }
 }
 
 extension Config {
     /// Whether any source is on.
     var readsAnything: Bool { canvasEnabled || classroomEnabled || gmailEnabled || googleCalendarEnabled || appleEnabled }
-    /// AnimoSpace is read with your school sign-in. (With a token or a calendar link there's nothing to sign in to.)
-    var wantsSchoolSignIn: Bool { canvasEnabled && canvasMode == .signIn }
 }
 
 // MARK: - Internet coming back

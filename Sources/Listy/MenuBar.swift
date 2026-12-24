@@ -124,12 +124,12 @@ struct MenuBarLabel: View {
 /// A ticket under a piece of rail: a line to type a new task on, the timer while it's going, and what's next, each with a box
 /// to tick. A click on a task opens its card. (Everything here is worked out already, so it opens at once.)
 struct MenuBarPanel: View {
-    /// For pictures of it: as if AnimoSpace wanted you to sign in.
-    var signInDemo = false
+    /// For pictures of it: as if AnimoSpace wasn't connected.
+    var linkDemo = false
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var completions: CompletionStore
     @EnvironmentObject var kitchen: Kitchen
-    @EnvironmentObject var session: CanvasSession
+    @EnvironmentObject var school: SchoolCalendar
     @EnvironmentObject var engine: SyncEngine
     @ObservedObject private var signIns = SignIns.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -182,7 +182,7 @@ struct MenuBarPanel: View {
         let tasks = tasks(now: now, cal: cal)
         return VStack(alignment: .leading, spacing: 9) {
             QuickLine(autofocus: true)
-            if needsSignIn { signIn } else if refused { allowSignIns }
+            if needsLink { connect } else if refused { allowSignIns }
             if let cook = AppModel.shared.cook { TimerStrip(cook: cook) }
             DashedRule()
             heading
@@ -259,14 +259,14 @@ struct MenuBarPanel: View {
 
     /// Nothing on the list: there's nothing to do, or your tasks couldn't be read.
     @ViewBuilder private var nothing: some View {
-        let why = EmptyReason.now(engine: engine, store: store, session: session)
+        let why = EmptyReason.now(engine: engine, store: store, school: school)
         if why == .clear {
             HStack(spacing: 7) {
                 Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(Ink.red)
                 Text(list == .late ? "Nothing's late." : "Nothing due. Enjoy the break.").font(.receipt(11.5))
             }
             .padding(.vertical, 6)
-        } else if needsSignIn || !signIns.ready {
+        } else if needsLink || !signIns.ready {
             // (What to press for it is at the top, or macOS is asking right now.)
             Text("Your school tasks aren't here yet.")
                 .font(.receipt(11.5))
@@ -300,22 +300,20 @@ struct MenuBarPanel: View {
         }
     }
 
-    // MARK: Signing in to AnimoSpace
+    // MARK: Connecting AnimoSpace
 
-    private var needsSignIn: Bool {
-        if signInDemo { return true }
-        let c = store.config
-        // (With a token or a calendar address there's nothing to sign in to. And until macOS lets Listy read your sign-ins,
-        // you may well be signed in.)
-        return c.canvasEnabled && c.canvasMode == .signIn && session.needsSignIn && signIns.ready
+    private var needsLink: Bool {
+        if linkDemo { return true }
+        // (Until macOS lets Listy read your sign-ins, the link may well be there.)
+        return store.config.canvasEnabled && school.isMissing && signIns.ready
     }
 
     /// You pressed Deny when macOS asked whether Listy may read your sign-ins.
     private var refused: Bool { signIns.state == .refused }
 
-    private var signIn: some View {
-        ask("key.fill", "Sign in to AnimoSpace") {
-            session.showingSignIn = true
+    private var connect: some View {
+        ask("link", "Connect AnimoSpace") {
+            school.showingLink = true
             AppModel.shared.open()
         }
         .help("Your school tasks can't update until you do")
@@ -516,7 +514,7 @@ private struct StartTimerTool: View {
 
 // MARK: - For the release checks
 
-/// The panel as it looks in Light and Dark Mode (there with a sign-in to do), and the icon on both menu bars, with a count
+/// The panel as it looks in Light and Dark Mode (there with AnimoSpace to connect), and the icon on both menu bars, with a count
 /// and with the timer.
 struct MenuBarFrames: View {
     var body: some View {
@@ -535,7 +533,7 @@ struct MenuBarFrames: View {
                 Image(nsImage: MenuBarIcon.image).resizable().frame(width: 72, height: 72)
             }
             .foregroundStyle(.primary)
-            MenuBarPanel(signInDemo: scheme == .dark)
+            MenuBarPanel(linkDemo: scheme == .dark)
         }
         .padding(30)
         .background(back)

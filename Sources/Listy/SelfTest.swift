@@ -75,7 +75,7 @@ enum SelfTest {
         helpers()
         settings()
         undatedWork()
-        animoSpaceReading()
+        recordings()
         examPrep()
         stickyNotes()
         storage()
@@ -171,7 +171,7 @@ enum SelfTest {
         same("Calendar feed: folded lines joined", evs.count > 2 ? evs[2].summary : "", "Discussion: Data privacy [1261_NSTP101_C08B]")
         same("Calendar feed: named time zones read", stamp(evs.count > 2 ? evs[2].start : nil), "2026-12-16 09:00")
 
-        let e = CanvasClient.entries(fromFeed: feed, tz: tz, from: at(2026, 12, 1), to: at(2027, 1, 31))
+        let e = CanvasFeed.entries(feed, tz: tz, from: at(2026, 12, 1), to: at(2027, 1, 31))
         same("Canvas feed: items outside the window are left out", e.count, 3)
         if e.count == 3 {
             same("Canvas feed: title without the course tag", e[0].title, "Business Case Analysis")
@@ -181,9 +181,14 @@ enum SelfTest {
             same("Canvas feed: exams recognised", e[1].kind, "Exam")
             same("Canvas feed: graded discussions recognised", e[2].kind, "Discussion")
         }
-        let header = "<https://x.instructure.com/api/v1/courses?page=1>; rel=\"current\", <https://x.instructure.com/api/v1/courses?page=2>; rel=\"next\""
-        same("Canvas token mode: next page found", CanvasClient.nextLink(header)?.absoluteString, "https://x.instructure.com/api/v1/courses?page=2")
-        check("Canvas token mode: last page stops", CanvasClient.nextLink("<https://x/a>; rel=\"last\"") == nil)
+        var turnedIn = entry("canvas:2720805", .canvas, "Business Case Analysis", at(2026, 12, 18, 23, 59), course: "FDNBUSM")
+        turnedIn.canvasURL = URL(string: "https://dlsu.instructure.com/courses/267912/assignments/2720805")
+        turnedIn.done = true
+        check("Canvas feed: work that was turned in stays done", CanvasFeed.merged(e, with: [turnedIn], since: at(2026, 9, 1), now: at(2026, 12, 13)).first?.done == true)
+        let link = "https://dlsu.instructure.com/feeds/calendars/user_abc.ics"
+        same("Canvas link: webcal is read as https", SchoolCalendar.link(typed: " webcal://dlsu.instructure.com/feeds/calendars/user_abc.ics\n"), link)
+        check("Canvas link: another page of AnimoSpace isn't one", SchoolCalendar.link(typed: "https://dlsu.instructure.com/calendar") == nil)
+        same("Canvas link: the school it's from", SchoolCalendar.school(of: link), "https://dlsu.instructure.com")
     }
 
     private static func gmail() {
@@ -368,24 +373,6 @@ enum SelfTest {
         let split = QuickAdd.splitUndated("Read chapter 4, no due date")
         check("Quick add understands \"no due date\"", split.undated && split.text == "Read chapter 4", "got \(split)")
         check("Quick add leaves dated tasks alone", !QuickAdd.splitUndated("Essay fri 3pm").undated)
-        let a = CanvasReader.Assignment(id: try! JSONDecoder().decode(CanvasClient.FlexID.self, from: Data("12".utf8)), name: "Reading log",
-                                        due_at: nil, lock_at: nil, html_url: "https://dlsu.instructure.com/courses/1/assignments/12",
-                                        description: "<p>Read <b>chapter 7</b></p>", published: true, is_quiz_assignment: false,
-                                        submission_types: ["online_text_entry"], submission: nil)
-        let u = CanvasReader.undatedEntry(a, course: "FDNECON", courseName: "Economics", now: Date())
-        check("AnimoSpace work with no due date is kept", u?.undated == true && u?.course == "FDNECON")
-        same("Its description becomes plain text", u?.note, "Read chapter 7")
-        var turnedIn = a
-        turnedIn = CanvasReader.Assignment(id: a.id, name: a.name, due_at: nil, lock_at: nil, html_url: a.html_url, description: nil,
-                                           published: true, is_quiz_assignment: false, submission_types: ["online_upload"],
-                                           submission: CanvasReader.Submission(workflow_state: "submitted", submitted_at: "2026-12-01T00:00:00Z"))
-        check("Turned-in work isn't listed", CanvasReader.undatedEntry(turnedIn, course: "X", courseName: "X", now: Date()) == nil)
-        let ungraded = CanvasReader.Assignment(id: a.id, name: "Attendance", due_at: nil, lock_at: nil, html_url: nil, description: nil,
-                                               published: true, is_quiz_assignment: false, submission_types: ["not_graded"], submission: nil)
-        check("Ungraded items aren't listed", CanvasReader.undatedEntry(ungraded, course: "X", courseName: "X", now: Date()) == nil)
-        let closed = CanvasReader.Assignment(id: a.id, name: "Closed", due_at: nil, lock_at: "2020-01-01T00:00:00Z", html_url: nil, description: nil,
-                                             published: true, is_quiz_assignment: false, submission_types: ["online_upload"], submission: nil)
-        check("Closed items aren't listed", CanvasReader.undatedEntry(closed, course: "X", courseName: "X", now: Date()) == nil)
         var dup1 = SourceEntry(id: "a", source: .canvas, title: "Same", start: Date()); dup1.undated = true
         dup1.canvasURL = URL(string: "https://dlsu.instructure.com/courses/1/assignments/9")
         var dup2 = dup1; dup2 = SourceEntry(id: "b", source: .gmail, title: "Same", start: Date()); dup2.undated = true
@@ -394,23 +381,15 @@ enum SelfTest {
         same("…and keeps both places", SyncEngine.anytimeGroups([dup1, dup2]).first?.entries.count, 2)
     }
 
-    private static func animoSpaceReading() {
-        same("Signed-in replies lose AnimoSpace's guard prefix", String(decoding: CanvasClient.unguard(Data("while(1);[1,2]".utf8)), as: UTF8.self), "[1,2]")
-        same("Normal replies are untouched", String(decoding: CanvasClient.unguard(Data("[1,2]".utf8)), as: UTF8.self), "[1,2]")
-        let html = "<p>Quiz 4 covers <b>Chapters 5&nbsp;&amp;&nbsp;6</b>.</p><ul><li>Ratios</li><li>Trends</li></ul><script>alert(1)</script>"
-        same("Announcements become plain text", HTMLText.plain(html), "Quiz 4 covers Chapters 5 & 6.\n• Ratios\n• Trends")
-        let links = HTMLText.links("<a href=\"https://dlsu.zoom.us/rec/share/abc\">Week 9 recording</a> and <a href='https://x.org/a?b=1&amp;c=2'>x</a>")
-        same("Links are found", links.map(\.url), ["https://dlsu.zoom.us/rec/share/abc", "https://x.org/a?b=1&c=2"])
-        same("Link text is kept", links.first?.text, "Week 9 recording")
+    private static func recordings() {
+        let text = "Watch [Week 9 class] (https://dlsu.zoom.us/rec/share/abc) first.\nThen https://youtu.be/xyz. The rules are at https://dlsu.edu.ph/news."
+        same("Recordings are found in a task's instructions", Recordings.found(in: text).map(\.url.absoluteString), ["https://dlsu.zoom.us/rec/share/abc", "https://youtu.be/xyz"])
+        same("They keep the name the teacher gave them", Recordings.found(in: text).map(\.title), ["Week 9 class", "YouTube"])
         same("Zoom recordings recognised", Recordings.kind(of: URL(string: "https://dlsu.zoom.us/rec/share/abc")!), "Zoom recording")
         same("Microsoft Stream recordings recognised", Recordings.kind(of: URL(string: "https://dlsu-my.sharepoint.com/:v:/g/personal/x")!), "Microsoft Stream")
         same("YouTube recognised", Recordings.kind(of: URL(string: "https://youtu.be/abc")!), "YouTube")
         same("AnimoSpace media recognised", Recordings.kind(of: URL(string: "https://dlsu.instructure.com/media_objects/m-1")!), "AnimoSpace media")
         check("Ordinary pages aren't recordings", Recordings.kind(of: URL(string: "https://dlsu.edu.ph/news")!) == nil)
-        let base = URL(string: "https://dlsu.instructure.com")!
-        same("Course file links lead to their file record", CanvasFiles.apiURL(for: URL(string: "https://dlsu.instructure.com/courses/12/files/345/download")!, base: base)?.absoluteString,
-             "https://dlsu.instructure.com/api/v1/courses/12/files/345")
-        check("Files on other sites are left alone", CanvasFiles.apiURL(for: URL(string: "https://evil.example/courses/12/files/345")!, base: base) == nil)
     }
 
     private static func examPrep() {
@@ -422,19 +401,18 @@ enum SelfTest {
         check("Recording notices aren't coverage", PrepBuilder.coverage(in: "The recording of the Chapter 5 class is up.").isEmpty)
         same("The same coverage twice is listed once", PrepBuilder.dedupe(["Coverage: Chapters 5 and 6.", "Coverage: Chapters 5 and 6, plus Week 9 exercises.", "Bring a calculator"]),
              ["Coverage: Chapters 5 and 6, plus Week 9 exercises.", "Bring a calculator"])
-        same("Quiz facts read out", PrepBuilder.details(QuizInfo(id: "1", course: nil, title: "Q", due: nil, timeLimit: 45, questions: 30, attempts: 1, points: 20, details: "", url: nil)),
-             ["Time limit: 45 minutes", "30 questions", "1 attempt", "20 points"])
-        let libs = Demo.library(now: now)
         var quiz = SourceEntry(id: "q", source: .canvas, title: "Quiz 4: Ratio Analysis", start: now.addingTimeInterval(2 * 86_400))
         quiz.course = "FDNACCT"
         quiz.kind = "Quiz"
-        quiz.canvasURL = URL(string: "https://dlsu.instructure.com/courses/1/quizzes/44")
-        let p = PrepBuilder.build(group: DeadlineGroup(entries: [quiz]), library: libs.first, mail: [], headsUpDays: 3, cal: cal, now: now)
-        check("Prep pack finds the matching AnimoSpace quiz", p.quiz?.id == "44")
-        check("Prep pack finds the announcement about it", p.news.first?.title == "Quiz 4 reminders")
-        check("Prep pack lists the reviewer first", p.files.first?.name == "Quiz 4 Reviewer.pdf", "got \(p.files.map(\.name))")
+        quiz.note = "Coverage: Chapters 5 and 6.\n[Week 9 class] (https://dlsu.zoom.us/rec/share/abc)"
+        var email = SourceEntry(id: "gmail:q", source: .gmail, title: "Quiz 4 reminders", start: now)
+        email.course = "FDNACCT"
+        var unrelated = SourceEntry(id: "gmail:x", source: .gmail, title: "Org fee", start: now)
+        unrelated.course = "NSTP101"
+        let p = PrepBuilder.build(group: DeadlineGroup(entries: [quiz]), mail: [unrelated, email], headsUpDays: 3, cal: cal)
+        same("Prep pack finds the emails about it", p.news.map(\.title), ["Quiz 4 reminders"])
         check("Prep pack finds what's covered", p.coverage.contains { $0.contains("Chapters 5 and 6") })
-        check("Prep pack gathers recordings", p.recordings.count == 2)
+        same("Prep pack gathers recordings", p.recordings.map(\.title), ["Week 9 class"])
         check("Prep pack says when to start reviewing", p.reviewFrom != nil)
         let sheet = PrepBuilder.sheet(p, fmt: Fmt(tz: tz), savedFiles: ["Quiz 4 Reviewer.pdf"])
         check("Prep sheet has the title, coverage, news, recordings and files",
@@ -448,7 +426,7 @@ enum SelfTest {
         var other = quiz
         other = SourceEntry(id: "o", source: .canvas, title: "Midterm Exam", start: now.addingTimeInterval(6 * 86_400))
         other.course = "NSTP101"
-        let empty = PrepBuilder.build(group: DeadlineGroup(entries: [other]), library: nil, mail: [], headsUpDays: 3, cal: cal, now: now)
+        let empty = PrepBuilder.build(group: DeadlineGroup(entries: [other]), mail: [], headsUpDays: 3, cal: cal)
         check("A course with nothing gathered gives an empty pack", !empty.hasMaterials)
     }
 
@@ -480,7 +458,6 @@ enum SelfTest {
         }
         let c = Config()
         check("New installs keep data on this Mac", c.dataLocation == .thisMac)
-        check("New installs sign in to AnimoSpace (no links to paste)", c.canvasMode == .signIn)
     }
 
     /// Every picture named anywhere in the app, so one this Mac doesn't have can't show up as a blank space. (The list is
@@ -491,19 +468,18 @@ enum SelfTest {
         bell.badge bell.fill bell.slash book building.columns calendar calendar.badge.clock calendar.badge.plus chart.bar.xaxis
         chart.pie checklist checkmark checkmark.circle checkmark.circle.fill checkmark.seal checkmark.square.fill chevron.down
         chevron.left chevron.right chevron.up circle.dashed circle.fill circle.grid.3x3.fill circle.lefthalf.filled circle.slash
-        clock clock.arrow.circlepath cup.and.saucer cursorarrow doc.on.doc doc.richtext doc.text dock.rectangle envelope
-        envelope.fill exclamationmark.arrow.circlepath exclamationmark.circle.fill exclamationmark.triangle
+        clock clock.arrow.circlepath cup.and.saucer cursorarrow doc.on.doc dock.rectangle envelope envelope.fill
+        exclamationmark.arrow.circlepath exclamationmark.circle.fill exclamationmark.triangle
         externaldrive.badge.exclamationmark eye eye.slash flame flame.fill folder frying.pan frying.pan.fill gearshape
-        graduationcap graduationcap.fill hand.raised.fill hand.thumbsup icloud.slash infinity info.circle key.fill
-        line.3.horizontal line.3.horizontal.decrease.circle line.3.horizontal.decrease.circle.fill link list.bullet.rectangle
-        list.clipboard list.number lock.fill lock.open lock.shield lock.slash macwindow magnifyingglass menubar.dock.rectangle
-        menubar.rectangle minus moon moon.stars moon.zzz note.text note.text.badge.plus paintbrush paintpalette pause
-        pause.circle pause.circle.fill pause.fill pencil person.crop.circle person.crop.circle.fill photo.on.rectangle.angled
-        pin.fill pin.slash play.circle play.fill play.rectangle plus plus.circle plus.square.on.square power printer
-        rectangle.on.rectangle rectangle.split.1x2 rectangle.stack rectangle.stack.badge.minus rectangle.stack.badge.plus repeat
-        scissors scope sidebar.right slider.horizontal.3 speaker.slash speaker.wave.2 square.and.pencil square.stack.3d.up
-        square.stack.3d.up.fill squareshape.split.3x3 stop.fill studentdesk sun.max tag text.aligncenter text.alignleft ticket
-        timer trash tray wifi xmark xmark.circle
+        graduationcap graduationcap.fill hand.thumbsup icloud.slash infinity info.circle key.fill line.3.horizontal
+        line.3.horizontal.decrease.circle line.3.horizontal.decrease.circle.fill link list.bullet.rectangle list.clipboard
+        lock.fill lock.shield lock.slash macwindow magnifyingglass menubar.dock.rectangle menubar.rectangle minus moon
+        moon.stars moon.zzz note.text note.text.badge.plus paintbrush paintpalette pause pause.circle pause.circle.fill
+        pause.fill pencil person.crop.circle person.crop.circle.fill photo.on.rectangle.angled pin.fill pin.slash play.circle
+        play.fill play.rectangle plus plus.circle plus.square.on.square power printer rectangle.split.1x2 rectangle.stack
+        rectangle.stack.badge.minus rectangle.stack.badge.plus repeat scissors scope sidebar.right slider.horizontal.3
+        speaker.slash speaker.wave.2 square.and.pencil square.stack.3d.up square.stack.3d.up.fill squareshape.split.3x3
+        stop.fill studentdesk sun.max tag text.aligncenter text.alignleft ticket timer trash tray wifi xmark xmark.circle
         """
 
     /// The sticky board on Today, the desktop, and the rail with its spike.
@@ -824,12 +800,12 @@ enum SelfTest {
         // The whole invite message can be pasted, not just the code.
         same("Pasting the whole invite finds the code", AccessCodes.find(in: "Hi Juan!\n\nYour invite:\n" + text + "\n\nSee you!"), text)
         // Sign-ins are kept together in one Keychain item (a pretend Keychain here).
-        let items = KeychainStore.memory(["canvasSession": "cookies", "googleRefreshToken": "token"])
+        let items = KeychainStore.memory(["canvasFeedURL": "link", "googleRefreshToken": "token"])
         let vault = SecretVault(service: Keychain.service, items: items)
-        check("Sign-ins kept separately by earlier builds are brought together", vault.get("canvasSession") == "cookies" && vault.get("googleRefreshToken") == "token"
-              && !items.exists(Keychain.service, "canvasSession") && items.exists(Keychain.service, SecretVault.account))
-        vault.set(nil, for: "canvasSession")
-        check("Signing out removes one and keeps the rest", vault.get("canvasSession") == nil
+        check("Sign-ins kept separately by earlier builds are brought together", vault.get("canvasFeedURL") == "link" && vault.get("googleRefreshToken") == "token"
+              && !items.exists(Keychain.service, "canvasFeedURL") && items.exists(Keychain.service, SecretVault.account))
+        vault.set(nil, for: "canvasFeedURL")
+        check("Signing out removes one and keeps the rest", vault.get("canvasFeedURL") == nil
               && SecretVault(service: Keychain.service, items: items).get("googleRefreshToken") == "token")
         vault.erase()
         check("Delete everything deletes every sign-in", vault.get("googleRefreshToken") == nil && !items.exists(Keychain.service, SecretVault.account))
