@@ -124,8 +124,7 @@ struct MenuBarLabel: View {
 /// A ticket under a piece of rail: a line to type a new task on, the timer while it's going, and what's next, each with a box
 /// to tick. A click on a task opens its card. (Everything here is worked out already, so it opens at once.)
 ///
-/// Nothing that makes it taller or shorter is animated: its window doesn't follow a height that changes a little at a time.
-/// It stayed too tall, and the ticket hung in the middle of it, away from the menu bar.
+/// Nothing that makes it taller or shorter is animated, so its window can follow in one go (`MenuBarWindow.snug`).
 struct MenuBarPanel: View {
     /// For pictures of it: as if AnimoSpace wasn't connected.
     var linkDemo = false
@@ -446,12 +445,48 @@ enum MenuBarWindow {
         window.level = NSWindow.Level(rawValue: level.rawValue - 1)
     }
 
-    /// In the ticket, to know which window it's in.
+    /// macOS makes the window taller for a longer ticket, but not shorter again for a shorter one, which then hung in the middle
+    /// of it, away from the menu bar. This is the window without the empty room, its top where it was, or nil when it fits.
+    static func snug(_ window: NSRect, to ticket: NSSize) -> NSRect? {
+        let height = ticket.height.rounded(.up)
+        // (Only a window that's just for the ticket. In the pictures of it, it's part of a bigger one.)
+        guard height > 0, abs(window.width - ticket.width) < 1, window.height > height + 0.5 else { return nil }
+        return NSRect(x: window.minX, y: window.maxY - height, width: window.width, height: height)
+    }
+
+    /// Behind the ticket and as big as it: knows which window it's in, and keeps that as tall as the ticket.
     struct Mark: NSViewRepresentable {
         final class Finder: NSView {
+            private var waiting = false
+
             override func viewDidMoveToWindow() {
                 super.viewDidMoveToWindow()
-                if let window { MenuBarWindow.window = window }
+                let opened = NSWindow.didBecomeKeyNotification
+                NotificationCenter.default.removeObserver(self, name: opened, object: nil)
+                guard let window else { return }
+                MenuBarWindow.window = window
+                // (It can get shorter while it's closed, too.)
+                NotificationCenter.default.addObserver(self, selector: #selector(fitSoon), name: opened, object: window)
+            }
+
+            override func setFrameSize(_ newSize: NSSize) {
+                super.setFrameSize(newSize)
+                fitSoon()
+            }
+
+            /// Right after SwiftUI has put everything in its place.
+            @objc private func fitSoon() {
+                guard !waiting else { return }
+                waiting = true
+                DispatchQueue.main.async { [weak self] in
+                    self?.waiting = false
+                    self?.fit()
+                }
+            }
+
+            private func fit() {
+                guard let window, window.isVisible, let frame = MenuBarWindow.snug(window.frame, to: bounds.size) else { return }
+                window.setFrame(frame, display: true)
             }
 
             override func hitTest(_ point: NSPoint) -> NSView? { nil }
