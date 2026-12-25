@@ -18,6 +18,7 @@ For invited testers. You need the invite you were sent; invites for 1.2.0 alpha 
 - **A ticket in the menu bar** with what's due, or the focus timer's time, and menus with keys for every page.
 - **Simpler everywhere:** a tick for done, a pan on each ticket to start cooking it, and fewer buttons and settings.
 - **One way in:** paste your invite. New invites are made for your Mac: click **Copy this Mac's ID** and send it to the person who invites you. Everything for making invites is in a separate app that never leaves its maker's Mac.
+- **AnimoSpace through its calendar link.** Listy no longer signs in to AnimoSpace: paste the calendar link it gives you, once, and your due dates come in. The sign-in an earlier version kept on your Mac is deleted. The link doesn't say what you've turned in, so tick tasks when they're done. It has no announcements, course files or work without a due date either.
 - **Lighter on your Mac:** when nothing's happening, Listy does nothing.
 
 ### Fixed
@@ -33,5 +34,16 @@ For invited testers. You need the invite you were sent; invites for 1.2.0 alpha 
 - Closing the window and opening Listy again always brings back the same window
 - Dragging a receipt no longer cuts it off
 - Listy opens on macOS 27 even if you quit it on the Tasks page
+- The line you type a task on understands more: "Quiz 3 jan 15" is quiz 3, "Review monday lecture by friday" is due on Friday, and "every other monday" and "jan 5 2028" work
+- Two different tasks on the same day aren't taken for one, and neither are two events in one calendar
+- Your ticks, steps, notes and minutes stay with a task when another email about it comes, or when you make it repeat or stop repeating
+- What you put on hold isn't counted as missed
+- With Google Calendar's secret address, what repeats is there on each of its dates
+- Tasks that repeat keep their ticks when you pick another time zone
+- A link in your teacher's instructions is shown by its name, and an email in Exam Prep has the day it came
+- Cancelled events are left out, and a calendar that only came in halfway is read again instead of looking empty
+- "More" in a new task makes room for what it opens, and the ticket in the menu bar stays up there when its list gets shorter
+- The rail on your desktop closes up when the last ticket on it is done, and "More tickets" goes on from where you swiped it
+- Copies of school deadlines in your own calendar: never twice, nothing from courses you hid, and they move along when a due date does
 
 Your tasks, notes and settings carry over. Nothing about you leaves your Mac: see Settings → Privacy.

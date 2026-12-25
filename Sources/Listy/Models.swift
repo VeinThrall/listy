@@ -64,6 +64,8 @@ struct SourceEntry: Identifiable, Hashable {
     var apart: Bool?
     /// The station you picked for a task of your own. (Optional so older caches still load.)
     var station: String?
+    /// When the email it was found in came. (Optional so older caches still load.)
+    var sent: Date?
 
     init(id: String, source: SourceKind, title: String, start: Date) {
         self.id = id
@@ -193,6 +195,15 @@ enum Grouper {
         return Double(wa.intersection(wb).count) / Double(min(wa.count, wb.count))
     }
 
+    /// How surely two titles are about the same thing, or nil when they aren't. When each says something the other doesn't,
+    /// more of the rest has to be alike: "Module 3 Quiz" isn't "Module 3 Reflection".
+    static func alike(_ a: String, _ b: String) -> Double? {
+        let alike = similarity(a, b)
+        let wa = words(a), wb = words(b)
+        let oneInTheOther = wa.isSubset(of: wb) || wb.isSubset(of: wa)
+        return alike >= (oneInTheOther ? 0.6 : 0.75) ? alike : nil
+    }
+
     static func stripCourse(_ e: SourceEntry) -> String {
         guard let c = e.course else { return e.title }
         return e.title.replacingOccurrences(of: c, with: "", options: .caseInsensitive)
@@ -268,8 +279,9 @@ enum Grouper {
         // An event never takes in a task ("Christmas" and "Buy Christmas gifts"): events aren't on any list of things to do.
         if e.isTask && !lead.isTask { return nil }
         if !lead.allDay && !e.allDay && abs(lead.start.timeIntervalSince(e.start)) > 3 * 3600 { return nil }
-        // Two that AnimoSpace lists are two tasks, however alike: two quizzes due the same night. So are two you typed in.
-        if e.apart == true || g.entries.contains(where: { $0.apart == true || ($0.source == e.source && listsTasks($0) && listsTasks(e)) }) { return nil }
+        // Two that AnimoSpace lists are two tasks, however alike: two quizzes due the same night. So are two you typed in, and
+        // two in the same calendar.
+        if e.apart == true || g.entries.contains(where: { $0.apart == true || sameList($0, e) }) { return nil }
         let title = stripCourse(e)
         let same = g.entries.map { sameNumber(stripCourse($0), title) }
         if same.contains(false) { return nil }
@@ -280,7 +292,7 @@ enum Grouper {
         }
         if g.entries.contains(where: { x in
             let other = stripCourse(x)
-            return similarity(other, title) >= 0.6 && !isAnyones(other)
+            return alike(other, title) != nil && !isAnyones(other)
         }) { return .title }
         // "FDNACCT quiz" in your calendar is the quiz AnimoSpace has for that class at that time.
         if let a = lead.course, a == e.course, lead.kind == e.kind, ["Exam", "Quiz"].contains(e.kind),
@@ -288,9 +300,23 @@ enum Grouper {
         return nil
     }
 
-    /// From a place that has each task once. (Emails and calendars can have several about one task.)
-    private static func listsTasks(_ e: SourceEntry) -> Bool {
-        [.canvas, .classroom, .manual].contains(e.source) && e.isTask
+    /// Both from one place that has each thing once. (There can be several emails about one task.)
+    private static func sameList(_ a: SourceEntry, _ b: SourceEntry) -> Bool {
+        guard a.source == b.source else { return false }
+        switch a.source {
+        case .canvas, .classroom, .manual: return a.isTask && b.isTask
+        case .google, .apple: return a.calendarID == b.calendarID
+        default: return false
+        }
+    }
+
+    /// How alike the title is to the one in the ticket that's most like it.
+    private static func closeness(_ g: DeadlineGroup, _ e: SourceEntry) -> Double {
+        // (Counting all their words: "Reading log reflection" is more like itself than like "Reading log".)
+        g.entries.map { x in
+            let a = words(stripCourse(x)), b = words(stripCourse(e))
+            return Double(a.intersection(b).count) / Double(max(1, a.union(b).count))
+        }.max() ?? 0
     }
 
     static func group(_ entries: [SourceEntry], cal: Calendar) -> [DeadlineGroup] {
@@ -299,7 +325,12 @@ enum Grouper {
         for e in entries.sorted(by: { ($0.source.rank, $0.start) < ($1.source.rank, $1.start) }) {
             var best: (at: Int, how: Match)?
             for i in groups.indices {
-                guard let how = match(groups[i], e, cal: cal), how.rawValue < (best?.how.rawValue ?? Int.max) else { continue }
+                guard let how = match(groups[i], e, cal: cal) else { continue }
+                if let best {
+                    // (Two with a title like it: the one that's most like it.)
+                    let closer = how == .title && best.how == .title && closeness(groups[i], e) > closeness(groups[best.at], e)
+                    guard how.rawValue < best.how.rawValue || closer else { continue }
+                }
                 best = (i, how)
                 if how == .link { break }
             }
@@ -333,11 +364,37 @@ enum CanvasCopy {
         [e.course, e.title].compactMap { $0 }.joined(separator: " · ") + " (due)"
     }
 
+    /// What's in the notes of a copy in Apple's calendar. (The last line says which task it's of, and that it's Listy's.)
+    static func appleNotes(_ key: String) -> String {
+        "Copied from AnimoSpace by Listy. Changes here are overwritten on the next sync.\n\(appleMarkerPrefix)\(key)"
+    }
+
     static func appleMarker(in notes: String?) -> String? {
         guard let notes, let r = notes.range(of: appleMarkerPrefix) else { return nil }
         return String(notes[r.upperBound...])
             .components(separatedBy: .newlines).first?
             .trimmingCharacters(in: .whitespaces)
+    }
+
+    /// How far back Listy looks for copies it made: a task that was moved to a later day keeps the one it had.
+    static let reach: TimeInterval = 90 * 86_400
+
+    /// What's copied into your calendar: school tasks that aren't over, today's too. (Not what isn't due, like a class
+    /// meeting, and nothing from courses you hid.)
+    static func wanted(_ entries: [SourceEntry], hiding hidden: Set<String>, cal: Calendar, now: Date) -> [SourceEntry] {
+        CourseInfo.visible(entries, hiding: hidden).filter { e in
+            e.isTask && !e.done && (e.allDay ? e.start >= cal.startOfDay(for: now) : e.start > now)
+        }
+    }
+
+    /// The copies there are, by task, and the ones that are there a second time.
+    static func sorted<Copy>(_ found: [(key: String, copy: Copy)]) -> (byKey: [String: Copy], twice: [Copy]) {
+        var byKey: [String: Copy] = [:]
+        var twice: [Copy] = []
+        for f in found {
+            if byKey[f.key] == nil { byKey[f.key] = f.copy } else { twice.append(f.copy) }
+        }
+        return (byKey, twice)
     }
 }
 

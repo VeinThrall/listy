@@ -8,6 +8,42 @@ enum RailEnd: CaseIterable {
     case left, right
 }
 
+/// Where the desktop rail's line of tickets is, and where it's going. (Not published: it changes with every ticket you slide past.)
+@MainActor
+final class RailLine {
+    struct Stop: Equatable {
+        let index: Int
+        let id: String
+    }
+
+    /// The first whole ticket at the start of the rail, wherever a swipe or a knob left it.
+    var first = 0
+    /// How often it was sent somewhere, and how often it set off.
+    var turn = 0, slides = 0
+    private var going: Stop?
+    private var moving = false
+
+    /// Where the knobs go on from: the place it's on its way to, or else where it is.
+    var at: Int { going?.index ?? first }
+
+    /// Sends it to a ticket. What comes back is where to slide it now: nil while it's still moving, because macOS leaves out a
+    /// slide that's asked for during another one. It goes there next, then.
+    func head(for stop: Stop) -> Stop? {
+        going = stop
+        guard !moving else { return nil }
+        moving = true
+        return stop
+    }
+
+    /// It's there. What comes back is where it goes next, if it was sent on meanwhile.
+    func reached(_ stop: Stop) -> Stop? {
+        if let going, going != stop { return going }
+        going = nil
+        moving = false
+        return nil
+    }
+}
+
 /// The sums behind pulling the desktop rail longer or shorter. No windows here, so it can be tested.
 enum RailStretch {
     static let gap: CGFloat = 16
@@ -29,6 +65,24 @@ enum RailStretch {
     /// How many whole tickets show at this width.
     static func fits(_ width: CGFloat) -> Int {
         max(1, Int(((width - ends / 2 - clear + gap) / (TicketView.width + gap)).rounded(.down)))
+    }
+
+    /// Which ticket comes first after "Back" (-1) or "More tickets" (1), when the one at `at` does now: on by as many as show.
+    static func slid(from at: Int, by direction: Int, fits: Int, of count: Int) -> Int {
+        let last = max(0, count - fits)
+        return max(0, min(last, min(last, max(0, at)) + direction * fits))
+    }
+
+    /// Which ticket is the first whole one when the line has been slid this far.
+    static func first(slid offset: CGFloat) -> Int {
+        // (One that's only a sliver past the start still counts.)
+        max(0, Int((offset / (TicketView.width + gap) - 0.1).rounded(.up)))
+    }
+
+    /// Where the line closes up to once there are fewer tickets, or nil when nothing's empty at its end.
+    static func closed(at first: Int, fits: Int, of count: Int) -> Int? {
+        let last = max(0, count - fits)
+        return first >= last ? last : nil
     }
 
     /// The rail after your hand has moved `dx` with an end in it. The other end stays where it is, and the end you're

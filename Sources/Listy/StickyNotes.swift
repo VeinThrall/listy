@@ -304,6 +304,8 @@ final class NotesStore: ObservableObject {
     private var saveTask: Task<Void, Never>?
     /// The notes as they were when they were last read or saved here.
     private var base: [StickyNote]
+    /// Yours are there but couldn't be read (still coming from iCloud Drive, say): these are only shown meanwhile.
+    private var standIns = false
     private static let file = "notes.json"
 
     init() {
@@ -311,6 +313,7 @@ final class NotesStore: ObservableObject {
         let first = saved ?? StickyNote.starters
         base = first
         notes = first
+        standIns = saved == nil && NotesStore.isThere
         selected = notes.first?.id
         // Once, so tape you take off afterwards stays off.
         let once = "starterNoteTaped"
@@ -328,8 +331,18 @@ final class NotesStore: ObservableObject {
     }
 
     func reload() {
-        notes = Storage.load([StickyNote].self, from: NotesStore.file) ?? notes
+        let saved = Storage.load([StickyNote].self, from: NotesStore.file)
+        notes = saved ?? notes
         base = notes
+        standIns = saved == nil && NotesStore.isThere
+    }
+
+    private static var isThere: Bool { FileManager.default.fileExists(atPath: Storage.url(file).path) }
+
+    /// Nothing's changed but where they are, which happens by itself.
+    private var isUntouched: Bool {
+        func placeless(_ all: [StickyNote]) -> [StickyNote] { all.map { n in var n = n; n.frame = nil; return n } }
+        return placeless(notes) == placeless(base)
     }
 
     func binding(_ id: String) -> Binding<StickyNote>? {
@@ -406,13 +419,16 @@ final class NotesStore: ObservableObject {
 
     /// Changed on another Mac (iCloud Drive), and nothing here is waiting to be saved: show it as it is there.
     func catchUp() {
-        guard notes == base, Storage.changedElsewhere(NotesStore.file) else { return }
+        guard notes == base || (standIns && isUntouched), Storage.changedElsewhere(NotesStore.file) else { return }
         reload()
     }
 
     /// Writes down what changed. (Also as Listy quits, so the last words you typed are in it.)
     func save() {
         guard notes != base else { return }
+        // (They're never saved in the place of yours, unless you write on them.)
+        if standIns, isUntouched { return }
+        standIns = false
         if Storage.changedElsewhere(NotesStore.file), let theirs = Storage.load([StickyNote].self, from: NotesStore.file) {
             let both = StickyNote.merged(base: base, mine: notes, theirs: theirs)
             if both != notes { notes = both }
@@ -565,7 +581,7 @@ final class NoteWindows {
         for (i, entry) in panels.sorted(by: { $0.key < $1.key }).enumerated() {
             let p = entry.value
             guard !Self.visible(p.frame) else { continue }
-            let r = NSRect(origin: Self.defaultRect(index: i).origin, size: Self.noteFrame(for: p.frame).size)
+            let r = NSRect(origin: startRect(index: i).origin, size: Self.noteFrame(for: p.frame).size)
             p.setFrame(Self.windowFrame(for: r), display: true)
             notes.setFrame(entry.key, r)
         }
@@ -600,12 +616,19 @@ final class NoteWindows {
                     placements[note.id] = note.style.placement
                 }
                 if let f = note.frame, !Self.resizing.contains(note.id), Self.noteFrame(for: panel.frame).size != f.rect.size {
-                    panel.setFrame(Self.windowFrame(for: f.rect), display: true)
+                    let r = Self.place(f.rect, now: Self.noteFrame(for: panel.frame), seen: Self.visible(f.rect))
+                    panel.setFrame(Self.windowFrame(for: r), display: true)
                 }
             } else {
                 open(note, index: i)
             }
         }
+    }
+
+    /// Where a note goes when its size changes: to its own place, or when that's on a screen that isn't there now, it stays
+    /// where it is, by its top-left corner.
+    static func place(_ saved: NSRect, now: NSRect, seen: Bool) -> NSRect {
+        seen ? saved : NSRect(x: now.minX, y: now.maxY - saved.height, width: saved.width, height: saved.height)
     }
 
     /// Where a new note goes: down the right side of the main screen, then the next column to the left
@@ -916,6 +939,12 @@ struct DesktopNote: View {
                     Divider()
                     DeskSettingsMenu()
                 }
+                // (Listy is closing: what burns is done.)
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+                    guard burn > 0 else { return }
+                    burnt()
+                    notes.save()
+                }
                 .onReceive(NotificationCenter.default.publisher(for: .listyDemoCarryDesigned)) { _ in
                     if Demo.isOn, notes.notes.first(where: \.onDesktop)?.id == id { demoCarry() }
                 }
@@ -1014,6 +1043,8 @@ struct DesktopNote: View {
         w.setFrame(NoteWindows.windowFrame(for: NSRect(x: s.frame.minX, y: s.frame.maxY - height, width: width, height: height)), display: true)
     }
 
+    private func burnt() { notes.update(id) { $0.onDesktop = false } }
+
     func finishText() {
         guard burn == 0 else { return }
         Sounds.play(.lighter)
@@ -1023,7 +1054,7 @@ struct DesktopNote: View {
             withAnimation(.easeIn(duration: NoteFire.seconds)) { burn = 1 }
         }
         runAfter(NoteFire.all) {
-            notes.update(id) { $0.onDesktop = false }
+            burnt()
             DeskUndo.shared.offer("Off the desktop", symbol: "eye.slash", label: "Hidden") { [notes, id] in notes.update(id) { $0.onDesktop = true } }
         }
     }
@@ -1069,7 +1100,7 @@ struct NoteCard: View {
     static let edge: CGFloat = 14
     @EnvironmentObject var kitchen: Kitchen
     @EnvironmentObject var engine: SyncEngine
-    @EnvironmentObject var session: CanvasSession
+    @EnvironmentObject var school: SchoolCalendar
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var notes: NotesStore
 
@@ -1161,7 +1192,7 @@ struct NoteCard: View {
 
     /// What a note with nothing on it says. (Its own words only when everything could be read.)
     private func nothing(_ words: String) -> String {
-        let why = EmptyReason.now(engine: engine, store: store, session: session)
+        let why = EmptyReason.now(engine: engine, store: store, school: school)
         return why == .clear ? words : why.title
     }
 

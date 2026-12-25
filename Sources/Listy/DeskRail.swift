@@ -26,15 +26,20 @@ struct DeskRailView: View {
     @EnvironmentObject var completions: CompletionStore
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var kitchen: Kitchen
-    @EnvironmentObject var session: CanvasSession
+    @EnvironmentObject var school: SchoolCalendar
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// How many rails hang under each other.
     @State private var rows = DeskPlaces.shared.railRows
     /// Tickets on their way to the spike.
     @State private var leaving: Set<String> = []
-    /// The ticket the knobs last slid to.
-    @State private var target: String?
+    /// The ticket the line was last sent to. (With its turn: it can be sent to the same one again, after you swiped it away.)
+    @State private var target: Target?
+    private struct Target: Equatable {
+        let id: String
+        let turn: Int
+    }
+    @State private var line = RailLine()
     /// A blank ticket to write a new task on.
     @State private var writing = false
     /// The pointer is somewhere on it.
@@ -193,13 +198,15 @@ struct DeskRailView: View {
 
     /// Nothing to hang, or what's in the way.
     private var clean: some View {
-        let why = EmptyReason.now(engine: engine, store: store, session: session)
+        let why = EmptyReason.now(engine: engine, store: store, school: school)
         return Group {
             if why == .clear {
+                // (Your own may still be on the notes beside it.)
+                let others = (kitchen.open + kitchen.anytime).contains { !completions.isDone($0) }
                 VStack(spacing: 4) {
-                    Text("KITCHEN'S CLEAN")
+                    Text(others ? "NOTHING FROM SCHOOL" : "KITCHEN'S CLEAN")
                         .font(.receipt(12, weight: .bold))
-                    Text("Nothing cooking.")
+                    Text(others ? "The rest is on your notes." : "Nothing cooking.")
                         .font(.hand(15))
                         .foregroundStyle(Ink.blue)
                 }
@@ -240,15 +247,28 @@ struct DeskRailView: View {
                 .padding(.horizontal, RailStretch.ends / 2)
                 .padding(.top, Self.hooks)
                 .padding(.bottom, 34)
+                .onGeometryChange(for: Int.self) { proxy in
+                    RailStretch.first(slid: -proxy.frame(in: .scrollView(axis: .horizontal)).minX)
+                } action: { n in line.first = n }
             }
             // No scroll bar hanging under the tickets: slide with the knobs, a trackpad or Shift-scroll.
             .scrollIndicators(.never)
-            .onChange(of: target) { _, id in
-                guard let id else { return }
+            .onChange(of: target) { _, to in
+                guard let id = to?.id else { return }
                 // Where the first ticket hangs at the start, clear of the end cap.
                 let room = max(1, (window.window?.frame.width ?? RailStretch.length(tickets: 5)) - TicketView.width)
                 let spot = UnitPoint(x: RailStretch.ends / 2 / room, y: 0)
                 withAnimation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.85)) { proxy.scrollTo(id, anchor: spot) }
+            }
+            // Fewer tickets than there were, or room for more: the line closes up, with no empty place at its end.
+            .onChange(of: max(0, tickets.count - fits)) { old, new in
+                guard new < old else { return }
+                line.turn += 1
+                let turn = line.turn
+                // (Once the others have moved up. Not if you've sent it somewhere meanwhile, or another one's done.)
+                runAfter(0.35) {
+                    if line.turn == turn, let to = RailStretch.closed(at: line.first, fits: fits, of: tickets.count) { slideOn(to: to, tickets) }
+                }
             }
         }
         .padding(.top, Self.up - Self.hooks)
@@ -319,11 +339,24 @@ struct DeskRailView: View {
     /// Slides on by as many tickets as show, so you see the next ones.
     private func slide(_ direction: Int, _ tickets: [DeadlineGroup]) {
         guard !tickets.isEmpty else { return }
-        let last = max(0, tickets.count - fits)
-        let now = min(last, tickets.firstIndex { $0.id == target } ?? 0)
-        let next = max(0, min(last, now + direction * fits))
-        target = tickets[next].id
+        // (From where it is, or where it's still going when you press twice.)
+        slideOn(to: RailStretch.slid(from: line.at, by: direction, fits: fits, of: tickets.count), tickets)
         Sounds.play(.peel)
+    }
+
+    /// Slides the line until this ticket is the first one.
+    private func slideOn(to n: Int, _ tickets: [DeadlineGroup]) {
+        guard tickets.indices.contains(n) else { return }
+        line.turn += 1
+        Demo.log("rail: to ticket \(n + 1) of \(tickets.count)")
+        if let stop = line.head(for: RailLine.Stop(index: n, id: tickets[n].id)) { setOff(to: stop) }
+    }
+
+    /// Off it goes, and then on to where you've sent it meanwhile.
+    private func setOff(to stop: RailLine.Stop) {
+        line.slides += 1
+        target = Target(id: stop.id, turn: line.slides)
+        runAfter(reduceMotion ? 0.05 : 0.6) { if let next = line.reached(stop) { setOff(to: next) } }
     }
 
     // MARK: Done
@@ -508,7 +541,14 @@ struct BlankTicket: View {
 enum TicketTrip {
     /// Room around it to swing in.
     private static let room = CGSize(width: 90, height: 60)
-    private static var flying: [String: NotePanel] = [:]
+    private static var flying: [String: (panel: NotePanel, arrived: @MainActor () -> Void)] = [:]
+
+    /// Listy is closing: what's still in the air counts as done.
+    static func land() {
+        let all = flying
+        flying = [:]
+        for f in all.values { f.arrived() }
+    }
 
     /// Flies a ticket that hangs at `spot` (on the screen) onto the spike. False when there's no spike to go to.
     static func fly(_ key: String, _ ticket: AnyView, from spot: NSRect, arrived: @escaping @MainActor () -> Void) -> Bool {
@@ -530,15 +570,14 @@ enum TicketTrip {
         let tips = max(0, seconds - Skewered.seconds * Demo.slow + 0.04)
         p.contentView = DeskHosting(rootView: FlyingTicket(ticket: ticket, size: spot.size, room: room, carrier: carrier, tips: tips))
         p.orderFrontRegardless()
-        flying[key] = p
+        flying[key] = (p, arrived)
         SpikeAim.shared.set(true)
         carrier.fly(window: p, to: to, seconds: seconds, arc: trip.arc) {
             SpikeAim.shared.set(false)
             runAfter(0.08) {
                 carrier.stop()
                 p.orderOut(nil)
-                flying[key] = nil
-                arrived()
+                flying.removeValue(forKey: key)?.arrived()
             }
         }
         return true

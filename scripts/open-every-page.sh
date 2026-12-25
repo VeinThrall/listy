@@ -53,10 +53,11 @@ for page in today orders calendar prep notes report connections; do look --demo-
 look --demo-page orders --demo-tasks-view notes
 look --demo-page orders --demo-tasks-view both
 for rail in board whites; do look --demo-page orders --demo-tasks-view both --demo-rail-look "$rail"; done
-for day in setup reading trouble clear; do look --demo-page today --demo-today "$day"; done
+for day in setup nolink reading trouble clear; do look --demo-page today --demo-today "$day"; done
 look --demo-page today --demo-cook
 look --demo-page orders --demo-details
 look --demo-page orders --demo-newtask
+look --demo-page orders --demo-newtask --demo-more
 look --demo-page orders --demo-look-picker
 look --demo-page orders --demo-look-popover
 look --demo-page connections --demo-keychain refused

@@ -151,11 +151,13 @@ enum Report {
             return false
         }
         let dueToday = tasks.filter { !completions.isDone($0) && $0.start >= today && $0.start < tomorrow }
+        // (What you've put off yourself hasn't slipped.)
+        let late = dueToday.filter { $0.due(cal: cal, now: now) < now && !completions.isHeld($0, now: now) }
         return Daily(
             date: today,
             served: served,
             stillDue: dueToday.filter { $0.due(cal: cal, now: now) >= now },
-            slipped: dueToday.filter { $0.due(cal: cal, now: now) < now },
+            slipped: late,
             tomorrow: tasks.filter { !completions.isDone($0) && !completions.isHeld($0, now: now) && $0.start >= tomorrow && $0.start < dayAfter },
             cookedMinutes: completions.cookedMinutes(from: today, to: tomorrow),
             missedCount: Rail.missed(groups: groups, completions: completions, cal: cal, now: now).count
@@ -203,7 +205,8 @@ enum Report {
             let dayWord: String = lead == 1 ? "day" : "days"
             for g in exams {
                 let from: Date = cal.date(byAdding: .day, value: -lead, to: cal.startOfDay(for: g.start)) ?? g.start
-                let text: String = "\(g.title) is \(fmt.string(g.start, "EEEE")). Start reviewing \(fmt.string(from, "EEE MMM d")) (\(lead) \(dayWord) before)."
+                let begin: String = from < now ? "today" : "\(fmt.string(from, "EEE MMM d")) (\(lead) \(dayWord) before)"
+                let text: String = "\(g.title) is \(fmt.string(g.start, "EEEE")). Start reviewing \(begin)."
                 notes.append(Note(label: "Exam heads-up", text: text, color: blue))
             }
             var busiestDay: String = "—"
@@ -238,7 +241,7 @@ enum Report {
             guard let at = completions.items[g.taskKey]?.completedAt ?? (g.undated ? nil : g.start) else { return false }
             return at >= w.start && at < w.end
         }
-        let missed = inWeek.filter { !completions.isDone($0) && $0.due(cal: cal, now: now) < now }
+        let missed = inWeek.filter { !completions.isDone($0) && !completions.isHeld($0, now: now) && $0.due(cal: cal, now: now) < now }
         let open = inWeek.filter { !completions.isDone($0) && $0.due(cal: cal, now: now) >= now }
         let dated = served.filter { !$0.undated }
         let onTime = dated.filter { g in
@@ -296,7 +299,7 @@ struct ReportView: View {
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var completions: CompletionStore
-    @EnvironmentObject var session: CanvasSession
+    @EnvironmentObject var school: SchoolCalendar
     @Binding var selection: DeadlineGroup?
     /// The week you're looking at, when it isn't the one your report comes for.
     @State private var other: ReportDay?
@@ -304,7 +307,7 @@ struct ReportView: View {
     var body: some View {
         let cal = store.calendar
         let mode: ReportDay = other ?? store.config.reportDay
-        let why = EmptyReason.now(engine: engine, store: store, session: session)
+        let why = EmptyReason.now(engine: engine, store: store, school: school)
         ScrollView {
             HStack(alignment: .top, spacing: Space.xl) {
                 DaySlip(daily: Report.daily(groups: engine.groups, anytime: engine.anytime, completions: completions, cal: cal), why: why, selection: $selection)
@@ -405,6 +408,10 @@ private struct WeekSlip: View {
                 ForEach(weekly.list) { g in
                     ReportTask(group: g, when: fmt.string(g.start, g.allDay ? "EEE MMM d" : "EEE h:mm a"), late: weekly.listIsBad) { selection = g }
                 }
+            }
+            if weekly.listIsBad, !weekly.list.isEmpty, store.config.canvasEnabled {
+                Text("Turned one in? Tick it: AnimoSpace's calendar doesn't say.").font(.receipt(10)).opacity(0.65)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if !weekly.notes.isEmpty { advice }
         }

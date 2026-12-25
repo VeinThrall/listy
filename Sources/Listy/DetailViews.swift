@@ -368,6 +368,7 @@ enum OwnWords {
         guard var t = task(g), !new.isEmpty, new != t.title else { return }
         t.title = new
         AppModel.shared.engine?.saveManual(t)
+        AppModel.shared.cook?.rename(g.taskKey, to: new)
     }
 }
 
@@ -736,6 +737,8 @@ struct DetailSheet: View {
     // MARK: What its symbols do
 
     private func use(_ tool: TaskTool, on g: DeadlineGroup) {
+        // (Done and "Not done after all" are in the same spot: the second half of a double click isn't meant for either.)
+        if tool == .done || tool == .undone, TaskListSheet.isSecondClickNow { return }
         keepAll()
         let app = AppModel.shared
         switch tool {

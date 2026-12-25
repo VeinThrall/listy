@@ -129,7 +129,7 @@ struct ReceiptBarcode: View {
 /// "8:15PM workout ............ 1H"
 struct ReceiptLineRow: View {
     let line: ReceiptLine
-    var tz: TimeZone = .current
+    var tz: TimeZone = ReceiptFormat.zone
 
     var body: some View {
         // The time and the amount always print in full; the words get what's left (and end in … if they must).
@@ -164,7 +164,7 @@ struct DotLeader: View {
 /// TODAY'S RECEIPT, the date and when it started.
 struct ReceiptHeader: View {
     let started: Date
-    var tz: TimeZone = .current
+    var tz: TimeZone = ReceiptFormat.zone
 
     var body: some View {
         VStack(spacing: 2) {
@@ -183,7 +183,7 @@ struct ReceiptFooter: View {
     let totals: ReceiptTotals
     let number: Int
     let printed: Date
-    var tz: TimeZone = .current
+    var tz: TimeZone = ReceiptFormat.zone
 
     var body: some View {
         VStack(spacing: 5) {
@@ -987,7 +987,7 @@ struct LooseReceiptView: View {
             .gesture(carry)
             .onChange(of: dragging) { _, down in if !down { PrinterWindows.shared?.putDown(id) } }
             .contextMenu {
-                Button { PrinterWindows.shared?.spikeLoose(id) } label: { Label("Spike it", systemImage: "arrow.down.to.line") }
+                Button { spike() } label: { Label("Spike it", systemImage: "arrow.down.to.line") }
                 Button { startBurn() } label: { Label("Burn it", systemImage: "flame.fill") }
                 Button { copy(receipt) } label: { Label("Copy as text", systemImage: "doc.on.doc") }
                 Divider()
@@ -1023,6 +1023,12 @@ struct LooseReceiptView: View {
         } else {
             TornReceiptView(receipt: receipt, lifted: lifted)
         }
+    }
+
+    /// Onto the spike, unless it's burning or thrown away already.
+    func spike() {
+        guard burn == 0, !skewering, !crumple else { return }
+        PrinterWindows.shared?.spikeLoose(id)
     }
 
     /// Burn it: the lighter catches and it burns away from the bottom, then it's gone.

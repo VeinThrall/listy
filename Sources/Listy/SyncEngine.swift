@@ -15,7 +15,7 @@ final class SyncEngine: ObservableObject {
     @Published private(set) var googleCalendars: [GCalendar] = []
     /// Tasks you added with the + button.
     @Published private(set) var manualTasks: [ManualTask] = ManualTaskFile.load()
-    /// Activities with no due date: from AnimoSpace, Classroom, starred emails and your own tasks.
+    /// Activities with no due date: from Classroom, starred emails and your own tasks.
     @Published private(set) var anytime: [DeadlineGroup] = []
     /// Everything the last sync read, kept so adding a task doesn't need a new sync.
     private var fetched: [SourceEntry] = []
@@ -24,8 +24,7 @@ final class SyncEngine: ObservableObject {
     let store: ConfigStore
     let google: GoogleAuth
     let apple: AppleCalendarService
-    let session: CanvasSession
-    let library: LibraryStore
+    let school: SchoolCalendar
     /// Demo mode shows sample tasks and never reads or writes anything.
     let demo: Bool
     private var timer: Timer?
@@ -35,7 +34,7 @@ final class SyncEngine: ObservableObject {
     private var retried = false
     /// A refresh asked for while one is running runs right after it, so no change is missed.
     private var again = false
-    /// Counts the times you signed out of AnimoSpace, so a read that was under way then isn't kept.
+    /// Counts the times you disconnected AnimoSpace or Google, so a read that was under way then isn't kept.
     private var signOuts = 0
     /// The last good read of each source, kept while a source can't be reached.
     private var lastGood: [SourceKind: [SourceEntry]] = [:]
@@ -47,12 +46,11 @@ final class SyncEngine: ObservableObject {
     weak var completions: CompletionStore?
     private var configWatch: AnyCancellable?
 
-    init(config: ConfigStore, google: GoogleAuth, apple: AppleCalendarService, session: CanvasSession, library: LibraryStore, demo: Bool = false) {
+    init(config: ConfigStore, google: GoogleAuth, apple: AppleCalendarService, school: SchoolCalendar, demo: Bool = false) {
         self.store = config
         self.google = google
         self.apple = apple
-        self.session = session
-        self.library = library
+        self.school = school
         self.demo = demo
         if demo { manualTasks = [] }
         // Range, time zone or reminder changes update the widgets and reminders without waiting for a sync.
@@ -68,7 +66,7 @@ final class SyncEngine: ObservableObject {
         let cal = store.calendar
         SharedContainer.write(SnapshotBuilder.build(groups: groups, completions: completions, config: store.config, cal: cal))
         WidgetCenter.shared.reloadAllTimelines()
-        let missing = EmptyReason.now(engine: self, store: store, session: session)
+        let missing = EmptyReason.now(engine: self, store: store, school: school)
         Reminders.schedule(groups: groups, anytime: anytime, completions: completions, config: store.config, cal: cal, tz: store.timeZone,
                            incomplete: missing != .clear && missing != .reading)
     }
@@ -79,10 +77,14 @@ final class SyncEngine: ObservableObject {
         return kinds.compactMap { status[$0] }.first { $0.isError }?.text
     }
 
+    /// Emails with a date, for Exam Prep.
+    var mail: [SourceEntry] { groups.flatMap(\.entries).filter { $0.source == .gmail } }
+
     var subtitle: String {
         if syncing { return "Syncing…" }
         guard let lastSync else { return "Not synced yet" }
-        return "Updated " + Fmt(tz: store.timeZone).time(lastSync)
+        // (Offline since yesterday, "3:05 PM" would look like today's.)
+        return "Updated " + Fmt(tz: store.timeZone).string(lastSync, store.calendar.isDateInToday(lastSync) ? "h:mm a" : "MMM d, h:mm a")
     }
 
     func start() {
@@ -93,6 +95,7 @@ final class SyncEngine: ObservableObject {
             return
         }
         loadCache()
+        drainWidgetInbox()
         watchForReturns()
         scheduleTimer()
         // Dones from the desktop widget arrive through a small inbox file in the App Group. The widget says so when it
@@ -172,7 +175,7 @@ final class SyncEngine: ObservableObject {
         // (macOS may have kept it waiting for your password. Locked meanwhile, Listy reads nothing.)
         guard started else { return }
         google.wake()
-        session.wake()
+        school.wake()
         if syncing {
             again = true
             return
@@ -187,7 +190,7 @@ final class SyncEngine: ObservableObject {
         }
 
         let cfg = store.config
-        let school = signOuts
+        let round = signOuts
         let tz = store.timeZone
         let cal = store.calendar
         let now = Date()
@@ -210,25 +213,21 @@ final class SyncEngine: ObservableObject {
                 tokenError = error.localizedDescription
             }
         }
-        if cfg.canvasEnabled, cfg.canvasMode == .signIn, session.state == .checking { await session.verify() }
-        let canvasToken = Keychain.get(.canvasToken)
-        let canvasFeed = Keychain.get(.canvasFeedURL)
-        let signIn = session.signIn
+        let canvasFeed = school.link
         let googleFeed = Keychain.get(.googleICSURL)
         let account = google.email
         let write = cfg.googleWriteEnabled && google.canWrite
         // A fixed copy for the reads that run at the same time (a var can't be shared between them safely).
         let token = gToken
 
-        async let canvasRead = Self.readCanvas(cfg.canvasEnabled, cfg: cfg, token: canvasToken, feed: canvasFeed, signIn: signIn,
-                                               from: from, to: to, tz: tz)
+        async let canvasRead = Self.readCanvas(cfg.canvasEnabled, feed: canvasFeed, from: from, to: to, tz: tz)
         async let gmailRead = Self.readGmail(cfg.gmailEnabled ? token : nil, query: cfg.gmailQuery, max: cfg.gmailMax,
                                              from: from, to: to, tz: tz, account: account, school: cfg.canvasBaseURL)
         async let classroomRead = Self.readClassroom(cfg.classroomEnabled ? token : nil, from: from, to: to, tz: tz)
         async let googleRead = Self.readGoogle(cfg.googleCalendarEnabled, fallback: cfg.googleICSFallback, feed: googleFeed,
                                                token: token, ids: cfg.googleCalendarIDs, write: write, from: from, to: to, tz: tz)
         let (r1, r2, r5, r4) = await (canvasRead, gmailRead, classroomRead, googleRead)
-        guard isStillWanted(school) else { return }
+        guard isStillWanted(round) else { return }
 
         // Canvas. If a read fails, the tasks from the last good read stay on the rail (a hiccup never empties it).
         var canvasEntries: [SourceEntry] = []
@@ -238,22 +237,14 @@ final class SyncEngine: ObservableObject {
             newStatus[.canvas] = .off
             lastGood[.canvas] = nil
         case .success(let r)?:
-            // (With a note, it's from the calendar feed, because the sign-in is over.)
-            canvasEntries = r.note == nil && cfg.canvasMode != .icsFeed ? r.entries : Self.keepingTurnedIn(r.entries, from: lastGood[.canvas])
+            canvasEntries = CanvasFeed.merged(r, with: lastGood[.canvas], since: from, tz: tz)
             canvasOK = true
             lastGood[.canvas] = canvasEntries
-            newStatus[.canvas] = r.note.map { .warning($0) } ?? .ok(r.entries.count)
+            newStatus[.canvas] = .ok(r.count)
         case .failure(let err)?:
             canvasEntries = lastGood[.canvas] ?? []
             newStatus[.canvas] = .error(Self.failureNote(err.localizedDescription, keeping: lastGood[.canvas]))
         }
-        // AnimoSpace ended your sign-in. Listy tries once to sign in again quietly (and then reads it all again), or else every
-        // page can say you're signed out.
-        if cfg.wantsSchoolSignIn, session.isSignedIn, let signIn, newStatus[.canvas]?.text.hasPrefix(Self.signedOut) == true {
-            await session.verify()
-            if session.isSignedIn, session.cookies != signIn.cookies { again = true }
-        }
-
         // Gmail
         if !cfg.gmailEnabled {
             newStatus[.gmail] = .off
@@ -325,8 +316,11 @@ final class SyncEngine: ObservableObject {
         }
 
         // Apple Calendar (on this Mac, so it's read directly)
+        apple.look()
         if !cfg.appleEnabled {
             newStatus[.apple] = .off
+        } else if apple.isGone(cfg.appleCalendarIDs) {
+            newStatus[.apple] = .error("The calendars you picked aren't on this Mac any more. Pick others in Connections.")
         } else if apple.hasAccess {
             apple.zone = tz
             let e = apple.entries(calendarIDs: cfg.appleCalendarIDs, from: from, to: to, writable: cfg.appleWriteEnabled)
@@ -340,18 +334,20 @@ final class SyncEngine: ObservableObject {
         // Copy Canvas deadlines into calendars (two-way sync). Only after a successful Canvas read,
         // so a failed read never removes copies.
         if canvasOK {
-            let upcoming = canvasEntries.filter { $0.start > now && !$0.done }
+            let upcoming = CanvasCopy.wanted(canvasEntries, hiding: Set(cfg.hiddenCourses), cal: cal, now: now)
             if cfg.googleWriteEnabled, google.canWrite, let calID = cfg.googleMirrorCalendarID, let t = gToken {
-                if let m = await Self.mirrorToGoogle(token: t, calendarID: calID, items: upcoming, tz: tz, cal: cal, from: now, to: to,
-                                                      wanted: { [weak self] in self?.isStillWanted(school) ?? false }) {
+                if let m = await Self.mirrorToGoogle(GoogleCalendarClient(token: t), calendarID: calID, items: upcoming, tz: tz, cal: cal, from: now, to: to,
+                                                      wanted: { [weak self] in self?.isStillWanted(round) ?? false }) {
                     messages.append(m)
                 }
             }
-            if cfg.appleWriteEnabled, apple.hasAccess, isStillWanted(school), let calID = cfg.appleMirrorCalendarID {
+            if cfg.appleWriteEnabled, apple.hasAccess, isStillWanted(round), let calID = cfg.appleMirrorCalendarID {
                 if let m = apple.mirror(items: upcoming, calendarID: calID, from: now, to: to) {
                     messages.append(m)
                 }
             }
+            // (Copying takes a while too.)
+            guard isStillWanted(round) else { return }
         }
 
         entries += canvasEntries
@@ -363,20 +359,11 @@ final class SyncEngine: ObservableObject {
             entries[i].course = known.first { upper.contains($0) }
         }
 
-        // Activities with no due date, read from AnimoSpace when you're signed in (every few hours).
-        if cfg.canvasEnabled, cfg.canvasMode == .signIn, session.isSignedIn {
-            await library.refresh(session: session)
-        }
-        guard isStillWanted(school) else { return }
         var starred = undatedMail
         for i in starred.indices { starred[i].undated = true }
 
-        // (Until AnimoSpace has been read, the ones from last time stay. A token or a calendar link never brings any.)
-        if !cfg.wantsSchoolSignIn {
-            lastGoodUndated[.canvas] = nil
-        } else if library.updated != nil {
-            lastGoodUndated[.canvas] = library.undated
-        }
+        // (AnimoSpace's calendar never brings any. What an earlier build read goes.)
+        lastGoodUndated[.canvas] = nil
 
         // Changed on another Mac meanwhile (iCloud Drive)? On this one you may never open the window.
         catchUp()
@@ -384,13 +371,13 @@ final class SyncEngine: ObservableObject {
         AppModel.shared.notes?.catchUp()
 
         fetched = entries
-        fetchedUndated = (lastGoodUndated[.canvas] ?? []) + classroomUndated + starred
+        fetchedUndated = classroomUndated + starred
         undated = undatedMail
         status = newStatus
         lastMessage = messages.isEmpty ? nil : messages.joined(separator: "\n")
-        lastSync = Date()
+        if Self.isUpdate(newStatus) { lastSync = Date() }
         rebuild()
-        SourceCache.save(SourceCache(dated: fetched, undated: fetchedUndated, saved: Date()))
+        if let lastSync { SourceCache.save(SourceCache(dated: fetched, undated: fetchedUndated, saved: lastSync)) }
 
         // A source that failed (often just the Wi-Fi) is tried again in a minute and a half, once.
         retry?.invalidate()
@@ -405,41 +392,21 @@ final class SyncEngine: ObservableObject {
         }
     }
 
-    /// While your tasks were being read, Listy was locked, or you signed out of AnimoSpace: what was read isn't kept. (After
+    /// While your tasks were being read, Listy was locked, or you disconnected AnimoSpace: what was read isn't kept. (After
     /// a sign-out, the rest is read again.)
-    private func isStillWanted(_ school: Int) -> Bool {
+    private func isStillWanted(_ round: Int) -> Bool {
         guard started else { return false }
-        guard school == signOuts else {
+        guard round == signOuts else {
             again = true
             return false
         }
         return true
     }
 
-    /// AnimoSpace doesn't accept your sign-in any more.
-    nonisolated static let signedOut = "AnimoSpace signed you out."
-
-    /// The calendar feed doesn't say what you've turned in, so what AnimoSpace said last still counts. Otherwise all of it
-    /// would be back on your rail the moment your sign-in is over.
-    nonisolated static func keepingTurnedIn(_ feed: [SourceEntry], from last: [SourceEntry]?) -> [SourceEntry] {
-        let turnedIn = (last ?? []).filter(\.done)
-        guard !turnedIn.isEmpty else { return feed }
-        // (Work that was graded has a link of its own, under its assignment's. A quiz's link in the feed isn't the quiz's.)
-        func assignment(_ e: SourceEntry) -> String? { e.canvasURL?.path.firstGroups(#"/courses/(\d+/assignments/\d+)"#)?[1] }
-        return feed.map { e in
-            let known = turnedIn.first { old in
-                if let a = old.canvasURL, a == e.canvasURL { return true }
-                // Two that have the same name and are due together are still two: only the one you turned in is done.
-                if let a = assignment(old), let b = assignment(e) { return a == b }
-                return old.title == e.title && old.course == e.course && old.start == e.start
-            }
-            guard let known else { return e }
-            var e = e
-            e.done = true
-            // ("Excused" isn't "Submitted".)
-            e.note = known.note ?? "Submitted"
-            return e
-        }
+    /// Whether anything new was read. When nothing could be (no Wi-Fi), what's on the rail is as old as it was.
+    nonisolated static func isUpdate(_ status: [SourceKind: SourceStatus]) -> Bool {
+        let on = status.values.filter { $0 != .off }
+        return on.isEmpty || on.contains { !$0.isError }
     }
 
     /// The error text for a source that couldn't be read, and whether its tasks from last time are still shown.
@@ -450,10 +417,9 @@ final class SyncEngine: ObservableObject {
 
     // MARK: Readers (each one is skipped when its source is off; they all run at the same time)
 
-    nonisolated static func readCanvas(_ on: Bool, cfg: Config, token: String?, feed: String?, signIn: SavedSignIn?, from: Date, to: Date,
-                                       tz: TimeZone) async -> Result<(entries: [SourceEntry], note: String?), Error>? {
+    nonisolated static func readCanvas(_ on: Bool, feed: String?, from: Date, to: Date, tz: TimeZone) async -> Result<[SourceEntry], Error>? {
         guard on else { return nil }
-        return await fetchCanvas(cfg: cfg, token: token, feed: feed, signIn: signIn, from: from, to: to, tz: tz)
+        return await CanvasFeed.fetch(feed, from: from, to: to, tz: tz)
     }
 
     nonisolated static func readGmail(_ token: String?, query: String, max: Int, from: Date, to: Date, tz: TimeZone,
@@ -508,58 +474,22 @@ final class SyncEngine: ObservableObject {
             .sorted { a, b in (a.course ?? "~", a.title) < (b.course ?? "~", b.title) }
     }
 
-    nonisolated static func fetchCanvas(cfg: Config, token: String?, feed: String?, signIn: SavedSignIn?, from: Date, to: Date,
-                                        tz: TimeZone) async -> Result<(entries: [SourceEntry], note: String?), Error> {
-        func viaFeed(_ note: String?) async throws -> (entries: [SourceEntry], note: String?) {
-            guard let feed else {
-                throw AppError.setup(cfg.canvasMode == .icsFeed ? "Paste your calendar feed link in Connections." : "Sign in to AnimoSpace in Connections.")
-            }
-            let text = try await ICS.fetch(feed)
-            return (CanvasClient.entries(fromFeed: text, tz: tz, from: from, to: to), note)
-        }
-        do {
-            switch cfg.canvasMode {
-            case .signIn:
-                guard let signIn, let site = signIn.site else {
-                    return .success(try await viaFeed("Showing the calendar feed. Sign in again for undated work and Exam Prep."))
-                }
-                do {
-                    let e = try await CanvasClient(base: site, auth: .session(cookies: signIn.cookies)).entries(from: from, to: to)
-                    return .success((e, nil))
-                } catch let err as HTTPError where err.isRefused {
-                    let note = signedOut + " Sign in again in Connections."
-                    guard feed != nil else { throw AppError.auth(note) }
-                    return .success(try await viaFeed(note))
-                }
-            case .apiToken:
-                guard let token, let base = CanvasSession.site(cfg.canvasBaseURL) else {
-                    throw AppError.setup("Add your Canvas address and access token in Connections.")
-                }
-                return .success((try await CanvasClient(base: base, token: token).entries(from: from, to: to), nil))
-            case .icsFeed:
-                return .success(try await viaFeed(nil))
-            }
-        } catch {
-            return .failure(error)
-        }
-    }
-
     nonisolated static func fetchGmail(token: String, query: String, max: Int, from: Date, to: Date, tz: TimeZone, account: String?,
                                        school: String?) async -> Result<(dated: [SourceEntry], undated: [SourceEntry]), Error> {
         do {
             let client = GmailClient(token: token)
             let ids = try await client.search(query: query, max: Swift.max(1, Swift.min(max, 100)))
-            var dated: [SourceEntry] = []
+            var found: [(sent: Date, entry: SourceEntry)] = []
             var undated: [SourceEntry] = []
             for id in ids {
                 let m = try await client.message(id)
                 switch GmailParser.parse(m, account: account, school: school, from: from, to: to, tz: tz) {
-                case .dated(let e): dated.append(e)
+                case .dated(let e): found.append((sent: m.sent, entry: e))
                 case .undated(let e): undated.append(e)
                 case .skip: break
                 }
             }
-            return .success((dated: dated, undated: undated))
+            return .success((dated: GmailParser.latest(found), undated: undated))
         } catch {
             return .failure(error)
         }
@@ -595,34 +525,41 @@ final class SyncEngine: ObservableObject {
     nonisolated static func fetchFeed(link: String?, source: SourceKind, from: Date, to: Date, tz: TimeZone) async -> Result<[SourceEntry], Error> {
         do {
             guard let link else { throw AppError.setup("Add the calendar's secret iCal address in Connections.") }
-            let text = try await ICS.fetch(link)
-            let out: [SourceEntry] = ICS.parse(text, defaultTZ: tz).compactMap { ev in
-                guard let start = ev.start, start >= from, start <= to else { return nil }
-                var e = SourceEntry(id: "\(source.rawValue):ics:\(ev.uid):\(Int(start.timeIntervalSince1970))", source: source, title: ev.summary, start: start)
-                e.end = ev.end
-                e.allDay = ev.allDay
-                e.note = ev.description
-                e.webURL = safeLink(ev.url)
-                e.detail = "Read-only calendar address"
-                if ev.summary.lowercased().contains("exam") { e.kind = "Exam" }
-                return e
-            }
-            return .success(out)
+            return .success(feedEntries(try await ICS.fetch(link), source: source, from: from, to: to, tz: tz))
         } catch {
             return .failure(error)
         }
     }
 
+    /// What's in a calendar from `from` to `to`. Something that repeats is there once for each of its dates.
+    nonisolated static func feedEntries(_ text: String, source: SourceKind, from: Date, to: Date, tz: TimeZone) -> [SourceEntry] {
+        ICS.between(ICS.parse(text, defaultTZ: tz), from: from, to: to, tz: tz).compactMap { ev in
+            guard let start = ev.start else { return nil }
+            var e = SourceEntry(id: "\(source.rawValue):ics:\(ev.uid):\(Int(start.timeIntervalSince1970))", source: source, title: ev.summary, start: start)
+            e.end = ev.end
+            e.allDay = ev.allDay
+            e.note = ev.description
+            e.webURL = safeLink(ev.url)
+            e.detail = "Read-only calendar address"
+            if Stations.saysExam(ev.summary) { e.kind = "Exam" }
+            return e
+        }
+    }
+
     /// (`wanted` is asked before each change: when you sign out, no more of your school tasks are copied.)
-    nonisolated static func mirrorToGoogle(token: String, calendarID: String, items: [SourceEntry], tz: TimeZone, cal: Calendar, from: Date, to: Date,
-                                           wanted: @MainActor @Sendable () -> Bool) async -> String? {
-        let client = GoogleCalendarClient(token: token)
+    nonisolated static func mirrorToGoogle(_ client: some GoogleCopies, calendarID: String, items: [SourceEntry], tz: TimeZone, cal: Calendar,
+                                           from: Date, to: Date, wanted: @MainActor @Sendable () -> Bool) async -> String? {
         do {
-            let existing = try await client.events(calendarID: calendarID, from: from.addingTimeInterval(-86_400), to: to,
+            let existing = try await client.events(calendarID: calendarID, from: from.addingTimeInterval(-CanvasCopy.reach), to: to,
                                                    extra: [URLQueryItem(name: "privateExtendedProperty", value: "animoSource=canvas")])
-            var byKey: [String: GEvent] = [:]
+            var found: [(key: String, copy: GEvent)] = []
             for ev in existing {
-                if let k = ev.extendedProperties?.priv?["animoKey"] { byKey[k] = ev }
+                if let key = ev.extendedProperties?.priv?["animoKey"] { found.append((key: key, copy: ev)) }
+            }
+            let (byKey, twice) = CanvasCopy.sorted(found)
+            for ev in twice {
+                guard await wanted() else { return nil }
+                try await client.delete(calendarID, ev.id)
             }
             var seen = Set<String>()
             for item in items {
@@ -648,6 +585,32 @@ final class SyncEngine: ObservableObject {
         } catch {
             return "Couldn't update Canvas copies in Google Calendar: \(error.localizedDescription)"
         }
+    }
+
+    /// You picked another calendar for the copies of your deadlines, or none: the ones that are still to come leave the
+    /// calendar they're in now. (Only Listy's own. The next sync puts them in the new one.)
+    func leaveCopies(in calendarID: String?, of kind: SourceKind) async {
+        guard !demo, started, let calendarID else { return }
+        // (A sync that's still going doesn't put any more of them there.)
+        signOuts += 1
+        let now = Date(), to = now.addingTimeInterval(400 * 86_400)
+        var trouble: String?
+        // (Nothing goes when you've picked that calendar again by now.)
+        if kind == .apple {
+            if store.config.appleMirrorCalendarID != calendarID {
+                trouble = apple.mirror(items: [], calendarID: calendarID, from: now, to: to)
+            }
+        } else {
+            do {
+                let client = GoogleCalendarClient(token: try await google.accessToken())
+                trouble = await Self.mirrorToGoogle(client, calendarID: calendarID, items: [], tz: store.timeZone, cal: store.calendar,
+                                                    from: now, to: to, wanted: { self.store.config.googleMirrorCalendarID != calendarID })
+            } catch {
+                trouble = error.localizedDescription
+            }
+        }
+        await refresh()
+        if let trouble { lastMessage = trouble }
     }
 
     // MARK: Editing (two-way sync)
@@ -749,7 +712,8 @@ final class SyncEngine: ObservableObject {
     }
 
     /// Another time zone in Settings: your all-day tasks stay on their day. (They're saved as the moment it begins, which is
-    /// the day before in a zone further west.)
+    /// the day before in a zone further west.) One that repeats at a time goes on counting its days where it was made, so
+    /// what you ticked stays ticked: 11:59 PM can be the next day in the new zone.
     func keepAllDay(from old: TimeZone, to new: TimeZone) {
         guard old != new else { return }
         catchUp()
@@ -762,6 +726,10 @@ final class SyncEngine: ObservableObject {
             // (Your other Mac may have done this already, and then it begins with the day there.)
             if due == after.startOfDay(for: due), due != before.startOfDay(for: due) { continue }
             manualTasks[i].due = AppleCalendarService.sameClock(due, from: old, in: new)
+            moved = true
+        }
+        for i in manualTasks.indices where !manualTasks[i].allDay && manualTasks[i].repeatRule != nil && manualTasks[i].zone == nil {
+            manualTasks[i].zone = old.identifier
             moved = true
         }
         guard moved else { return }
@@ -838,6 +806,7 @@ final class SyncEngine: ObservableObject {
         let dated = CourseInfo.visible(fetched, hiding: hidden) + manual.filter { !$0.undated }
         groups = Grouper.group(dated, cal: store.calendar)
         anytime = Self.anytimeGroups(CourseInfo.visible(fetchedUndated, hiding: hidden) + manual.filter { $0.undated })
+        completions?.adopt(groups)
         publish()
     }
 
@@ -910,7 +879,7 @@ final class SyncEngine: ObservableObject {
         if theirs || changed { regroup() }
     }
 
-    /// You signed out of AnimoSpace: its tasks go too. (They're back when you sign in.)
+    /// You disconnected AnimoSpace: its tasks go too. (They're back when you connect it again.)
     func forgetSchool() { forget([.canvas]) }
 
     /// You disconnected Google: what came from it goes too, from the rail and from the file for the next launch.
@@ -951,16 +920,13 @@ final class SyncEngine: ObservableObject {
 
     func testCanvas() async -> String {
         await SignIns.shared.open()
-        let cfg = store.config
+        school.wake()
         let now = Date()
-        let r = await Self.fetchCanvas(cfg: cfg, token: Keychain.get(.canvasToken), feed: Keychain.get(.canvasFeedURL),
-                                       signIn: session.signIn,
-                                       from: now.addingTimeInterval(-7 * 86_400), to: now.addingTimeInterval(30 * 86_400), tz: store.timeZone)
+        let r = await CanvasFeed.fetch(school.link, from: now.addingTimeInterval(-86_400), to: now.addingTimeInterval(30 * 86_400), tz: store.timeZone)
         switch r {
         case .success(let res):
-            let n = res.entries.count
-            let found = "Connected. Found \(n) item\(n == 1 ? "" : "s") in the next 30 days."
-            return res.note.map { found + " " + $0 } ?? found
+            let n = res.filter { $0.start >= now }.count
+            return "Connected. Found \(n) item\(n == 1 ? "" : "s") in the next 30 days."
         case .failure(let err): return err.localizedDescription
         }
     }

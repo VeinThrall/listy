@@ -1,22 +1,82 @@
 import Foundation
 import AppKit
 
-/// Everything gathered for one quiz or exam.
+/// An email about a course.
+struct NewsItem: Identifiable, Hashable {
+    let id: String
+    let course: String?
+    let title: String
+    /// Plain text, never HTML. Shown as text only.
+    let text: String
+    let posted: Date?
+    let url: URL?
+    let from: String
+}
+
+/// A lecture recording: Zoom, Microsoft Stream/Teams, YouTube, Google Drive, Panopto, Kaltura or AnimoSpace media.
+struct Recording: Identifiable, Hashable {
+    let title: String
+    let url: URL
+    let kind: String
+
+    var id: String { url.absoluteString }
+}
+
+/// Everything gathered for one quiz or exam: from its instructions, and from Gmail.
 struct PrepPack {
     let group: DeadlineGroup
-    let quiz: QuizInfo?
-    /// "Time limit: 60 minutes", "40 questions", "1 attempt", "50 points".
-    let details: [String]
     /// Lines that say what's covered.
     let coverage: [String]
     let news: [NewsItem]
-    let files: [StudyFile]
-    let otherFiles: [StudyFile]
     let recordings: [Recording]
     let reviewFrom: Date?
 
     var id: String { group.taskKey }
-    var hasMaterials: Bool { !news.isEmpty || !files.isEmpty || !recordings.isEmpty || !coverage.isEmpty }
+    var hasMaterials: Bool { !news.isEmpty || !recordings.isEmpty || !coverage.isEmpty }
+}
+
+enum Recordings {
+    /// The kind of recording a link is, or nil if it isn't one.
+    static func kind(of url: URL) -> String? {
+        let host = (url.host ?? "").lowercased()
+        let path = url.path.lowercased()
+        if host.hasSuffix("zoom.us") && (path.contains("/rec/") || path.contains("/recording")) { return "Zoom recording" }
+        if host.hasSuffix("microsoftstream.com") { return "Microsoft Stream" }
+        if host.hasSuffix("sharepoint.com") && (path.contains("/:v:/") || path.contains("stream.aspx") || path.hasSuffix(".mp4")) { return "Microsoft Stream" }
+        if host == "youtu.be" || host.hasSuffix("youtube.com") { return "YouTube" }
+        if host.hasSuffix("vimeo.com") { return "Vimeo" }
+        if host.hasSuffix("loom.com") { return "Loom" }
+        if host.contains("panopto") { return "Panopto" }
+        if host.contains("kaltura") { return "Kaltura" }
+        if host == "drive.google.com" && (path.contains("/file/") || path.contains("/open")) {
+            return url.absoluteString.lowercased().contains("video") ? "Google Drive video" : nil
+        }
+        if path.contains("/media_objects/") || path.contains("/media_attachments/") { return "AnimoSpace media" }
+        if [".mp4", ".mov", ".m4v", ".webm"].contains(where: { path.hasSuffix($0) }) { return "Video file" }
+        return nil
+    }
+
+    static func soundsLikeRecording(_ title: String) -> Bool {
+        let t = title.lowercased()
+        return ["recording", "recorded", "lecture video", "video lecture", "playback"].contains { t.contains($0) }
+    }
+
+    /// The recordings a text links to. AnimoSpace writes a link as "[Week 9 class] (https://…)"; others are just the address.
+    static func found(in text: String) -> [Recording] {
+        let pattern = #"(?:\[([^\]\n]+)\]\s?\()?(https://[^\s<>\])"]+)"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        let whole = NSRange(text.startIndex..., in: text)
+        var seen = Set<URL>()
+        return regex.matches(in: text, range: whole).compactMap { m in
+            guard let r = Range(m.range(at: 2), in: text) else { return nil }
+            // (A full stop after the address ends the sentence, not the link.)
+            let address = String(text[r]).replacingOccurrences(of: #"[.,;:!?]+$"#, with: "", options: .regularExpression)
+            guard let url = URL(string: address) else { return nil }
+            let name = Range(m.range(at: 1), in: text).map { String(text[$0]).trimmed }
+            guard let what = kind(of: url) ?? (soundsLikeRecording(name ?? "") ? "Recording" : nil), seen.insert(url).inserted else { return nil }
+            return Recording(title: name.flatMap { $0.isEmpty || $0.hasPrefix("http") ? nil : $0 } ?? what, url: url, kind: what)
+        }
+    }
 }
 
 enum PrepBuilder {
@@ -54,7 +114,6 @@ enum PrepBuilder {
         return score
     }
 
-    /// Lines that say what a quiz or exam covers.
     /// Words that mark a sentence as saying what's covered (narrower than `coverageWords`, which only ranks news).
     static let coverageLineWords = ["coverage", "covers", "covered", "cover:", "scope", "chapter", "topics", "lesson",
                                     "sections", "units", "reviewer", "include"]
@@ -74,7 +133,7 @@ enum PrepBuilder {
             }
     }
 
-    /// Drops lines that say the same thing twice ("Coverage: Chapters 5 and 6…" from the quiz and from an announcement),
+    /// Drops lines that say the same thing twice ("Coverage: Chapters 5 and 6…" from the quiz and from an email),
     /// keeping the fuller one.
     static func dedupe(_ lines: [String]) -> [String] {
         func key(_ s: String) -> String { String(s.lowercased().filter { $0.isLetter || $0.isNumber }.prefix(18)) }
@@ -89,100 +148,39 @@ enum PrepBuilder {
         return kept
     }
 
-    static func details(_ q: QuizInfo?) -> [String] {
-        guard let q else { return [] }
-        var out: [String] = []
-        if let t = q.timeLimit, t > 0 { out.append("Time limit: \(t) minutes") }
-        if let n = q.questions, n > 0 { out.append(n == 1 ? "1 question" : "\(n) questions") }
-        if let a = q.attempts {
-            if a < 0 { out.append("Unlimited attempts") } else if a > 0 { out.append(a == 1 ? "1 attempt" : "\(a) attempts") }
-        }
-        if let p = q.points, p > 0 {
-            let pts = p.rounded() == p ? String(Int(p)) : String(format: "%.1f", p)
-            out.append("\(pts) points")
-        }
-        return out
-    }
-
-    /// The AnimoSpace quiz that matches a ticket: the same link, or the same title.
-    static func matchQuiz(_ g: DeadlineGroup, in quizzes: [QuizInfo]) -> QuizInfo? {
-        let links = g.entries.compactMap { $0.canvasURL?.absoluteString ?? $0.webURL?.absoluteString }
-        if let q = quizzes.first(where: { q in links.contains { l in q.url.map { l.hasPrefix($0.absoluteString) } ?? false } }) {
-            return q
-        }
-        // (Quiz 4's details are no use for Quiz 3.)
-        return quizzes.filter { Grouper.sameNumber($0.title, g.title) != false }
-            .max { Grouper.similarity($0.title, g.title) < Grouper.similarity($1.title, g.title) }
-            .flatMap { Grouper.similarity($0.title, g.title) >= 0.6 ? $0 : nil }
-    }
-
-    static func build(group g: DeadlineGroup, library: CourseLibrary?, mail: [SourceEntry], headsUpDays: Int,
-                      cal: Calendar, now: Date = Date()) -> PrepPack {
+    static func build(group g: DeadlineGroup, mail: [SourceEntry], headsUpDays: Int, cal: Calendar) -> PrepPack {
         let keys = keywords(g.title)
-        let quiz = library.flatMap { matchQuiz(g, in: $0.quizzes) }
         let due = g.start
-        let since = due.addingTimeInterval(-60 * 86_400)
 
-        // News: announcements and emails about this course that mention it, from the two months before.
-        var scored: [(NewsItem, Int)] = []
-        for n in library?.news ?? [] where (n.posted ?? now) >= since {
-            let s = relevance(n.title + "\n" + n.text, keys: keys)
-            if s >= 3 { scored.append((n, s)) }
-        }
-        for m in mail where m.source == .gmail && (m.course == g.course || relevance(m.title, keys: keys) >= 4) {
-            let item = NewsItem(id: m.id, course: m.course, title: m.title, text: m.note ?? m.detail ?? "", posted: m.start, url: m.webURL, from: "Gmail")
-            scored.append((item, relevance(m.title + " " + (m.note ?? ""), keys: keys) + (m.course == g.course ? 2 : 0)))
+        // News: emails about this course, or that mention the quiz or exam, from the two months before.
+        let since = due.addingTimeInterval(-60 * 86_400)
+        let scored: [(NewsItem, Int)] = mail.compactMap { m in
+            guard m.source == .gmail, m.start >= since else { return nil }
+            let sameCourse = m.course != nil && m.course == g.course
+            guard sameCourse || relevance(m.title, keys: keys) >= 4 else { return nil }
+            let item = NewsItem(id: m.id, course: m.course, title: m.title, text: m.note ?? m.detail ?? "", posted: m.sent, url: m.webURL, from: "Gmail")
+            return (item, relevance(m.title + " " + (m.note ?? ""), keys: keys) + (sameCourse ? 2 : 0))
         }
         let news = scored.sorted { a, b in a.1 != b.1 ? a.1 > b.1 : (a.0.posted ?? .distantPast) > (b.0.posted ?? .distantPast) }
             .prefix(8).map { $0.0 }
 
-        // Coverage: from the quiz's own instructions, the assignment description, and the news above.
-        var coverageLines: [String] = []
-        if let q = quiz { coverageLines += coverage(in: q.details) }
-        for e in g.entries {
-            if let u = e.canvasURL?.absoluteString, let d = library?.descriptions[u] { coverageLines += coverage(in: d) }
-        }
-        for n in news { coverageLines += coverage(in: n.text) }
-        coverageLines = Array(dedupe(coverageLines).prefix(6))
+        // What's covered, and recordings: from its own instructions first, then from the news.
+        let texts = g.entries.filter { $0.source != .gmail }.compactMap(\.note) + news.map(\.text)
+        var seen = Set<URL>()
+        let recordings = texts.flatMap(Recordings.found).filter { seen.insert($0.url).inserted }
 
-        // Files: reviewers and anything named like this quiz or exam first, then recent lecture files.
-        let fileWords = ["reviewer", "review", "coverage", "practice", "sample", "lecture", "slides", "notes", "module", "chapter", "handout", "reading"]
-        let files = library?.files ?? []
-        let rankedFiles = files.map { f -> (StudyFile, Int) in
-            let text = (f.name + " " + (f.module ?? "")).lowercased()
-            var s = relevance(text, keys: keys) * 2
-            if text.contains("review") { s += 5 }
-            if fileWords.contains(where: { text.contains($0) }) { s += 1 }
-            if let u = f.updated, u >= since { s += 1 }
-            return (f, s)
-        }
-        .sorted { $0.1 > $1.1 }
-        let picked = rankedFiles.filter { $0.1 >= 2 }.prefix(20).map { $0.0 }
-        let pickedIDs = Set(picked.map(\.id))
-        let other = files.filter { !pickedIDs.contains($0.id) }
-
-        // Recordings: newest first, ones that mention this quiz or exam on top.
-        let recordings = (library?.recordings ?? []).sorted { a, b in
-            let ra = relevance(a.title, keys: keys), rb = relevance(b.title, keys: keys)
-            if ra != rb { return ra > rb }
-            return (a.date ?? .distantPast) > (b.date ?? .distantPast)
-        }
-        .prefix(12).map { $0 }
-
-        let lead = max(headsUpDays, 1)
-        let reviewFrom = cal.date(byAdding: .day, value: -lead, to: cal.startOfDay(for: due))
-        return PrepPack(group: g, quiz: quiz, details: details(quiz), coverage: coverageLines, news: news, files: picked,
-                        otherFiles: other, recordings: recordings, reviewFrom: reviewFrom)
+        let reviewFrom = cal.date(byAdding: .day, value: -max(headsUpDays, 1), to: cal.startOfDay(for: due))
+        return PrepPack(group: g, coverage: Array(dedupe(texts.map(Rail.linkNames).flatMap(coverage)).prefix(6)), news: news,
+                        recordings: Array(recordings.prefix(12)), reviewFrom: reviewFrom)
     }
 
-    /// The one-page prep sheet saved next to the downloaded files (Markdown, readable in any text app).
-    static func sheet(_ p: PrepPack, fmt: Fmt, savedFiles: [String], missing: [String] = []) -> String {
+    /// The one-page prep sheet (Markdown, readable in any text app).
+    static func sheet(_ p: PrepPack, fmt: Fmt, savedFiles: [String] = []) -> String {
         let g = p.group
         var s = "# \(g.title)\n\n"
         s += "- **Course:** \(g.course ?? "—")\n"
         s += "- **When:** \(fmt.string(g.start, g.allDay ? "EEEE, MMMM d" : "EEEE, MMMM d 'at' h:mm a"))\n"
         if let r = p.reviewFrom { s += "- **Start reviewing:** \(fmt.string(r, "EEEE, MMMM d"))\n" }
-        for d in p.details { s += "- \(d)\n" }
         if let u = g.entries.compactMap({ $0.canvasURL ?? $0.webURL }).first { s += "- **Link:** \(u.absoluteString)\n" }
         if !p.coverage.isEmpty {
             s += "\n## What's covered\n\n"
@@ -205,37 +203,20 @@ enum PrepBuilder {
             s += "\n## Files in this folder\n\n"
             for f in savedFiles { s += "- \(f)\n" }
         }
-        if !missing.isEmpty {
-            s += "\n## Not here yet\n\nThese couldn't be downloaded. Try again on the Exam Prep page, or open them in AnimoSpace.\n\n"
-            for f in missing { s += "- \(f)\n" }
-        }
-        s += "\n---\nMade by Listy on this Mac from your AnimoSpace\(p.news.contains { $0.from == "Gmail" } ? " and Gmail" : "").\n"
+        s += "\n---\nMade by Listy on this Mac\(p.news.isEmpty ? "" : ", with emails from your Gmail").\n"
         return s
     }
 }
 
-// MARK: - Downloading a prep pack
+// MARK: - Saving a prep pack
 
-/// Saves a prep pack's files and its prep sheet into a folder on this Mac (or your iCloud Drive). Nothing goes anywhere else.
+/// Saves a prep sheet into the pack's folder on this Mac (or your iCloud Drive). Nothing goes anywhere else.
 @MainActor
-final class PrepDownloader: ObservableObject {
-    struct Job: Equatable {
-        var done = 0
-        var total = 0
-        var finished = false
-        var folder: URL?
-        var problems: [String] = []
-    }
+final class PrepSaver: ObservableObject {
+    /// Why a sheet didn't save, by its pack.
+    @Published private(set) var problems: [String: String] = [:]
 
-    @Published private(set) var jobs: [String: Job] = [:]
-    /// What each pack's files are called in its folder, for the ones that were downloaded since Listy opened.
-    private var here: [String: [String: String]] = [:]
-
-    struct FileInfo: Decodable {
-        let display_name: String?
-        let filename: String?
-        let url: String?
-    }
+    nonisolated static let sheetName = "Prep sheet.md"
 
     func folder(for p: PrepPack, fmt: Fmt) -> URL {
         let course = Storage.safeName(p.group.course ?? "Other")
@@ -243,106 +224,39 @@ final class PrepDownloader: ObservableObject {
         return Storage.prepFolder.appendingPathComponent(course, isDirectory: true).appendingPathComponent(title, isDirectory: true)
     }
 
-    /// With `onlyMissing`, the files that are there already are left alone. (You may have written on them.)
-    func download(_ p: PrepPack, session: CanvasSession, fmt: Fmt, onlyMissing: Bool = false) async {
+    func save(_ p: PrepPack, fmt: Fmt) {
         let dir = folder(for: p, fmt: fmt)
-        var job = Job(done: 0, total: p.files.count, finished: false, folder: dir)
-        jobs[p.id] = job
         do {
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try Self.write(p, to: dir, fmt: fmt)
+            problems[p.id] = nil
         } catch {
-            job.problems.append("Couldn't make the folder: \(error.localizedDescription)")
-            job.finished = true
-            jobs[p.id] = job
-            return
-        }
-        var saved: [String] = [], missing: [String] = []
-        // (Two files with one name are never mixed up: the names that are kept are taken from the start.)
-        let kept = onlyMissing ? (here[p.id] ?? [:]).filter { FileManager.default.fileExists(atPath: dir.appendingPathComponent($0.value).path) } : [:]
-        here[p.id] = kept
-        let client = session.client()
-        for f in p.files {
-            do {
-                if let name = kept[f.id] {
-                    saved.append(name)
-                } else {
-                    let name = try await save(f, to: dir, client: client, beside: saved + kept.values)
-                    saved.append(name)
-                    here[p.id, default: [:]][f.id] = name
-                }
-            } catch {
-                missing.append(f.name)
-                job.problems.append("\(f.name): \(error.localizedDescription)")
-            }
-            job.done += 1
-            jobs[p.id] = job
-        }
-        // (With none of its files here, it isn't ready: without the sheet, it's tried again later.)
-        if p.files.isEmpty || !saved.isEmpty {
-            let sheet = PrepBuilder.sheet(p, fmt: fmt, savedFiles: saved, missing: missing)
-            let target = dir.appendingPathComponent(Self.sheetName)
-            if (try? String(contentsOf: target, encoding: .utf8)) != sheet {
-                Self.makeRoom(at: target)
-                try? sheet.write(to: target, atomically: true, encoding: .utf8)
-            }
-        }
-        job.finished = true
-        jobs[p.id] = job
-    }
-
-    static let sheetName = "Prep sheet.md"
-
-    /// A name that no other file of the pack has: two that are called "Notes.pdf" become "Notes.pdf" and "Notes 2.pdf".
-    /// (The Mac doesn't tell capitals apart in file names.)
-    static func freeName(_ name: String, beside others: [String]) -> String {
-        let taken = Set((others + [sheetName]).map { $0.lowercased() })
-        guard taken.contains(name.lowercased()) else { return name }
-        let ext = (name as NSString).pathExtension, base = (name as NSString).deletingPathExtension
-        var n = 2
-        while true {
-            let next = "\(base) \(n)" + (ext.isEmpty ? "" : "." + ext)
-            if !taken.contains(next.lowercased()) { return next }
-            n += 1
+            problems[p.id] = error.localizedDescription
         }
     }
 
-    /// The file that was there from last time goes to the Trash: you may have written on it.
-    static func makeRoom(at target: URL) {
+    nonisolated static func write(_ p: PrepPack, to dir: URL, fmt: Fmt) throws {
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        // (Files you put there, and what earlier versions downloaded, are on the sheet too.)
+        let others = ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? [])
+            .map(\.lastPathComponent).filter { $0 != sheetName }.sorted()
+        let sheet = PrepBuilder.sheet(p, fmt: fmt, savedFiles: others)
+        let target = dir.appendingPathComponent(sheetName)
+        guard (try? String(contentsOf: target, encoding: .utf8)) != sheet else { return }
+        makeRoom(at: target)
+        try sheet.write(to: target, atomically: true, encoding: .utf8)
+    }
+
+    /// The sheet that was there from last time goes to the Trash: you may have written on it.
+    nonisolated static func makeRoom(at target: URL) {
         let fm = FileManager.default
         if fm.fileExists(atPath: target.path) { try? fm.trashItem(at: target, resultingItemURL: nil) }
-    }
-
-    /// Downloads one file. AnimoSpace file records are asked for their download link first.
-    private func save(_ f: StudyFile, to dir: URL, client: CanvasClient?, beside others: [String]) async throws -> String {
-        var link = f.directURL
-        var name = f.name
-        if link == nil, let api = f.apiURL, let client, client.owns(api) {
-            let (data, _) = try await HTTP.data(client.authorized(api))
-            let info = try JSONDecoder().decode(FileInfo.self, from: CanvasClient.unguard(data))
-            link = info.url.flatMap { URL(string: $0) }
-            name = info.display_name ?? info.filename ?? name
-        }
-        guard let url = link, url.scheme == "https" else { throw AppError.other("No download link. Open it in AnimoSpace instead.") }
-        // (Your sign-in goes along only to AnimoSpace itself.)
-        var req = URLRequest(url: url)
-        if let client, client.owns(url) { req = client.authorized(url) }
-        let (tmp, resp) = try await HTTP.session.download(for: req, delegate: SafeRedirects.shared)
-        if let h = resp as? HTTPURLResponse, !(200..<300).contains(h.statusCode) {
-            throw HTTPError(status: h.statusCode, body: "")
-        }
-        let safe = Self.freeName(Storage.safeName(name, fallback: "file"), beside: others)
-        let target = dir.appendingPathComponent(safe)
-        guard !FileManager.default.contentsEqual(atPath: tmp.path, andPath: target.path) else { return safe }
-        Self.makeRoom(at: target)
-        try FileManager.default.moveItem(at: tmp, to: target)
-        return safe
     }
 }
 
 // MARK: - Getting packs ready on their own
 
-/// When a quiz or exam enters its review window, its prep pack (files plus Prep sheet.md) is downloaded once, so it's
-/// waiting in the Prep folder. Runs after each AnimoSpace read. Turn it off on the Exam Prep page.
+/// When a quiz or exam enters its review window, its prep sheet is saved once, so it's waiting in the Prep folder. Runs after
+/// each read. Turn it off in Settings.
 @MainActor
 enum AutoPrep {
     /// The quizzes and exams whose packs should be ready by now: upcoming, and inside the review window
@@ -356,22 +270,14 @@ enum AutoPrep {
         }
     }
 
-    /// How often each pack was tried since Listy opened. (The internet may have gone halfway.)
-    private static var tries: [String: Int] = [:]
-
-    static func run(exams: [DeadlineGroup], library: LibraryStore, session: CanvasSession, downloader: PrepDownloader,
-                    store: ConfigStore, mail: [SourceEntry]) async {
-        guard store.config.autoPrep, session.isSignedIn, !session.demo else { return }
+    static func run(exams: [DeadlineGroup], saver: PrepSaver, store: ConfigStore, mail: [SourceEntry]) {
+        guard store.config.autoPrep else { return }
         let fmt = Fmt(tz: store.timeZone)
         for g in due(exams, headsUpDays: store.config.examHeadsUpDays, cal: store.calendar) {
-            let p = PrepBuilder.build(group: g, library: library.library(for: g), mail: mail,
-                                      headsUpDays: store.config.examHeadsUpDays, cal: store.calendar)
-            guard p.hasMaterials, tries[p.id, default: 0] < 3, downloader.jobs[p.id]?.finished ?? true else { continue }
-            let sheet = downloader.folder(for: p, fmt: fmt).appendingPathComponent(PrepDownloader.sheetName)
-            // (One that came without some of its files is tried again, for only those.)
-            if FileManager.default.fileExists(atPath: sheet.path), downloader.jobs[p.id]?.problems.isEmpty ?? true { continue }
-            tries[p.id, default: 0] += 1
-            await downloader.download(p, session: session, fmt: fmt, onlyMissing: true)
+            let p = PrepBuilder.build(group: g, mail: mail, headsUpDays: store.config.examHeadsUpDays, cal: store.calendar)
+            let sheet = saver.folder(for: p, fmt: fmt).appendingPathComponent(PrepSaver.sheetName)
+            guard p.hasMaterials, !FileManager.default.fileExists(atPath: sheet.path) else { continue }
+            saver.save(p, fmt: fmt)
         }
     }
 }

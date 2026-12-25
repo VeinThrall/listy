@@ -5,8 +5,7 @@ struct PrepView: View {
     @Binding var selection: DeadlineGroup?
     @EnvironmentObject var kitchen: Kitchen
     @EnvironmentObject var store: ConfigStore
-    @EnvironmentObject var session: CanvasSession
-    @EnvironmentObject var library: LibraryStore
+    @EnvironmentObject var school: SchoolCalendar
     @EnvironmentObject var engine: SyncEngine
     @AppStorage("prepSelection") private var prepSelection: String = ""
 
@@ -23,26 +22,12 @@ struct PrepView: View {
                 nothing.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .task {
-            if session.isSignedIn { await library.refresh(session: session) }
-        }
     }
 
     /// No quiz or exam to show: there are none, or this is what's in the way.
     private var nothing: some View {
-        let tasks = EmptyReason.now(engine: engine, store: store, session: session)
-        // (With a token or a calendar address there's nothing to sign in to.)
-        let signedOut: Bool = !engine.demo && EmptyReason.mustSignIn(store, session)
-        let why = PrepEmpty.why(tasks: tasks, signedOut: signedOut, library: library)
-        return WhyEmpty(why: why, symbol: "graduationcap", title: "No quizzes or exams",
-                        message: "Each one gets a prep pack here, up to six weeks ahead.") { fix($0) }
-    }
-
-    private func fix(_ why: EmptyReason) {
-        if why != .signIn, library.problem != nil {
-            Task { await library.refresh(session: session, force: true) }
-        }
-        EmptyFix.run(why)
+        WhyEmpty(why: EmptyReason.now(engine: engine, store: store, school: school), symbol: "graduationcap", title: "No quizzes or exams",
+                 message: "Each one gets a prep pack here, up to six weeks ahead.") { EmptyFix.run($0) }
     }
 
     private var current: DeadlineGroup? {
@@ -50,15 +35,12 @@ struct PrepView: View {
     }
 
     private func pack(for g: DeadlineGroup) -> PrepPack {
-        let mail = engine.groups.flatMap { $0.entries }.filter { $0.source == .gmail }
-        return PrepBuilder.build(group: g, library: library.library(for: g), mail: mail,
-                                 headsUpDays: store.config.examHeadsUpDays, cal: store.calendar)
+        PrepBuilder.build(group: g, mail: engine.mail, headsUpDays: store.config.examHeadsUpDays, cal: store.calendar)
     }
 
     private var list: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.xs) {
-                gathering
                 ForEach(kitchen.exams) { g in
                     let on: Bool = g.taskKey == current?.taskKey
                     Button { prepSelection = g.taskKey } label: { ExamListRow(group: g, selected: on) }
@@ -72,59 +54,6 @@ struct PrepView: View {
         .background(store.cardFill, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radius.l, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.75))
         .padding(Space.s)
-    }
-
-    /// How the gathering is going: under way, waiting for you to sign in, or what went wrong. Nothing when all's well.
-    @ViewBuilder private var gathering: some View {
-        if library.loading {
-            WaitingLine(text: "Gathering…").padding(Space.m)
-        } else if session.needsSignIn && !engine.demo {
-            PrepNote(symbol: "graduationcap", text: "Sign in to AnimoSpace for news, files and recordings.", button: "Sign in") { session.showingSignIn = true }
-        } else if let problem = library.problem {
-            PrepNote(symbol: "exclamationmark.triangle", text: problem, button: "Try again") {
-                Task { await library.refresh(session: session, force: true) }
-            }
-        }
-    }
-}
-
-/// Why there's nothing on Exam Prep. "No quizzes or exams" is only for when both your tasks and what AnimoSpace has for them
-/// could be read.
-enum PrepEmpty {
-    /// `tasks`: why there are no tasks to look through. `read`: whether anything was ever gathered (then a problem with some of
-    /// it isn't the reason).
-    static func why(tasks: EmptyReason, signedOut: Bool, gathering: Bool, read: Bool, problem: String?) -> EmptyReason {
-        if tasks != .clear { return tasks }
-        if signedOut { return .signIn }
-        if gathering { return .reading }
-        if let problem, !read { return .trouble(problem) }
-        return .clear
-    }
-
-    @MainActor static func why(tasks: EmptyReason, signedOut: Bool, library: LibraryStore) -> EmptyReason {
-        why(tasks: tasks, signedOut: signedOut, gathering: library.loading, read: library.updated != nil, problem: library.problem)
-    }
-}
-
-/// What stands between you and your packs, and the one button for it.
-private struct PrepNote: View {
-    let symbol: String
-    let text: String
-    let button: String
-    let action: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Space.s) {
-            Label(text, systemImage: symbol)
-                .font(.callout)
-                .lineLimit(5)
-                .fixedSize(horizontal: false, vertical: true)
-            Button(button, action: action).buttonStyle(PillButtonStyle(prominent: true))
-        }
-        .padding(Space.m)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
-        .padding(.bottom, Space.xs)
     }
 }
 
@@ -150,37 +79,21 @@ struct ExamListRow: View {
     }
 }
 
-/// How a fact about a quiz is shown: "Time limit: 45 minutes" becomes a clock and "45 minutes".
-enum PrepFact {
-    static func look(_ fact: String) -> (symbol: String, text: String) {
-        let f = fact.lowercased()
-        if f.hasPrefix("time limit: ") { return ("clock", String(fact.dropFirst("time limit: ".count))) }
-        if f.contains("question") { return ("list.number", fact) }
-        if f.contains("attempt") { return ("arrow.counterclockwise", fact) }
-        if f.contains("point") { return ("star", fact) }
-        return ("info.circle", fact)
-    }
-}
-
 /// One quiz or exam's prep pack.
 struct PrepPackView: View {
     let pack: PrepPack
     @Binding var selection: DeadlineGroup?
     @EnvironmentObject var store: ConfigStore
-    @EnvironmentObject var session: CanvasSession
-    @EnvironmentObject var downloader: PrepDownloader
-    @EnvironmentObject var library: LibraryStore
+    @EnvironmentObject var saver: PrepSaver
     @Environment(\.openURL) private var openURL
-    @State private var showAllFiles = false
 
     var body: some View {
         let fmt = Fmt(tz: store.timeZone)
         ScrollView {
             VStack(alignment: .leading, spacing: Space.l) {
                 top(fmt)
-                if !pack.details.isEmpty || !pack.coverage.isEmpty { covers }
+                if !pack.coverage.isEmpty { covers }
                 news(fmt)
-                files
                 recordings
                 if !pack.hasMaterials { nothingYet }
             }
@@ -208,36 +121,24 @@ struct PrepPackView: View {
             .foregroundStyle(Theme.quiet)
             .lineLimit(1)
             actions(fmt)
-            if let lost = job?.problems, job?.finished == true, !lost.isEmpty { unsaved(lost, fmt) }
+            if let problem = saver.problems[pack.id] { HelpText("It didn't save: " + problem, tint: Theme.late) }
         }
         .readable()
     }
 
-    private var job: PrepDownloader.Job? { downloader.jobs[pack.id] }
-
-    /// The pack's folder once it's been saved: in this session, or earlier (by you or automatically).
+    /// The pack's folder once its sheet has been saved, by you or automatically.
     private func savedFolder(_ fmt: Fmt) -> URL? {
-        if let folder = job?.folder, job?.finished == true { return folder }
-        let folder = downloader.folder(for: pack, fmt: fmt)
-        return FileManager.default.fileExists(atPath: folder.appendingPathComponent("Prep sheet.md").path) ? folder : nil
-    }
-
-    private func save(_ fmt: Fmt) {
-        Task { await downloader.download(pack, session: session, fmt: fmt) }
+        let folder = saver.folder(for: pack, fmt: fmt)
+        return FileManager.default.fileExists(atPath: folder.appendingPathComponent(PrepSaver.sheetName).path) ? folder : nil
     }
 
     private func actions(_ fmt: Fmt) -> some View {
         HStack(spacing: Space.s) {
-            if let j = job, !j.finished {
-                ProgressView(value: Double(j.done), total: Double(max(j.total, 1))).frame(width: 140)
-                Text("\(j.done) of \(j.total)").font(.caption.monospacedDigit()).foregroundStyle(Theme.quiet)
-            } else {
-                Button { save(fmt) } label: {
-                    Label(saveWords, systemImage: "arrow.down.circle.fill")
-                }
-                .buttonStyle(PillButtonStyle(prominent: true))
-                .help("Saves the files and a one-page prep sheet into a folder on this Mac")
+            Button { saver.save(pack, fmt: fmt) } label: {
+                Label("Save the prep sheet", systemImage: "arrow.down.circle.fill")
             }
+            .buttonStyle(PillButtonStyle(prominent: true))
+            .help("Saves all of this on one page, in a folder on this Mac")
             if let folder = savedFolder(fmt) {
                 IconButton(symbol: "folder", name: "Show in Finder") { Storage.reveal(folder) }
             }
@@ -246,35 +147,11 @@ struct PrepPackView: View {
         .padding(.top, Space.xs)
     }
 
-    private var saveWords: String {
-        switch pack.files.count {
-        case 0: return "Save the prep sheet"
-        case 1: return "Save 1 file"
-        default: return "Save \(pack.files.count) files"
-        }
-    }
-
-    /// Some of it didn't come down: how much, and one more go.
-    private func unsaved(_ lost: [String], _ fmt: Fmt) -> some View {
-        HStack(spacing: Space.s) {
-            Label(lost.count == 1 ? "1 file didn't save" : "\(lost.count) files didn't save", systemImage: "exclamationmark.triangle")
-                .font(.callout)
-                .foregroundStyle(Theme.late)
-                .help(lost.joined(separator: "\n"))
-            IconButton(symbol: "arrow.clockwise", name: "Try again", size: 26) { save(fmt) }
-        }
-    }
-
     // MARK: What was gathered
 
     private var covers: some View {
         VStack(alignment: .leading, spacing: Space.m) {
             SectionHeading("What it covers", symbol: "list.clipboard")
-            if !pack.details.isEmpty {
-                FlowLayout(spacing: Space.s) {
-                    ForEach(pack.details, id: \.self) { d in fact(d) }
-                }
-            }
             ForEach(pack.coverage, id: \.self) { line in
                 HStack(alignment: .firstTextBaseline, spacing: Space.s) {
                     Circle().fill(Theme.ink).frame(width: 5, height: 5).offset(y: -2).accessibilityHidden(true)
@@ -283,11 +160,6 @@ struct PrepPackView: View {
             }
         }
         .card()
-    }
-
-    private func fact(_ d: String) -> some View {
-        let look = PrepFact.look(d)
-        return Chip(text: look.text, symbol: look.symbol)
     }
 
     @ViewBuilder private func news(_ fmt: Fmt) -> some View {
@@ -313,38 +185,6 @@ struct PrepPackView: View {
         }
     }
 
-    @ViewBuilder private var files: some View {
-        if !pack.files.isEmpty || !pack.otherFiles.isEmpty {
-            VStack(alignment: .leading, spacing: Space.xxs) {
-                heading("Files", "doc.on.doc", pack.files.count).padding(.bottom, Space.xs)
-                ForEach(pack.files) { f in file(f) }
-                if !pack.otherFiles.isEmpty {
-                    DisclosureGroup(isExpanded: $showAllFiles) {
-                        ForEach(pack.otherFiles) { f in file(f) }
-                    } label: {
-                        Text("\(pack.otherFiles.count) more from this course").font(.callout).foregroundStyle(Theme.quiet)
-                    }
-                    .padding(.top, Space.xs)
-                }
-            }
-            .card()
-        }
-    }
-
-    private func file(_ f: StudyFile) -> some View {
-        PrepRow(symbol: icon(for: f.name), title: f.name, detail: f.module, link: safeLink(f.pageURL ?? f.directURL), open: "Open in AnimoSpace")
-    }
-
-    private func icon(for name: String) -> String {
-        let n = name.lowercased()
-        if n.hasSuffix(".pdf") { return "doc.richtext" }
-        if n.hasSuffix(".ppt") || n.hasSuffix(".pptx") || n.hasSuffix(".key") { return "rectangle.on.rectangle" }
-        if n.hasSuffix(".doc") || n.hasSuffix(".docx") { return "doc.text" }
-        if n.hasSuffix(".xls") || n.hasSuffix(".xlsx") { return "tablecells" }
-        if [".mp4", ".mov", ".m4v"].contains(where: { n.hasSuffix($0) }) { return "film" }
-        return "doc"
-    }
-
     @ViewBuilder private var recordings: some View {
         if !pack.recordings.isEmpty {
             VStack(alignment: .leading, spacing: Space.xxs) {
@@ -358,19 +198,9 @@ struct PrepPackView: View {
     }
 
     private var nothingYet: some View {
-        Group {
-            if session.needsSignIn {
-                EmptyState(symbol: "tray", title: "Nothing gathered yet", actionTitle: "Sign in to AnimoSpace") { session.showingSignIn = true }
-            } else {
-                // (The button for a problem is beside the list.)
-                switch PrepEmpty.why(tasks: .clear, signedOut: false, library: library) {
-                case .reading: WaitingLine(text: "Gathering…").padding(Space.xl).frame(maxWidth: .infinity)
-                case .trouble: EmptyState(symbol: "exclamationmark.triangle", title: "Couldn't gather anything yet")
-                case .clear, .signIn: EmptyState(symbol: "tray", title: "Nothing yet", message: "It fills up as your teacher posts things.")
-                }
-            }
-        }
-        .card()
+        EmptyState(symbol: "tray", title: "Nothing yet",
+                   message: "It looks in the instructions on AnimoSpace, and in your Gmail if it's connected.")
+            .card()
     }
 
     private func heading(_ title: String, _ symbol: String, _ n: Int) -> some View {
@@ -380,7 +210,7 @@ struct PrepPackView: View {
     }
 }
 
-/// A file or a recording. The whole line opens it, when there's somewhere to go.
+/// A recording. The whole line opens it, when there's somewhere to go.
 private struct PrepRow: View {
     let symbol: String
     let title: String

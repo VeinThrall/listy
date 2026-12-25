@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// the desktop listen for it themselves.)
     func applicationWillTerminate(_ notification: Notification) {
         TaskCard.shared.close()
+        TicketTrip.land()
         NotificationCenter.default.post(name: .listyStopWriting, object: nil)
         AppModel.shared.cook?.putAway()
         AppModel.shared.notes?.save()
