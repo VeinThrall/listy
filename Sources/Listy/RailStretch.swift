@@ -28,7 +28,7 @@ final class RailLine {
 
     /// Sends it to a ticket. What comes back is where to slide it now: nil while it's still moving, because macOS leaves out a
     /// slide that's asked for during another one. It goes there next, then.
-    func send(to stop: Stop) -> Stop? {
+    func head(for stop: Stop) -> Stop? {
         going = stop
         guard !moving else { return nil }
         moving = true
@@ -36,7 +36,7 @@ final class RailLine {
     }
 
     /// It's there. What comes back is where it goes next, if it was sent on meanwhile.
-    func arrived(at stop: Stop) -> Stop? {
+    func reached(_ stop: Stop) -> Stop? {
         if let going, going != stop { return going }
         going = nil
         moving = false
