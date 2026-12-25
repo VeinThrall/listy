@@ -12,17 +12,6 @@ private final class TicketSpots {
     var frames: [String: CGRect] = [:]
 }
 
-/// Where the last rail's line is, for the knobs. (Not published either: it changes with every ticket you slide past.)
-@MainActor
-private final class RailLine {
-    /// The first whole ticket at the start of the rail, wherever a swipe or a knob left it.
-    var first = 0
-    /// The one it's still sliding to.
-    var going: Int?
-    /// How often it was sent somewhere.
-    var turn = 0
-}
-
 /// Which tickets were on the rail already. One that wasn't is printed onto it; one that only moves to another rail isn't.
 @MainActor
 private final class RailArrivals {
@@ -275,7 +264,6 @@ struct DeskRailView: View {
             .onChange(of: max(0, tickets.count - fits)) { old, new in
                 guard new < old else { return }
                 line.turn += 1
-                line.going = nil
                 let turn = line.turn
                 // (Once the others have moved up. Not if you've sent it somewhere meanwhile, or another one's done.)
                 runAfter(0.35) {
@@ -352,7 +340,7 @@ struct DeskRailView: View {
     private func slide(_ direction: Int, _ tickets: [DeadlineGroup]) {
         guard !tickets.isEmpty else { return }
         // (From where it is, or where it's still going when you press twice.)
-        slideOn(to: RailStretch.slid(from: line.going ?? line.first, by: direction, fits: fits, of: tickets.count), tickets)
+        slideOn(to: RailStretch.slid(from: line.at, by: direction, fits: fits, of: tickets.count), tickets)
         Sounds.play(.peel)
     }
 
@@ -360,10 +348,15 @@ struct DeskRailView: View {
     private func slideOn(to n: Int, _ tickets: [DeadlineGroup]) {
         guard tickets.indices.contains(n) else { return }
         line.turn += 1
-        line.going = n
-        let turn = line.turn
-        target = Target(id: tickets[n].id, turn: turn)
-        runAfter(0.6) { if line.turn == turn { line.going = nil } }
+        Demo.log("rail: to ticket \(n + 1) of \(tickets.count)")
+        if let stop = line.send(to: RailLine.Stop(index: n, id: tickets[n].id)) { setOff(to: stop) }
+    }
+
+    /// Off it goes, and then on to where you've sent it meanwhile.
+    private func setOff(to stop: RailLine.Stop) {
+        line.slides += 1
+        target = Target(id: stop.id, turn: line.slides)
+        runAfter(reduceMotion ? 0.05 : 0.6) { if let next = line.arrived(at: stop) { setOff(to: next) } }
     }
 
     // MARK: Done

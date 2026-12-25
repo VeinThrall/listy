@@ -123,6 +123,9 @@ struct MenuBarLabel: View {
 
 /// A ticket under a piece of rail: a line to type a new task on, the timer while it's going, and what's next, each with a box
 /// to tick. A click on a task opens its card. (Everything here is worked out already, so it opens at once.)
+///
+/// Nothing that makes it taller or shorter is animated: its window doesn't follow a height that changes a little at a time.
+/// It stayed too tall, and the ticket hung in the middle of it, away from the menu bar.
 struct MenuBarPanel: View {
     /// For pictures of it: as if AnimoSpace wasn't connected.
     var linkDemo = false
@@ -132,7 +135,6 @@ struct MenuBarPanel: View {
     @EnvironmentObject var school: SchoolCalendar
     @EnvironmentObject var engine: SyncEngine
     @ObservedObject private var signIns = SignIns.shared
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var list = Listed.next
     /// What you just ticked, for a few seconds.
     @State private var finished: Finished?
@@ -182,6 +184,7 @@ struct MenuBarPanel: View {
         let tasks = tasks(now: now, cal: cal)
         return VStack(alignment: .leading, spacing: 9) {
             QuickLine(autofocus: true)
+                .transaction { $0.disablesAnimations = true }
             if needsLink { connect } else if refused { allowSignIns }
             if let cook = AppModel.shared.cook { TimerStrip(cook: cook) }
             DashedRule()
@@ -195,8 +198,6 @@ struct MenuBarPanel: View {
         .padding(EdgeInsets(top: 18, leading: 14, bottom: 19, trailing: 14))
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .background(ReceiptPaper(seed: 11))
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: tasks.map { $0.id })
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: finished)
         // Printed paper is light in Dark Mode too, and so are its buttons.
         .environment(\.colorScheme, .light)
     }
@@ -241,7 +242,7 @@ struct MenuBarPanel: View {
             nothing
         } else if list == .next {
             VStack(alignment: .leading, spacing: 7) {
-                ForEach(tasks.prefix(Self.shown)) { g in row(g, now: now, cal: cal).transition(.opacity) }
+                ForEach(tasks.prefix(Self.shown)) { g in row(g, now: now, cal: cal) }
             }
         } else {
             // All of them, in a list that scrolls when it's long.
@@ -376,7 +377,6 @@ struct MenuBarPanel: View {
                 finished = nil
             }
         }
-        .transition(.opacity)
     }
 }
 
@@ -446,51 +446,12 @@ enum MenuBarWindow {
         window.level = NSWindow.Level(rawValue: level.rawValue - 1)
     }
 
-    /// Its top stays at the menu bar. When the list gets shorter, macOS takes the window's height off at the top, which left the
-    /// ticket hanging in the air. This is where it goes back to, or nil when it's still up there. (`bar`: where the menu bar
-    /// ends. It's never moved over it.)
-    static func up(_ now: NSRect, from before: NSRect, bar: CGFloat? = nil) -> NSPoint? {
-        let top = min(before.maxY, bar ?? before.maxY)
-        guard now.maxY < top - 0.5 else { return nil }
-        return NSPoint(x: now.minX, y: top - now.height)
-    }
-
-    /// In the ticket, to know which window it's in, and to keep that at the menu bar.
+    /// In the ticket, to know which window it's in.
     struct Mark: NSViewRepresentable {
         final class Finder: NSView {
-            /// Where the window was, and on which screen.
-            private var was: (frame: NSRect, screen: NSRect?)?
-
             override func viewDidMoveToWindow() {
                 super.viewDidMoveToWindow()
-                let center = NotificationCenter.default
-                for change in [NSWindow.didResizeNotification, NSWindow.didMoveNotification, NSWindow.didBecomeKeyNotification] {
-                    center.removeObserver(self, name: change, object: nil)
-                    if let window { center.addObserver(self, selector: #selector(changed), name: change, object: window) }
-                }
-                was = nil
-                if let window {
-                    MenuBarWindow.window = window
-                    hold(window, open: false)
-                }
-            }
-
-            @objc private func changed(_ notice: Notification) {
-                guard let window else { return }
-                // (Just opened, it's where macOS wants it.)
-                hold(window, open: window.isVisible && notice.name != NSWindow.didBecomeKeyNotification)
-            }
-
-            /// Keeps its top where it was while it's open. (Closed, it may well open on another screen next.)
-            func hold(_ window: NSWindow, open: Bool) {
-                let screen = window.screen
-                if open, let was, was.screen == screen?.frame,
-                   let up = MenuBarWindow.up(window.frame, from: was.frame, bar: screen?.visibleFrame.maxY) {
-                    // (First, because moving it comes by here too.)
-                    self.was = (NSRect(origin: up, size: window.frame.size), was.screen)
-                    window.setFrameOrigin(up)
-                }
-                was = (window.frame, screen?.frame)
+                if let window { MenuBarWindow.window = window }
             }
 
             override func hitTest(_ point: NSPoint) -> NSView? { nil }

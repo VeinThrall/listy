@@ -125,6 +125,29 @@ extension ListyUnitTests {
             #expect(RailStretch.first(slid: RailStretch.length(tickets: 11) - wide) == 6)
         }
 
+        /// Pressed again while it's still moving, it goes on to the next place once it's there.
+        @Test func testPressingTwiceQuickly() {
+            let line = RailLine()
+            func stop(_ n: Int) -> RailLine.Stop { RailLine.Stop(index: n, id: "t\(n)") }
+            #expect(line.at == 0)
+            #expect(line.send(to: stop(3)) == stop(3), "off it goes")
+            #expect(line.at == 3, "the next press counts from there")
+            #expect(line.send(to: stop(5)) == nil, "it can't turn while it's moving")
+            #expect(line.at == 5)
+            line.first = 3
+            #expect(line.arrived(at: stop(3)) == stop(5))
+            #expect(line.arrived(at: stop(5)) == nil)
+            // There. From now on it's wherever you swipe it.
+            line.first = 1
+            #expect(line.at == 1)
+            #expect(line.send(to: stop(4)) == stop(4))
+            // On and back again before it was there.
+            #expect(line.send(to: stop(5)) == nil)
+            #expect(line.send(to: stop(4)) == nil)
+            #expect(line.arrived(at: stop(4)) == nil)
+            #expect(line.send(to: stop(4)) == stop(4))
+        }
+
         /// The last ticket at the end is done: the line closes up instead of leaving its place empty.
         @Test func testTheRailClosesUpAtItsEnd() {
             #expect(RailStretch.closed(at: 7, fits: 4, of: 10) == 6)
@@ -149,43 +172,6 @@ extension ListyUnitTests {
         }
 
         // MARK: Today and the menu bar
-
-        /// The menu bar's ticket stays at the menu bar when its list gets shorter.
-        @Test func testTheMenuBarTicketStaysUp() {
-            _ = NSApplication.shared
-            let s = DeskWindows.screen
-            let top = s.maxY - 60
-            func at(_ height: CGFloat, top: CGFloat) -> NSRect { NSRect(x: s.minX + 40, y: top - height, width: 348, height: height) }
-            let w = NSWindow(contentRect: at(500, top: top), styleMask: [.borderless], backing: .buffered, defer: true)
-            w.isReleasedWhenClosed = false
-            let mark = MenuBarWindow.Mark.Finder()
-            mark.hold(w, open: false)
-            // Shorter, a bit at a time, with its bottom where it was.
-            for height: CGFloat in [460, 400, 320] {
-                w.setFrame(NSRect(x: w.frame.minX, y: top - 500, width: 348, height: height), display: false)
-                mark.hold(w, open: true)
-                #expect(w.frame == at(height, top: top))
-            }
-            // Longer again: macOS does that right.
-            w.setFrame(at(450, top: top), display: false)
-            mark.hold(w, open: true)
-            #expect(w.frame == at(450, top: top))
-            // Closed, it can go anywhere, and that's where it stays then.
-            w.setFrame(at(450, top: top - 100), display: false)
-            mark.hold(w, open: false)
-            #expect(w.frame == at(450, top: top - 100))
-            w.setFrame(NSRect(x: w.frame.minX, y: w.frame.minY, width: 348, height: 300), display: false)
-            mark.hold(w, open: true)
-            #expect(w.frame == at(300, top: top - 100))
-        }
-
-        @Test func testTheMenuBarTicketIsNeverOverTheMenuBar() {
-            let was = NSRect(x: 0, y: 300, width: 348, height: 520), now = NSRect(x: 0, y: 300, width: 348, height: 400)
-            #expect(MenuBarWindow.up(now, from: was, bar: 800) == NSPoint(x: 0, y: 400))
-            #expect(MenuBarWindow.up(now, from: was) == NSPoint(x: 0, y: 420))
-            #expect(MenuBarWindow.up(was, from: now) == nil, "higher is fine")
-            #expect(MenuBarWindow.up(now, from: now) == nil)
-        }
 
         /// Exams from Monday to Wednesday are on all three days.
         @Test func testAnExamWeekIsOnEachOfItsDays() {
