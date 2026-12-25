@@ -233,6 +233,8 @@ extension Notification.Name {
     static let listyDemoFinish = Notification.Name("listyDemoFinish")
     /// Demo screenshots only: Done on the next ticket on the rail.
     static let listyDemoServe = Notification.Name("listyDemoServe")
+    /// Demo screenshots only: "More" in the New Task sheet is pressed.
+    static let listyDemoMore = Notification.Name("listyDemoMore")
 }
 
 /// Lets a view on the desktop move its own window.

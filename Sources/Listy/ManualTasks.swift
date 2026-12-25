@@ -192,11 +192,20 @@ struct NewTaskSheet: View {
             .environment(\.timeZone, store.timeZone)
             .environment(\.calendar, cal)
 
-            DisclosureGroup("More", isExpanded: $more) {
-                VStack(alignment: .leading, spacing: 12) { moreFields }
-                    .padding(.top, Space.s)
+            VStack(alignment: .leading, spacing: 0) {
+                // (Only the heading. What it opens is under it, not in it: a disclosure group grows a little at a time, and
+                // the sheet doesn't grow along, so its top and bottom were cut off.)
+                DisclosureGroup("More", isExpanded: moreAtOnce) { EmptyView() }
+                if more {
+                    VStack(alignment: .leading, spacing: 12) { moreFields }
+                        .padding(.top, Space.s)
+                }
             }
             .font(.callout)
+            // (Like a click on it, which comes with an animation.)
+            .onReceive(NotificationCenter.default.publisher(for: .listyDemoMore)) { _ in
+                if engine.demo { withAnimation { moreAtOnce.wrappedValue.toggle() } }
+            }
         }
         .padding(24)
         // Wide enough for the six stations on one line.
@@ -305,6 +314,15 @@ struct NewTaskSheet: View {
             content()
             Spacer(minLength: 0)
         }
+    }
+
+    /// Opens and closes "More" in one go, so the sheet has its new height at once.
+    private var moreAtOnce: Binding<Bool> {
+        Binding(get: { more }, set: { open in
+            var at = Transaction(animation: nil)
+            at.disablesAnimations = true
+            withTransaction(at) { more = open }
+        })
     }
 
     var undatedBinding: Binding<Bool> {

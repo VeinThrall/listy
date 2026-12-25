@@ -265,7 +265,7 @@ struct RailView: View {
     @ViewBuilder private func emptyRail(_ current: StationDef?, others: Bool) -> some View {
         let why = EmptyReason.now(engine: engine, store: store, school: school)
         if why == .clear {
-            EmptyRail(text: others && !engine.syncing ? "Nothing from school. The rest is on your notes." : emptyText(current))
+            EmptyRail(text: others && !engine.syncing ? Self.fromSchool(current?.name) : emptyText(current))
         } else {
             WhyEmpty(why: why, symbol: "checkmark.seal", title: "")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -387,6 +387,11 @@ struct RailView: View {
             },
             onRewrite: Rail.rewrite(g, engine: engine)
         )
+    }
+
+    /// What a bare rail says while your own tasks are on the notes under it. (With one station picked, only that one is empty.)
+    static func fromSchool(_ station: String?) -> String {
+        (station.map { "No \($0.lowercased()) tickets from school." } ?? "Nothing from school.") + " The rest is on your notes."
     }
 
     func emptyText(_ current: StationDef?) -> String {

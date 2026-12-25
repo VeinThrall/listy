@@ -188,6 +188,7 @@ shot "sign-ins-asking" window --demo-page connections --demo-keychain asking
 shot "sign-ins-refused" window --demo-page connections --demo-keychain refused
 shot "notes-exams" window --demo-page notes --demo-note 1
 shot "new-task" screen --demo-page orders --demo-newtask
+SHOT_WAIT=6 shot "new-task-more" screen --demo-page orders --demo-newtask --demo-more
 shot "cook" window --demo-page today --demo-cook
 for tab in general look notifications stations privacy; do
     shot "settings-$tab" screen --demo-page today --demo-settings "$tab"

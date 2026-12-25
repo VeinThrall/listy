@@ -12,6 +12,17 @@ private final class TicketSpots {
     var frames: [String: CGRect] = [:]
 }
 
+/// Where the last rail's line is, for the knobs. (Not published either: it changes with every ticket you slide past.)
+@MainActor
+private final class RailLine {
+    /// The first whole ticket at the start of the rail, wherever a swipe or a knob left it.
+    var first = 0
+    /// The one it's still sliding to.
+    var going: Int?
+    /// How often it was sent somewhere.
+    var turn = 0
+}
+
 /// Which tickets were on the rail already. One that wasn't is printed onto it; one that only moves to another rail isn't.
 @MainActor
 private final class RailArrivals {
@@ -33,10 +44,13 @@ struct DeskRailView: View {
     @State private var rows = DeskPlaces.shared.railRows
     /// Tickets on their way to the spike.
     @State private var leaving: Set<String> = []
-    /// The ticket the knobs last slid to.
-    @State private var target: String?
-    /// How many tickets came before it. (Once it's done, the next one is there.)
-    @State private var before = 0
+    /// The ticket the line was last sent to. (With its turn: it can be sent to the same one again, after you swiped it away.)
+    @State private var target: Target?
+    private struct Target: Equatable {
+        let id: String
+        let turn: Int
+    }
+    @State private var line = RailLine()
     /// A blank ticket to write a new task on.
     @State private var writing = false
     /// The pointer is somewhere on it.
@@ -244,15 +258,29 @@ struct DeskRailView: View {
                 .padding(.horizontal, RailStretch.ends / 2)
                 .padding(.top, Self.hooks)
                 .padding(.bottom, 34)
+                .onGeometryChange(for: Int.self) { proxy in
+                    RailStretch.first(slid: -proxy.frame(in: .scrollView(axis: .horizontal)).minX)
+                } action: { n in line.first = n }
             }
             // No scroll bar hanging under the tickets: slide with the knobs, a trackpad or Shift-scroll.
             .scrollIndicators(.never)
-            .onChange(of: target) { _, id in
-                guard let id else { return }
+            .onChange(of: target) { _, to in
+                guard let id = to?.id else { return }
                 // Where the first ticket hangs at the start, clear of the end cap.
                 let room = max(1, (window.window?.frame.width ?? RailStretch.length(tickets: 5)) - TicketView.width)
                 let spot = UnitPoint(x: RailStretch.ends / 2 / room, y: 0)
                 withAnimation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.85)) { proxy.scrollTo(id, anchor: spot) }
+            }
+            // Fewer tickets than there were, or room for more: the line closes up, with no empty place at its end.
+            .onChange(of: max(0, tickets.count - fits)) { old, new in
+                guard new < old else { return }
+                line.turn += 1
+                line.going = nil
+                let turn = line.turn
+                // (Once the others have moved up. Not if you've sent it somewhere meanwhile, or another one's done.)
+                runAfter(0.35) {
+                    if line.turn == turn, let to = RailStretch.closed(at: line.first, fits: fits, of: tickets.count) { slideOn(to: to, tickets) }
+                }
             }
         }
         .padding(.top, Self.up - Self.hooks)
@@ -323,11 +351,19 @@ struct DeskRailView: View {
     /// Slides on by as many tickets as show, so you see the next ones.
     private func slide(_ direction: Int, _ tickets: [DeadlineGroup]) {
         guard !tickets.isEmpty else { return }
-        let now = tickets.firstIndex { $0.id == target } ?? before
-        let next = RailStretch.slid(from: now, by: direction, fits: fits, of: tickets.count)
-        before = next
-        target = tickets[next].id
+        // (From where it is, or where it's still going when you press twice.)
+        slideOn(to: RailStretch.slid(from: line.going ?? line.first, by: direction, fits: fits, of: tickets.count), tickets)
         Sounds.play(.peel)
+    }
+
+    /// Slides the line until this ticket is the first one.
+    private func slideOn(to n: Int, _ tickets: [DeadlineGroup]) {
+        guard tickets.indices.contains(n) else { return }
+        line.turn += 1
+        line.going = n
+        let turn = line.turn
+        target = Target(id: tickets[n].id, turn: turn)
+        runAfter(0.6) { if line.turn == turn { line.going = nil } }
     }
 
     // MARK: Done

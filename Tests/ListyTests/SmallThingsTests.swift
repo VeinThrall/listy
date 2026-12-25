@@ -111,6 +111,34 @@ extension ListyUnitTests {
             #expect(RailStretch.slid(from: 0, by: 1, fits: 3, of: 2) == 0)
         }
 
+        /// The knobs go on from where the line is, also after you swiped it.
+        @Test func testWhichTicketIsFirstOnTheRail() {
+            let step = TicketView.width + RailStretch.gap
+            #expect(RailStretch.first(slid: 0) == 0)
+            #expect(RailStretch.first(slid: -30) == 0, "pulled past the start")
+            #expect(RailStretch.first(slid: step * 3) == 3)
+            #expect(RailStretch.first(slid: step * 3 + 5) == 3, "a sliver past it")
+            #expect(RailStretch.first(slid: step * 2.5) == 3, "half a ticket isn't a whole one")
+            // All the way to the end of eleven, where five fit with room to spare: the last five.
+            let wide = RailStretch.length(tickets: 5) + 40
+            #expect(RailStretch.fits(wide) == 5)
+            #expect(RailStretch.first(slid: RailStretch.length(tickets: 11) - wide) == 6)
+        }
+
+        /// The last ticket at the end is done: the line closes up instead of leaving its place empty.
+        @Test func testTheRailClosesUpAtItsEnd() {
+            #expect(RailStretch.closed(at: 7, fits: 4, of: 10) == 6)
+            #expect(RailStretch.closed(at: 3, fits: 4, of: 4) == 0, "all of them fit now")
+            #expect(RailStretch.closed(at: 2, fits: 4, of: 0) == 0)
+            #expect(RailStretch.closed(at: 2, fits: 4, of: 10) == nil, "there are more to its right")
+        }
+
+        /// With one station picked, an empty rail speaks for that station only.
+        @Test func testAnEmptyRailForOneStation() {
+            #expect(RailView.fromSchool(nil) == "Nothing from school. The rest is on your notes.")
+            #expect(RailView.fromSchool("Quiz") == "No quiz tickets from school. The rest is on your notes.")
+        }
+
         /// A school task that you'd also added yourself is a school task: its words aren't yours to change.
         @Test func testWhoseTaskItIs() {
             let mine = task("manual:essay", at(18), note: "a < b")
@@ -121,6 +149,43 @@ extension ListyUnitTests {
         }
 
         // MARK: Today and the menu bar
+
+        /// The menu bar's ticket stays at the menu bar when its list gets shorter.
+        @Test func testTheMenuBarTicketStaysUp() {
+            _ = NSApplication.shared
+            let s = DeskWindows.screen
+            let top = s.maxY - 60
+            func at(_ height: CGFloat, top: CGFloat) -> NSRect { NSRect(x: s.minX + 40, y: top - height, width: 348, height: height) }
+            let w = NSWindow(contentRect: at(500, top: top), styleMask: [.borderless], backing: .buffered, defer: true)
+            w.isReleasedWhenClosed = false
+            let mark = MenuBarWindow.Mark.Finder()
+            mark.hold(w, open: false)
+            // Shorter, a bit at a time, with its bottom where it was.
+            for height: CGFloat in [460, 400, 320] {
+                w.setFrame(NSRect(x: w.frame.minX, y: top - 500, width: 348, height: height), display: false)
+                mark.hold(w, open: true)
+                #expect(w.frame == at(height, top: top))
+            }
+            // Longer again: macOS does that right.
+            w.setFrame(at(450, top: top), display: false)
+            mark.hold(w, open: true)
+            #expect(w.frame == at(450, top: top))
+            // Closed, it can go anywhere, and that's where it stays then.
+            w.setFrame(at(450, top: top - 100), display: false)
+            mark.hold(w, open: false)
+            #expect(w.frame == at(450, top: top - 100))
+            w.setFrame(NSRect(x: w.frame.minX, y: w.frame.minY, width: 348, height: 300), display: false)
+            mark.hold(w, open: true)
+            #expect(w.frame == at(300, top: top - 100))
+        }
+
+        @Test func testTheMenuBarTicketIsNeverOverTheMenuBar() {
+            let was = NSRect(x: 0, y: 300, width: 348, height: 520), now = NSRect(x: 0, y: 300, width: 348, height: 400)
+            #expect(MenuBarWindow.up(now, from: was, bar: 800) == NSPoint(x: 0, y: 400))
+            #expect(MenuBarWindow.up(now, from: was) == NSPoint(x: 0, y: 420))
+            #expect(MenuBarWindow.up(was, from: now) == nil, "higher is fine")
+            #expect(MenuBarWindow.up(now, from: now) == nil)
+        }
 
         /// Exams from Monday to Wednesday are on all three days.
         @Test func testAnExamWeekIsOnEachOfItsDays() {

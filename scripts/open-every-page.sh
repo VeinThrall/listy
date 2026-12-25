@@ -57,6 +57,7 @@ for day in setup nolink reading trouble clear; do look --demo-page today --demo-
 look --demo-page today --demo-cook
 look --demo-page orders --demo-details
 look --demo-page orders --demo-newtask
+look --demo-page orders --demo-newtask --demo-more
 look --demo-page orders --demo-look-picker
 look --demo-page orders --demo-look-popover
 look --demo-page connections --demo-keychain refused

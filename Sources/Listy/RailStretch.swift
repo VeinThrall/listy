@@ -37,6 +37,18 @@ enum RailStretch {
         return max(0, min(last, min(last, max(0, at)) + direction * fits))
     }
 
+    /// Which ticket is the first whole one when the line has been slid this far.
+    static func first(slid offset: CGFloat) -> Int {
+        // (One that's only a sliver past the start still counts.)
+        max(0, Int((offset / (TicketView.width + gap) - 0.1).rounded(.up)))
+    }
+
+    /// Where the line closes up to once there are fewer tickets, or nil when nothing's empty at its end.
+    static func closed(at first: Int, fits: Int, of count: Int) -> Int? {
+        let last = max(0, count - fits)
+        return first >= last ? last : nil
+    }
+
     /// The rail after your hand has moved `dx` with an end in it. The other end stays where it is, and the end you're
     /// holding stops at the edge of the screen.
     static func pulled(_ start: NSRect, end: RailEnd, by dx: CGFloat, screen: NSRect) -> NSRect {
