@@ -42,6 +42,8 @@ For invited testers. You need the invite you were sent; invites for 1.2.0 alpha 
 - Tasks that repeat keep their ticks when you pick another time zone
 - A link in your teacher's instructions is shown by its name, and an email in Exam Prep has the day it came
 - Cancelled events are left out, and a calendar that only came in halfway is read again instead of looking empty
+- "More" in a new task makes room for what it opens, and the ticket in the menu bar stays up there when its list gets shorter
+- The rail on your desktop closes up when the last ticket on it is done, and "More tickets" goes on from where you swiped it
 - Copies of school deadlines in your own calendar: never twice, nothing from courses you hid, and they move along when a due date does
 
 Your tasks, notes and settings carry over. Nothing about you leaves your Mac: see Settings → Privacy.

@@ -40,6 +40,11 @@ enum Demo {
             if let more = argument("--demo-wait").flatMap(Double.init) { try? await Task.sleep(nanoseconds: UInt64(max(0, min(60, more)) * 1_000_000_000)) }
             if CommandLine.arguments.contains("--demo-newtask") {
                 NotificationCenter.default.post(name: .animoNewTask, object: nil)
+                // "More" is pressed once the sheet is there: it grows, and nothing of it is cut off.
+                if CommandLine.arguments.contains("--demo-more") {
+                    try? await Task.sleep(nanoseconds: 1_200_000_000)
+                    NotificationCenter.default.post(name: .listyDemoMore, object: nil)
+                }
             }
             // Screenshots of the spike: press Done on the next ticket a few times, like a person would.
             if let n = argument("--demo-serve").flatMap(Int.init), n > 0 {
