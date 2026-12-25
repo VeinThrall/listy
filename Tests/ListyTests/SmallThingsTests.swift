@@ -130,22 +130,22 @@ extension ListyUnitTests {
             let line = RailLine()
             func stop(_ n: Int) -> RailLine.Stop { RailLine.Stop(index: n, id: "t\(n)") }
             #expect(line.at == 0)
-            #expect(line.send(to: stop(3)) == stop(3), "off it goes")
+            #expect(line.head(for: stop(3)) == stop(3), "off it goes")
             #expect(line.at == 3, "the next press counts from there")
-            #expect(line.send(to: stop(5)) == nil, "it can't turn while it's moving")
+            #expect(line.head(for: stop(5)) == nil, "it can't turn while it's moving")
             #expect(line.at == 5)
             line.first = 3
-            #expect(line.arrived(at: stop(3)) == stop(5))
-            #expect(line.arrived(at: stop(5)) == nil)
+            #expect(line.reached(stop(3)) == stop(5))
+            #expect(line.reached(stop(5)) == nil)
             // There. From now on it's wherever you swipe it.
             line.first = 1
             #expect(line.at == 1)
-            #expect(line.send(to: stop(4)) == stop(4))
+            #expect(line.head(for: stop(4)) == stop(4))
             // On and back again before it was there.
-            #expect(line.send(to: stop(5)) == nil)
-            #expect(line.send(to: stop(4)) == nil)
-            #expect(line.arrived(at: stop(4)) == nil)
-            #expect(line.send(to: stop(4)) == stop(4))
+            #expect(line.head(for: stop(5)) == nil)
+            #expect(line.head(for: stop(4)) == nil)
+            #expect(line.reached(stop(4)) == nil)
+            #expect(line.head(for: stop(4)) == stop(4))
         }
 
         /// The last ticket at the end is done: the line closes up instead of leaving its place empty.

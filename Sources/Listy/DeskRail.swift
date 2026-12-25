@@ -349,14 +349,14 @@ struct DeskRailView: View {
         guard tickets.indices.contains(n) else { return }
         line.turn += 1
         Demo.log("rail: to ticket \(n + 1) of \(tickets.count)")
-        if let stop = line.send(to: RailLine.Stop(index: n, id: tickets[n].id)) { setOff(to: stop) }
+        if let stop = line.head(for: RailLine.Stop(index: n, id: tickets[n].id)) { setOff(to: stop) }
     }
 
     /// Off it goes, and then on to where you've sent it meanwhile.
     private func setOff(to stop: RailLine.Stop) {
         line.slides += 1
         target = Target(id: stop.id, turn: line.slides)
-        runAfter(reduceMotion ? 0.05 : 0.6) { if let next = line.arrived(at: stop) { setOff(to: next) } }
+        runAfter(reduceMotion ? 0.05 : 0.6) { if let next = line.reached(stop) { setOff(to: next) } }
     }
 
     // MARK: Done
