@@ -173,6 +173,17 @@ extension ListyUnitTests {
 
         // MARK: Today and the menu bar
 
+        /// A shorter list makes the menu bar's window shorter, and its top stays at the menu bar.
+        @Test func testTheMenuBarWindowIsAsTallAsTheTicket() {
+            let window = NSRect(x: 900, y: 319, width: 348, height: 540)
+            #expect(MenuBarWindow.snug(window, to: NSSize(width: 348, height: 434.4)) == NSRect(x: 900, y: 424, width: 348, height: 435))
+            #expect(MenuBarWindow.snug(window, to: NSSize(width: 348, height: 540)) == nil, "it fits")
+            #expect(MenuBarWindow.snug(window, to: NSSize(width: 348, height: 539.6)) == nil, "it fits, but for rounding")
+            #expect(MenuBarWindow.snug(window, to: NSSize(width: 348, height: 600)) == nil, "macOS makes it taller")
+            #expect(MenuBarWindow.snug(window, to: .zero) == nil, "not laid out yet")
+            #expect(MenuBarWindow.snug(NSRect(x: 0, y: 0, width: 900, height: 800), to: NSSize(width: 348, height: 435)) == nil, "a picture of it")
+        }
+
         /// Exams from Monday to Wednesday are on all three days.
         @Test func testAnExamWeekIsOnEachOfItsDays() {
             let exams = task("canvas:exams", at(14), title: "Final exams", allDay: true, end: at(17), kind: "Exam", source: .canvas)
