@@ -88,7 +88,7 @@ struct ListyApp: App {
             for g in e.groups.filter({ $0.title.hasPrefix("Peer") }) { done.toggle(g, cal: cal) }
             if let first = e.groups.first(where: { $0.title.hasPrefix("Quiz 4") }) { done.addStep(first, "Re-read chapter 5") }
             if CommandLine.arguments.contains("--demo-notes") {
-                n.update(n.notes[1].id) { $0.onDesktop = true }
+                for i in 0...1 { n.update(n.notes[i].id) { $0.onDesktop = true } }
             }
             if CommandLine.arguments.contains("--demo-finishes") {
                 // Screenshots of the newer looks: frosted glass with a sticker, and a gradient with a border.

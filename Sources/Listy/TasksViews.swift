@@ -5,6 +5,7 @@ import SwiftUI
 /// The button at the top of the Tasks page: it shows how your tasks look now, and opens the pictures to pick another.
 struct TasksViewPicker: View {
     @EnvironmentObject var store: ConfigStore
+    @EnvironmentObject var notes: NotesStore
     @State private var open = false
 
     var body: some View {
@@ -17,6 +18,7 @@ struct TasksViewPicker: View {
                     .padding(Space.l)
                     .frame(width: 360)
                     .environmentObject(store)
+                    .environmentObject(notes)
             }
             .onAppear {
                 // Screenshots of the small picker.
