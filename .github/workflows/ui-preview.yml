@@ -65,7 +65,7 @@ jobs:
             "--demo --demo-page orders --demo-tasks-view both --demo-rail-look board" \
             "--demo --demo-page orders --demo-tasks-view both --demo-rail-look whites" \
             "--demo --demo-page orders --demo-look-picker" \
-            "--demo --demo-page connections --demo-keychain refused" \
+            "--demo --demo-page connections" \
             "--demo --demo-page today --demo-sign-in tester" \
             "--demo --demo-page today --demo-onboarding look" \
             "--demo --demo-page today --demo-desk --demo-finish --demo-undo" \

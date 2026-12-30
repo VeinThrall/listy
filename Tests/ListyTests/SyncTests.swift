@@ -63,13 +63,6 @@ extension ListyUnitTests {
             #expect(Storage.dataFiles.contains(SourceCache.file), "deleted by Delete all my data")
         }
 
-        @Test func testFailureNoteSaysWhatIsStillShown() {
-            #expect(SyncEngine.failureNote("Offline.", keeping: nil) == "Offline.")
-            #expect(SyncEngine.failureNote("Offline.", keeping: []) == "Offline.")
-            let kept = [entry("1", .canvas, course: nil), entry("2", .canvas, course: nil)]
-            #expect(SyncEngine.failureNote("Offline.", keeping: kept) == "Offline. Showing the 2 from the last update.")
-        }
-
         // MARK: Following redirects
 
         @Test func testSignInsStayBehindWhenARequestIsSentOn() throws {

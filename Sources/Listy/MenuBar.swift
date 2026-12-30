@@ -126,14 +126,10 @@ struct MenuBarLabel: View {
 ///
 /// Nothing that makes it taller or shorter is animated, so its window can follow in one go (`MenuBarWindow.snug`).
 struct MenuBarPanel: View {
-    /// For pictures of it: as if AnimoSpace wasn't connected.
-    var linkDemo = false
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var completions: CompletionStore
     @EnvironmentObject var kitchen: Kitchen
-    @EnvironmentObject var school: SchoolCalendar
     @EnvironmentObject var engine: SyncEngine
-    @ObservedObject private var signIns = SignIns.shared
     @State private var list = Listed.next
     /// What you just ticked, for a few seconds.
     @State private var finished: Finished?
@@ -184,7 +180,6 @@ struct MenuBarPanel: View {
         return VStack(alignment: .leading, spacing: 9) {
             QuickLine(autofocus: true)
                 .transaction { $0.disablesAnimations = true }
-            if needsLink { connect } else if refused { allowSignIns }
             if let cook = AppModel.shared.cook { TimerStrip(cook: cook) }
             DashedRule()
             heading
@@ -268,19 +263,13 @@ struct MenuBarPanel: View {
 
     /// Nothing on the list: there's nothing to do, or your tasks couldn't be read.
     @ViewBuilder private var nothing: some View {
-        let why = EmptyReason.now(engine: engine, store: store, school: school)
+        let why = EmptyReason.now(engine: engine, store: store)
         if why == .clear {
             HStack(spacing: 7) {
                 Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(Ink.red)
                 Text(Self.nothingWords(list, late: kitchen.missed.count)).font(.receipt(11.5))
             }
             .padding(.vertical, 6)
-        } else if needsLink || !signIns.ready {
-            // (What to press for it is at the top, or macOS is asking right now.)
-            Text("Your school tasks aren't here yet.")
-                .font(.receipt(11.5))
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.vertical, 6)
         } else {
             PaperWhy(why: why)
         }
@@ -306,52 +295,6 @@ struct MenuBarPanel: View {
             .buttonStyle(.plain)
             .accessibilityLabel("\(rest) more: list them")
         }
-    }
-
-    // MARK: Connecting AnimoSpace
-
-    private var needsLink: Bool {
-        if linkDemo { return true }
-        // (Until macOS lets Listy read your sign-ins, the link may well be there.)
-        return store.config.canvasEnabled && school.isMissing && signIns.ready
-    }
-
-    /// You pressed Deny when macOS asked whether Listy may read your sign-ins.
-    private var refused: Bool { signIns.state == .refused }
-
-    private var connect: some View {
-        ask("link", "Connect AnimoSpace") {
-            school.showingLink = true
-            AppModel.shared.open()
-        }
-        .help("Your school tasks can't update until you do")
-    }
-
-    private var allowSignIns: some View {
-        ask("lock.fill", "Let Listy read your sign-ins") {
-            Task {
-                await signIns.askAgain()
-                await engine.refresh()
-            }
-        }
-        .help("macOS asks you once more. Until then, new school tasks wait")
-    }
-
-    /// Something only you can do, in highlighter.
-    private func ask(_ symbol: String, _ words: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                Image(systemName: symbol).font(.system(size: 12, weight: .semibold))
-                Text(words).font(.receipt(11.5, weight: .bold))
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).opacity(0.6)
-            }
-            .padding(.horizontal, 9)
-            .frame(height: 30)
-            .background(HighlighterShape().fill(Color(hex: 0xFFE45C).opacity(0.75)))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 
     // MARK: Done
@@ -510,11 +453,7 @@ private struct MenuBarTools: View {
             PeekTool()
             if let cook = AppModel.shared.cook { StartTimerTool(cook: cook) }
             Spacer(minLength: 0)
-            if engine.syncing {
-                ProgressView().controlSize(.small).frame(width: 30, height: 30).accessibilityLabel("Refreshing")
-            } else {
-                IconButton(symbol: "arrow.clockwise", name: "Refresh. " + engine.subtitle, size: 30) { AppModel.shared.refresh() }
-            }
+            IconButton(symbol: "arrow.clockwise", name: "Refresh. " + engine.subtitle, size: 30) { AppModel.shared.refresh() }
             IconButton(symbol: "macwindow", name: "Open Listy", size: 30) {
                 AppModel.shared.open()
                 dismiss()
@@ -557,7 +496,7 @@ private struct StartTimerTool: View {
 
 // MARK: - For the release checks
 
-/// The panel as it looks in Light and Dark Mode (there with AnimoSpace to connect), and the icon on both menu bars, with a count
+/// The panel as it looks in Light and Dark Mode, and the icon on both menu bars, with a count
 /// and with the timer.
 struct MenuBarFrames: View {
     var body: some View {
@@ -576,7 +515,7 @@ struct MenuBarFrames: View {
                 Image(nsImage: MenuBarIcon.image).resizable().frame(width: 72, height: 72)
             }
             .foregroundStyle(.primary)
-            MenuBarPanel(linkDemo: scheme == .dark)
+            MenuBarPanel()
         }
         .padding(30)
         .background(back)

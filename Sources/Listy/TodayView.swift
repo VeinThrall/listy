@@ -34,29 +34,25 @@ enum TodayFirst: Equatable {
     case setUp
     /// The very first read is still going.
     case reading
-    /// AnimoSpace's calendar link isn't there yet.
-    case noLink
     /// Nothing could be read, and why.
     case trouble(String)
     case clear
 
-    static func of(_ first: DeadlineGroup?, nothingSetUp: Bool, linkMissing: Bool = false, syncing: Bool, everRead: Bool, problem: String?) -> TodayFirst {
+    static func of(_ first: DeadlineGroup?, nothingSetUp: Bool, waiting: Bool, everRead: Bool, problem: String?) -> TodayFirst {
         if let first { return .task(first) }
         if nothingSetUp { return .setUp }
-        if linkMissing { return .noLink }
-        if syncing && !everRead { return .reading }
+        if waiting && !everRead { return .reading }
         if let problem { return .trouble(problem) }
         return .clear
     }
 
-    /// For pictures of each (sample data only): `--demo-today setup`, `reading`, `nolink`, `trouble` or `clear`.
+    /// For pictures of each (sample data only): `--demo-today setup`, `reading`, `trouble` or `clear`.
     static var demo: TodayFirst? {
         guard Demo.isOn, let what = Demo.argument("--demo-today") else { return nil }
         switch what {
         case "setup": return .setUp
         case "reading": return .reading
-        case "nolink": return .noLink
-        case "trouble": return .trouble("The Internet connection appears to be offline.")
+        case "trouble": return .trouble("Listy isn't allowed to read your Mac's calendars any more. Allow it again in Connections.")
         case "clear": return .clear
         default: return nil
         }
@@ -112,7 +108,6 @@ struct TodayView: View {
     @EnvironmentObject var kitchen: Kitchen
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var store: ConfigStore
-    @EnvironmentObject var school: SchoolCalendar
     @EnvironmentObject var completions: CompletionStore
     @ObservedObject private var files = StorageTrouble.shared
     @EnvironmentObject var gate: AccessGate
@@ -167,9 +162,7 @@ struct TodayView: View {
         return hello
     }
 
-    private var needsLink: Bool { !engine.demo && EmptyReason.needsLink(store, school) }
-
-    /// Something's in the way of your school tasks: said above whatever else there is. (With nothing else, the front ticket
+    /// Something's in the way of your tasks: said above whatever else there is. (With nothing else, the front ticket
     /// says it.)
     @ViewBuilder private var notice: some View {
         if !engine.demo, let why = files.words {
@@ -188,15 +181,9 @@ struct TodayView: View {
                 .buttonBorderShape(.capsule)
             }
         }
-        if case .task = first {
-            if needsLink {
-                strip("graduationcap", "Connect AnimoSpace to see your school tasks") {
-                    Button("Connect") { school.showingLink = true }.buttonStyle(PillButtonStyle(prominent: true))
-                }
-            } else if !engine.demo, let why = engine.problem {
-                strip("exclamationmark.triangle", why) {
-                    IconButton(symbol: "arrow.clockwise", name: "Try again") { AppModel.shared.refresh() }
-                }
+        if case .task = first, !engine.demo, let why = engine.problem {
+            strip("exclamationmark.triangle", why) {
+                IconButton(symbol: "arrow.clockwise", name: "Try again") { AppModel.shared.refresh() }
             }
         }
     }
@@ -221,13 +208,12 @@ struct TodayView: View {
         // (Just opened, the first read hasn't begun yet. That isn't "nothing to do", and neither are tasks of yours that couldn't
         // be read.)
         let waiting = store.config.readsAnything && engine.problem == nil
-        return TodayFirst.of(plan.first, nothingSetUp: nothingSetUp, linkMissing: needsLink, syncing: engine.syncing || waiting,
-                             everRead: engine.lastSync != nil, problem: files.tasks ?? engine.problem)
+        return TodayFirst.of(plan.first, nothingSetUp: nothingSetUp, waiting: waiting, everRead: engine.lastSync != nil, problem: files.tasks ?? engine.problem)
     }
 
     private var nothingSetUp: Bool {
         let c = store.config
-        return !c.readsAnything && engine.manualTasks.isEmpty && !engine.demo
+        return !c.readsAnything && engine.manualTasks.isEmpty && engine.groups.isEmpty && !engine.demo
     }
 
     /// What's next on the front ticket, and the next seven days beside it.
@@ -272,18 +258,13 @@ struct TodayView: View {
                 .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.feedIn)
         case .setUp:
             FrontPaper(seed: 5) {
-                SlipWords(title: "Connect your school", detail: "Your tasks print here by themselves.")
+                SlipWords(title: "Nothing here yet", detail: "Type a task below, or connect your calendars.")
                 Button("Connect") { page = .connections }.buttonStyle(PillButtonStyle(prominent: true))
             }
         case .reading:
             FrontPaper(seed: 5) {
                 SlipWords(title: "Reading your tasks", detail: "The first time takes a moment.")
                 ProgressView().controlSize(.small)
-            }
-        case .noLink:
-            FrontPaper(seed: 5) {
-                SlipWords(title: EmptyReason.noLink.title, detail: EmptyReason.noLink.detail)
-                Button("Connect") { school.showingLink = true }.buttonStyle(PillButtonStyle(prominent: true))
             }
         case .trouble(let why):
             FrontPaper(seed: 5) {

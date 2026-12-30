@@ -180,20 +180,9 @@ extension ListyUnitTests {
 
         @Test func testDeletingEverythingDisconnectsEverything() {
             var c = Config()
-            c.canvasEnabled = true
-            c.gmailEnabled = true
-            c.classroomEnabled = true
-            c.googleCalendarEnabled = true
-            c.googleWriteEnabled = true
-            c.googleClientID = "key"
-            c.googleEmail = "someone@example.com"
-            c.googleGrantedScopes = ["scope"]
-            c.googleCalendarIDs = ["a"]
-            c.googleMirrorCalendarID = "a"
             c.appleEnabled = true
             c.appleWriteEnabled = true
             c.appleCalendarIDs = ["b"]
-            c.appleMirrorCalendarID = "b"
             c.hiddenCourses = ["NSTP101"]
             c.knownCourses = ["NSTP101"]
             c.school = .up

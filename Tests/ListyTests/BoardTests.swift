@@ -177,8 +177,7 @@ extension ListyUnitTests {
                 c.soundEffects = false
                 let settings = ConfigStore(demo: true, initial: c)
                 defer { Sounds.enabled = true }
-                let engine = SyncEngine(config: settings, google: GoogleAuth(config: settings), apple: AppleCalendarService(),
-                                        school: SchoolCalendar(store: settings, demo: true), demo: true)
+                let engine = SyncEngine(config: settings, apple: AppleCalendarService(), demo: true)
                 let done = CompletionStore(demo: true)
                 var note = ManualTask(due: Date().addingTimeInterval(86_400))
                 note.title = "Buy index cards"

@@ -5,8 +5,9 @@ enum SourceKind: String, CaseIterable, Codable, Identifiable, Hashable {
 
     var id: String { rawValue }
 
-    /// The services you connect. `manual` is tasks you add yourself in the app.
-    static let services: [SourceKind] = [.canvas, .classroom, .google, .apple, .gmail]
+    /// What you can connect. `manual` is tasks you add yourself in the app. The others are only on tasks that were read before
+    /// Listy stopped connecting to AnimoSpace and Google.
+    static let services: [SourceKind] = [.apple]
 
     var label: String {
         switch self {
@@ -53,7 +54,7 @@ struct SourceEntry: Identifiable, Hashable {
     var calendarID: String?
     var externalID: String?
     var writable: Bool = false
-    /// Set on calendar events this app created as copies of Canvas deadlines.
+    /// Set on calendar events that earlier versions made as copies of AnimoSpace deadlines.
     var mirrorKey: String?
     /// For your own repeating tasks: the series this date belongs to, and how often it repeats.
     var seriesID: String?
@@ -64,8 +65,6 @@ struct SourceEntry: Identifiable, Hashable {
     var apart: Bool?
     /// The station you picked for a task of your own. (Optional so older caches still load.)
     var station: String?
-    /// When the email it was found in came. (Optional so older caches still load.)
-    var sent: Date?
 
     init(id: String, source: SourceKind, title: String, start: Date) {
         self.id = id
@@ -139,19 +138,12 @@ struct EventDraft: Identifiable {
     var notes: String
 }
 
-struct FoundDate: Equatable {
-    let date: Date
-    let allDay: Bool
-}
-
 enum AppError: LocalizedError {
-    case setup(String)
-    case auth(String)
     case other(String)
 
     var errorDescription: String? {
         switch self {
-        case .setup(let s), .auth(let s), .other(let s): return s
+        case .other(let s): return s
         }
     }
 }
@@ -167,6 +159,14 @@ enum SourceStatus: Equatable {
         case .off: return "Off"
         case .ok(let n): return n == 1 ? "1 item" : "\(n) items"
         case .warning(let s), .error(let s): return s
+        }
+    }
+
+    /// What went wrong the last time it was read, if anything did.
+    var trouble: String? {
+        switch self {
+        case .warning(let s), .error(let s): return s
+        case .off, .ok: return nil
         }
     }
 
@@ -352,8 +352,9 @@ enum Grouper {
     }
 }
 
-// MARK: - Copies of Canvas deadlines in calendars
+// MARK: - Copies of AnimoSpace deadlines in your calendars
 
+/// Earlier versions could put them there. Listy still knows one when it sees it, so a task and its copy are one ticket.
 enum CanvasCopy {
     static let appleMarkerPrefix = "animo-key:"
 
@@ -361,58 +362,10 @@ enum CanvasCopy {
         "canvas:" + (e.canvasURL?.absoluteString ?? e.id)
     }
 
-    static func title(_ e: SourceEntry) -> String {
-        [e.course, e.title].compactMap { $0 }.joined(separator: " · ") + " (due)"
-    }
-
-    /// What's in the notes of a copy in Apple's calendar. (The last line says which task it's of, and that it's Listy's.)
-    static func appleNotes(_ key: String) -> String {
-        "Copied from AnimoSpace by Listy. Changes here are overwritten on the next sync.\n\(appleMarkerPrefix)\(key)"
-    }
-
     static func appleMarker(in notes: String?) -> String? {
         guard let notes, let r = notes.range(of: appleMarkerPrefix) else { return nil }
         return String(notes[r.upperBound...])
             .components(separatedBy: .newlines).first?
             .trimmingCharacters(in: .whitespaces)
-    }
-
-    /// How far back Listy looks for copies it made: a task that was moved to a later day keeps the one it had.
-    static let reach: TimeInterval = 90 * 86_400
-
-    /// What's copied into your calendar: school tasks that aren't over, today's too. (Not what isn't due, like a class
-    /// meeting, and nothing from courses you hid.)
-    static func wanted(_ entries: [SourceEntry], hiding hidden: Set<String>, cal: Calendar, now: Date) -> [SourceEntry] {
-        CourseInfo.visible(entries, hiding: hidden).filter { e in
-            e.isTask && !e.done && (e.allDay ? e.start >= cal.startOfDay(for: now) : e.start > now)
-        }
-    }
-
-    /// The copies there are, by task, and the ones that are there a second time.
-    static func sorted<Copy>(_ found: [(key: String, copy: Copy)]) -> (byKey: [String: Copy], twice: [Copy]) {
-        var byKey: [String: Copy] = [:]
-        var twice: [Copy] = []
-        for f in found {
-            if byKey[f.key] == nil { byKey[f.key] = f.copy } else { twice.append(f.copy) }
-        }
-        return (byKey, twice)
-    }
-}
-
-// MARK: - Course codes
-
-enum CourseCode {
-    /// "[1261_FDNBUSM_C08B] - BUSINESS ..." or "1261_FDNBUSM_C08B" -> "FDNBUSM"
-    static func fromCanvas(_ s: String?) -> String? {
-        guard let s, let g = s.firstGroups(#"\d{3,5}_([A-Za-z][A-Za-z0-9]{2,11})_"#), let code = g[1] else { return nil }
-        return code.uppercased()
-    }
-
-    /// Best guess for a Classroom class name such as "FDNACCT C08B - Accounting".
-    static func guess(_ name: String?) -> String? {
-        guard let name, !name.isEmpty else { return nil }
-        if let c = fromCanvas(name) { return c }
-        if let g = name.firstGroups(#"\b([A-Z]{3,8}[0-9]{0,3}[A-Z]?)\b"#), let code = g[1], code.count >= 4 { return code }
-        return String(name.prefix(18))
     }
 }

@@ -5,7 +5,6 @@ struct PrepView: View {
     @Binding var selection: DeadlineGroup?
     @EnvironmentObject var kitchen: Kitchen
     @EnvironmentObject var store: ConfigStore
-    @EnvironmentObject var school: SchoolCalendar
     @EnvironmentObject var engine: SyncEngine
     @AppStorage("prepSelection") private var prepSelection: String = ""
 
@@ -26,7 +25,7 @@ struct PrepView: View {
 
     /// No quiz or exam to show: there are none, or this is what's in the way.
     private var nothing: some View {
-        WhyEmpty(why: EmptyReason.now(engine: engine, store: store, school: school), symbol: "graduationcap", title: "No quizzes or exams",
+        WhyEmpty(why: EmptyReason.now(engine: engine, store: store), symbol: "graduationcap", title: "No quizzes or exams",
                  message: "Each one gets a prep pack here, up to six weeks ahead.") { EmptyFix.run($0) }
     }
 
@@ -35,7 +34,7 @@ struct PrepView: View {
     }
 
     private func pack(for g: DeadlineGroup) -> PrepPack {
-        PrepBuilder.build(group: g, mail: engine.mail, headsUpDays: store.config.examHeadsUpDays, cal: store.calendar)
+        PrepBuilder.build(group: g, headsUpDays: store.config.examHeadsUpDays, cal: store.calendar)
     }
 
     private var list: some View {
@@ -85,7 +84,6 @@ struct PrepPackView: View {
     @Binding var selection: DeadlineGroup?
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var saver: PrepSaver
-    @Environment(\.openURL) private var openURL
 
     var body: some View {
         let fmt = Fmt(tz: store.timeZone)
@@ -93,7 +91,6 @@ struct PrepPackView: View {
             VStack(alignment: .leading, spacing: Space.l) {
                 top(fmt)
                 if !pack.coverage.isEmpty { covers }
-                news(fmt)
                 recordings
                 if !pack.hasMaterials { nothingYet }
             }
@@ -162,29 +159,6 @@ struct PrepPackView: View {
         .card()
     }
 
-    @ViewBuilder private func news(_ fmt: Fmt) -> some View {
-        if !pack.news.isEmpty {
-            VStack(alignment: .leading, spacing: Space.m) {
-                heading("News", "megaphone", pack.news.count)
-                ForEach(pack.news) { n in
-                    VStack(alignment: .leading, spacing: Space.xs) {
-                        HStack(spacing: Space.s) {
-                            Text(n.title).font(.system(size: 13.5, weight: .semibold)).lineLimit(2)
-                            Spacer(minLength: Space.s)
-                            Text(metaLine(n.from, n.posted.map { fmt.string($0, "MMM d") })).font(.caption).foregroundStyle(Theme.quiet).fixedSize()
-                            if let u = safeLink(n.url) {
-                                IconButton(symbol: "arrow.up.right", name: "Open it", size: 24) { openURL(u) }
-                            }
-                        }
-                        Text(n.text).font(.callout).foregroundStyle(Theme.quiet).lineLimit(6).textSelection(.enabled)
-                    }
-                    if n.id != pack.news.last?.id { Divider() }
-                }
-            }
-            .card()
-        }
-    }
-
     @ViewBuilder private var recordings: some View {
         if !pack.recordings.isEmpty {
             VStack(alignment: .leading, spacing: Space.xxs) {
@@ -199,7 +173,7 @@ struct PrepPackView: View {
 
     private var nothingYet: some View {
         EmptyState(symbol: "tray", title: "Nothing yet",
-                   message: "It looks in the instructions on AnimoSpace, and in your Gmail if it's connected.")
+                   message: "It looks in the notes on your calendar.")
             .card()
     }
 

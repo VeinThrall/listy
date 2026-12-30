@@ -1,18 +1,6 @@
 import Foundation
 import AppKit
 
-/// An email about a course.
-struct NewsItem: Identifiable, Hashable {
-    let id: String
-    let course: String?
-    let title: String
-    /// Plain text, never HTML. Shown as text only.
-    let text: String
-    let posted: Date?
-    let url: URL?
-    let from: String
-}
-
 /// A lecture recording: Zoom, Microsoft Stream/Teams, YouTube, Google Drive, Panopto, Kaltura or AnimoSpace media.
 struct Recording: Identifiable, Hashable {
     let title: String
@@ -22,17 +10,16 @@ struct Recording: Identifiable, Hashable {
     var id: String { url.absoluteString }
 }
 
-/// Everything gathered for one quiz or exam: from its instructions, and from Gmail.
+/// Everything gathered for one quiz or exam: from its instructions.
 struct PrepPack {
     let group: DeadlineGroup
     /// Lines that say what's covered.
     let coverage: [String]
-    let news: [NewsItem]
     let recordings: [Recording]
     let reviewFrom: Date?
 
     var id: String { group.taskKey }
-    var hasMaterials: Bool { !news.isEmpty || !recordings.isEmpty || !coverage.isEmpty }
+    var hasMaterials: Bool { !recordings.isEmpty || !coverage.isEmpty }
 }
 
 enum Recordings {
@@ -82,41 +69,7 @@ enum Recordings {
 }
 
 enum PrepBuilder {
-    static let examWords = ["exam", "midterm", "midterms", "final", "finals", "quiz", "test", "assessment", "long test"]
-    static let coverageWords = ["coverage", "covers", "covered", "cover:", "scope", "chapter", "chapters", "module", "modules",
-                                "topics", "lesson", "lessons", "reviewer", "review", "include", "includes", "sections", "units"]
-    static let stop: Set<String> = ["the", "a", "an", "and", "or", "of", "for", "to", "in", "on", "at", "by", "with", "your",
-                                    "due", "submission", "assignment", "activity", "online", "class", "term", "1st", "2nd", "3rd"]
-
-    /// Distinctive words of a quiz or exam title, plus "quiz 4"-style pairs.
-    static func keywords(_ title: String) -> [String] {
-        let lower = title.lowercased()
-        let words = lower.split { !$0.isLetter && !$0.isNumber }.map(String.init)
-        var keys: [String] = []
-        for (i, w) in words.enumerated() where !stop.contains(w) && (w.count > 2 || Int(w) != nil) {
-            if Int(w) != nil {
-                if i > 0, !stop.contains(words[i - 1]) { keys.append(words[i - 1] + " " + w) }
-                continue
-            }
-            keys.append(w)
-        }
-        var seen = Set<String>()
-        return keys.filter { seen.insert($0).inserted }
-    }
-
-    /// How strongly a piece of text is about this quiz or exam.
-    static func relevance(_ text: String, keys: [String]) -> Int {
-        let t = " " + text.lowercased() + " "
-        var score = 0
-        for k in keys {
-            guard t.contains(k) else { continue }
-            score += k.contains(" ") ? 4 : (examWords.contains(k) ? 2 : 3)
-        }
-        if coverageWords.contains(where: { t.contains($0) }) { score += 1 }
-        return score
-    }
-
-    /// Words that mark a sentence as saying what's covered (narrower than `coverageWords`, which only ranks news).
+    /// Words that mark a sentence as saying what's covered.
     static let coverageLineWords = ["coverage", "covers", "covered", "cover:", "scope", "chapter", "topics", "lesson",
                                     "sections", "units", "reviewer", "include"]
 
@@ -135,7 +88,7 @@ enum PrepBuilder {
             }
     }
 
-    /// Drops lines that say the same thing twice ("Coverage: Chapters 5 and 6…" from the quiz and from an email),
+    /// Drops lines that say the same thing twice ("Coverage: Chapters 5 and 6…" from two places),
     /// keeping the fuller one.
     static func dedupe(_ lines: [String]) -> [String] {
         func key(_ s: String) -> String { String(s.lowercased().filter { $0.isLetter || $0.isNumber }.prefix(18)) }
@@ -150,29 +103,16 @@ enum PrepBuilder {
         return kept
     }
 
-    static func build(group g: DeadlineGroup, mail: [SourceEntry], headsUpDays: Int, cal: Calendar) -> PrepPack {
-        let keys = keywords(g.title)
+    static func build(group g: DeadlineGroup, headsUpDays: Int, cal: Calendar) -> PrepPack {
         let due = g.start
 
-        // News: emails about this course, or that mention the quiz or exam, from the two months before.
-        let since = due.addingTimeInterval(-60 * 86_400)
-        let scored: [(NewsItem, Int)] = mail.compactMap { m in
-            guard m.source == .gmail, m.start >= since else { return nil }
-            let sameCourse = m.course != nil && m.course == g.course
-            guard sameCourse || relevance(m.title, keys: keys) >= 4 else { return nil }
-            let item = NewsItem(id: m.id, course: m.course, title: m.title, text: m.note ?? m.detail ?? "", posted: m.sent, url: m.webURL, from: "Gmail")
-            return (item, relevance(m.title + " " + (m.note ?? ""), keys: keys) + (sameCourse ? 2 : 0))
-        }
-        let news = scored.sorted { a, b in a.1 != b.1 ? a.1 > b.1 : (a.0.posted ?? .distantPast) > (b.0.posted ?? .distantPast) }
-            .prefix(8).map { $0.0 }
-
-        // What's covered, and recordings: from its own instructions first, then from the news.
-        let texts = g.entries.filter { $0.source != .gmail }.compactMap(\.note) + news.map(\.text)
+        // What's covered, and recordings: from its instructions.
+        let texts = g.entries.filter { $0.source != .gmail }.compactMap(\.note)
         var seen = Set<URL>()
         let recordings = texts.flatMap(Recordings.found).filter { seen.insert($0.url).inserted }
 
         let reviewFrom = cal.date(byAdding: .day, value: -max(headsUpDays, 1), to: cal.startOfDay(for: due))
-        return PrepPack(group: g, coverage: Array(dedupe(texts.map(Rail.linkNames).flatMap(coverage)).prefix(6)), news: news,
+        return PrepPack(group: g, coverage: Array(dedupe(texts.map(Rail.linkNames).flatMap(coverage)).prefix(6)),
                         recordings: Array(recordings.prefix(12)), reviewFrom: reviewFrom)
     }
 
@@ -188,15 +128,6 @@ enum PrepBuilder {
             s += "\n## What's covered\n\n"
             for c in p.coverage { s += "- \(c)\n" }
         }
-        if !p.news.isEmpty {
-            s += "\n## News\n"
-            for n in p.news {
-                let when = n.posted.map { fmt.string($0, "MMM d") } ?? ""
-                s += "\n### \(n.title)\n_\(n.from)\(when.isEmpty ? "" : " · " + when)_\n\n"
-                s += String(n.text.prefix(1200)) + (n.text.count > 1200 ? "…" : "") + "\n"
-                if let u = safeLink(n.url) { s += "\n\(u.absoluteString)\n" }
-            }
-        }
         if !p.recordings.isEmpty {
             s += "\n## Recordings\n\n"
             for r in p.recordings { s += "- [\(r.title)](\(r.url.absoluteString)) · \(r.kind)\n" }
@@ -205,7 +136,7 @@ enum PrepBuilder {
             s += "\n## Files in this folder\n\n"
             for f in savedFiles { s += "- \(f)\n" }
         }
-        s += "\n---\nMade by Listy on this Mac\(p.news.isEmpty ? "" : ", with emails from your Gmail").\n"
+        s += "\n---\nMade by Listy on this Mac.\n"
         return s
     }
 }
@@ -272,11 +203,11 @@ enum AutoPrep {
         }
     }
 
-    static func run(exams: [DeadlineGroup], saver: PrepSaver, store: ConfigStore, mail: [SourceEntry]) {
+    static func run(exams: [DeadlineGroup], saver: PrepSaver, store: ConfigStore) {
         guard store.config.autoPrep else { return }
         let fmt = Fmt(tz: store.timeZone)
         for g in due(exams, headsUpDays: store.config.examHeadsUpDays, cal: store.calendar) {
-            let p = PrepBuilder.build(group: g, mail: mail, headsUpDays: store.config.examHeadsUpDays, cal: store.calendar)
+            let p = PrepBuilder.build(group: g, headsUpDays: store.config.examHeadsUpDays, cal: store.calendar)
             let sheet = saver.folder(for: p, fmt: fmt).appendingPathComponent(PrepSaver.sheetName)
             guard p.hasMaterials, !FileManager.default.fileExists(atPath: sheet.path) else { continue }
             saver.save(p, fmt: fmt)

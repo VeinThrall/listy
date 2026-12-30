@@ -684,10 +684,10 @@ struct TaskCardView: View {
 
 // MARK: - All its states at once
 
-/// For the release checks only: `--demo --demo-card-sheet` shows a school task with steps, your own, one with no date, a
+/// For the release checks only: `--demo --demo-card-sheet` shows a task from the calendar with steps, your own, one with no date, a
 /// done one and one that went away, side by side, in Light and Dark Mode.
 struct CardFrames: View {
-    static let keys = ["url:https://dlsu.instructure.com/courses/1/assignments/44", "manual:demo-email", "manual:demo-waiver", "demo:8", "manual:demo-none"]
+    static let keys = ["demo:3", "manual:demo-email", "manual:demo-waiver", "demo:8", "manual:demo-none"]
 
     var body: some View {
         VStack(spacing: 0) {

@@ -388,8 +388,6 @@ struct PrivacySettings: View {
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var completions: CompletionStore
     @EnvironmentObject var notes: NotesStore
-    @EnvironmentObject var school: SchoolCalendar
-    @EnvironmentObject var google: GoogleAuth
     @State private var problem: String?
     @State private var confirmDelete = false
     @State private var deleteDownloads = false
@@ -430,7 +428,7 @@ struct PrivacySettings: View {
             Button("Delete everything", role: .destructive) { deleteEverything() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Your tasks, notes, receipts and sign-ins go, in iCloud Drive too. This can't be undone. Your school, Google and Calendar accounts stay as they are.")
+            Text("Your tasks, notes and receipts go, in iCloud Drive too. This can't be undone. Your calendars stay as they are.")
         }
     }
 
@@ -443,8 +441,8 @@ struct PrivacySettings: View {
             } else {
                 promise("icloud.slash", "Nothing about you is uploaded. Listy has no server.")
             }
-            promise("eye", "It reads AnimoSpace's calendar link, your Mac's Calendar, and Google if you connect it.")
-            if store.config.googleWriteEnabled || store.config.appleWriteEnabled {
+            promise("eye", "It reads your Mac's Calendar, if you allow it, and nothing else.")
+            if store.config.appleWriteEnabled {
                 promise("calendar.badge.plus", "It adds events to your own calendars, because you let it.")
             }
             if gate.readsNotice {
@@ -453,7 +451,6 @@ struct PrivacySettings: View {
                 promise("envelope", "New versions come from the person who invited you. Listy doesn't look for them.")
                 promise("clock", "If this Mac's clock was changed, it asks apple.com what time it is.")
             }
-            promise("key", "Your sign-ins stay in this Mac's Keychain.")
         }
         .padding(.vertical, Space.xs)
     }
@@ -497,9 +494,8 @@ struct PrivacySettings: View {
 
     // MARK: Deleting it
 
-    /// With the sources off first, nothing is read again, and your files go at once. Google hears about it while there's
-    /// still a sign-in to tell it with; then every sign-in goes, whether or not macOS lets Listy read it. What was read
-    /// before is forgotten last: a sync that was still going may have written it down again, and this empties that too.
+    /// With your calendars off first, nothing is read again, and your files go at once. What an earlier version kept in the
+    /// Keychain goes too.
     private func deleteEverything() {
         store.config = Self.withoutSources(store.config)
         Storage.deleteAllData(includingPrep: deleteDownloads)
@@ -514,35 +510,18 @@ struct PrivacySettings: View {
         notes.notes = StickyNote.starters
         AppModel.shared.receipts?.reload()
         engine.reloadManual()
+        engine.forgetEverything()
         guard !Demo.isOn else { return }
-        Task {
-            await google.disconnect()
-            await school.forget()
-            await SignIns.shared.eraseAll()
-            await engine.refresh()
-        }
+        OldSignIns.forget(in: Keychain.items, codeToo: true)
+        Task { await engine.refresh() }
     }
 
     /// The same settings with nothing connected, and no names of your courses or calendars.
     static func withoutSources(_ old: Config) -> Config {
-        let fresh = Config()
         var c = old
-        c.canvasEnabled = false
-        c.canvasBaseURL = fresh.canvasBaseURL
-        c.gmailEnabled = false
-        c.classroomEnabled = false
-        c.googleCalendarEnabled = false
-        c.googleWriteEnabled = false
-        c.googleICSFallback = false
-        c.googleClientID = ""
-        c.googleEmail = nil
-        c.googleGrantedScopes = []
-        c.googleCalendarIDs = []
-        c.googleMirrorCalendarID = nil
         c.appleEnabled = false
         c.appleWriteEnabled = false
         c.appleCalendarIDs = []
-        c.appleMirrorCalendarID = nil
         c.hiddenCourses = []
         c.knownCourses = []
         return c

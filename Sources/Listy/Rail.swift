@@ -159,7 +159,6 @@ struct RailView: View {
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var completions: CompletionStore
     @EnvironmentObject var kitchen: Kitchen
-    @EnvironmentObject var school: SchoolCalendar
     @Binding var selection: DeadlineGroup?
     @Binding var taskList: TaskListKind?
     /// Opens the Get cooking page for a ticket.
@@ -258,14 +257,14 @@ struct RailView: View {
         }
     }
 
-    /// Your own tasks (made in Listy), as opposed to ones from school accounts.
+    /// Your own tasks (made in Listy), as opposed to ones from somewhere else.
     static func isMine(_ g: DeadlineGroup) -> Bool { g.entries.allSatisfy { $0.source == .manual } }
 
     /// A bare rail: there's nothing, or this is why your tasks aren't on it.
     @ViewBuilder private func emptyRail(_ current: StationDef?, others: Bool) -> some View {
-        let why = EmptyReason.now(engine: engine, store: store, school: school)
+        let why = EmptyReason.now(engine: engine, store: store)
         if why == .clear {
-            EmptyRail(text: others && !engine.syncing ? Self.fromSchool(current?.name) : emptyText(current))
+            EmptyRail(text: others ? Self.fromElsewhere(current?.name) : emptyText(current))
         } else {
             WhyEmpty(why: why, symbol: "checkmark.seal", title: "")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -330,7 +329,7 @@ struct RailView: View {
     /// Tasks as sticky notes: a wall (Sticky notes) or a strip under the rail (Rail + notes).
     @ViewBuilder func notesArea(_ groups: [DeadlineGroup], current: StationDef?, list: [StationDef], now: Date, cal: Calendar, horizontal: Bool) -> some View {
         if groups.isEmpty {
-            WhyEmpty(why: EmptyReason.now(engine: engine, store: store, school: school), symbol: "note.text",
+            WhyEmpty(why: EmptyReason.now(engine: engine, store: store), symbol: "note.text",
                      title: "No sticky notes", message: emptyText(current))
         } else {
             StickyWall(
@@ -390,12 +389,11 @@ struct RailView: View {
     }
 
     /// What a bare rail says while your own tasks are on the notes under it. (With one station picked, only that one is empty.)
-    static func fromSchool(_ station: String?) -> String {
-        (station.map { "No \($0.lowercased()) tickets from school." } ?? "Nothing from school.") + " The rest is on your notes."
+    static func fromElsewhere(_ station: String?) -> String {
+        (station.map { "No \($0.lowercased()) tickets from your calendars." } ?? "Nothing from your calendars.") + " The rest is on your notes."
     }
 
     func emptyText(_ current: StationDef?) -> String {
-        if engine.syncing { return "Syncing…" }
         if let st = current { return "No \(st.name.lowercased()) tickets." }
         return "Kitchen's clean. Nothing cooking."
     }
@@ -1024,9 +1022,7 @@ struct SyncStatusButton: View {
         Button {
             if hasError { showing.toggle() } else { Task { await engine.refresh() } }
         } label: {
-            if engine.syncing {
-                ProgressView().controlSize(.small).frame(width: 18)
-            } else if hasError {
+            if hasError {
                 Label("Needs attention", systemImage: "exclamationmark.arrow.circlepath")
                     .foregroundStyle(Theme.late)
             } else {
@@ -1038,17 +1034,6 @@ struct SyncStatusButton: View {
             VStack(spacing: 0) {
                 List {
                     SourceStatusSection()
-                    if !engine.undated.isEmpty {
-                        Section("Starred emails with no date found") {
-                            ForEach(engine.undated) { e in
-                                HStack {
-                                    Text(e.title).lineLimit(2)
-                                    Spacer()
-                                    if let u = safeLink(e.webURL) { Link("Open", destination: u).font(.caption) }
-                                }
-                            }
-                        }
-                    }
                 }
                 Divider()
                 HStack {

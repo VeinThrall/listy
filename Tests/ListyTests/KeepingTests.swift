@@ -3,7 +3,7 @@ import Testing
 @testable import Listy
 
 extension ListyUnitTests {
-    /// Your files when you change where they're kept, and your Google account when it changes halfway. Nothing goes online.
+    /// Your files when you change where they're kept.
     @MainActor
     struct KeepingTests {
         // MARK: Where your files are
@@ -87,65 +87,6 @@ extension ListyUnitTests {
                 #expect(Storage.trouble?.contains("iCloud Drive, which is turned off") == true)
                 Storage.current = .thisMac
                 #expect(!Storage.driveIsOff)
-            }
-        }
-
-        // MARK: Your Google account
-
-        func google(signIns: SignIns? = nil) -> GoogleAuth {
-            var c = Config()
-            c.soundEffects = false
-            c.googleGrantedScopes = [GoogleAuth.calendarReadScope]
-            return GoogleAuth(config: ConfigStore(demo: true, initial: c), signIns: signIns)
-        }
-
-        func answer(_ token: String) -> GoogleAuth.TokenResponse {
-            GoogleAuth.TokenResponse(access_token: token, expires_in: 3600, refresh_token: nil, scope: nil)
-        }
-
-        @Test func testAnAnswerForAnAccountYouLeftIsDropped() async throws {
-            defer {
-                Keychain.set(nil, for: .googleRefreshToken)
-                Sounds.enabled = true
-            }
-            // Disconnected while Google was answering.
-            Keychain.set("old", for: .googleRefreshToken)
-            let g = google()
-            g.askGoogle = { _ in
-                Keychain.forget(.googleRefreshToken)
-                return answer("for old")
-            }
-            await #expect(throws: AppError.self) { try await g.accessToken() }
-            await #expect(throws: AppError.self) { try await g.accessToken() }
-            // Connected again meanwhile: the old one's refusal doesn't take the new one away.
-            Keychain.set("old", for: .googleRefreshToken)
-            g.askGoogle = { _ in
-                Keychain.set("new", for: .googleRefreshToken)
-                throw HTTPError(status: 400, body: "")
-            }
-            await #expect(throws: AppError.self) { try await g.accessToken() }
-            #expect(Keychain.get(.googleRefreshToken) == "new")
-            #expect(g.isConnected)
-            // As usual.
-            g.askGoogle = { form in answer("for " + (form["refresh_token"] ?? "")) }
-            #expect(try await g.accessToken() == "for new")
-        }
-
-        /// After Deny, Listy doesn't know. It used to say you weren't connected.
-        @Test func testAfterDenyYouAreStillConnected() async {
-            defer { Sounds.enabled = true }
-            let refusing = KeychainStore(exists: { _, _ in true }, read: { _, _ in .refused }, write: { _, _, _ in false }, delete: { _, _ in })
-            let signIns = SignIns(vault: SecretVault(service: "listy-tests", items: refusing), moment: 30)
-            await signIns.open()
-            #expect(signIns.state == .refused)
-            let g = google(signIns: signIns)
-            g.wake()
-            #expect(g.isConnected)
-            do {
-                _ = try await g.accessToken()
-                Issue.record("there was nothing to read it with")
-            } catch {
-                #expect(error.localizedDescription.contains("Always Allow"))
             }
         }
     }

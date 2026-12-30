@@ -1100,7 +1100,6 @@ struct NoteCard: View {
     static let edge: CGFloat = 14
     @EnvironmentObject var kitchen: Kitchen
     @EnvironmentObject var engine: SyncEngine
-    @EnvironmentObject var school: SchoolCalendar
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var notes: NotesStore
 
@@ -1192,7 +1191,7 @@ struct NoteCard: View {
 
     /// What a note with nothing on it says. (Its own words only when everything could be read.)
     private func nothing(_ words: String) -> String {
-        let why = EmptyReason.now(engine: engine, store: store, school: school)
+        let why = EmptyReason.now(engine: engine, store: store)
         return why == .clear ? words : why.title
     }
 
