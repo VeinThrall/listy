@@ -161,9 +161,8 @@ extension ListyUnitTests {
 
         // MARK: Catching it
 
-        /// The line of tickets slides in a scroll view that reaches up over the bar. It took every press on it, so the rail
-        /// couldn't be moved: nothing but the few points above the bar was left to hold.
-        @Test func testTheBarIsCaughtInFrontOfTheTickets() throws {
+        /// The real rail with nine sample tickets, in a window that's never shown. Four of them fit.
+        private func withRail(_ look: (NSWindow, NSView) throws -> Void) throws {
             let fm = FileManager.default
             let dir = fm.temporaryDirectory.appendingPathComponent("listy-rail-\(UUID().uuidString)")
             try fm.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -189,7 +188,6 @@ extension ListyUnitTests {
             let kitchen = Kitchen(engine: engine, completions: done, store: store)
             try #require(DeskWindows.railGroups(kitchen: kitchen, config: store.config).count == 9)
 
-            // Four tickets show, and five more are further along the line.
             let size = NSSize(width: RailStretch.length(tickets: 4), height: RailStretch.one)
             let w = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: true)
             w.isReleasedWhenClosed = false
@@ -200,22 +198,52 @@ extension ListyUnitTests {
                 .environmentObject(done).environmentObject(kitchen).environmentObject(CookTimer()))
             w.contentView = host
             defer { w.contentView = nil }
+            drawn(host)
+            try look(w, host)
+        }
+
+        private func drawn(_ host: NSView) {
             host.layoutSubtreeIfNeeded()
             RunLoop.main.run(until: Date().addingTimeInterval(0.3))
             host.layoutSubtreeIfNeeded()
+        }
 
-            /// Whether the line of tickets takes a press this far from the left and from the top. Nil: nothing does.
-            @MainActor func line(_ x: CGFloat, _ down: CGFloat) -> Bool? {
-                guard let v = host.hitTest(NSPoint(x: x, y: host.frame.maxY - down)) else { return nil }
-                return v is NSScrollView || v.enclosingScrollView != nil
+        /// Whether a line of tickets that slides takes a press this far from the left and from the top. Nil: nothing does.
+        private func line(_ host: NSView, _ x: CGFloat, _ down: CGFloat) -> Bool? {
+            guard let v = host.hitTest(NSPoint(x: x, y: host.frame.maxY - down)) else { return nil }
+            return v is NSScrollView || v.enclosingScrollView != nil
+        }
+
+        /// The middle of the second ticket.
+        private let ticket = RailStretch.ends / 2 + TicketView.width + RailStretch.gap + TicketView.width / 2
+
+        /// The line of tickets slides in a scroll view that reaches up over the bar. It took every press on it, so the rail
+        /// couldn't be moved: nothing but the few points above the bar was left to hold.
+        @Test func testTheBarIsCaughtInFrontOfTheTickets() throws {
+            try withRail { w, host in
+                let gap = RailStretch.ends / 2 + TicketView.width + RailStretch.gap / 2
+                #expect(line(host, ticket, 110) == true, "on a ticket, it's the line that slides")
+                for down in [3, 10, 18, 26, RailStretch.grasp - 1] {
+                    #expect(line(host, ticket, down) == false, "\(down) points down, over a ticket's clip")
+                    #expect(line(host, gap, down) == false, "\(down) points down, between two tickets")
+                    #expect(line(host, w.frame.width / 2, down) == false, "\(down) points down, on the grip plate")
+                }
             }
-            let ticket = RailStretch.ends / 2 + TicketView.width + RailStretch.gap + TicketView.width / 2
-            let gap = RailStretch.ends / 2 + TicketView.width + RailStretch.gap / 2
-            #expect(line(ticket, 110) == true, "on a ticket, it's the line that slides")
-            for down in [3, 10, 18, 26, RailStretch.grasp - 1] {
-                #expect(line(ticket, down) == false, "\(down) points down, over a ticket's clip")
-                #expect(line(gap, down) == false, "\(down) points down, between two tickets")
-                #expect(line(size.width / 2, down) == false, "\(down) points down, on the grip plate")
+        }
+
+        /// A full rail held its window open, so with two rails pulling an end in did nothing (or moved them both along).
+        @Test func testTwoRailsCanBeMadeShorter() throws {
+            try withRail { w, host in
+                w.setFrame(NSRect(x: 0, y: 0, width: w.frame.width, height: RailStretch.height(rows: 2)), display: true)
+                NotificationCenter.default.post(name: .listyRailRows, object: nil, userInfo: ["rows": 2])
+                drawn(host)
+                #expect(line(host, ticket, 110) == false, "there are two: the first one is full, and doesn't slide")
+                for n in [3, 2, 1, 3] {
+                    let wide = RailStretch.length(tickets: n)
+                    w.setFrame(NSRect(x: 0, y: 0, width: wide, height: w.frame.height), display: true)
+                    drawn(host)
+                    #expect(abs(w.frame.width - wide) < 1, "\(n) tickets: \(w.frame.width), not \(wide)")
+                }
             }
         }
     }
