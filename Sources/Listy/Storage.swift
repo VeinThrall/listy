@@ -42,14 +42,23 @@ enum Storage {
     /// Demo mode keeps everything in a throwaway folder.
     static var demoFolder: URL?
 
+    /// Whether this is the Listy app itself. Only that opens your own folders and Keychain: anything else that runs this code,
+    /// like the unit tests, gets a folder that's thrown away, whatever it forgets to set.
+    static let isTheApp = Bundle.main.bundlePath.hasSuffix(".app") && (Bundle.main.bundleIdentifier ?? "").hasPrefix("local.listy.app")
+    /// Stands in for your home folder everywhere else.
+    static let pretendHome = FileManager.default.temporaryDirectory
+        .appendingPathComponent("listy-home-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)
+    private static var home: URL { isTheApp ? URL(fileURLWithPath: NSHomeDirectory()) : pretendHome }
+
     static var applicationSupport: URL {
+        guard isTheApp else { return home.appendingPathComponent("Library/Application Support/Listy", isDirectory: true) }
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
         return base.appendingPathComponent("Listy", isDirectory: true)
     }
 
     /// Where macOS keeps iCloud Drive. (The tests use another folder.)
-    static var drivePlace = URL(fileURLWithPath: NSHomeDirectory())
+    static var drivePlace = home
         .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
 
     /// Your iCloud Drive folder, when iCloud Drive is turned on for this Mac.
@@ -81,6 +90,7 @@ enum Storage {
         if current == .iCloud, let drive = iCloudDrive {
             return drive.appendingPathComponent("Listy/Prep packs", isDirectory: true)
         }
+        guard isTheApp else { return home.appendingPathComponent("Documents/Listy Prep", isDirectory: true) }
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents")
         return docs.appendingPathComponent("Listy Prep", isDirectory: true)

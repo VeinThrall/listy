@@ -77,7 +77,15 @@ extension ListyUnitTests {
             #expect(!kept.contains { $0.writable }, "there's nothing to save a change to")
         }
 
-        @Test func testATickOnATaskFromBeforeStays() {
+        @Test func testATickOnATaskFromBeforeStays() throws {
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("listy-before-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let before = Storage.demoFolder
+            Storage.demoFolder = dir
+            defer {
+                Storage.demoFolder = before
+                try? FileManager.default.removeItem(at: dir)
+            }
             var c = Config()
             c.soundEffects = false
             let settings = ConfigStore(demo: true, initial: c)
