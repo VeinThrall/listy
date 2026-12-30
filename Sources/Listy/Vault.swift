@@ -24,8 +24,7 @@ enum Keychain {
     /// Only Listy itself, with your own data, uses the real Keychain. Sample-data mode, the self-test and the unit tests
     /// get a pretend one, so they can never touch what's yours.
     private static var usesReal: Bool {
-        !Demo.isOn && !CommandLine.arguments.contains("--self-test") && Bundle.main.bundlePath.hasSuffix(".app")
-            && (Bundle.main.bundleIdentifier ?? "").hasPrefix("local.listy.app")
+        !Demo.isOn && !CommandLine.arguments.contains("--self-test") && Storage.isTheApp
     }
 
     /// Whether there's an item (finding out never makes macOS ask).

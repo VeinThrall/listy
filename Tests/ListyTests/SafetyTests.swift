@@ -23,6 +23,24 @@ extension ListyUnitTests {
             try body(dir)
         }
 
+        // MARK: Yours stays yours
+
+        /// These tests run on Macs with somebody's own Listy on them. A test that forgets its throwaway folder doesn't reach it.
+        @Test func testTestsNeverSeeYourFiles() {
+            #expect(!Storage.isTheApp)
+            let before = (Storage.demoFolder, Storage.current)
+            Storage.demoFolder = nil
+            defer { (Storage.demoFolder, Storage.current) = before }
+            let away = FileManager.default.temporaryDirectory.path
+            for place in DataLocation.allCases {
+                Storage.current = place
+                for file in Storage.dataFiles { #expect(Storage.url(file).path.hasPrefix(away), "\(file)") }
+                #expect(Storage.prepFolder.path.hasPrefix(away))
+            }
+            #expect(Backgrounds.folder.path.hasPrefix(away))
+            #expect(Storage.drivePlace.path.hasPrefix(away))
+        }
+
         // MARK: What was read stays here
 
         @Test func testWhatWasReadFromSchoolAndMailNeverGoesToICloud() {
