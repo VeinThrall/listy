@@ -98,7 +98,7 @@ Listy doesn't connect to these any more: they need permission from your school o
 
 ### When it syncs
 
-Every 15 minutes (**Settings → General**), when your Mac wakes, and when you press ⌘R. If your calendars can't be read, Connections says why. A page with nothing on it says "All clear" only when everything could be read; otherwise it says what's wrong.
+Every 15 minutes (**Settings → General**), when your Mac wakes, and when you press ⌘R. If your calendars can't be read, Connections says why. After an update macOS may ask once more whether Listy may read them: press **Allow Full Access**, or **Allow** on Today or Calendar if you missed it. What was on them stays on your list until then. A page with nothing on it says "All clear" only when everything could be read; otherwise it says what's wrong.
 
 ## Settings
 

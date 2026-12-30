@@ -86,7 +86,11 @@ final class SyncEngine: ObservableObject {
         wake.append(DistributedNotificationCenter.default().addObserver(forName: WidgetInbox.notification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.drainWidgetInbox() }
         })
-        Task { await refresh() }
+        Task {
+            // (What was on your calendars shows first, so it's there behind macOS's question.)
+            await refresh()
+            if AppleCalendarService.asksAtOnce(on: store.config.appleEnabled, status: apple.status) { await allowCalendars() }
+        }
     }
 
     /// Nobody's signed in to Listy: it reads nothing, and says nothing about your tasks in notices or widgets. (They're still
@@ -170,8 +174,11 @@ final class SyncEngine: ObservableObject {
             let e = apple.entries(calendarIDs: cfg.appleCalendarIDs, from: from, to: to, writable: cfg.appleWriteEnabled)
             entries += e
             newStatus[.apple] = .ok(e.count)
+        } else if !apple.isDenied {
+            // (It's only ever on once you've allowed it.) What was on them stays until you've answered.
+            entries += Self.lastRead(fetched, since: from)
+            newStatus[.apple] = .error(AppleCalendarService.askAgain)
         } else {
-            // (It's only ever on once you've allowed it.)
             newStatus[.apple] = .error("Listy isn't allowed to read your Mac's calendars any more. Allow it again in Connections.")
         }
 
@@ -202,6 +209,18 @@ final class SyncEngine: ObservableObject {
             e.writable = false
             return e
         }
+    }
+
+    /// What was on your calendars the last time they could be read. (It can't be changed until they can be again.)
+    nonisolated static func lastRead(_ entries: [SourceEntry], since from: Date) -> [SourceEntry] {
+        stillKept(entries.filter { $0.source == .apple }, since: from)
+    }
+
+    /// Asks macOS whether Listy may read your calendars, and reads them.
+    func allowCalendars() async {
+        guard !demo else { return }
+        await apple.requestAccess()
+        await refresh()
     }
 
     /// Whether a source is one that Listy can't connect to any more.

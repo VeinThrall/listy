@@ -203,6 +203,11 @@ final class AppModel {
         Task { await engine.refresh() }
     }
 
+    func allowCalendars() {
+        guard let engine else { return }
+        Task { await engine.allowCalendars() }
+    }
+
     /// Burns what's on the spike. (The lighter needs a spike to come to: the one on the desktop, or the Tasks page's.)
     func burnSpike() {
         let here = DeskWindows.spikeWindow?.isVisible == true

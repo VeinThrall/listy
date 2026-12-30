@@ -11,6 +11,17 @@ final class AppleCalendarService: ObservableObject {
 
     var hasAccess: Bool { status == .fullAccess }
 
+    /// You said no, or whoever manages this Mac did. (Anything else that isn't a yes: macOS hasn't asked yet, or asks once more
+    /// after an update.)
+    var isDenied: Bool { status == .denied || status == .restricted }
+
+    /// Whether to let macOS ask as soon as Listy opens: your calendars were on, and macOS has no answer (after an update). After
+    /// a no it never asks by itself.
+    nonisolated static func asksAtOnce(on: Bool, status: EKAuthorizationStatus) -> Bool { on && status == .notDetermined }
+
+    /// What Listy says when it could read your calendars, and macOS now wants to hear it again.
+    nonisolated static let askAgain = "macOS asks once more whether Listy may read your calendars. It does that after some updates."
+
     private var returns: AnyCancellable?
 
     init() {

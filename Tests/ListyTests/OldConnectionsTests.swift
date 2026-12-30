@@ -1,3 +1,4 @@
+import EventKit
 import Foundation
 import Testing
 @testable import Listy
@@ -89,6 +90,24 @@ extension ListyUnitTests {
             engine.loadDemo(dated: SyncEngine.stillKept([essay], since: Date()), undated: [])
             #expect(engine.groups.count == 1)
             #expect(engine.groups.allSatisfy { done.isDone($0) })
+        }
+
+        /// After an update macOS can ask again whether Listy may read your calendars. What was on them stays meanwhile.
+        @Test func testYourCalendarsStayWhileMacOSAsksAgain() {
+            let read = [entry(.apple, daysAway: 3), entry(.canvas, daysAway: 3), entry(.apple, daysAway: -40)]
+            let kept = SyncEngine.lastRead(read, since: Date().addingTimeInterval(-14 * 86_400))
+            #expect(kept.map(\.source) == [.apple], "the others are kept on their own")
+            #expect(kept.count == 1)
+            #expect(!kept.contains { $0.writable })
+        }
+
+        /// Listy lets macOS ask by itself only when your calendars were on and there's no answer. After a no it never does.
+        @Test func testMacOSAsksByItselfOnlyAfterAnUpdate() {
+            #expect(AppleCalendarService.asksAtOnce(on: true, status: .notDetermined))
+            #expect(!AppleCalendarService.asksAtOnce(on: false, status: .notDetermined), "you never turned them on")
+            for answered: EKAuthorizationStatus in [.denied, .restricted, .fullAccess, .writeOnly] {
+                #expect(!AppleCalendarService.asksAtOnce(on: true, status: answered))
+            }
         }
 
         @Test func testDeletingEverythingTakesThemAway() {

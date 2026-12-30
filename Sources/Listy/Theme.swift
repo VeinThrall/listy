@@ -311,9 +311,12 @@ enum EmptyFix {
     static func name(_ why: EmptyReason) -> String? {
         switch why {
         case .clear, .reading: return nil
-        case .trouble: return "Try again"
+        case .trouble: return needsYes(why) ? "Allow" : "Try again"
         }
     }
+
+    /// Trying again wouldn't help: macOS wants to hear that Listy may read your calendars.
+    static func needsYes(_ why: EmptyReason) -> Bool { why == .trouble(AppleCalendarService.askAgain) }
 
     static func symbol(_ why: EmptyReason) -> String {
         switch why {
@@ -326,7 +329,8 @@ enum EmptyFix {
     @MainActor static func run(_ why: EmptyReason) {
         switch why {
         case .clear, .reading: break
-        case .trouble: AppModel.shared.refresh()
+        case .trouble:
+            if needsYes(why) { AppModel.shared.allowCalendars() } else { AppModel.shared.refresh() }
         }
     }
 }

@@ -46,13 +46,14 @@ enum TodayFirst: Equatable {
         return .clear
     }
 
-    /// For pictures of each (sample data only): `--demo-today setup`, `reading`, `trouble` or `clear`.
+    /// For pictures of each (sample data only): `--demo-today setup`, `reading`, `trouble`, `allow` or `clear`.
     static var demo: TodayFirst? {
         guard Demo.isOn, let what = Demo.argument("--demo-today") else { return nil }
         switch what {
         case "setup": return .setUp
         case "reading": return .reading
         case "trouble": return .trouble("Listy isn't allowed to read your Mac's calendars any more. Allow it again in Connections.")
+        case "allow": return .trouble(AppleCalendarService.askAgain)
         case "clear": return .clear
         default: return nil
         }
@@ -94,6 +95,51 @@ struct GlanceDay: Identifiable {
         }
         if open.count > most { lines.append("+\(open.count - most)") }
         return lines.joined(separator: "\n")
+    }
+}
+
+// MARK: - Something's in the way
+
+/// A line above the page: what's going on, and what to do about it.
+struct WordStrip<Fix: View>: View {
+    let symbol: String
+    let words: String
+    @ViewBuilder let fix: () -> Fix
+
+    var body: some View {
+        HStack(spacing: Space.m) {
+            Image(systemName: symbol)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.ink)
+                .accessibilityHidden(true)
+            Text(words).font(.callout).lineLimit(3)
+            Spacer(minLength: Space.s)
+            fix()
+        }
+        .card(padding: Space.m)
+    }
+}
+
+/// Why your calendars can't be read, above what was on them the last time.
+struct TroubleStrip: View {
+    let why: String
+
+    var body: some View {
+        WordStrip(symbol: "exclamationmark.triangle", words: why) { TryAgain(why: why) }
+    }
+}
+
+/// Reads your calendars again, or lets macOS ask you when that's what they're waiting for.
+struct TryAgain: View {
+    let why: String
+    var prominent = false
+
+    var body: some View {
+        if EmptyFix.needsYes(.trouble(why)) {
+            Button("Allow") { EmptyFix.run(.trouble(why)) }.buttonStyle(PillButtonStyle(prominent: true))
+        } else {
+            IconButton(symbol: "arrow.clockwise", name: "Try again", prominent: prominent) { EmptyFix.run(.trouble(why)) }
+        }
     }
 }
 
@@ -181,24 +227,11 @@ struct TodayView: View {
                 .buttonBorderShape(.capsule)
             }
         }
-        if case .task = first, !engine.demo, let why = engine.problem {
-            strip("exclamationmark.triangle", why) {
-                IconButton(symbol: "arrow.clockwise", name: "Try again") { AppModel.shared.refresh() }
-            }
-        }
+        if case .task = first, !engine.demo, let why = engine.problem { TroubleStrip(why: why) }
     }
 
     private func strip<Fix: View>(_ symbol: String, _ words: String, @ViewBuilder fix: () -> Fix) -> some View {
-        HStack(spacing: Space.m) {
-            Image(systemName: symbol)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Theme.ink)
-                .accessibilityHidden(true)
-            Text(words).font(.callout).lineLimit(3)
-            Spacer(minLength: Space.s)
-            fix()
-        }
-        .card(padding: Space.m)
+        WordStrip(symbol: symbol, words: words, fix: fix)
     }
 
     // MARK: The rail
@@ -269,7 +302,7 @@ struct TodayView: View {
         case .trouble(let why):
             FrontPaper(seed: 5) {
                 SlipWords(title: "Couldn't read your tasks", detail: why)
-                IconButton(symbol: "arrow.clockwise", name: "Try again", prominent: true) { AppModel.shared.refresh() }
+                TryAgain(why: why, prominent: true)
             }
         case .clear:
             FrontPaper(seed: 7) {

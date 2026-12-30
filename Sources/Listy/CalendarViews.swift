@@ -52,10 +52,13 @@ struct CalendarPane: View {
     var body: some View {
         let cal = store.calendar
         let fmt = Fmt(tz: store.timeZone)
+        let bare = CalDays.areBare(days(cal), groups, cal: cal)
         VStack(alignment: .leading, spacing: Space.l) {
             top(cal: cal, fmt: fmt)
+            // (With nothing on these days, the middle of the page says it.)
+            if !bare, !engine.demo, let why = engine.problem { TroubleStrip(why: why) }
             grid(cal: cal, fmt: fmt)
-                .overlay { if CalDays.areBare(days(cal), groups, cal: cal) { nothing } }
+                .overlay { if bare { nothing } }
         }
         .padding(Space.page)
     }

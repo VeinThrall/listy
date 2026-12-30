@@ -205,6 +205,7 @@ extension ListyUnitTests {
             #expect(EmptyFix.name(.clear) == nil)
             #expect(EmptyFix.name(.reading) == nil)
             #expect(EmptyFix.name(.trouble("Offline")) == "Try again")
+            #expect(EmptyFix.name(.trouble(AppleCalendarService.askAgain)) == "Allow", "reading again wouldn't help")
         }
 
         @Test func testAWeekWithNothingOnItIsBare() {

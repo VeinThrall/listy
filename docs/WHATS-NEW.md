@@ -25,6 +25,7 @@ For invited testers. You need the invite you were sent; invites for 1.2.0 alpha 
 
 - Listy opens again on macOS 26: it froze before its sign-in window came up
 - When Listy can't read your calendars, it says so and why, instead of looking empty
+- When macOS asks again after an update whether Listy may read your calendars, what was on them stays on your list, and Today and Calendar have an **Allow** button
 - With iCloud Drive, what you add or tick on one Mac stays when you change something on another
 - Your tasks are kept even if Listy is stopped while it's saving
 - With iCloud Drive, what Listy read from your calendars stays on each Mac; only your own tasks and notes are shared
