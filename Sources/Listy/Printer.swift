@@ -1108,6 +1108,7 @@ final class PrinterWindows {
     private var ready: (receipt: TornReceipt, paper: Loose)?
     /// Receipts on their way onto the spike (their windows stay until they're down).
     private var leaving: Set<String> = []
+    private var away = PaperAway()
     private let store: ConfigStore
     private let receipts: ReceiptStore
     private let wrap: (AnyView) -> AnyView
@@ -1144,6 +1145,7 @@ final class PrinterWindows {
         }
         loose = [:]
         leaving = []
+        away = PaperAway()
     }
 
     // MARK: Sizes
@@ -1189,24 +1191,45 @@ final class PrinterWindows {
 
     // MARK: Keeping up
 
-    /// After a screen is unplugged or changes size, the printer and receipts come back where they can be seen.
+    /// After a screen is unplugged or changes size, the printer and receipts come where they can be seen. They go back to their
+    /// own places when those are on a screen again.
     func rescue() {
         if let p = printer {
-            let lost = !PrinterLayout.isInReach(p.frame.origin, screens: NSScreen.screens.map(\.visibleFrame))
-            let to = lost ? Self.printerOrigin() : PrinterLayout.caught(p.frame).origin
-            if to != p.frame.origin {
-                p.setFrameOrigin(to)
-                DeskPlaces.shared.set("printer", DeskSpot(x: Double(to.x), y: Double(to.y)))
+            let screens = NSScreen.screens.map(\.visibleFrame)
+            let own = Self.savedPrinter
+            let step = away.step("printer", home: own.map { PrinterLayout.isInReach($0, screens: screens) },
+                                 seen: PrinterLayout.isInReach(p.frame.origin, screens: screens))
+            var to = p.frame
+            switch step {
+            case .stay: break
+            case .borrow: to.origin = Self.printerOrigin()
+            case .home: to.origin = own ?? Self.printerOrigin()
+            }
+            to = PrinterLayout.caught(to)
+            if to.origin != p.frame.origin {
+                p.setFrameOrigin(to.origin)
+                if step == .stay, !away.isAway("printer") {
+                    DeskPlaces.shared.set("printer", DeskSpot(x: Double(to.minX), y: Double(to.minY)))
+                }
             }
         }
         for (i, entry) in loose.sorted(by: { $0.key < $1.key }).enumerated() {
-            let l = entry.value
-            guard !Self.visible(paper: l.carrier.paper, corner: Self.cornerOnScreen(l)) else { continue }
-            let spot = Self.spareCorner(i)
-            l.panel.setFrame(Self.windowFrame(paper: l.carrier.paper, corner: spot), display: true)
-            receipts.move(entry.key, left: Double(spot.x), top: Double(spot.y))
+            let l = entry.value, paper = l.carrier.paper
+            // (Not from your hand, or on its way to the spike.)
+            guard !l.carrier.held, !leaving.contains(entry.key) else { continue }
+            let own = receipts.book.loose.first { $0.id == entry.key }?.corner
+            let to: CGPoint
+            switch away.step(entry.key, home: own.map { Self.visible(paper: paper, corner: $0) }, seen: Self.visible(paper: paper, corner: Self.cornerOnScreen(l))) {
+            case .stay: continue
+            case .borrow: to = Self.spareCorner(i)
+            case .home: to = own ?? Self.spareCorner(i)
+            }
+            l.panel.setFrame(Self.windowFrame(paper: paper, corner: to), display: true)
         }
     }
+
+    /// The place you left the printer in.
+    private static var savedPrinter: NSPoint? { DeskPlaces.shared.spot("printer").map { NSPoint(x: $0.x, y: $0.y) } }
 
     /// Beside the printer, for a receipt with no place of its own.
     private static func spareCorner(_ i: Int) -> CGPoint {
@@ -1262,9 +1285,10 @@ final class PrinterWindows {
 
     private func openPrinter() {
         let size = PrinterLayout.window
-        let saved = DeskPlaces.shared.spot("printer").map { NSPoint(x: $0.x, y: $0.y) }
-        let screens = NSScreen.screens.map(\.visibleFrame)
-        let origin = saved.flatMap { PrinterLayout.isInReach($0, screens: screens) ? $0 : nil } ?? Self.printerOrigin()
+        let screens = NSScreen.screens.map(\.visibleFrame), saved = Self.savedPrinter
+        let home = saved.flatMap { PrinterLayout.isInReach($0, screens: screens) ? $0 : nil }
+        away.opens("printer", home: saved == nil ? nil : home != nil)
+        let origin = home ?? Self.printerOrigin()
         let p = panel(PrinterLayout.caught(NSRect(origin: origin, size: size)), title: "Listy receipt printer")
         let seen = PrinterLayout.seen
         p.room = NSEdgeInsets(top: size.height - seen.maxY, left: seen.minX, bottom: seen.minY, right: size.width - seen.maxX)
@@ -1292,7 +1316,9 @@ final class PrinterWindows {
     func openLoose(_ r: TornReceipt) -> NotePanel {
         if let l = loose[r.id] { return l.panel }
         let paper = Self.paperSize(of: r)
-        let spot = r.corner.flatMap { Self.visible(paper: paper, corner: $0) ? $0 : nil } ?? Self.spareCorner(loose.count)
+        let home = r.corner.flatMap { Self.visible(paper: paper, corner: $0) ? $0 : nil }
+        away.opens(r.id, home: r.corner == nil ? nil : home != nil)
+        let spot = home ?? Self.spareCorner(loose.count)
         let l = make(r, corner: spot, tilt: r.restTilt)
         l.panel.orderFrontRegardless()
         loose[r.id] = l
