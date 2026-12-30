@@ -356,7 +356,7 @@ enum SelfTest {
         let old = Data("{\"id\":\"n1\",\"content\":\"exams\",\"style\":{\"paper\":16777215}}".utf8)
         let n = try? JSONDecoder().decode(StickyNote.self, from: old)
         check("Notes saved by older versions still load", n?.content == .exams && n?.style.paper == 0xFFFFFF && n?.style.font == .rounded)
-        check("Notes you start with: one on the desktop", StickyNote.starters.filter(\.onDesktop).count == 1)
+        check("Notes you start with: none on the desktop", !StickyNote.starters.contains(where: \.onDesktop))
         let starters = StickyNote.starters
         if let data = try? JSONEncoder().encode(starters), let back = try? JSONDecoder().decode([StickyNote].self, from: data) {
             check("Notes save and load unchanged", back == starters)
@@ -425,7 +425,7 @@ enum SelfTest {
         check("Ticket files from before the spike still load", x?.spike.isEmpty == true && x?.burned == 0 && x?.notes.isEmpty == true)
         same("The spike burns at seven", CompletionStore.spikeHolds, 7)
         let named: [String] = pictures.split { $0.isWhitespace }.map { String($0) }
-        let ours: [String] = Page.allCases.map(\.symbol) + TaskNoteLook.allCases.map(\.symbol) + NoteContent.allCases.map(\.symbol)
+        let ours: [String] = Page.allCases.map(\.symbol) + NoteContent.allCases.map(\.symbol)
         let symbols = Set(named + ours)
         let missingSymbols = symbols.filter { NSImage(systemSymbolName: $0, accessibilityDescription: nil) == nil }.sorted()
         check("Every picture the app uses is on this Mac (\(symbols.count))", missingSymbols.isEmpty, "missing: \(missingSymbols)")
@@ -442,10 +442,8 @@ enum SelfTest {
         same("Tasks page starts as the rail and asks once", "\(Config().tasksView.rawValue) \(Config().tasksViewAsked)", "rail false")
         let cached = try? JSONDecoder().decode(SourceCache.self, from: JSONEncoder().encode(SourceCache(dated: [a1], undated: [], saved: Date())))
         check("The launch cache reads back what it saved", cached?.dated.first?.course == "FDNACCT")
-        same("Task notes start as sticky notes", Config().taskNoteLook, .sticky)
-        same("Task notes can be order tickets instead", TaskNoteLook(rawValue: "ticket"), .ticket)
         let oldConfig = try? JSONDecoder().decode(Config.self, from: Data("{}".utf8))
-        check("Settings from before task notes still load", oldConfig?.taskNoteLook == .sticky && oldConfig?.taskNotesOnDesktop == true)
+        check("Settings from before task notes still load", oldConfig?.taskNotesOnDesktop == true)
         if let screen = (NSScreen.screens.first ?? NSScreen.main)?.visibleFrame {
             let spots = (0..<8).map { DeskWindows.noteOrigin(index: $0) }
             check("Desktop task notes start on the screen", spots.allSatisfy { screen.insetBy(dx: -1, dy: -400).contains($0) })

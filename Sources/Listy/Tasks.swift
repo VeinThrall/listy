@@ -166,7 +166,6 @@ final class CompletionStore: ObservableObject {
     static let spikeHolds = 7
 
     var spike: [SpikeSlip] { extras.spike }
-    var spikeIsFull: Bool { extras.spike.count >= Self.spikeHolds }
 
     /// After the lighter has done its work.
     func burnSpike() {

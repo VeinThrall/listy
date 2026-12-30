@@ -153,7 +153,33 @@ extension ListyUnitTests {
             #expect(taped == start.count, "every note you start with is taped up")
             let back = try JSONDecoder().decode([StickyNote].self, from: JSONEncoder().encode(start))
             #expect(back == start)
-            #expect(start.filter(\.onDesktop).count == 1, "one note on the desktop to start with")
+            #expect(!start.contains(where: \.onDesktop), "your tasks are on the desktop already")
+        }
+
+        @Test func testTheStarterOnTheDesktopIsPutAwayOnce() throws {
+            let name = "listy-notes-\(UUID().uuidString)"
+            let defaults = try #require(UserDefaults(suiteName: name))
+            defer { defaults.removePersistentDomain(forName: name) }
+            // (As versions before this one left it, in either yellow.)
+            var saved = StickyNote.starters
+            saved[0].onDesktop = true
+            var older = saved[0]
+            older.id = "older"
+            older.style.paper = 0xFFF0A3
+            older.frame = NoteFrame(NSRect(x: 40, y: 60, width: 250, height: 230))
+            // One you've restyled, and other notes, are yours: they stay.
+            var restyled = saved[0]
+            restyled.id = "restyled"
+            restyled.style.paper = 0xDCE8F7
+            let timer = StickyNote(content: .focus)
+            saved += [older, restyled, timer]
+            let first = NotesStore.brought(saved, defaults: defaults)
+            #expect(first.map(\.id) == saved.map(\.id), "none is thrown away")
+            #expect(first.filter(\.onDesktop).map(\.id) == ["restyled", timer.id])
+            // Put back on the desktop by hand, it stays there.
+            var back = first
+            back[0].onDesktop = true
+            #expect(NotesStore.brought(back, defaults: defaults) == back)
         }
 
         @Test func testTheStarterWithoutTapeGetsIt() {

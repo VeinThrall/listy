@@ -251,7 +251,7 @@ extension ListyUnitTests {
             for school in SchoolTheme.allCases {
                 Theme.school = school
                 let words: [(String, Color)] = [("quiet", Theme.quiet), ("late", Theme.late), ("soon", Theme.soon), ("gold", Theme.gold),
-                                                ("blue", Theme.blue), ("ink", Theme.ink), ("second", Theme.second)]
+                                                ("ink", Theme.ink), ("second", Theme.second)]
                 for dark in [false, true] {
                     for (name, color) in words {
                         #expect(contrast(color, Theme.card, dark: dark) >= 4.5, "\(name) on a card, dark: \(dark), \(school)")
