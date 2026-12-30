@@ -234,6 +234,16 @@ extension ListyUnitTests {
             }
         }
 
+        /// Opened straight from the .dmg, Listy would be gone once that's ejected, so the sign-in window says so.
+        @Test func testListyOnItsDiskImageIsntInPlaceYet() {
+            #expect(AppPlace.isPassing("/Volumes/Listy/Listy.app"))
+            #expect(AppPlace.isPassing("/Volumes/Listy 1/Listy.app"))
+            #expect(AppPlace.isPassing("/private/var/folders/ab/cd/T/AppTranslocation/0F2A/d/Listy.app"))
+            #expect(!AppPlace.isPassing("/Applications/Listy.app"))
+            #expect(!AppPlace.isPassing("/Users/ana/Applications/Listy.app"))
+            #expect(!AppPlace.isPassing("/Volumes/Work/Applications/Listy.app"))
+        }
+
         @Test func testARenamedReleaseStillTakesItsOldInvites() throws {
             let (_, alpha) = try code("1.2.0-alpha.1")
             try withGate { gate, _ in

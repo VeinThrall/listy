@@ -478,6 +478,12 @@ struct TesterSignIn: View {
     }
 
     @ViewBuilder func invite(_ why: String?) -> some View {
+        if AppPlace.isPassing(Bundle.main.bundlePath) {
+            Label("Listy isn't in Applications yet. Quit it, drag it onto Applications, then open it from there.", systemImage: "arrow.down.circle.fill")
+                .font(.callout)
+                .foregroundStyle(Theme.gold)
+                .fixedSize(horizontal: false, vertical: true)
+        }
         heading("Paste your invite", "It's the message that came with Listy. Copy all of it, then press Paste.")
         HStack(spacing: Space.s) {
             TextField("Your invite", text: $text)
@@ -544,6 +550,18 @@ struct TesterSignIn: View {
         } else {
             Sounds.play(.error)
         }
+    }
+}
+
+/// Where this copy of Listy is.
+enum AppPlace {
+    /// Whether it's somewhere it can't stay: on the disk image it came on, which goes when you eject it, or in the hidden
+    /// place macOS runs a download from until you've moved it.
+    nonisolated static func isPassing(_ app: String) -> Bool {
+        if app.contains("/AppTranslocation/") { return true }
+        // (An Applications folder on another disk is fine. On a disk image the app is right at the top.)
+        let parts = app.split(separator: "/")
+        return parts.count == 3 && parts[0] == "Volumes"
     }
 }
 

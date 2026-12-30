@@ -3,7 +3,7 @@
 # How to use:
 #   1. Put this project in a GitHub repository.
 #   2. Actions tab → "Build Mac app" → Run workflow. When it finishes, download
-#      "Listy" from the run's Artifacts: it's the .dmg.
+#      "Listy" from the run's Artifacts: it's the .dmg. Nothing is released unless you turn that on.
 #   3. Or push a tag like v1.0 (git tag v1.0 && git push --tags) and the .dmg is attached
 #      to a GitHub Release, with a download link you can share.
 #
@@ -27,10 +27,14 @@ on:
       macs:
         description: "Macs to install and check the app on, as a JSON list"
         default: '["macos-26-intel"]'
-      draft:
-        description: "Make a private draft (only you can see it until you publish it)"
+      release:
+        description: "Make a release too (off: only build and check Listy.dmg, and keep it with this run)"
         type: boolean
         default: false
+      draft:
+        description: "Keep that release a private draft (only you can see it until you publish it)"
+        type: boolean
+        default: true
       attempt:
         description: "Filled in by the workflow itself when GitHub had no Mac free and it asks again (leave as 1)"
         default: "1"
@@ -175,6 +179,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.run_id }}
+          RELEASE: ${{ inputs.release }}
           DRAFT: ${{ inputs.draft }}
           MACS: ${{ inputs.macs }}
           BUILD_MAC: ${{ inputs.build_mac }}
@@ -190,10 +195,12 @@ jobs:
           next=$((ATTEMPT + 1))
           echo "No Mac was free (try $ATTEMPT). Asking again (try $next)."
           gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" \
-            -f draft="$DRAFT" -f macs="$MACS" -f build_mac="$BUILD_MAC" -f attempt="$next"
+            -f release="$RELEASE" -f draft="$DRAFT" -f macs="$MACS" -f build_mac="$BUILD_MAC" -f attempt="$next"
 
   release:
     needs: verify
+    # (Started by hand, it only makes one when asked to: a Listy.dmg for a few testers needs no release.)
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.release }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

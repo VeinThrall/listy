@@ -11,7 +11,7 @@ Your school to-do list, run like a kitchen. Listy is a Mac app that takes the ta
 You need a Mac with macOS 14 Sonoma or later, Apple silicon or Intel.
 
 1. Open the **Listy.dmg** you were sent and drag Listy onto **Applications**.
-2. Open Listy. The first time, macOS may say it can't check the app: go to **System Settings → Privacy & Security** and press **Open Anyway**.
+2. Open Listy. The first time, macOS says it can't check the app. Press **Done** (not Move to Trash), then go to **System Settings → Privacy & Security**, scroll down and press **Open Anyway**.
 3. Copy the whole invite message you were sent and press **Paste**.
 4. Allow Calendar access, so what's in your Mac's Calendar shows too. It can wait.
 
