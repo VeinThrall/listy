@@ -567,6 +567,7 @@ final class NoteWindows {
 
     private var panels: [String: NotePanel] = [:]
     private var placements: [String: NotePlacement] = [:]
+    private var away = PaperAway()
     private var watch: AnyCancellable?
     private var screens: AnyCancellable?
     private let notes: NotesStore
@@ -585,7 +586,7 @@ final class NoteWindows {
             .combineLatest(store.$config.map(\.notesOnDesktop).removeDuplicates())
             .receive(on: RunLoop.main)
             .sink { [weak self] list, enabled in self?.sync(list, enabled: enabled) }
-        // A screen unplugged or resized: bring back any note left off every screen.
+        // A screen unplugged or resized: bring any note left off every screen where it can be seen. Its screen is back: so is it.
         screens = NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
             .debounce(for: .milliseconds(300), scheduler: RunLoop.main)
             .sink { [weak self] _ in self?.rescue() }
@@ -598,20 +599,28 @@ final class NoteWindows {
         for (_, p) in panels { p.discard() }
         panels = [:]
         placements = [:]
+        away = PaperAway()
     }
 
-    /// Whether enough of a window's rectangle is on one of the screens to see and grab it.
+    /// Whether enough of a note is on one of the screens to see and grab it.
+    static func inReach(_ note: NSRect) -> Bool { visible(windowFrame(for: note)) }
+
+    /// Whether enough of a window's rectangle is on one of the screens.
     static func visible(_ rect: NSRect) -> Bool {
         NSScreen.screens.contains { $0.visibleFrame.intersects(rect.insetBy(dx: rect.width * 0.3, dy: rect.height * 0.3)) }
     }
 
     private func rescue() {
         for (i, entry) in panels.sorted(by: { $0.key < $1.key }).enumerated() {
-            let p = entry.value
-            guard !Self.visible(p.frame) else { continue }
-            let r = NSRect(origin: startRect(index: i).origin, size: Self.noteFrame(for: p.frame).size)
-            p.setFrame(Self.windowFrame(for: r), display: true)
-            notes.setFrame(entry.key, r)
+            let p = entry.value, now = Self.noteFrame(for: p.frame)
+            let own = notes.notes.first { $0.id == entry.key }?.frame?.rect
+            let to: NSRect
+            switch away.step(entry.key, home: own.map { Self.inReach($0) }, seen: Self.inReach(now)) {
+            case .stay: continue
+            case .borrow: to = NSRect(origin: startRect(index: i).origin, size: now.size)
+            case .home: to = own ?? now
+            }
+            p.setFrame(Self.windowFrame(for: to), display: true)
         }
     }
 
@@ -644,7 +653,7 @@ final class NoteWindows {
                     placements[note.id] = note.style.placement
                 }
                 if let f = note.frame, !Self.resizing.contains(note.id), Self.noteFrame(for: panel.frame).size != f.rect.size {
-                    let r = Self.place(f.rect, now: Self.noteFrame(for: panel.frame), seen: Self.visible(f.rect))
+                    let r = Self.place(f.rect, now: Self.noteFrame(for: panel.frame), seen: Self.inReach(f.rect))
                     panel.setFrame(Self.windowFrame(for: r), display: true)
                 }
             } else {
@@ -695,8 +704,9 @@ final class NoteWindows {
     }
 
     private func open(_ note: StickyNote, index: Int) {
-        let saved = note.frame?.rect
-        let rect = saved.flatMap { Self.visible($0) ? $0 : nil } ?? startRect(index: index)
+        let saved = note.frame?.rect, home = saved.flatMap { Self.inReach($0) ? $0 : nil }
+        away.opens(note.id, home: saved == nil ? nil : home != nil)
+        let rect = home ?? startRect(index: index)
         let p = NotePanel(contentRect: Self.windowFrame(for: rect), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         p.isOpaque = false
         p.backgroundColor = .clear
