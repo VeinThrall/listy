@@ -185,6 +185,10 @@ Listy opens with the invite you were sent. It's for one version, and it ends on 
 
 A new version comes from the person who invited you, as a new **Listy.dmg** with a new invite. Quit Listy, open the .dmg, drag Listy onto **Applications**, choose **Replace**, then open it and paste the invite. Your tasks, notes and settings stay.
 
+The first time you open a new version, macOS says it can't check it, because Listy isn't registered with Apple yet. Press **Done** (not Move to Trash), then go to **System Settings → Privacy & Security**, scroll down and press **Open Anyway**. It may ask for Calendar access again after an update too.
+
+No invite yet? Press **Copy this Mac's ID** at the bottom of Listy's window and send it to the person who invited you. Your invite is made for your Mac.
+
 Listy used to be called Animo Deadlines. Its tasks, notes, settings and sign-ins move over by themselves the first time you open Listy.
 
 ## Known limits
