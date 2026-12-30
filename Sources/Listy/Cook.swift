@@ -99,8 +99,11 @@ final class CookTimer: ObservableObject {
         finished = false
     }
 
+    /// Starts, or goes on after a pause. When the time is up it's another round, as long as the one you chose.
     func start() {
-        guard !running, left > 0 else { return }
+        guard !running else { return }
+        if finished && left == 0 { reset() }
+        guard left > 0 else { return }
         finished = false
         running = true
         endAt = now().addingTimeInterval(Double(left))

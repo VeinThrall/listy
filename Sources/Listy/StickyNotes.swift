@@ -1377,12 +1377,12 @@ private struct FocusFace: View {
         VStack(alignment: .leading, spacing: size * 0.4) {
             Text(CookTimer.clock(cook.isIdle ? cook.total : cook.left))
                 .font(.system(size: size * 2.6, weight: .heavy, design: .rounded).monospacedDigit())
-            Text(cook.ticketTitle ?? (cook.running ? "Focusing" : "Ready when you are"))
+            Text(cook.finished ? "Time's up" : (cook.ticketTitle ?? (cook.running ? "Focusing" : "Ready when you are")))
                 .font(style.font.font(size * 0.85))
                 .opacity(0.75)
                 .lineLimit(1)
             if live {
-                Button(cook.running ? "Pause" : "Start") {
+                Button(cook.running ? "Pause" : (cook.finished ? "Again" : "Start")) {
                     if cook.running { cook.pause() } else { cook.start() }
                 }
                 .buttonStyle(.plain)

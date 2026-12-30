@@ -276,7 +276,7 @@ enum ReceiptFormat {
             let all = h * 60 + m
             return all > 0 && all <= 24 * 60 ? all : nil
         }
-        var total = 0, number = "", sawUnit = false
+        var total = 0, number = ""
         for ch in s {
             if ch.isNumber { number.append(ch); continue }
             guard let n = Int(number) else { return nil }
@@ -286,14 +286,12 @@ enum ReceiptFormat {
             default: return nil
             }
             number = ""
-            sawUnit = true
         }
         if !number.isEmpty {
             // A bare number (or the end of "1h30") is minutes.
             guard let n = Int(number) else { return nil }
             total += n
         }
-        _ = sawUnit
         return total > 0 && total <= 24 * 60 ? total : nil
     }
 
