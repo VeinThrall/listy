@@ -45,6 +45,8 @@ For invited testers. You need the invite you were sent; invites for 1.2.0 alpha 
 - Cancelled events are left out, and a calendar that only came in halfway is read again instead of looking empty
 - "More" in a new task makes room for what it opens, and the ticket in the menu bar stays up there when its list gets shorter
 - The rail on your desktop moves again when you drag its bar, wherever you hold it. Let go behind the menu bar or the Dock, it slides back to where you can catch it, and so do the spike and the printer
+- Unplug a second screen and what was on it waits on the other one. Plug it back in and your rail, spike, printer, receipts and notes go back to where you left them
+- "1 day before" for a task without a time comes at 9 in the morning, not at midnight
 - With two or more rails on your desktop, pulling an end in makes them shorter again
 - The "Up next" note no longer sits on your desktop saying what the rail says already. It's on the Sticky Notes page if you want it, and the button for how your tasks look can hide every note of yours at once
 - The "Focus timer" note starts another round when the time is up. Its button did nothing then
