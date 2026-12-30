@@ -182,7 +182,7 @@ extension ListyUnitTests {
             #expect(taped == start.count, "every note you start with is taped up")
             let back = try JSONDecoder().decode([StickyNote].self, from: JSONEncoder().encode(start))
             #expect(back == start)
-            #expect(!start.contains(where: \.onDesktop), "your tasks are on the desktop already")
+            #expect(start.allSatisfy { !$0.onDesktop }, "your tasks are on the desktop already")
         }
 
         @Test func testTheStarterOnTheDesktopIsPutAwayOnce() throws {
