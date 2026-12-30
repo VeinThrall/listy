@@ -49,6 +49,8 @@ enum RailStretch {
     static let gap: CGFloat = 16
     /// Room before the first ticket and after the last: the end caps, and space for a ticket to swing.
     static let ends: CGFloat = 64
+    /// How far down from the top of a rail you can catch it to move it: the bar, and down to where a ticket's words begin.
+    static let grasp: CGFloat = 32
     /// The shortest it goes: one ticket.
     static let least: CGFloat = length(tickets: 1)
     /// The least room after the last ticket for it to count as showing (it clears the end cap).
@@ -189,12 +191,7 @@ final class RailPuller: ObservableObject {
         let mouse = pointer()
         if held != end || start == nil {
             // Caught again while it was still sliding into place: it stops where it is.
-            if slides {
-                NSAnimationContext.runAnimationGroup { c in
-                    c.duration = 0
-                    w.animator().setFrame(w.frame, display: true)
-                }
-            }
+            if slides { w.stopSliding() }
             held = end
             start = (mouse, w.frame)
             fitted = RailStretch.fits(w.frame.width)

@@ -120,22 +120,43 @@ struct DeskRailView: View {
                 still(tickets)
             }
         }
-        // In front of the tickets, so the whole of an end can be caught.
+        // In front of the tickets, so all of the bar can be caught, and the whole of an end.
+        .overlay(alignment: .top) { grasp(first: row == 0) }
         .overlay(alignment: .top) { ends(tickets, first: row == 0, last: last) }
         .overlay(alignment: .topTrailing) { if last && most > 1 { cord.padding(.top, 33).padding(.trailing, 3) } }
         .background { if !last { ties } }
     }
 
-    /// The bar, with a grip plate near the middle of the first one: hold it (or anywhere on a bar) and drag to move the rail.
-    /// (With an odd number of tickets the middle one's clip is in the middle, so the plate sits in the gap beside it.)
+    /// The bar, with a grip plate near the middle of the first one. (Only what you see: `grasp` is what you hold.)
     private func bar(first: Bool) -> some View {
-        let beside: CGFloat = fits == 1 ? 62 : (TicketView.width + RailStretch.gap) / 2
-        return RailBar(inset: 12, brackets: false)
+        RailBar(inset: 12, brackets: false)
             .padding(.vertical, 10)
-            // (Under the grip plate, which has a name of its own.)
+            .overlay { if first { RailGripPlate().offset(x: beside, y: -1.5) } }
+    }
+
+    /// Where the grip plate is. (With an odd number of tickets the middle one's clip is in the middle, so it sits in the gap
+    /// beside it.)
+    private var beside: CGFloat {
+        guard fits % 2 == 1 else { return 0 }
+        return fits == 1 ? 62 : (TicketView.width + RailStretch.gap) / 2
+    }
+
+    /// Hold the bar anywhere and drag to move the rail. It lies in front of the tickets: they hang in a line that slides, and
+    /// that line reaches up over the bar and took every press on it. (Not so far down that it covers anything on a ticket.)
+    private func grasp(first: Bool) -> some View {
+        Color.black.opacity(0.01)
+            .frame(height: RailStretch.grasp)
+            // (Under the grip plate's, which comes up at once.)
             .help("Drag to move the rail")
-            .overlay { if first { RailGripPlate().offset(x: fits % 2 == 0 ? 0 : beside, y: -1.5) } }
-            .background(Color.black.opacity(0.01))
+            .overlay(alignment: .top) {
+                if first {
+                    Color.clear.frame(width: 32, height: 20)
+                        .contentShape(Rectangle())
+                        .accessibilityElement()
+                        .instantName("Drag to move the rail")
+                        .offset(x: beside, y: 6.5)
+                }
+            }
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 2, coordinateSpace: .global)
@@ -436,6 +457,7 @@ struct DeskRailView: View {
 
     private func carry() {
         if !carrier.held, let w = window.window {
+            w.stopSliding()
             // Tickets hang from their clips, at the top.
             carrier.grab(window: w, grip: CGPoint(x: TicketView.width / 2, y: 0))
             Demo.log("drag rail")
@@ -449,7 +471,12 @@ struct DeskRailView: View {
         carrier.letGo()
         Sounds.play(.stick)
         Demo.log("dropped rail")
-        if let w = window.window { DeskPlaces.shared.setRail(w.frame) }
+        guard let w = window.window else { return }
+        // (Behind the menu bar or the Dock you couldn't catch it again: it slides back out.)
+        let to = DeskWindows.caught(rail: w.frame)
+        DeskPlaces.shared.setRail(to)
+        if to != w.frame { Demo.log("rail back in reach") }
+        w.slide(to: to)
     }
 
     private var screen: NSRect { window.window?.screen?.visibleFrame ?? DeskWindows.screen }
@@ -473,24 +500,10 @@ struct DeskRailView: View {
         DeskPlaces.shared.setRail(frame, rows: to)
         Demo.log("rails: \(to)")
         if more {
-            move(w, to: frame)
+            w.slide(to: frame)
         } else {
             // (You may have moved it meanwhile.)
-            runAfter(0.36) { if rows == to { move(w, to: RailStretch.stacked(w.frame, rows: to, screen: screen)) } }
-        }
-    }
-
-    /// Up a little, if the last rail wouldn't show.
-    private func move(_ w: NSWindow, to frame: NSRect) {
-        guard w.frame != frame else { return }
-        guard !reduceMotion, w.frame.height == frame.height else {
-            w.setFrame(frame, display: true)
-            return
-        }
-        NSAnimationContext.runAnimationGroup { c in
-            c.duration = 0.28
-            c.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            w.animator().setFrame(frame, display: true)
+            runAfter(0.36) { if rows == to { w.slide(to: RailStretch.stacked(w.frame, rows: to, screen: screen)) } }
         }
     }
 }

@@ -582,6 +582,13 @@ enum PrinterLayout {
         let printer = NSRect(x: origin.x + bodyOrigin.x, y: origin.y + window.height - bodyOrigin.y - body.height, width: body.width, height: body.height)
         return screens.contains { $0.intersects(printer.insetBy(dx: body.width * 0.3, dy: body.height * 0.3)) }
     }
+
+    /// The printer's window, with the top of the printer where you can catch it.
+    @MainActor
+    static func caught(_ f: NSRect, on places: [DeskReach.Place]? = nil) -> NSRect {
+        DeskReach.frame(f, handle: NSRect(x: bodyOrigin.x, y: f.height - bodyOrigin.y - 56, width: body.width, height: 56), on: places ?? DeskReach.places)
+    }
+
     /// How far you pull before it rips.
     static let tearPull: CGFloat = 34
     /// When each line of the totals is printed, from the start of its sound (the same recording: scripts/make-sounds.py,
@@ -892,7 +899,7 @@ struct DeskPrinterView: View {
     private func putPrinterDown() {
         guard dragStart != nil else { return }
         dragStart = nil
-        WindowDrag(window: window, place: "printer").ended()
+        WindowDrag(window: window, place: "printer", caught: { PrinterLayout.caught($0) }).ended()
         Sounds.play(.stick)
     }
 
@@ -1184,9 +1191,13 @@ final class PrinterWindows {
 
     /// After a screen is unplugged or changes size, the printer and receipts come back where they can be seen.
     func rescue() {
-        if let p = printer, !PrinterLayout.isInReach(p.frame.origin, screens: NSScreen.screens.map(\.visibleFrame)) {
-            p.setFrameOrigin(Self.printerOrigin())
-            DeskPlaces.shared.set("printer", DeskSpot(x: Double(p.frame.minX), y: Double(p.frame.minY)))
+        if let p = printer {
+            let lost = !PrinterLayout.isInReach(p.frame.origin, screens: NSScreen.screens.map(\.visibleFrame))
+            let to = lost ? Self.printerOrigin() : PrinterLayout.caught(p.frame).origin
+            if to != p.frame.origin {
+                p.setFrameOrigin(to)
+                DeskPlaces.shared.set("printer", DeskSpot(x: Double(to.x), y: Double(to.y)))
+            }
         }
         for (i, entry) in loose.sorted(by: { $0.key < $1.key }).enumerated() {
             let l = entry.value
@@ -1254,7 +1265,7 @@ final class PrinterWindows {
         let saved = DeskPlaces.shared.spot("printer").map { NSPoint(x: $0.x, y: $0.y) }
         let screens = NSScreen.screens.map(\.visibleFrame)
         let origin = saved.flatMap { PrinterLayout.isInReach($0, screens: screens) ? $0 : nil } ?? Self.printerOrigin()
-        let p = panel(NSRect(origin: origin, size: size), title: "Listy receipt printer")
+        let p = panel(PrinterLayout.caught(NSRect(origin: origin, size: size)), title: "Listy receipt printer")
         let seen = PrinterLayout.seen
         p.room = NSEdgeInsets(top: size.height - seen.maxY, left: seen.minX, bottom: seen.minY, right: size.width - seen.maxX)
         let ref = WindowRef()
