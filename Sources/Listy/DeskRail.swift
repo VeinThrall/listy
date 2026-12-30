@@ -251,7 +251,9 @@ struct DeskRailView: View {
             ForEach(tickets) { g in hanging(g, shared) }
         }
         .padding(.horizontal, RailStretch.ends / 2)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        // (It may be narrower than its tickets for a moment: without that they'd hold the window open, and pulling an end in
+        // would never make the rail shorter.)
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         // (Their clips sit on the rail.)
         .padding(.top, Self.up)
     }
