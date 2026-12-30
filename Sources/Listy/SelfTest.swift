@@ -550,7 +550,9 @@ enum SelfTest {
             let widgets = DeskWidgets.frames()
             check("The receipt printer starts clear of your widgets (\(widgets.count) here)",
                   !DeskWidgets.covered(shown, by: widgets) || widgets.count > 2)
-            let top = NSRect(x: printer.minX, y: printer.maxY - 230, width: printer.width, height: 230)
+            // (Without widgets: they can push it anywhere that's free, and the paper of another Listy that's open looks like some.)
+            let bare = NSRect(origin: PrinterWindows.printerOrigin(widgets: []), size: PrinterLayout.window)
+            let top = NSRect(x: bare.minX, y: bare.maxY - 230, width: bare.width, height: 230)
             check("The printer and its pad start clear of the rail and the spike", !top.intersects(DeskWindows.railFrame())
                   && !top.intersects(NSRect(origin: DeskWindows.spikeOrigin(), size: SpikeView.size)))
         }

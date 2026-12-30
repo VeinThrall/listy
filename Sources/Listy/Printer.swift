@@ -1252,12 +1252,12 @@ final class PrinterWindows {
 
     /// Where the printer goes the first time: the top left of the main screen (sticky notes start at the top right,
     /// the rail and the spike along the bottom), with its paper hanging down, clear of any widgets there.
-    static func printerOrigin() -> NSPoint {
+    static func printerOrigin(widgets: [CGRect]? = nil) -> NSPoint {
         let s = DeskWindows.screen
         let usual = NSPoint(x: s.minX + 12, y: s.maxY - PrinterLayout.window.height - 4)
         // (Only the left half: sticky notes start on the right.)
         let left = NSRect(x: s.minX, y: s.minY, width: max(540, s.width * 0.5), height: s.height)
-        return DeskWidgets.clear(usual, seen: PrinterLayout.seen, screen: left, widgets: DeskWidgets.frames())
+        return DeskWidgets.clear(usual, seen: PrinterLayout.seen, screen: left, widgets: widgets ?? DeskWidgets.frames())
     }
 
     private func openPrinter() {
