@@ -57,7 +57,7 @@ The picture button at the top right changes how your tasks look: **Rail**, **Sti
 
 ## On your desktop
 
-Choose what's there in **Settings → Look**, in the Kitchen menu, or by right-clicking a note, the bar of the rail, the spike's base or the printer: nothing, sticky notes, the rail, or both; the receipt printer; and the notes from the Sticky Notes page. It all sits behind your windows, on every Space, and stays where you put it.
+Choose what's there in **Settings → Look**, in the Kitchen menu, or by right-clicking a note, the bar of the rail, the spike's base or the printer: nothing, sticky notes, the rail, or both; the receipt printer; and your own notes from the Sticky Notes page, which **My sticky notes** turns off all at once. To hide just one, right-click it and pick **Hide**. It all sits behind your windows, on every Space, and stays where you put it.
 
 **Sticky notes.** Drag one to move it. Tick it and it burns. Click it to write; on your own notes the first line is the title, and clicking away saves. Right-click for Done, Start cooking, Hold until, Details and more, and for Due and Color on your own notes.
 

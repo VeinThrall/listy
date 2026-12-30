@@ -434,7 +434,7 @@ enum SelfTest {
         let old = Data("{\"id\":\"n1\",\"content\":\"exams\",\"style\":{\"paper\":16777215}}".utf8)
         let n = try? JSONDecoder().decode(StickyNote.self, from: old)
         check("Notes saved by older versions still load", n?.content == .exams && n?.style.paper == 0xFFFFFF && n?.style.font == .rounded)
-        check("Notes you start with: one on the desktop", StickyNote.starters.filter(\.onDesktop).count == 1)
+        check("Notes you start with: none on the desktop", !StickyNote.starters.contains(where: \.onDesktop))
         let starters = StickyNote.starters
         if let data = try? JSONEncoder().encode(starters), let back = try? JSONDecoder().decode([StickyNote].self, from: data) {
             check("Notes save and load unchanged", back == starters)

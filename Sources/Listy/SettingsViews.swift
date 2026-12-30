@@ -239,7 +239,7 @@ struct LookSettings: View {
             }
             Section("Also on the desktop") {
                 Toggle(isOn: $store.config.deskPrinter) { SettingLabel("Receipt printer", "printer") }
-                Toggle(isOn: $store.config.notesOnDesktop) { SettingLabel("My sticky notes", "note.text") }
+                MyNotesSwitch()
             }
             Section("Picking up a sticky note") { tape }
             Section("Colors") {

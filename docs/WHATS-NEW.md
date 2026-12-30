@@ -46,6 +46,7 @@ For invited testers. You need the invite you were sent; invites for 1.2.0 alpha 
 - "More" in a new task makes room for what it opens, and the ticket in the menu bar stays up there when its list gets shorter
 - The rail on your desktop moves again when you drag its bar, wherever you hold it. Let go behind the menu bar or the Dock, it slides back to where you can catch it, and so do the spike and the printer
 - With two or more rails on your desktop, pulling an end in makes them shorter again
+- The "Up next" note no longer sits on your desktop saying what the rail says already. It's on the Sticky Notes page if you want it, and the button for how your tasks look can hide every note of yours at once
 - The rail on your desktop closes up when the last ticket on it is done, and "More tickets" goes on from where you swiped it
 - Copies of school deadlines in your own calendar: never twice, nothing from courses you hid, and they move along when a due date does
 
