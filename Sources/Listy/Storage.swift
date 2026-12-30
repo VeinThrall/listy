@@ -84,7 +84,7 @@ enum Storage {
     /// Where tasks, ticks, steps and sticky notes are saved.
     static var folder: URL { folder(for: current) }
 
-    /// Where Exam Prep downloads go: Documents (this Mac) or iCloud Drive.
+    /// Where Exam Prep sheets go: Documents (this Mac) or iCloud Drive.
     static var prepFolder: URL {
         if let demoFolder { return demoFolder.appendingPathComponent("Prep packs", isDirectory: true) }
         if current == .iCloud, let drive = iCloudDrive {

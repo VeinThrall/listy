@@ -31,4 +31,4 @@ for item in sign-ins sign-ins-saving accessCode canvasSession canvasToken canvas
     security delete-generic-password -s "Listy" -a "$item" >/dev/null 2>&1 || true
     security delete-generic-password -s "AnimoDeadlines" -a "$item" >/dev/null 2>&1 || true
 done
-echo "Listy has been removed. To also revoke Google access, visit myaccount.google.com/permissions."
+echo "Listy has been removed. If you had connected Google to an earlier Listy, you can end that at myaccount.google.com/permissions."

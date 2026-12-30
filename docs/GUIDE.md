@@ -108,7 +108,7 @@ Every 15 minutes (**Settings → General**), when your Mac wakes, and when you p
 | **Look** | Tickets, sticky notes or both, the rail's look, what's on your desktop, school colors (De La Salle or UP), Light, Dark or Black, and a background |
 | **Reminders** | Reminders before deadlines, when to start reviewing for exams, and the daily and weekly reports |
 | **Stations** | The groups your tickets are sorted into |
-| **Privacy** | Who's signed in, where your data is kept, what leaves your Mac, and deleting it all (Exam Prep downloads only if you turn that on) |
+| **Privacy** | Who's signed in, where your data is kept, what leaves your Mac, and deleting it all (your Exam Prep folder only if you turn that on) |
 
 ## Widgets and Siri
 
@@ -127,7 +127,7 @@ macOS only loads these from an app signed in Xcode, so the Listy you get as a .d
 |---|---|
 | Tasks, notes, receipts, reports | `~/Library/Application Support/Listy`, in a folder only you can open, or `iCloud Drive/Listy` |
 | What was last read from your calendars | `~/Library/Application Support/Listy`, always on this Mac only |
-| Exam Prep downloads | `Documents/Listy Prep`, or `iCloud Drive/Listy/Prep packs` |
+| Exam Prep sheets | `Documents/Listy Prep`, or `iCloud Drive/Listy/Prep packs` |
 
 If you move your data to iCloud Drive and there's some there already, the newer files are used. The older ones stay beside them, with `.kept` in their names, and so does a file Listy can't read.
 
@@ -142,8 +142,6 @@ A new version comes from the person who invited you, as a new **Listy.dmg** with
 The first time you open a new version, macOS says it can't check it, because Listy isn't registered with Apple yet. Press **Done** (not Move to Trash), then go to **System Settings → Privacy & Security**, scroll down and press **Open Anyway**. It may ask for Calendar access again after an update too.
 
 No invite yet? Press **Copy this Mac's ID** at the bottom of Listy's window and send it to the person who invited you. Your invite is made for your Mac.
-
-Listy used to be called Animo Deadlines. Its tasks, notes and settings move over by themselves the first time you open Listy.
 
 ## Known limits
 
