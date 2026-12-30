@@ -148,27 +148,6 @@ struct DashboardBackground: View {
     }
 }
 
-/// Card surface for calendar cells and headers: plain, see-through over a background, or near-black in Black mode.
-struct Surface: ViewModifier {
-    @EnvironmentObject var store: ConfigStore
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        let c = store.config
-        if c.backgroundID != "none" {
-            content.background(.regularMaterial)
-        } else if c.appearance == .black {
-            content.background(Color(white: 0.06))
-        } else {
-            content.background(Color(nsColor: .controlBackgroundColor))
-        }
-    }
-}
-
-extension View {
-    func surface() -> some View { modifier(Surface()) }
-}
-
 // MARK: - Settings controls
 
 /// Light, dark or black, each as a small window.

@@ -35,29 +35,29 @@ struct ServeTicketIntent: AppIntent {
     }
 }
 
-struct AnimoEntry: TimelineEntry {
+struct ListyEntry: TimelineEntry {
     let date: Date
     let snap: WidgetSnapshot
     let connected: Bool
 }
 
-struct AnimoProvider: TimelineProvider {
-    func placeholder(in context: Context) -> AnimoEntry {
-        AnimoEntry(date: Date(), snap: .sample, connected: true)
+struct ListyProvider: TimelineProvider {
+    func placeholder(in context: Context) -> ListyEntry {
+        ListyEntry(date: Date(), snap: .sample, connected: true)
     }
 
-    func getSnapshot(in context: Context, completion: @escaping (AnimoEntry) -> Void) {
+    func getSnapshot(in context: Context, completion: @escaping (ListyEntry) -> Void) {
         completion(load(preview: context.isPreview))
     }
 
-    func getTimeline(in context: Context, completion: @escaping (Timeline<AnimoEntry>) -> Void) {
+    func getTimeline(in context: Context, completion: @escaping (Timeline<ListyEntry>) -> Void) {
         // The app also asks for a reload after every sync and every tick.
         completion(Timeline(entries: [load(preview: false)], policy: .after(Date().addingTimeInterval(15 * 60))))
     }
 
-    private func load(preview: Bool) -> AnimoEntry {
-        if let s = SharedContainer.read() { return AnimoEntry(date: Date(), snap: s, connected: true) }
-        return AnimoEntry(date: Date(), snap: preview ? .sample : .empty, connected: preview)
+    private func load(preview: Bool) -> ListyEntry {
+        if let s = SharedContainer.read() { return ListyEntry(date: Date(), snap: s, connected: true) }
+        return ListyEntry(date: Date(), snap: preview ? .sample : .empty, connected: preview)
     }
 }
 
@@ -72,7 +72,7 @@ struct ListyWidget: Widget {
     let kind = "ListyWidget"
 
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: kind, provider: AnimoProvider()) { entry in
+        StaticConfiguration(kind: kind, provider: ListyProvider()) { entry in
             ListyWidgetView(entry: entry)
                 .widgetURL(URL(string: "listy://open"))
         }
@@ -84,7 +84,7 @@ struct ListyWidget: Widget {
 
 struct ListyWidgetView: View {
     @Environment(\.widgetFamily) private var family
-    let entry: AnimoEntry
+    let entry: ListyEntry
 
     var body: some View {
         Group {

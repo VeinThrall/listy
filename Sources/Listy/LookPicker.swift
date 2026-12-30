@@ -540,7 +540,7 @@ private struct BurntEdge: Shape {
 /// The one question about looks: after the setup of an earlier version, or after an update, if you were never asked.
 enum LookQuestion {
     /// For screenshots: sample data is only asked with one of these.
-    private static let shots = ["--demo-look-picker", "--demo-ask-desk", "--demo-ask-view"]
+    private static let shots = ["--demo-look-picker"]
 
     /// Whether to ask it now. Once you've answered (this one, or either of the two there used to be), it never comes back.
     static func due(_ config: Config, demo: Bool) -> Bool {

@@ -504,7 +504,7 @@ enum SelfTest {
         check("Ticket files from before the spike still load", x?.spike.isEmpty == true && x?.burned == 0 && x?.notes.isEmpty == true)
         same("The spike burns at seven", CompletionStore.spikeHolds, 7)
         let named: [String] = pictures.split { $0.isWhitespace }.map { String($0) }
-        let ours: [String] = Page.allCases.map(\.symbol) + TaskNoteLook.allCases.map(\.symbol) + NoteContent.allCases.map(\.symbol)
+        let ours: [String] = Page.allCases.map(\.symbol) + NoteContent.allCases.map(\.symbol)
         let symbols = Set(named + ours)
         let missingSymbols = symbols.filter { NSImage(systemSymbolName: $0, accessibilityDescription: nil) == nil }.sorted()
         check("Every picture the app uses is on this Mac (\(symbols.count))", missingSymbols.isEmpty, "missing: \(missingSymbols)")
@@ -522,10 +522,8 @@ enum SelfTest {
         let cached = try? JSONDecoder().decode(SourceCache.self, from: JSONEncoder().encode(SourceCache(dated: [a1], undated: [], saved: Date())))
         check("The launch cache reads back what it saved", cached?.dated.first?.course == "FDNACCT")
         check("A source that fails keeps showing its last tasks", SyncEngine.failureNote("Offline.", keeping: [a1]).contains("Showing the 1"))
-        same("Task notes start as sticky notes", Config().taskNoteLook, .sticky)
-        same("Task notes can be order tickets instead", TaskNoteLook(rawValue: "ticket"), .ticket)
         let oldConfig = try? JSONDecoder().decode(Config.self, from: Data("{}".utf8))
-        check("Settings from before task notes still load", oldConfig?.taskNoteLook == .sticky && oldConfig?.taskNotesOnDesktop == true)
+        check("Settings from before task notes still load", oldConfig?.taskNotesOnDesktop == true)
         if let screen = (NSScreen.screens.first ?? NSScreen.main)?.visibleFrame {
             let spots = (0..<8).map { DeskWindows.noteOrigin(index: $0) }
             check("Desktop task notes start on the screen", spots.allSatisfy { screen.insetBy(dx: -1, dy: -400).contains($0) })

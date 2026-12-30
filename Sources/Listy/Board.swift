@@ -157,7 +157,7 @@ struct TodayBoard: View {
         // (A repeating task shows its next open date, not its very first.)
         let t = TaskNotes.dated(t, engine: engine, completions: completions, config: store.config)
         return BoardNoteView(
-            task: t, board: board, look: .sticky, station: TaskNotes.station(for: t, config: store.config),
+            task: t, board: board,
             editing: editing == t.id, crumpling: crumpling.contains(t.id), burn: burning[t.id] ?? 0,
             way: store.config.tapeWay,
             dueText: TaskNotes.dueText(t, tz: store.timeZone), text: $text,
@@ -289,8 +289,6 @@ struct BoardNoteView: View {
     static let space = "today-board"
     let task: ManualTask
     let board: CGSize
-    let look: TaskNoteLook
-    let station: StationDef
     let editing: Bool
     let crumpling: Bool
     let burn: CGFloat
@@ -324,30 +322,24 @@ struct BoardNoteView: View {
 
     var body: some View {
         let center = BoardLayout.center(spot, in: board)
-        let tilt: Double = look == .sticky ? spot.tilt : spot.tilt * 0.4
         let scale: CGFloat = lifted ? 1.06 : (pressed ? 0.975 : 1)
-        let angle: Double = lifted ? tilt * 0.3 : tilt
-        let paper: Color = look == .sticky ? Color(hex: spot.paper) : Color(hex: ReceiptPaper.tones(dark: false).top)
+        let angle: Double = lifted ? spot.tilt * 0.3 : spot.tilt
         let seed: Int = PaperTone.seed(task.id)
         let layer: Double = lifted ? 30 : (editing ? 20 : 0)
         let mask: GestureMask = editing ? .subviews : .all
-        let countdown: String = task.isUndated ? "Anytime" : Countdown.text(to: task.due)
-        TaskNoteFace(
-            task: task, look: look, station: station, dueText: dueText, countdown: countdown,
-            editing: editing, text: $text, lifted: lifted,
-            onSave: onSave, onDone: onDone
+        let urgent: Bool = !task.isUndated && task.due.timeIntervalSinceNow < 86_400
+        StickyFace(
+            paper: spot.paper, header: task.course, title: task.title, note: task.note, due: dueText, dueUrgent: urgent,
+            lifted: lifted, editing: editing, text: $text, onSave: onSave, compact: true, onDone: onDone
         )
         .frame(width: BoardLayout.note.width, height: BoardLayout.note.height)
         .overlay(alignment: .top) {
-            // Sticky notes are taped up. (Order tickets hang from a rail ball instead.)
-            if look == .sticky {
-                // (If you peel it, its end lifts a little under your pointer.)
-                CarriedTape(carrier: carrier, seed: seed, lift: hovering && !editing ? max(peel, way.hover) : peel, way: way, scale: 0.78)
-            }
+            // (If you peel it, its end lifts a little under your pointer.)
+            CarriedTape(carrier: carrier, seed: seed, lift: hovering && !editing ? max(peel, way.hover) : peel, way: way, scale: 0.78)
         }
         .modifier(HeldSheet(carrier: carrier, scale: scale))
         .modifier(BurnAway(progress: burn, seed: seed))
-        .modifier(Crumpled(progress: crumpling ? 1 : 0, paper: paper, seed: seed))
+        .modifier(Crumpled(progress: crumpling ? 1 : 0, paper: Color(hex: spot.paper), seed: seed))
         .rotationEffect(.degrees(angle))
         .contentShape(Rectangle())
         // One click to write on it; press and drag to move it.
@@ -372,13 +364,11 @@ struct BoardNoteView: View {
             dueDraft = task.isUndated ? Date().addingTimeInterval(3600) : task.due
             pickingDue = true
         } label: { Label("Due…", systemImage: "calendar") }
-        if look == .sticky {
-            Menu {
-                ForEach(BoardLayout.papers, id: \.self) { c in
-                    Button(BoardLayout.paperName(c)) { onRecolor(c) }
-                }
-            } label: { Label("Color", systemImage: "paintpalette") }
-        }
+        Menu {
+            ForEach(BoardLayout.papers, id: \.self) { c in
+                Button(BoardLayout.paperName(c)) { onRecolor(c) }
+            }
+        } label: { Label("Color", systemImage: "paintpalette") }
         Button { onOpen() } label: { Label("Details", systemImage: "info.circle") }
         Divider()
         Button { onUnpin() } label: { Label("Take off the board", systemImage: "pin.slash") }
