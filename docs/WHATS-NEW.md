@@ -1,6 +1,6 @@
 For invited testers. You need the invite you were sent; invites for 1.2.0 alpha still work.
 
-**Install:** open the **Listy.dmg** you were sent, and drag Listy onto Applications. The first time, macOS may say it can't check the app: go to System Settings → Privacy & Security and press **Open Anyway**. Needs macOS 14 Sonoma or later, Apple silicon or Intel.
+**Install:** open the **Listy.dmg** you were sent, and drag Listy onto Applications. The first time, macOS says it can't check the app: press **Done** (not Move to Trash), then go to System Settings → Privacy & Security and press **Open Anyway**. Needs macOS 14 Sonoma or later, Apple silicon or Intel.
 
 ### What's new
 

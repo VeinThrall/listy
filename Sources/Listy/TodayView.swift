@@ -230,7 +230,7 @@ struct TodayView: View {
         if case .task = first, !engine.demo, let why = engine.problem { TroubleStrip(why: why) }
     }
 
-    private func strip<Fix: View>(_ symbol: String, _ words: String, @ViewBuilder fix: () -> Fix) -> some View {
+    private func strip<Fix: View>(_ symbol: String, _ words: String, @ViewBuilder fix: @escaping () -> Fix) -> some View {
         WordStrip(symbol: symbol, words: words, fix: fix)
     }
 
