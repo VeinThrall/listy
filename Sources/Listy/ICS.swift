@@ -1,7 +1,7 @@
 import Foundation
 
-/// Minimal iCalendar reader for read-only feeds (Canvas calendar feed, Google secret address).
-/// Recurring rules (RRULE) are not expanded: only each event's first occurrence appears.
+/// One event of a calendar that's only read (AnimoSpace's link, Google's secret address). What repeats is here once, with its
+/// rule: `ICS.between` makes its dates.
 struct ICSEvent {
     var uid = ""
     var summary = ""
@@ -16,7 +16,14 @@ struct ICSEvent {
     var zone: TimeZone?
 }
 
+/// Reads a calendar file. What's in one can come from anybody who sends you an invitation, so nothing in it may be long or
+/// odd enough to stop Listy.
 enum ICS {
+    /// The longest title, instructions and address that are read. (The rest is left out.)
+    static let longestTitle = 1_000
+    static let longestWords = 20_000
+    static let longestAddress = 4_000
+
     static func parse(_ text: String, defaultTZ: TimeZone) -> [ICSEvent] {
         var lines: [String] = []
         let normalized = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
@@ -62,9 +69,9 @@ enum ICS {
             }
             switch name {
             case "UID": event.uid = value
-            case "SUMMARY": event.summary = unescape(value)
-            case "DESCRIPTION": event.description = unescape(value)
-            case "URL": event.url = URL(string: value)
+            case "SUMMARY": event.summary = String(unescape(value).prefix(longestTitle))
+            case "DESCRIPTION": event.description = String(unescape(value).prefix(longestWords))
+            case "URL": event.url = value.utf8.count <= longestAddress ? URL(string: value) : nil
             case "STATUS": cancelled = value.trimmed.uppercased() == "CANCELLED"
             case "DTSTART":
                 let r = date(value, params, defaultTZ)
@@ -87,21 +94,26 @@ enum ICS {
     }
 
     static func date(_ v: String, _ p: [String: String], _ tz: TimeZone) -> (date: Date?, allDay: Bool) {
+        if p["VALUE"] == "DATE" || v.count == 8 { return (read(v, "yyyyMMdd", tz), true) }
+        if v.hasSuffix("Z") { return (read(v, "yyyyMMdd'T'HHmmss'Z'", TimeZone(identifier: "UTC") ?? tz), false) }
+        return (read(v, "yyyyMMdd'T'HHmmss", p["TZID"].flatMap { TimeZone(identifier: $0) } ?? tz), false)
+    }
+
+    /// Making a date formatter takes far longer than reading a date with it, and a calendar has thousands, so each is made once.
+    private static var readers: [String: DateFormatter] = [:]
+    private static let lock = NSLock()
+
+    private static func read(_ v: String, _ format: String, _ tz: TimeZone) -> Date? {
+        lock.lock()
+        defer { lock.unlock() }
+        let key = tz.identifier + "|" + format
+        if let f = readers[key] { return f.date(from: v) }
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
-        if p["VALUE"] == "DATE" || v.count == 8 {
-            f.dateFormat = "yyyyMMdd"
-            f.timeZone = tz
-            return (f.date(from: v), true)
-        }
-        if v.hasSuffix("Z") {
-            f.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
-            f.timeZone = TimeZone(identifier: "UTC")
-            return (f.date(from: v), false)
-        }
-        f.dateFormat = "yyyyMMdd'T'HHmmss"
-        f.timeZone = p["TZID"].flatMap { TimeZone(identifier: $0) } ?? tz
-        return (f.date(from: v), false)
+        f.dateFormat = format
+        f.timeZone = tz
+        readers[key] = f
+        return f.date(from: v)
     }
 
     /// Where a line's value begins: after the first colon that isn't in quotes (ALTREP="https://…":Room 5).
@@ -136,8 +148,10 @@ enum ICS {
         return out
     }
 
-    /// A web page (a sign-in page, say) is never an empty calendar, and neither is one that stopped halfway.
-    static func calendar(_ text: String) throws -> String {
+    /// A web page (a sign-in page, say) is never an empty calendar, and neither is one that stopped halfway. (`most` is far more
+    /// than years of anyone's classes.)
+    static func calendar(_ text: String, most: Int = 40_000_000) throws -> String {
+        guard text.utf8.count <= most else { throw AppError.other("That calendar is too big for Listy to read.") }
         guard text.prefix(2000).uppercased().contains("BEGIN:VCALENDAR") else {
             throw AppError.setup("That link opens a web page, not a calendar. Copy the calendar's own link again.")
         }

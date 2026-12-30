@@ -106,6 +106,11 @@ extension ListyUnitTests {
             #expect(!c.httpShouldSetCookies)
         }
 
+        /// A server that sends a letter now and then doesn't keep Listy waiting for a week.
+        @Test func testAReplyHasToComeSometime() {
+            #expect(HTTP.session.configuration.timeoutIntervalForResource <= 300)
+        }
+
         @Test func testWhatARequestCarriesStaysWithTheAddressItWasFor() throws {
             let google = URL(string: "https://oauth2.googleapis.com/token")
             func post(_ to: String) -> URLRequest {

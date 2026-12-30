@@ -21,6 +21,20 @@ struct ICSRule: Equatable {
     /// The day a week begins with. (It matters every other week.)
     var weekStart = 2
 
+    /// How many days there are from one turn to the next, at the most.
+    private var apart: Double {
+        switch every {
+        case .day: return Double(step)
+        case .week: return Double(7 * step)
+        case .month: return Double(31 * step)
+        case .year: return Double(366 * step)
+        }
+    }
+
+    /// How long before `from` one can have begun that's still going on, in seconds. (Not without end: something that lasts for
+    /// years and repeats every day would be on thousands of times at once.)
+    func back(_ long: TimeInterval) -> TimeInterval { min(long, 60 * apart * 86_400) }
+
     private static let weekdays = ["SU": 1, "MO": 2, "TU": 3, "WE": 4, "TH": 5, "FR": 6, "SA": 7]
 
     /// Nil for a rule that says more than Listy knows. The event is only on its first date then, which is surely right.
@@ -54,35 +68,32 @@ struct ICSRule: Equatable {
         }
         for s in (parts["BYDAY"] ?? "").split(separator: ",") {
             let before = s.dropLast(2)
-            guard let weekday = Self.weekdays[String(s.suffix(2))], let nth = before.isEmpty ? 0 : Int(before),
-                  every != .year, nth == 0 || every == .month else { return nil }
+            // (No month has a sixth Monday. A calendar that says so, or that names a thousand days, was made to do harm.)
+            guard let weekday = Self.weekdays[String(s.suffix(2))], let nth = before.isEmpty ? 0 : Int(before), (-5...5).contains(nth),
+                  every != .year, nth == 0 || every == .month, days.count < 77 else { return nil }
             days.append(Day(nth: nth, weekday: weekday))
         }
         for s in (parts["BYMONTHDAY"] ?? "").split(separator: ",") {
-            guard let day = Int(s), day != 0, every == .month, days.isEmpty else { return nil }
+            guard let day = Int(s), day != 0, (-31...31).contains(day), every == .month, days.isEmpty, monthDays.count < 62 else { return nil }
             monthDays.append(day)
         }
     }
 
     /// The dates it's on between `from` and `to`, when the first one is `start`. (`cal` has the event's own time zone: nine
-    /// o'clock stays nine o'clock when the clocks change there.)
-    func dates(start: Date, from: Date, to: Date, cal: Calendar) -> [Date] {
+    /// o'clock stays nine o'clock when the clocks change there.) `turns` is how many days, weeks, months or years may still be
+    /// looked at for the whole calendar: nil when that isn't enough.
+    func dates(start: Date, from: Date, to: Date, cal: Calendar, turns: inout Int) -> [Date]? {
         let last = min(to, until ?? to)
         let at = cal.dateComponents([.hour, .minute, .second], from: start)
         let first = cal.startOfDay(for: start)
-        let length: Double
-        switch every {
-        case .day: length = 1
-        case .week: length = 7
-        case .month: length = 31
-        case .year: length = 366
-        }
         // (The ones from long ago are skipped, unless they have to be counted.)
-        var n = count == nil ? max(0, Int(from.timeIntervalSince(start) / 86_400 / length / Double(step)) - 2) : 0
+        var n = count == nil ? max(0, Int(from.timeIntervalSince(start) / 86_400 / apart) - 2) : 0
         var found: [Date] = []
         var counted = 0
         for _ in 0..<20_000 {
-            guard let now = turn(n, first: first, cal: cal), now.begins <= last else { break }
+            guard turns > 0 else { return nil }
+            turns -= 1
+            guard let now = turn(n, first: first, cal: cal), now.begins <= last else { return found }
             n += 1
             let dates = now.days.compactMap { cal.date(bySettingHour: at.hour ?? 0, minute: at.minute ?? 0, second: at.second ?? 0, of: $0) }
             for d in Set(dates).sorted() where d >= start {
@@ -91,7 +102,7 @@ struct ICSRule: Equatable {
                 if d >= from { found.append(d) }
             }
         }
-        return found
+        return nil
     }
 
     /// The days it's on in its n-th day, week, month or year, and when that begins.
@@ -130,15 +141,19 @@ struct ICSRule: Equatable {
 
 extension ICS {
     /// What's on between `from` and `to`, with every date of what repeats. (What's still going on counts.)
-    static func between(_ events: [ICSEvent], from: Date, to: Date, tz: TimeZone) -> [ICSEvent] {
-        events.flatMap { ev -> [ICSEvent] in
+    /// A calendar made to keep Listy busy can't: after `most` turns, what repeats is only on its first date.
+    static func between(_ events: [ICSEvent], from: Date, to: Date, tz: TimeZone, most: Int = 200_000) -> [ICSEvent] {
+        var turns = most
+        return events.flatMap { ev -> [ICSEvent] in
             guard let start = ev.start else { return [] }
             let long = max(0, (ev.end ?? start).timeIntervalSince(start))
-            guard let rule = ev.rule else { return start.addingTimeInterval(long) >= from && start <= to ? [ev] : [] }
+            let once = start.addingTimeInterval(long) >= from && start <= to ? [ev] : []
+            guard let rule = ev.rule else { return once }
             var cal = Calendar(identifier: .gregorian)
             cal.timeZone = ev.zone ?? tz
             let days = ev.allDay ? ev.end.flatMap { cal.dateComponents([.day], from: start, to: $0).day } : nil
-            return rule.dates(start: start, from: from.addingTimeInterval(-long), to: to, cal: cal).filter { !ev.skips.contains($0) }.map { d in
+            guard let dates = rule.dates(start: start, from: from.addingTimeInterval(-rule.back(long)), to: to, cal: cal, turns: &turns) else { return once }
+            return dates.filter { !ev.skips.contains($0) }.map { d in
                 var one = ev
                 one.start = d
                 if ev.end != nil { one.end = days.flatMap { cal.date(byAdding: .day, value: $0, to: d) } ?? d.addingTimeInterval(long) }

@@ -26,6 +26,8 @@ enum HTTP {
         c.httpCookieStorage = nil
         c.httpShouldSetCookies = false
         c.requestCachePolicy = .reloadIgnoringLocalCacheData
+        // (Else a server that sends a letter now and then could keep Listy waiting for a week, and nothing would be read anew.)
+        c.timeoutIntervalForResource = 300
         return URLSession(configuration: c)
     }()
 
