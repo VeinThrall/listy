@@ -382,7 +382,7 @@ struct RailEndCap: View {
 
 // MARK: - The grip in the middle
 
-/// The plate you hold to move the desktop rail.
+/// The plate you hold to move the desktop rail. (Its name comes up from what lies in front of it: `DeskRailView.grasp`.)
 struct RailGripPlate: View {
     @Environment(\.railLook) private var look
 
@@ -394,7 +394,7 @@ struct RailGripPlate: View {
             case .whites: chef(AnyShapeStyle(SteelTone.down(ChefTone.cotton)), ink: Theme.accent)
             }
         }
-        .instantName("Drag to move the rail")
+        .accessibilityHidden(true)
     }
 
     /// A chef's hat, stamped into the copper or stitched on the cloth.

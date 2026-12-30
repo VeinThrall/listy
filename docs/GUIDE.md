@@ -61,7 +61,7 @@ Choose what's there in **Settings → Look**, in the Kitchen menu, or by right-c
 
 **Sticky notes.** Drag one to move it. Tick it and it burns. Click it to write; on your own notes the first line is the title, and clicking away saves. Right-click for Done, Start cooking, Hold until, Details and more, and for Due and Color on your own notes.
 
-**The rail.** Drag the rail to move it, or either end to make it longer or shorter; it clicks as each ticket fits and settles on whole ones. Double-click an end for the full width of the screen, and again to go back. The cord adds rails underneath, up to four. Tick a ticket and it flies onto the spike; at seven papers, a lighter burns the stack. The rail comes in three looks: Kitchen, Chef's board and Chef's whites. The round knobs slide the tickets along when there are more than fit.
+**The rail.** Drag the bar to move it all, or either end to make it longer or shorter; it clicks as each ticket fits and settles on whole ones. Double-click an end for the full width of the screen, and again to go back. The cord adds rails underneath, up to four. Tick a ticket and it flies onto the spike; at seven papers, a lighter burns the stack. The rail comes in three looks: Kitchen, Chef's board and Chef's whites. The round knobs slide the tickets along when there are more than fit.
 
 **The receipt printer.** Type what you did, pick 15m, 30m, 1h, 2h or your own, or an amount, and press Return: that adds a line. Tasks you finish print themselves, with the time you focused on them. PRINT, or the arrow on the printer, adds the totals and closes the day. Pull the paper to rip it off; it starts a new receipt. Drop a receipt on the spike, or right-click it to spike it, burn it, copy it as text or throw it away.
 

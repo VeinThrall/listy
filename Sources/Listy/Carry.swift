@@ -360,15 +360,16 @@ final class PaperCarrier: NSObject, ObservableObject {
         bend = shape()
         held = true
         lastMouse = mouse
-        lastTime = CACurrentMediaTime()
+        // (Anew: the refreshes from last time may have come from a window that's gone, and then nothing would move.)
+        halt()
         run()
     }
 
-    /// The pointer moved. The window follows on the next refresh anyway; this keeps going if refreshes stop.
+    /// The pointer moved. The window follows on the next refresh anyway; this keeps going if refreshes stop, or never start.
     func follow() {
         guard held else { return }
         if link == nil && timer == nil { run() }
-        if framesSeen == 0 { moveWindow(to: pointer()) }
+        if framesSeen == 0 || CACurrentMediaTime() - lastTime > 0.1 { moveWindow(to: pointer()) }
     }
 
     /// Lets go: it stays where it is and settles. A sticky note is stuck up again at `hang` (the middle of its tape), so

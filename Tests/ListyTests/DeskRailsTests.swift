@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import Testing
 @testable import Listy
 
@@ -73,6 +74,78 @@ extension ListyUnitTests {
             }
         }
 
+        // MARK: Within reach
+
+        /// A screen with a menu bar of 39 points and a Dock of 70.
+        let laptop = DeskReach.Place(whole: NSRect(x: 0, y: 0, width: 1800, height: 1169), free: NSRect(x: 0, y: 70, width: 1800, height: 1060))
+
+        /// One rail whose window has its top edge here.
+        func rail(top: CGFloat, x: CGFloat = 300, width: CGFloat = 1080) -> NSRect {
+            NSRect(x: x, y: top - RailStretch.one, width: width, height: RailStretch.one)
+        }
+
+        /// Let go behind the menu bar or the Dock, the rail comes back to where you can catch it.
+        @Test func testTheRailNeverEndsUpBehindTheMenuBar() {
+            let bar = laptop.free.maxY
+            for top in [bar + 10, bar + 25, bar + 39, bar + 300] {
+                let back = DeskWindows.caught(rail: rail(top: top), on: [laptop])
+                #expect(back.maxY - 8 <= bar, "its bar shows")
+                #expect(back.maxY - 8 > bar - 1, "and it's no lower than it has to be")
+                #expect(back.minX == 300 && back.size == rail(top: top).size)
+            }
+            for top in [laptop.free.minY + 20, 30, -40] as [CGFloat] {
+                let back = DeskWindows.caught(rail: rail(top: top), on: [laptop])
+                #expect(back.maxY - 32 >= laptop.free.minY, "above the Dock")
+            }
+        }
+
+        /// Anywhere you can catch it, it stays exactly where you put it.
+        @Test func testTheRailStaysWhereYouPutIt() {
+            for top in [laptop.free.maxY, 800, 420, laptop.free.minY + 32] {
+                for x in [-900, 0, 300, 1600] as [CGFloat] {
+                    let f = rail(top: top, x: x)
+                    #expect(DeskWindows.caught(rail: f, on: [laptop]) == f, "\(f)")
+                }
+            }
+            #expect(DeskWindows.caught(rail: rail(top: 5000), on: []) == rail(top: 5000), "no screens at all: nowhere to go")
+        }
+
+        @Test func testTheRailComesBackFromTheSide() {
+            let right = DeskWindows.caught(rail: rail(top: 800, x: 1790), on: [laptop])
+            #expect(right.minX == 1800 - DeskReach.enough)
+            let left = DeskWindows.caught(rail: rail(top: 800, x: -1079), on: [laptop])
+            #expect(left.maxX == DeskReach.enough)
+            #expect(left.maxY == 800)
+        }
+
+        /// With two screens it goes to the one it's on, and one that's nowhere goes to the nearest.
+        @Test func testTheRailComesBackOnItsOwnScreen() {
+            let beside = DeskReach.Place(whole: NSRect(x: 1800, y: 0, width: 1920, height: 1080), free: NSRect(x: 1800, y: 0, width: 1920, height: 1055))
+            let there = DeskWindows.caught(rail: rail(top: 1080, x: 2100), on: [laptop, beside])
+            #expect(there.minX == 2100)
+            #expect(there.maxY - 8 == 1055)
+            let far = DeskWindows.caught(rail: rail(top: 900, x: 5000), on: [laptop, beside])
+            #expect(far.minX == 3720 - DeskReach.enough)
+            #expect(far.maxY == 900)
+        }
+
+        /// The spike and the printer have a small part to hold them by, and that stays in reach too.
+        @Test func testTheSpikeAndThePrinterStayInReach() {
+            let size = NSSize(width: SpikeView.size.width + DeskWindows.spikeMargin * 2, height: SpikeView.size.height + DeskWindows.spikeMargin * 2)
+            let behindTheDock = NSRect(origin: NSPoint(x: 900, y: 20), size: size)
+            let spike = DeskWindows.caught(spike: behindTheDock, on: [laptop])
+            #expect(spike.minY + DeskWindows.spikeBase.minY == laptop.free.minY)
+            #expect(spike.minX == 900)
+            let usual = NSRect(origin: NSPoint(x: 1500, y: laptop.free.minY + 4), size: size)
+            #expect(DeskWindows.caught(spike: usual, on: [laptop]) == usual, "its usual place is fine")
+
+            let printer = NSRect(origin: NSPoint(x: 40, y: 900), size: PrinterLayout.window)
+            let back = PrinterLayout.caught(printer, on: [laptop])
+            #expect(back.maxY - PrinterLayout.bodyOrigin.y == laptop.free.maxY)
+            let hung = NSRect(origin: NSPoint(x: 12, y: laptop.free.maxY - PrinterLayout.window.height - 4), size: PrinterLayout.window)
+            #expect(PrinterLayout.caught(hung, on: [laptop]) == hung)
+        }
+
         @Test func testThreeLooksSaveAndLoad() throws {
             #expect(RailLook.allCases.count == 3)
             #expect(Set(RailLook.allCases.map(\.title)).count == 3)
@@ -84,6 +157,66 @@ extension ListyUnitTests {
             }
             let odd = try JSONDecoder().decode(Config.self, from: Data("{\"railLook\":\"marble\"}".utf8))
             #expect(odd.railLook == .kitchen, "a look from a newer version falls back to steel")
+        }
+
+        // MARK: Catching it
+
+        /// The line of tickets slides in a scroll view that reaches up over the bar. It took every press on it, so the rail
+        /// couldn't be moved: nothing but the few points above the bar was left to hold.
+        @Test func testTheBarIsCaughtInFrontOfTheTickets() throws {
+            let fm = FileManager.default
+            let dir = fm.temporaryDirectory.appendingPathComponent("listy-rail-\(UUID().uuidString)")
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            let before = Storage.demoFolder
+            Storage.demoFolder = dir
+            defer {
+                Storage.demoFolder = before
+                Sounds.enabled = true
+                try? fm.removeItem(at: dir)
+            }
+            var c = Config()
+            c.soundEffects = false
+            c.deskChoice = .rail
+            let store = ConfigStore(demo: true, initial: c)
+            let school = SchoolCalendar(store: store, demo: true)
+            let engine = SyncEngine(config: store, google: GoogleAuth(config: store), apple: AppleCalendarService(), school: school, demo: true)
+            let done = CompletionStore(demo: true)
+            engine.loadDemoBoard(["Essay", "Lab report", "Quiz", "Poster", "Debate", "Case study", "Sketch", "Survey", "Song"].enumerated().map { i, title in
+                var t = ManualTask(due: Date().addingTimeInterval(Double(i + 1) * 86_400))
+                t.title = title
+                return t
+            })
+            let kitchen = Kitchen(engine: engine, completions: done, store: store)
+            try #require(DeskWindows.railGroups(kitchen: kitchen, config: store.config).count == 9)
+
+            // Four tickets show, and five more are further along the line.
+            let size = NSSize(width: RailStretch.length(tickets: 4), height: RailStretch.one)
+            let w = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: true)
+            w.isReleasedWhenClosed = false
+            let ref = WindowRef()
+            ref.window = w
+            let host = DeskHosting(rootView: DeskRailView(window: ref)
+                .environmentObject(store).environmentObject(school).environmentObject(engine)
+                .environmentObject(done).environmentObject(kitchen).environmentObject(CookTimer()))
+            w.contentView = host
+            defer { w.contentView = nil }
+            host.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+            host.layoutSubtreeIfNeeded()
+
+            /// Whether the line of tickets takes a press this far from the left and from the top. Nil: nothing does.
+            @MainActor func line(_ x: CGFloat, _ down: CGFloat) -> Bool? {
+                guard let v = host.hitTest(NSPoint(x: x, y: host.frame.maxY - down)) else { return nil }
+                return v is NSScrollView || v.enclosingScrollView != nil
+            }
+            let ticket = RailStretch.ends / 2 + TicketView.width + RailStretch.gap + TicketView.width / 2
+            let gap = RailStretch.ends / 2 + TicketView.width + RailStretch.gap / 2
+            #expect(line(ticket, 110) == true, "on a ticket, it's the line that slides")
+            for down in [3, 10, 18, 26, RailStretch.grasp - 1] {
+                #expect(line(ticket, down) == false, "\(down) points down, over a ticket's clip")
+                #expect(line(gap, down) == false, "\(down) points down, between two tickets")
+                #expect(line(size.width / 2, down) == false, "\(down) points down, on the grip plate")
+            }
         }
     }
 }

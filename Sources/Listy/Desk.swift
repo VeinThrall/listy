@@ -201,6 +201,63 @@ final class DeskPlaces {
     }
 }
 
+// MARK: - Within reach
+
+/// Paper on the desktop is behind the menu bar and the Dock. What you hold it by has to stay where the mouse gets at it: a rail
+/// that was let go behind the menu bar couldn't be caught again, not even after opening Listy anew. (No windows here, so it can
+/// be tested.)
+enum DeskReach {
+    /// A screen: all of it, and the part the menu bar and the Dock leave free.
+    struct Place {
+        let whole: NSRect
+        let free: NSRect
+    }
+
+    /// How much of a long handle is enough to catch it by.
+    static let enough: CGFloat = 120
+
+    @MainActor
+    static var places: [Place] { NSScreen.screens.map { Place(whole: $0.frame, free: $0.visibleFrame) } }
+
+    /// The shortest way back to where it can be caught, or nil when it can be already.
+    static func back(_ handle: NSRect, on places: [Place]) -> CGVector? {
+        guard !places.contains(where: { step(handle, into: $0.free) == .zero }) else { return nil }
+        // The screen most of it is on, or else the nearest one.
+        func share(_ p: Place) -> CGFloat {
+            let both = p.whole.intersection(handle)
+            return both.isNull ? 0 : both.width * both.height
+        }
+        func far(_ p: Place) -> CGFloat {
+            hypot(max(p.whole.minX - handle.midX, 0, handle.midX - p.whole.maxX), max(p.whole.minY - handle.midY, 0, handle.midY - p.whole.maxY))
+        }
+        let on = places.max { a, b in (share(a), -far(a)) < (share(b), -far(b)) }
+        return on.map { step(handle, into: $0.free) }
+    }
+
+    /// Up or down until all of its height is in there, and sideways until enough of its length is.
+    private static func step(_ h: NSRect, into free: NSRect) -> CGVector {
+        var by = CGVector.zero
+        if h.maxY > free.maxY || h.height > free.height {
+            by.dy = free.maxY - h.maxY
+        } else if h.minY < free.minY {
+            by.dy = free.minY - h.minY
+        }
+        let need = min(h.width, enough, free.width)
+        if h.minX > free.maxX - need {
+            by.dx = free.maxX - need - h.minX
+        } else if h.maxX < free.minX + need {
+            by.dx = free.minX + need - h.maxX
+        }
+        return by
+    }
+
+    /// A window that's held by `handle` (from its bottom-left corner, y going up), moved back if it has to be.
+    static func frame(_ window: NSRect, handle: NSRect, on places: [Place]) -> NSRect {
+        guard let by = back(handle.offsetBy(dx: window.minX, dy: window.minY), on: places) else { return window }
+        return window.offsetBy(dx: by.dx, dy: by.dy)
+    }
+}
+
 // MARK: - Making room for widgets
 
 /// Your Mac's own desktop widgets. They sit just above Listy's paper, so paper with no place of its own yet starts
@@ -353,7 +410,7 @@ final class DeskWindows {
             // (A lost one comes back on the screen with the menu bar.)
             let on = lost ? Self.screen : (r.screen?.visibleFrame ?? Self.screen)
             let rows = min(DeskPlaces.shared.railRows, RailStretch.most(on: on))
-            let to = RailStretch.stacked(lost ? Self.railFrame() : RailStretch.within(top, screen: on), rows: rows, screen: on)
+            let to = Self.caught(rail: RailStretch.stacked(lost ? Self.railFrame() : RailStretch.within(top, screen: on), rows: rows, screen: on))
             if to != r.frame {
                 r.setFrame(to, display: true)
                 r.room.bottom = RailStretch.below(rows: rows)
@@ -362,8 +419,11 @@ final class DeskWindows {
                 NotificationCenter.default.post(name: .listyRailRows, object: nil, userInfo: ["rows": rows])
             }
         }
-        if let sp = spike, Self.onScreen(DeskSpot(x: Double(sp.frame.minX), y: Double(sp.frame.minY)), size: sp.frame.size) == nil {
-            sp.setFrameOrigin(Self.spikeOrigin())
+        if let sp = spike {
+            let lost = Self.onScreen(DeskSpot(x: Double(sp.frame.minX), y: Double(sp.frame.minY)), size: sp.frame.size) == nil
+            let to = lost ? NSRect(origin: Self.spikeOrigin(), size: sp.frame.size) : Self.caught(spike: sp.frame)
+            guard to != sp.frame else { return }
+            sp.setFrameOrigin(to.origin)
             DeskPlaces.shared.set("spike", DeskSpot(x: Double(sp.frame.minX), y: Double(sp.frame.minY)))
         }
     }
@@ -462,8 +522,23 @@ final class DeskWindows {
             if let origin = onScreen(DeskSpot(x: spot.x, y: Double(top - railHeight)), size: one) { frame.origin = origin } else { frame = usual }
         }
         let on = NSScreen.screens.map(\.visibleFrame).first { $0.intersects(frame) } ?? screen
-        return RailStretch.stacked(RailStretch.within(frame, screen: on), rows: min(places.railRows, RailStretch.most(on: on)), screen: on)
+        return caught(rail: RailStretch.stacked(RailStretch.within(frame, screen: on), rows: min(places.railRows, RailStretch.most(on: on)), screen: on))
     }
+
+    /// The rail's window, with its top bar where you can catch it.
+    static func caught(rail f: NSRect, on places: [DeskReach.Place]? = nil) -> NSRect {
+        // (Not the first few points, above the bar.)
+        let handle = NSRect(x: 0, y: f.height - RailStretch.grasp, width: f.width, height: RailStretch.grasp - 8)
+        return DeskReach.frame(f, handle: handle, on: places ?? DeskReach.places)
+    }
+
+    /// The spike's window, with its base where you can catch it.
+    static func caught(spike f: NSRect, on places: [DeskReach.Place]? = nil) -> NSRect {
+        DeskReach.frame(f, handle: spikeBase, on: places ?? DeskReach.places)
+    }
+
+    /// Where the spike is held, in its window (y going up).
+    static let spikeBase = NSRect(x: spikeMargin + SpikeView.rodX - 42, y: spikeMargin + 3, width: 84, height: 34)
 
     static func spikeOrigin() -> NSPoint {
         let s = screen
@@ -536,7 +611,7 @@ final class DeskWindows {
     private func openSpike() {
         let size = NSSize(width: SpikeView.size.width + Self.spikeMargin * 2, height: SpikeView.size.height + Self.spikeMargin * 2)
         let origin = Self.onScreen(DeskPlaces.shared.spot("spike"), size: size) ?? Self.spikeOrigin()
-        let p = panel(NSRect(origin: origin, size: size), title: "Listy spike")
+        let p = panel(Self.caught(spike: NSRect(origin: origin, size: size)), title: "Listy spike")
         let ref = WindowRef()
         ref.window = p
         p.handle = ref
@@ -555,16 +630,18 @@ final class DeskHosting<Content: View>: NSHostingView<Content> {
 // MARK: - Moving a desktop window
 
 /// Moves a window with the mouse. The window follows the pointer exactly (no drift), and the place is saved
-/// when you let go.
+/// when you let go. (Let go behind the menu bar or the Dock, it slides back to where you can catch it: `caught`.)
 struct WindowDrag {
     let window: WindowRef
     let place: String
+    var caught: @MainActor (NSRect) -> NSRect = { $0 }
 
     @MainActor
     func changed(_ start: inout (mouse: NSPoint, origin: NSPoint)?) {
         guard let w = window.window else { return }
         let mouse = NSEvent.mouseLocation
         if start == nil {
+            w.stopSliding()
             start = (mouse, w.frame.origin)
             Demo.log("drag " + place)
         }
@@ -577,7 +654,34 @@ struct WindowDrag {
     func ended() {
         guard let w = window.window else { return }
         Demo.log("dropped " + place)
-        DeskPlaces.shared.set(place, DeskSpot(x: Double(w.frame.origin.x), y: Double(w.frame.origin.y)))
+        let to = caught(w.frame)
+        DeskPlaces.shared.set(place, DeskSpot(x: Double(to.minX), y: Double(to.minY)))
+        w.slide(to: to)
+    }
+}
+
+extension NSWindow {
+    /// Slides there. With Reduce Motion, or when it also changes height, it goes there at once.
+    func slide(to frame: NSRect) {
+        guard self.frame != frame else { return }
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, self.frame.height == frame.height else {
+            setFrame(frame, display: true)
+            return
+        }
+        NSAnimationContext.runAnimationGroup { c in
+            c.duration = 0.28
+            c.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            self.animator().setFrame(frame, display: true)
+        }
+    }
+
+    /// Caught again while it was still sliding: it stops where it is.
+    func stopSliding() {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        NSAnimationContext.runAnimationGroup { c in
+            c.duration = 0
+            self.animator().setFrame(self.frame, display: true)
+        }
     }
 }
 
@@ -938,7 +1042,7 @@ struct DeskSpikeView: View {
     private func putDown() {
         guard dragStart != nil else { return }
         dragStart = nil
-        WindowDrag(window: window, place: "spike").ended()
+        WindowDrag(window: window, place: "spike", caught: { DeskWindows.caught(spike: $0) }).ended()
         Sounds.play(.stick)
     }
 
