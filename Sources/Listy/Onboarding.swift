@@ -155,7 +155,7 @@ struct OnboardingView: View {
     }
 
     @ViewBuilder private var allow: some View {
-        if apple.status == .denied || apple.status == .restricted {
+        if apple.isDenied {
             Button("Open System Settings") { AppleCalendarService.openPrivacySettings() }
                 .buttonStyle(PillButtonStyle())
                 .help("Turn on Listy under Privacy & Security, Calendars")

@@ -140,7 +140,7 @@ struct CalendarsRow: View {
         }
     }
 
-    private var denied: Bool { apple.status == .denied || apple.status == .restricted }
+    private var denied: Bool { apple.isDenied }
 
     private var state: SourceMood {
         if denied { return .trouble("Not allowed") }
