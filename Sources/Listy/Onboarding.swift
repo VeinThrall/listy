@@ -13,11 +13,11 @@ struct OnboardingView: View {
     enum Step: Int, CaseIterable {
         case connect, look, ready
 
-        /// For screenshots: `--demo-onboarding ready`. (The pictures used to be called "choices".)
+        /// For screenshots: `--demo-onboarding ready`.
         static func shot(_ name: String) -> Step? {
             switch name {
             case "connect": return .connect
-            case "look", "choices": return .look
+            case "look": return .look
             case "ready": return .ready
             default: return nil
             }

@@ -2,39 +2,6 @@ import SwiftUI
 import AppKit
 import Combine
 
-// MARK: - Settings
-
-/// How task notes look, on the Today board and on your Mac's desktop.
-enum TaskNoteLook: String, Codable, CaseIterable, Identifiable {
-    /// A sticky note, taped up.
-    case sticky
-    /// An order ticket on its clip.
-    case ticket
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .sticky: return "Sticky notes"
-        case .ticket: return "Order tickets"
-        }
-    }
-
-    var short: String {
-        switch self {
-        case .sticky: return "Sticky"
-        case .ticket: return "Ticket"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .sticky: return "note.text"
-        case .ticket: return "ticket"
-        }
-    }
-}
-
 /// Where a task note sits on your Mac's desktop: its window's bottom-left corner, in screen points.
 struct DeskSpot: Codable, Hashable {
     var x: Double
@@ -84,12 +51,6 @@ enum TaskNotes {
         return gs.allSatisfy { completions.isDone($0) }
     }
 
-    static func station(for t: ManualTask, config: Config) -> StationDef {
-        let list = Stations.list(config)
-        let g = DeadlineGroup(entries: [t.entry(stations: list, at: t.due, id: t.id)])
-        return Stations.station(for: g, in: list)
-    }
-
     /// "Thu 6:00 PM" this week, "Dec 28" later or longer ago, nil with no due date.
     static func dueText(_ t: ManualTask, tz: TimeZone, now: Date = Date()) -> String? {
         guard !t.isUndated else { return nil }
@@ -123,38 +84,7 @@ enum TaskNotes {
     }
 }
 
-// MARK: - What a note looks like
-
-/// One task note's face: a sticky note or an order ticket. Used on the Today board.
-struct TaskNoteFace: View {
-    let task: ManualTask
-    let look: TaskNoteLook
-    let station: StationDef
-    let dueText: String?
-    let countdown: String?
-    let editing: Bool
-    @Binding var text: String
-    let lifted: Bool
-    let onSave: () -> Void
-    let onDone: () -> Void
-
-    var body: some View {
-        let now = Date()
-        let undated = task.isUndated
-        if look == .sticky {
-            StickyFace(paper: task.board?.paper ?? PostIt.canary, header: task.course, title: task.title, note: task.note,
-                       due: dueText, dueUrgent: !undated && task.due.timeIntervalSince(now) < 86_400,
-                       lifted: lifted, editing: editing, text: $text,
-                       onSave: onSave, compact: true, onDone: onDone)
-        } else {
-            ReceiptNoteFace(seed: PaperTone.seed(task.id), station: station, title: task.title, note: task.note,
-                            countdown: countdown, countdownInk: PaperDue.ink(due: task.due, undated: undated, now: now),
-                            stamp: PaperDue.stamp(due: task.due, undated: undated, now: now),
-                            editing: editing, text: $text,
-                            onSave: onSave, onDone: onDone)
-        }
-    }
-}
+// MARK: - Writing on a note
 
 /// Typing in a note. The first line becomes the title.
 struct NoteTextEditor: View {

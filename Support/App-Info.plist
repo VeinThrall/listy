@@ -45,7 +45,7 @@
     <true/>
     <key>LSFileQuarantineEnabled</key>
     <true/>
-    <key>AnimoAppGroup</key>
+    <key>ListyAppGroup</key>
     <string>$(TeamIdentifierPrefix)listy</string>
     <key>CFBundleURLTypes</key>
     <array>

@@ -16,7 +16,7 @@ enum Rail {
 
     /// Red when late, amber within a day, green otherwise.
     static func ageColor(late: Bool, hours: Double) -> Color {
-        if late { return Theme.red }
+        if late { return Theme.late }
         if hours <= 24 { return Color(hex: 0xC77700) }
         return Color(hex: 0x2E7D4F)
     }

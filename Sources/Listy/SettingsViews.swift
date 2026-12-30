@@ -407,7 +407,7 @@ struct PrivacySettings: View {
                 if !Storage.iCloudAvailable {
                     HelpText("To use iCloud Drive, turn it on in System Settings first.", tint: Theme.gold)
                 }
-                if let problem { HelpText(problem, tint: Theme.red) }
+                if let problem { HelpText(problem, tint: Theme.late) }
                 LabeledContent {
                     HStack(spacing: Space.s) {
                         IconButton(symbol: "folder", name: "Show my data in Finder", size: 28) { Storage.reveal(Storage.folder) }

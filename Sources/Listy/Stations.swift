@@ -190,11 +190,6 @@ enum StationColor {
         // Ink.
         0x2A2722: "Black", 0x5B5346: "Brown", 0x1F3A5F: "Navy", 0xFFFFFF: "White"
     ]
-
-    static func from(_ color: Color) -> UInt32? {
-        guard let c = NSColor(color).usingColorSpace(.sRGB) else { return nil }
-        return hex(Double(c.redComponent), Double(c.greenComponent), Double(c.blueComponent))
-    }
 }
 
 // MARK: - Settings → Stations
