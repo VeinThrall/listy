@@ -39,7 +39,7 @@ enum Demo {
             // `--demo-wait 8`: time to get ready before anything moves.
             if let more = argument("--demo-wait").flatMap(Double.init) { try? await Task.sleep(nanoseconds: UInt64(max(0, min(60, more)) * 1_000_000_000)) }
             if CommandLine.arguments.contains("--demo-newtask") {
-                NotificationCenter.default.post(name: .animoNewTask, object: nil)
+                NotificationCenter.default.post(name: .listyNewTask, object: nil)
                 // "More" is pressed once the sheet is there: it grows, and nothing of it is cut off.
                 if CommandLine.arguments.contains("--demo-more") {
                     try? await Task.sleep(nanoseconds: 1_200_000_000)

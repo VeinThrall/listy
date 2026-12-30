@@ -228,7 +228,7 @@ struct NewTaskSheet: View {
             engine.saveManual(t)
         }
         if isNew {
-            NotificationCenter.default.post(name: .animoTaskAdded, object: nil, userInfo: ["title": t.title, "id": t.id])
+            NotificationCenter.default.post(name: .listyTaskAdded, object: nil, userInfo: ["title": t.title, "id": t.id])
         }
         dismiss()
     }

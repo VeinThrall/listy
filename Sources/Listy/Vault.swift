@@ -44,8 +44,10 @@ enum OldSignIns {
     /// The one item they were all in, and the copy that was there while it was being saved.
     static let together = ["sign-ins", "sign-ins-saving"]
     static let pagesKey = "forgotSchoolPages"
-    /// What earlier versions noted down about that item.
-    private static let notes = ["keychainBuild", "keychainLeaving", "movedSignInsFromAnimoDeadlines"]
+    /// The name they were under at first, before Listy was called Listy.
+    static let firstService = "AnimoDeadlines"
+    /// What earlier versions noted down about that item, and about moving over from the app's first name.
+    private static let notes = ["keychainBuild", "keychainLeaving", "movedSignInsFromAnimoDeadlines", "movedFromAnimoDeadlines", "skipOldAppCleanup"]
 
     /// Each time Listy opens. (The Keychain can be slow, so not on the main thread.)
     static func clear() {
@@ -58,7 +60,7 @@ enum OldSignIns {
     /// you delete everything.
     static func forget(in items: KeychainStore, codeToo: Bool = false) {
         let names = together + SecretKey.allCases.filter { codeToo || $0 != .accessCode }.map(\.rawValue)
-        for service in [Keychain.service, LegacyMigration.oldKeychainService] {
+        for service in [Keychain.service, firstService] {
             for name in names { items.delete(service, name) }
         }
     }

@@ -69,7 +69,7 @@ Sources/Listy/
   SyncEngine, SyncSupport, AppleCalendar        reading your Mac's calendars
   Kitchen, Tasks, ManualTasks, Stations,
   QuickAdd, Prep, Cook                          tasks, stations, quick add, exam packs, the timer
-  Storage, Vault, Migration                     where your data is kept, and clearing old sign-ins
+  Storage, Vault                                where your data is kept, and clearing old sign-ins
   Access                                        the lock: pasting an invite
   Demo, SelfTest                                sample data and the built-in checks
 Sources/ListyAccess/     reads invites and the update notice, and checks their signatures (listy-admin uses it too)

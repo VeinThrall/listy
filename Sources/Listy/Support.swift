@@ -79,17 +79,6 @@ struct Fmt {
 
 extension String {
     var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
-
-    /// Capture groups of the first match; index 0 is the whole match.
-    func firstGroups(_ pattern: String, options: NSRegularExpression.Options = []) -> [String?]? {
-        guard let re = try? NSRegularExpression(pattern: pattern, options: options) else { return nil }
-        let ns = self as NSString
-        guard let m = re.firstMatch(in: self, range: NSRange(location: 0, length: ns.length)) else { return nil }
-        return (0..<m.numberOfRanges).map { i in
-            let r = m.range(at: i)
-            return r.location == NSNotFound ? nil : ns.substring(with: r)
-        }
-    }
 }
 
 extension Data {

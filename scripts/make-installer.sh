@@ -11,7 +11,7 @@ trap 'rm -rf "$TMP"' EXIT
 # Only files git knows about go in, so a stray private file in this folder can't. (Add a new file to git first.)
 git ls-files -z > "$TMP/tracked"
 while IFS= read -r -d '' f; do
-    case "$f" in *.command|"START HERE.txt"|Support/Sounds/recordings/*|docs/*.jpg) continue ;; esac
+    case "$f" in *.command|Support/Sounds/recordings/*|docs/*.jpg) continue ;; esac
     printf '%s\0' "$f"
 done < "$TMP/tracked" > "$TMP/files"
 [ -s "$TMP/files" ] || { echo "Nothing to pack: run this in Listy's git repository." >&2; exit 1; }

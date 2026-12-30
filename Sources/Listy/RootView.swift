@@ -272,7 +272,7 @@ struct RootView: View {
             // Right after setting up, once the setup sheet has gone.
             if done { runAfter(0.8) { checkDesk(); checkNewCourses() } }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .animoNewTask)) { _ in newTask() }
+        .onReceive(NotificationCenter.default.publisher(for: .listyNewTask)) { _ in newTask() }
     }
 
     /// Screenshot helpers for the sample-data mode: open a ticket's details or one of the task lists.
@@ -376,7 +376,7 @@ private struct FocusTimerButton: View {
 
 extension Notification.Name {
     /// Asks the main window to open the New task form (from the menu bar or a sticky note).
-    static let animoNewTask = Notification.Name("animoNewTask")
+    static let listyNewTask = Notification.Name("listyNewTask")
 }
 
 /// While the focus timer fills the window, the title bar above it is clear and has no name. (Without its toolbar it
