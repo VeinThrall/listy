@@ -58,10 +58,10 @@
         </dict>
     </array>
     <key>NSCalendarsFullAccessUsageDescription</key>
-    <string>Listy shows your Apple Calendar events next to your AnimoSpace deadlines. If you turn on two-way sync, it also saves the events you create or edit in the app.</string>
+    <string>Listy shows your Apple Calendar events next to your own tasks. If you turn that on, it also saves the events you create or edit in the app.</string>
     <key>NSDocumentsFolderUsageDescription</key>
     <string>Listy saves your Exam Prep sheets into a folder in Documents.</string>
     <key>NSCalendarsUsageDescription</key>
-    <string>Listy shows your Apple Calendar events next to your AnimoSpace deadlines.</string>
+    <string>Listy shows your Apple Calendar events next to your own tasks.</string>
 </dict>
 </plist>

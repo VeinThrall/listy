@@ -26,7 +26,6 @@ struct DeskRailView: View {
     @EnvironmentObject var completions: CompletionStore
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var kitchen: Kitchen
-    @EnvironmentObject var school: SchoolCalendar
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// How many rails hang under each other.
@@ -219,13 +218,13 @@ struct DeskRailView: View {
 
     /// Nothing to hang, or what's in the way.
     private var clean: some View {
-        let why = EmptyReason.now(engine: engine, store: store, school: school)
+        let why = EmptyReason.now(engine: engine, store: store)
         return Group {
             if why == .clear {
                 // (Your own may still be on the notes beside it.)
                 let others = (kitchen.open + kitchen.anytime).contains { !completions.isDone($0) }
                 VStack(spacing: 4) {
-                    Text(others ? "NOTHING FROM SCHOOL" : "KITCHEN'S CLEAN")
+                    Text(others ? "NOTHING ELSE HERE" : "KITCHEN'S CLEAN")
                         .font(.receipt(12, weight: .bold))
                     Text(others ? "The rest is on your notes." : "Nothing cooking.")
                         .font(.hand(15))

@@ -8,7 +8,7 @@ Everything Listy does, page by page.
 - [Without opening Listy](#without-opening-listy)
 - [The menu bar](#the-menu-bar)
 - [The focus timer](#the-focus-timer)
-- [Connecting your accounts](#connecting-your-accounts)
+- [Connecting your calendars](#connecting-your-calendars)
 - [Settings](#settings)
 - [Widgets and Siri](#widgets-and-siri)
 - [Where your data is](#where-your-data-is)
@@ -21,11 +21,10 @@ Everything Listy does, page by page.
 
 **Calendar.** Everything by week or month. What you've finished is crossed out. The filter button at the top right hides a source.
 
-**Exam Prep.** Every quiz and exam in the next 45 days gets a pack, put together from the instructions your teacher wrote in AnimoSpace and from your Gmail, if it's connected:
+**Exam Prep.** Every quiz and exam in the next 45 days gets a pack, put together from its notes in your calendar:
 
 - the sentences that say what's covered
-- the emails about it
-- the class recordings its instructions link to
+- the class recordings its notes link to
 - a button to save it all as a one-page prep sheet, in a folder of its own
 
 With **Settings → Reminders → Save my prep sheet that day** on, the sheet is saved by itself on the day you should start reviewing (at least three days before).
@@ -40,14 +39,13 @@ The picture button at the top right changes how your tasks look: **Rail**, **Sti
 
 - **A ticket** shows its station, how long is left, the course and time, any steps, and your note. The countdown is grey when there's time, orange within three days, and red within a day or once it's late.
 - **The box** marks it done: the ticket flies to the spike, and a slip with **Undo** stays for a few seconds.
-- **Click a ticket** to write on it: the title and note of your own task, or your note on a task from school.
+- **Click a ticket** to write on it: the title and note of your own task, or your note on one from your calendars.
 - **The pan** starts cooking it, which marks it as in progress. The pan then turns into a timer that opens the focus timer for it.
 - **⋯** has the rest: details, hold it until later, pin your own task to Today's sticky board, or "Not for me" for things you don't need to do.
 - **Steps** break a task into parts. Add them in Details or on the task's card, and tick them on the ticket.
 - **The spike** holds seven done tickets. It turns see-through when you point at a ticket behind it. At seven, a lighter comes in and burns them. The flame beside it burns them sooner. Your tasks stay done; only the paper burns.
 - **The tick at the top**, beside the stations, opens everything you've finished. Held and missed tasks show beside it when there are any.
-- **Work with no due date** hangs on its own rail at the end: your own, and what Classroom has.
-- **Work you've turned in** on Classroom is marked done for you. AnimoSpace's calendar doesn't say, so tick that yourself.
+- **Work with no due date** hangs on its own rail at the end.
 
 **Stations** are the colored groups above the rail: Exam, Quiz, Assignment, Discussion, Deadline and Other. Change their names, colors, order and the words that send a task there in **Settings → Stations**. A ticket goes to the station you pick for it, or else to the first one its words match.
 
@@ -86,64 +84,21 @@ Every action is in the menus at the top of the screen too, with its keys.
 
 ⌘K, or the timer on a ticket that's cooking. Pick 25, 50 or 90 minutes, or use − and + for five minutes at a time. While it runs you can add five minutes, pause or stop. It keeps going if you leave the page or close the window. When it's done, a bell rings, and the time is added to the task, your receipt and your reports.
 
-## Connecting your accounts
+## Connecting your calendars
 
-Everything is in **Connections**, at the bottom of the sidebar.
+Your Mac's own Calendar is the one thing Listy reads, in **Connections**, at the bottom of the sidebar. Everything else on your list is what you type in.
 
-### AnimoSpace
+Press **Allow**. iCloud, Google and Outlook calendars all work once they're in **System Settings → Internet Accounts**. **Add Google or Outlook**, under **Options**, opens that page. You sign in there, to your Mac, and Listy never sees it.
 
-Listy reads the calendar link that AnimoSpace gives you for other calendar apps:
+Under **Options** you can also pick which calendars show, and let Listy change events. That's off until you turn it on. With it on, you can create, edit and delete events from Listy (deleting always asks first).
 
-1. Press **Connect**, then **Open the calendar**. Your browser opens AnimoSpace's calendar, and you sign in there if it asks.
-2. Click **Calendar Feed**, at the bottom right, and copy the link.
-3. Press **Paste** in Listy.
+### AnimoSpace, Gmail and Google Classroom
 
-Listy never asks for your school password, and it can only read that calendar. Keep the link to yourself: whoever has it can see your calendar. **Disconnect** forgets the link and takes AnimoSpace's tasks off your list until you connect it again; your own tasks, ticks and notes stay.
-
-The link brings assignments, quizzes, exams, graded discussions and class events that have a date, with their instructions. It doesn't have:
-
-- **what you've turned in**, so tick a task when it's done
-- work with no due date
-- announcements and course files
-
-If a new course doesn't show, copy the link again under **Options → Use another link**. Another school on Canvas works the same way: copy the link from its own calendar.
-
-### Calendars
-
-Press **Allow**. Listy reads your Mac's own Calendar, so iCloud, Google and Outlook all work once they're in **System Settings → Internet Accounts**. **Add Google or Outlook**, under **Options**, opens that page.
-
-### Gmail and Google Classroom
-
-Optional. Google asks every app for its own key, so you make one for yourself. It's free and takes about ten minutes.
-
-1. At <https://console.cloud.google.com/>, create a project, for example "Listy".
-2. Under **APIs & Services → Library**, turn on the **Google Classroom API** and the **Gmail API** (and the **Google Calendar API** if you want two-way sync).
-3. Under **Google Auth Platform**, fill in **Branding**, and under **Audience** choose **External** and add your own address as a test user.
-4. Under **Clients → Create client**, choose **Desktop app**, and copy its Client ID and Client secret.
-5. In **Connections**, press **Set up** beside Gmail & Classroom, turn on what you want, paste both, and press **Connect**.
-
-Listy asks only for what you turned on:
-
-| You turned on | Google permission |
-|---|---|
-| Classroom | `classroom.courses.readonly`, `classroom.coursework.me.readonly` |
-| Gmail deadlines | `gmail.readonly` |
-| Google Calendar | `calendar.readonly` |
-| Google Calendar with two-way sync | `calendar.events`, `calendar.calendarlist.readonly` |
-
-Good to know:
-
-- While your Google project is in Testing, Google ends the sign-in after seven days. Setting it to **In production** avoids that; for an app only you use, Google shows a warning you can click past.
-- If your school's Google blocks it ("access blocked"), add the account to your Mac's Calendar instead: class calendars carry most Classroom due dates.
-- Listy reads Canvas notification emails for their exact due date, and scans other emails that mention a deadline, exam or quiz for a date. Email text is only searched for dates; nothing in it is ever acted on.
-
-### Two-way sync
-
-Off until you turn it on, separately for Apple and Google. With it on, you can create, edit and delete events from Listy (deleting always asks first), and copy school deadlines into a calendar of your choice so they're on your phone too. Listy marks its copies and only ever changes those.
+Listy doesn't connect to these any more: they need permission from your school or from Google, and Listy doesn't have it. What an earlier version already put on your list stays, with your ticks, steps and notes, but it doesn't update. Add new work with ⌘N. The sign-ins and links that version kept on your Mac are deleted. If you had connected Google, remove Listy there too, at <https://myaccount.google.com/permissions>.
 
 ### When it syncs
 
-Every 15 minutes (**Settings → General**), when your Mac wakes, when the internet comes back, and when you press ⌘R. If a source can't be reached, its tasks from the last good read stay on your list and Connections says so. A page with nothing on it says "All clear" only when everything could be read; otherwise it says what's wrong.
+Every 15 minutes (**Settings → General**), when your Mac wakes, and when you press ⌘R. If your calendars can't be read, Connections says why. A page with nothing on it says "All clear" only when everything could be read; otherwise it says what's wrong.
 
 ## Settings
 
@@ -171,13 +126,12 @@ macOS only loads these from an app signed in Xcode, so the Listy you get as a .d
 | What | Where |
 |---|---|
 | Tasks, notes, receipts, reports | `~/Library/Application Support/Listy`, in a folder only you can open, or `iCloud Drive/Listy` |
-| What was last read from school, mail and calendars | `~/Library/Application Support/Listy`, always on this Mac only |
+| What was last read from your calendars | `~/Library/Application Support/Listy`, always on this Mac only |
 | Exam Prep downloads | `Documents/Listy Prep`, or `iCloud Drive/Listy/Prep packs` |
-| Sign-ins and calendar links | One item in your Mac's Keychain. After an update, macOS may ask once for your Mac's password: press **Always Allow** |
 
 If you move your data to iCloud Drive and there's some there already, the newer files are used. The older ones stay beside them, with `.kept` in their names, and so does a file Listy can't read.
 
-Listy fetches your AnimoSpace calendar link (or your school's), and talks to Google if you connect it. Some versions also read a small update notice from GitHub: **Settings → Privacy** says if yours does. Nothing else.
+Listy sends nothing about you anywhere. Some versions read a small update notice from GitHub: **Settings → Privacy** says if yours does. Nothing else.
 
 ## Your invite and updates
 
@@ -185,12 +139,8 @@ Listy opens with the invite you were sent. It's for one version, and it ends on 
 
 A new version comes from the person who invited you, as a new **Listy.dmg** with a new invite. Quit Listy, open the .dmg, drag Listy onto **Applications**, choose **Replace**, then open it and paste the invite. Your tasks, notes and settings stay.
 
-Listy used to be called Animo Deadlines. Its tasks, notes, settings and sign-ins move over by themselves the first time you open Listy.
+Listy used to be called Animo Deadlines. Its tasks, notes and settings move over by themselves the first time you open Listy.
 
 ## Known limits
 
-- Calendar feeds don't expand repeating events. Canvas due dates don't repeat, so this mostly affects class schedules.
-- AnimoSpace's calendar link goes about 30 days back and a year ahead, with at most 1,000 items.
-- Exam Prep finds the recordings that a task's instructions link to. They open in your browser.
-- Finding dates in emails that aren't from Canvas is a best effort. Each task links to its email.
-- Canvas emails don't say which year, so Listy takes the nearest one.
+- Exam Prep finds the recordings that a task's notes link to. They open in your browser.

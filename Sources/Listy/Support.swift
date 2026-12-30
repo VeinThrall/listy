@@ -1,25 +1,10 @@
 import Foundation
-import Security
-import CryptoKit
 
 // MARK: - HTTP
 
-struct HTTPError: LocalizedError {
-    let status: Int
-    let body: String
-    var errorDescription: String? {
-        switch status {
-        case 401: return "Not authorized (401). Check the token or reconnect."
-        case 403: return "Access denied (403). Your school or account may block this."
-        // (A whole web page says nothing in 160 letters.)
-        default: return body.trimmed.hasPrefix("<") ? "Server returned \(status)." : "Server returned \(status). \(body.prefix(160))"
-        }
-    }
-}
-
 enum HTTP {
-    /// Every request goes through this one. It writes nothing to disk: no copies of replies (your courses, your mail, a
-    /// sign-in's token), and no cookies of its own.
+    /// Every request goes through this one. It writes nothing to disk: no copies of replies,
+    /// and no cookies of its own.
     static let session: URLSession = {
         let c = URLSessionConfiguration.ephemeral
         c.urlCache = nil
@@ -35,28 +20,9 @@ enum HTTP {
     static func forgetOldReplies() {
         DispatchQueue.global(qos: .utility).async { URLCache.shared.removeAllCachedResponses() }
     }
-
-    static func data(_ req: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        let (d, r) = try await session.data(for: req, delegate: SafeRedirects.shared)
-        guard let h = r as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-        guard (200..<300).contains(h.statusCode) else {
-            throw HTTPError(status: h.statusCode, body: String(decoding: d, as: UTF8.self))
-        }
-        return (d, h)
-    }
-
-    static func json<T: Decodable>(_ req: URLRequest) async throws -> T {
-        let (d, _) = try await data(req)
-        return try JSONDecoder().decode(T.self, from: d)
-    }
-
-    static func text(_ req: URLRequest) async throws -> String {
-        let (d, _) = try await data(req)
-        return String(decoding: d, as: UTF8.self)
-    }
 }
 
-/// Sent on to another address, a request leaves your sign-in behind, and it only ever goes on over https.
+/// Sent on to another address, a request leaves anything private behind, and it only ever goes on over https.
 final class SafeRedirects: NSObject, URLSessionTaskDelegate, Sendable {
     static let shared = SafeRedirects()
 
@@ -77,50 +43,7 @@ final class SafeRedirects: NSObject, URLSessionTaskDelegate, Sendable {
     }
 }
 
-enum FormEncoding {
-    static func encode(_ fields: [String: String]) -> String {
-        var allowed = CharacterSet.alphanumerics
-        allowed.insert(charactersIn: "-._~")
-        return fields.map { k, v in
-            (k.addingPercentEncoding(withAllowedCharacters: allowed) ?? k) + "=" +
-            (v.addingPercentEncoding(withAllowedCharacters: allowed) ?? v)
-        }.joined(separator: "&")
-    }
-}
-
 // MARK: - Dates
-
-enum ISO {
-    static let plain: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime]
-        return f
-    }()
-    static let fractional: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f
-    }()
-
-    static func parse(_ s: String?) -> Date? {
-        guard let s, !s.isEmpty else { return nil }
-        return plain.date(from: s) ?? fractional.date(from: s)
-    }
-
-    static func string(_ d: Date) -> String { plain.string(from: d) }
-}
-
-enum DayDate {
-    static func formatter(_ tz: TimeZone) -> DateFormatter {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = tz
-        f.dateFormat = "yyyy-MM-dd"
-        return f
-    }
-    static func parse(_ s: String, _ tz: TimeZone) -> Date? { formatter(tz).date(from: s) }
-    static func string(_ d: Date, _ tz: TimeZone) -> String { formatter(tz).string(from: d) }
-}
 
 struct Fmt {
     let tz: TimeZone
@@ -181,17 +104,6 @@ extension Data {
         var t = s.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
         while t.count % 4 != 0 { t += "=" }
         self.init(base64Encoded: t)
-    }
-}
-
-enum PKCE {
-    static func verifier() -> String {
-        var bytes = [UInt8](repeating: 0, count: 48)
-        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
-        return Data(bytes).base64URL
-    }
-    static func challenge(_ verifier: String) -> String {
-        Data(SHA256.hash(data: Data(verifier.utf8))).base64URL
     }
 }
 
@@ -274,30 +186,14 @@ struct Config: Codable, Equatable {
     var knownCourses: [String] = []
     /// Download each quiz's and exam's prep pack on its own once its review window starts.
     var autoPrep: Bool = true
-    var canvasEnabled: Bool = false
-    /// Your school, from its calendar link: where you copy it, and whose links in emails are real.
-    var canvasBaseURL: String = "https://dlsu.instructure.com"
-    var classroomEnabled: Bool = false
-    var googleClientID: String = ""
-    var googleGrantedScopes: [String] = []
-    var googleEmail: String?
-    var gmailEnabled: Bool = false
-    var gmailQuery: String = "newer_than:45d (deadline OR due OR exam OR quiz OR submission OR is:starred) -category:promotions -category:social"
-    var gmailMax: Int = 40
-    var googleCalendarEnabled: Bool = false
-    var googleCalendarIDs: [String] = []
-    var googleWriteEnabled: Bool = false
-    var googleMirrorCalendarID: String?
-    var googleICSFallback: Bool = false
     var appleEnabled: Bool = false
     var appleCalendarIDs: [String] = []
     var appleWriteEnabled: Bool = false
-    var appleMirrorCalendarID: String?
 
     init() {}
 
     enum CodingKeys: String, CodingKey {
-        case timeZoneID, refreshMinutes, daysAhead, daysBack, onboardingDone, appearance, backgroundID, backgroundImageName, backgroundDim, overviewRange, termStart, termEnd, keepInMenuBar, hideDockIcon, reminderLead, soundEffects, soundVolume, school, stations, reportDay, dailyReport, dailyReportMinute, examHeadsUpDays, examHeadsUpMinute, cookMinutes, dataLocation, notesOnDesktop, taskNoteLook, taskNotesOnDesktop, tasksView, tasksViewAsked, hiddenCourses, knownCourses, deskView, deskAsked, deskNoteCount, railLook, tapeWay, peekKey, peekTab, loginItemSet, deskPrinter, autoPrep, canvasEnabled, canvasBaseURL, classroomEnabled, googleClientID, googleGrantedScopes, googleEmail, gmailEnabled, gmailQuery, gmailMax, googleCalendarEnabled, googleCalendarIDs, googleWriteEnabled, googleMirrorCalendarID, googleICSFallback, appleEnabled, appleCalendarIDs, appleWriteEnabled, appleMirrorCalendarID
+        case timeZoneID, refreshMinutes, daysAhead, daysBack, onboardingDone, appearance, backgroundID, backgroundImageName, backgroundDim, overviewRange, termStart, termEnd, keepInMenuBar, hideDockIcon, reminderLead, soundEffects, soundVolume, school, stations, reportDay, dailyReport, dailyReportMinute, examHeadsUpDays, examHeadsUpMinute, cookMinutes, dataLocation, notesOnDesktop, taskNoteLook, taskNotesOnDesktop, tasksView, tasksViewAsked, hiddenCourses, knownCourses, deskView, deskAsked, deskNoteCount, railLook, tapeWay, peekKey, peekTab, loginItemSet, deskPrinter, autoPrep, appleEnabled, appleCalendarIDs, appleWriteEnabled
     }
 
     // Missing keys fall back to defaults, so adding settings in an update never resets the user's setup.
@@ -347,24 +243,9 @@ struct Config: Codable, Equatable {
         loginItemSet = (try? c.decodeIfPresent(Bool.self, forKey: .loginItemSet)) ?? d.loginItemSet
         deskPrinter = (try? c.decodeIfPresent(Bool.self, forKey: .deskPrinter)) ?? d.deskPrinter
         autoPrep = (try? c.decodeIfPresent(Bool.self, forKey: .autoPrep)) ?? d.autoPrep
-        canvasEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .canvasEnabled)) ?? d.canvasEnabled
-        canvasBaseURL = (try? c.decodeIfPresent(String.self, forKey: .canvasBaseURL)) ?? d.canvasBaseURL
-        classroomEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .classroomEnabled)) ?? d.classroomEnabled
-        googleClientID = (try? c.decodeIfPresent(String.self, forKey: .googleClientID)) ?? d.googleClientID
-        googleGrantedScopes = (try? c.decodeIfPresent([String].self, forKey: .googleGrantedScopes)) ?? d.googleGrantedScopes
-        googleEmail = try c.decodeIfPresent(String.self, forKey: .googleEmail)
-        gmailEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .gmailEnabled)) ?? d.gmailEnabled
-        gmailQuery = (try? c.decodeIfPresent(String.self, forKey: .gmailQuery)) ?? d.gmailQuery
-        gmailMax = (try? c.decodeIfPresent(Int.self, forKey: .gmailMax)) ?? d.gmailMax
-        googleCalendarEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .googleCalendarEnabled)) ?? d.googleCalendarEnabled
-        googleCalendarIDs = (try? c.decodeIfPresent([String].self, forKey: .googleCalendarIDs)) ?? d.googleCalendarIDs
-        googleWriteEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .googleWriteEnabled)) ?? d.googleWriteEnabled
-        googleMirrorCalendarID = try c.decodeIfPresent(String.self, forKey: .googleMirrorCalendarID)
-        googleICSFallback = (try? c.decodeIfPresent(Bool.self, forKey: .googleICSFallback)) ?? d.googleICSFallback
         appleEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .appleEnabled)) ?? d.appleEnabled
         appleCalendarIDs = (try? c.decodeIfPresent([String].self, forKey: .appleCalendarIDs)) ?? d.appleCalendarIDs
         appleWriteEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .appleWriteEnabled)) ?? d.appleWriteEnabled
-        appleMirrorCalendarID = try c.decodeIfPresent(String.self, forKey: .appleMirrorCalendarID)
     }
 }
 

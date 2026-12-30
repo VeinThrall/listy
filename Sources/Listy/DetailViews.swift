@@ -845,7 +845,7 @@ struct EntryCard: View {
     }
 
     private var words: String? {
-        if entry.mirrorKey != nil { return "A copy Listy made of the one in AnimoSpace. It keeps itself up to date." }
+        if entry.mirrorKey != nil { return "A copy an earlier Listy made of the one in AnimoSpace. It doesn't update any more." }
         guard let n = entry.note.map(Rail.plain), !n.isEmpty else { return nil }
         return String(n.prefix(600))
     }

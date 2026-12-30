@@ -681,10 +681,9 @@ struct PeekBar: View {
 private struct PeekNothing: View {
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var store: ConfigStore
-    @EnvironmentObject var school: SchoolCalendar
 
     var body: some View {
-        let why = EmptyReason.now(engine: engine, store: store, school: school)
+        let why = EmptyReason.now(engine: engine, store: store)
         if why == .clear {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(Ink.red)
@@ -1035,7 +1034,6 @@ struct EdgeTabView: View {
     @EnvironmentObject var kitchen: Kitchen
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var engine: SyncEngine
-    @EnvironmentObject var school: SchoolCalendar
     @ObservedObject private var peek = Peek.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Whether the mouse is down on it. (It goes back to false even if the drag is cut short.)
@@ -1044,7 +1042,7 @@ struct EdgeTabView: View {
     var body: some View {
         let right = tab.side == .right
         let next = PeekList.next(open: kitchen.open, anytime: [], now: Date(), cal: store.calendar, limit: 1).first
-        let why: EmptyReason = next == nil ? EmptyReason.now(engine: engine, store: store, school: school) : .clear
+        let why: EmptyReason = next == nil ? EmptyReason.now(engine: engine, store: store) : .clear
         let away: CGFloat = (TabLayout.slip.width - TabLayout.shows) * (right ? 1 : -1)
         ZStack(alignment: right ? .trailing : .leading) {
             // Easy to catch: a little wider than the paper that shows.
@@ -1142,7 +1140,7 @@ private struct TabSlip: View {
         switch why {
         case .clear: return "checkmark"
         case .reading: return "ellipsis"
-        case .noLink, .trouble: return "exclamationmark"
+        case .trouble: return "exclamationmark"
         }
     }
 

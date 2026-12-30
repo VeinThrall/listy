@@ -1,6 +1,6 @@
 # Listy
 
-Your school to-do list, run like a kitchen. Listy is a Mac app that reads AnimoSpace (Canvas), your calendars and, if you like, Gmail and Google Classroom, and hangs everything you have to do on a steel rail.
+Your school to-do list, run like a kitchen. Listy is a Mac app that takes the tasks you type in, reads your Mac's own calendars if you like, and hangs everything you have to do on a steel rail.
 
 ![Listy's Tasks page: order tickets hanging from steel rails, and a spike with the finished ones](docs/tasks.jpg)
 
@@ -13,7 +13,7 @@ You need a Mac with macOS 14 Sonoma or later, Apple silicon or Intel.
 1. Open the **Listy.dmg** you were sent and drag Listy onto **Applications**.
 2. Open Listy. The first time, macOS may say it can't check the app: go to **System Settings → Privacy & Security** and press **Open Anyway**.
 3. Copy the whole invite message you were sent and press **Paste**.
-4. Paste your AnimoSpace calendar link and allow Calendar access. Listy shows you where the link is, and either can wait.
+4. Allow Calendar access, so what's in your Mac's Calendar shows too. It can wait.
 
 ## What's inside
 
@@ -22,7 +22,7 @@ You need a Mac with macOS 14 Sonoma or later, Apple silicon or Intel.
 | **Today** | What's next, your next seven days, your sticky notes, and work with no due date |
 | **Tasks** | Every task as a ticket on the rail, as a sticky note, or both |
 | **Calendar** | Everything together, by week or month |
-| **Exam Prep** | For each quiz and exam: what it covers, the emails about it and its recordings, on one sheet |
+| **Exam Prep** | For each quiz and exam: what it covers and its recordings, on one sheet |
 | **Sticky Notes** | Notes for your desktop that keep themselves up to date: up next, exam countdown, this week, or your own words |
 | **Report** | What you finished today, and a look back or ahead once a week |
 
@@ -74,16 +74,16 @@ Press **+** (⌘N) and type it the way you'd say it. Listy picks out the kind, t
 ## Your data stays yours
 
 - Tasks, notes and settings are kept on your Mac, or in your own iCloud Drive if you choose (**Settings → Privacy**).
-- Sign-ins and your AnimoSpace calendar link are in your Mac's Keychain. Listy never asks for your school password.
-- Listy only reads your school and Google accounts. The one exception is two-way calendar sync, which is off until you turn it on.
+- Listy has no sign-in to your school, to Google or to your email, and never asks for a password to them.
+- Listy only reads your Mac's calendars. Changing events from Listy is off until you turn it on.
 - Nothing about you is uploaded: Listy has no server, no analytics and no tracking. About every six hours it downloads one small signed notice from GitHub saying which versions may open.
 - This repository holds the app's code and nothing else. A check fails the build if a data file is ever added.
 
-**Settings → Privacy → Delete all my data from this Mac** removes your tasks, notes, receipts and sign-ins. Your Exam Prep downloads stay, unless you turn on **Exam Prep downloads too** first.
+**Settings → Privacy → Delete all my data from this Mac** removes your tasks, notes and receipts. Your Exam Prep downloads stay, unless you turn on **Exam Prep downloads too** first.
 
 ## More
 
-- [The guide](docs/GUIDE.md): every page and setting, connecting Google, two-way sync, widgets and Siri, known limits
+- [The guide](docs/GUIDE.md): every page and setting, your calendars, widgets and Siri, known limits
 - [For the admin](docs/ADMIN.md): inviting testers, updates and building Listy
 - [Sound credits](Support/Sounds/CREDITS.md): every sound is a real recording, edited for Listy
 - [Security](SECURITY.md)
