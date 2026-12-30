@@ -167,7 +167,9 @@ struct MyNotesSwitch: View {
             Toggle(isOn: $store.config.notesOnDesktop) {
                 VStack(alignment: .leading, spacing: 1) {
                     SettingLabel("My sticky notes", "note.text")
-                    Text(names ?? "None on your desktop").font(.caption).foregroundStyle(Theme.quiet).lineLimit(1).padding(.leading, 28)
+                    // (Under the words, not the symbol. In Settings, which is a form, macOS puts them 2 points further in.)
+                    Text(names ?? "None on your desktop").font(.caption).foregroundStyle(Theme.quiet).lineLimit(1)
+                        .padding(.leading, onlyIfAny ? 28 : 30)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
