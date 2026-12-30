@@ -41,6 +41,7 @@ For invited testers. You need the invite you were sent; invites for 1.2.0 alpha 
 - With Google Calendar's secret address, what repeats is there on each of its dates
 - Tasks that repeat keep their ticks when you pick another time zone
 - A link in your teacher's instructions is shown by its name, and an email in Exam Prep has the day it came
+- An invitation or a calendar with odd or endless things in it can't stop Listy or make it hang any more
 - Cancelled events are left out, and a calendar that only came in halfway is read again instead of looking empty
 - "More" in a new task makes room for what it opens, and the ticket in the menu bar stays up there when its list gets shorter
 - The rail on your desktop moves again when you drag its bar, wherever you hold it. Let go behind the menu bar or the Dock, it slides back to where you can catch it, and so do the spike and the printer

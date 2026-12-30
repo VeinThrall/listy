@@ -63,15 +63,17 @@ enum Recordings {
 
     /// The recordings a text links to. AnimoSpace writes a link as "[Week 9 class] (https://…)"; others are just the address.
     static func found(in text: String) -> [Recording] {
-        let pattern = #"(?:\[([^\]\n]+)\]\s?\()?(https://[^\s<>\])"]+)"#
+        // (A name has an end: looked for without one, a page of brackets takes minutes.)
+        let pattern = #"(?:\[([^\]\n]{1,300})\]\s?\()?(https://[^\s<>\])"]+)"#
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
         let whole = NSRange(text.startIndex..., in: text)
         var seen = Set<URL>()
         return regex.matches(in: text, range: whole).compactMap { m in
             guard let r = Range(m.range(at: 2), in: text) else { return nil }
             // (A full stop after the address ends the sentence, not the link.)
-            let address = String(text[r]).replacingOccurrences(of: #"[.,;:!?]+$"#, with: "", options: .regularExpression)
-            guard let url = URL(string: address) else { return nil }
+            var address = text[r]
+            while let last = address.last, ".,;:!?".contains(last) { address.removeLast() }
+            guard let url = URL(string: String(address)) else { return nil }
             let name = Range(m.range(at: 1), in: text).map { String(text[$0]).trimmed }
             guard let what = kind(of: url) ?? (soundsLikeRecording(name ?? "") ? "Recording" : nil), seen.insert(url).inserted else { return nil }
             return Recording(title: name.flatMap { $0.isEmpty || $0.hasPrefix("http") ? nil : $0 } ?? what, url: url, kind: what)
@@ -181,7 +183,7 @@ enum PrepBuilder {
         s += "- **Course:** \(g.course ?? "—")\n"
         s += "- **When:** \(fmt.string(g.start, g.allDay ? "EEEE, MMMM d" : "EEEE, MMMM d 'at' h:mm a"))\n"
         if let r = p.reviewFrom { s += "- **Start reviewing:** \(fmt.string(r, "EEEE, MMMM d"))\n" }
-        if let u = g.entries.compactMap({ $0.canvasURL ?? $0.webURL }).first { s += "- **Link:** \(u.absoluteString)\n" }
+        if let u = g.entries.compactMap({ safeLink($0.canvasURL) ?? safeLink($0.webURL) }).first { s += "- **Link:** \(u.absoluteString)\n" }
         if !p.coverage.isEmpty {
             s += "\n## What's covered\n\n"
             for c in p.coverage { s += "- \(c)\n" }
@@ -192,7 +194,7 @@ enum PrepBuilder {
                 let when = n.posted.map { fmt.string($0, "MMM d") } ?? ""
                 s += "\n### \(n.title)\n_\(n.from)\(when.isEmpty ? "" : " · " + when)_\n\n"
                 s += String(n.text.prefix(1200)) + (n.text.count > 1200 ? "…" : "") + "\n"
-                if let u = n.url { s += "\n\(u.absoluteString)\n" }
+                if let u = safeLink(n.url) { s += "\n\(u.absoluteString)\n" }
             }
         }
         if !p.recordings.isEmpty {

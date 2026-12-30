@@ -216,8 +216,9 @@ enum Grouper {
         "mon", "tue", "wed", "thu", "fri", "sat", "sun", "before", "until", "from"
     ]
 
+    /// (From the start of a word only: tried from each of its letters, a very long one takes forever.)
     private static let numbered = try? NSRegularExpression(
-        pattern: #"(\p{L}+)[^\p{L}\p{N}]{0,3}(\d+(?:\.\d+)*(?:(?:[-–]|\s+to\s+|\s+and\s+|\s*[,&]\s*)\d+(?:\.\d+)*)*)(?![\p{L}\p{N}])"#)
+        pattern: #"(?<!\p{L})(\p{L}+)[^\p{L}\p{N}]{0,3}(\d+(?:\.\d+)*(?:(?:[-–]|\s+to\s+|\s+and\s+|\s*[,&]\s*)\d+(?:\.\d+)*)*)(?![\p{L}\p{N}])"#)
 
     /// Each number in a title with the word it goes with: "Quiz No. 4 (Chapters 5-7)" has quiz 4 and chapters 5, 6 and 7.
     static func numbers(_ s: String) -> [String: Set<String>] {

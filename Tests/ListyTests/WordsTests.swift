@@ -258,6 +258,76 @@ extension ListyUnitTests {
             }
         }
 
+        // MARK: Calendars made to do harm (an invitation can come from anybody)
+
+        /// Numbers no month has are a rule Listy doesn't know. (The smallest number there is has no opposite: Listy crashed on it.)
+        @Test func testAnOddRuleCantCrashListy() {
+            for bad in ["BYDAY=-9223372036854775808MO", "BYDAY=9223372036854775807FR", "BYDAY=6MO", "BYDAY=-6MO", "BYMONTHDAY=32",
+                        "BYMONTHDAY=-9223372036854775808", "BYMONTHDAY=9223372036854775807",
+                        "BYDAY=" + Array(repeating: "MO", count: 5_000).joined(separator: ","),
+                        "BYMONTHDAY=" + Array(repeating: "1", count: 5_000).joined(separator: ",")] {
+                #expect(ICSRule("FREQ=MONTHLY;" + bad, tz: tz) == nil, "\(bad.prefix(40))")
+                #expect(days("FREQ=MONTHLY;" + bad) == ["Dec 14"], "\(bad.prefix(40))")
+            }
+            #expect(days("FREQ=MONTHLY;BYDAY=5TH") == ["Dec 31"])
+            #expect(days("FREQ=MONTHLY;BYMONTHDAY=-31") == ["Jan 1"], "the 31st from the end; December's was before it began")
+        }
+
+        /// However many events have to be counted from long ago, there's an end to it. The others are still there.
+        @Test func testACalendarCantKeepListyBusy() {
+            func event(_ uid: Int, _ start: Date, _ rule: String?) -> ICSEvent {
+                var e = ICSEvent()
+                e.uid = "\(uid)"
+                e.start = start
+                e.rule = rule.flatMap { ICSRule($0, tz: tz) }
+                return e
+            }
+            let from = at(2026, 12, 1), to = at(2027, 1, 31)
+            let daily = event(1, at(2026, 12, 14, 9), "FREQ=DAILY")
+            let three = ICS.between([daily, daily, daily], from: from, to: to, tz: tz, most: 60)
+            #expect(three.count == 48 + 1 + 1, "all its dates, and then only the first of each")
+            let old = event(2, at(1990, 1, 1, 9), "FREQ=DAILY;COUNT=1000000")
+            let quiz = event(3, at(2026, 12, 18, 9), nil)
+            let some = ICS.between([old, old, old, quiz, event(4, at(2026, 12, 14, 9), "FREQ=WEEKLY")], from: from, to: to, tz: tz, most: 3_000)
+            #expect(some.map(\.uid) == ["3", "4"])
+        }
+
+        /// What repeats and lasts for years isn't on a thousand times at once. A term that comes back every year still is.
+        @Test func testWhatLastsForYears() {
+            func on(_ start: String, _ end: String, _ rule: String) -> [Date] {
+                let feed = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:1\nSUMMARY:Term\nDTSTART;VALUE=DATE:\(start)\nDTEND;VALUE=DATE:\(end)\nRRULE:\(rule)\nEND:VEVENT\nEND:VCALENDAR"
+                return SyncEngine.feedEntries(feed, source: .google, from: at(2026, 12, 1), to: at(2027, 1, 31), tz: tz).map(\.start)
+            }
+            let many = on("19900101", "20401231", "FREQ=DAILY").count
+            #expect(many >= 60 && many < 130, "\(many)")
+            #expect(on("20200803", "20201219", "FREQ=YEARLY") == [at(2026, 8, 3)])
+        }
+
+        /// Titles, instructions and addresses have an end, and so does a calendar.
+        @Test func testNothingInACalendarIsEndless() {
+            let long = String(repeating: "a", count: 100_000)
+            let feed = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:1\nSUMMARY:\(long)\nDESCRIPTION:\(long)\nURL:https://dlsu.instructure.com/\(long)\nDTSTART:20261218T120000Z\nEND:VEVENT\nEND:VCALENDAR"
+            let found = ICS.parse(feed, defaultTZ: tz).first
+            #expect(found?.summary.count == ICS.longestTitle)
+            #expect(found?.description?.count == ICS.longestWords)
+            #expect(found?.url == nil)
+            #expect(throws: Never.self) { try ICS.calendar(feed) }
+            #expect(throws: (any Error).self) { try ICS.calendar(feed, most: 1_000) }
+        }
+
+        /// Words made to be slow to look through. (Each of these took minutes.)
+        @Test func testLongWordsDontFreezeListy() {
+            let began = Date()
+            let n = 40_000
+            #expect(Recordings.found(in: String(repeating: "[", count: n)).isEmpty)
+            #expect(Recordings.found(in: "https://a.example/" + String(repeating: "!", count: n) + "a").isEmpty)
+            #expect(Grouper.numbers(String(repeating: "a", count: n)).isEmpty)
+            #expect(Grouper.numbers(String(repeating: "a", count: n) + " 4").count == 1)
+            #expect(Date().timeIntervalSince(began) < 20)
+            #expect(Recordings.found(in: "[Week 9 class] (https://dlsu.zoom.us/rec/share/abc)!?.").map(\.url.absoluteString) == ["https://dlsu.zoom.us/rec/share/abc"])
+            #expect(Recordings.found(in: "Watch https://youtu.be/xyz...").map(\.url.absoluteString) == ["https://youtu.be/xyz"])
+        }
+
         /// A class that's cancelled once, one that's moved, and one that's called off.
         @Test func testDatesThatChanged() {
             #expect(days("FREQ=WEEKLY;COUNT=4", more: "EXDATE;TZID=Asia/Manila:20261221T090000,20270104T090000\n") == ["Dec 14", "Dec 28"])
