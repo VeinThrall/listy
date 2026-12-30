@@ -80,7 +80,6 @@ enum SelfTest {
         kitchenBoard()
         receiptPrinter()
         burning()
-        movingFromAnimoDeadlines()
         testerCodes()
         bundle()
         print("\(passed) passed, \(failed) failed")
@@ -673,27 +672,6 @@ enum SelfTest {
         } else {
             check("A styled note saves and loads unchanged", false)
         }
-    }
-
-    /// Updating from Animo Deadlines: its data folder and settings come over, and nothing of Listy's is replaced.
-    private static func movingFromAnimoDeadlines() {
-        let fm = FileManager.default
-        let root = fm.temporaryDirectory.appendingPathComponent("listy-move-\(UUID().uuidString)", isDirectory: true)
-        defer { try? fm.removeItem(at: root) }
-        let old = root.appendingPathComponent("AnimoDeadlines"), new = root.appendingPathComponent("Listy")
-        try? fm.createDirectory(at: old, withIntermediateDirectories: true)
-        try? Data("[1]".utf8).write(to: old.appendingPathComponent("notes.json"))
-        same("The old data folder moves to Listy's", LegacyMigration.moveFolder(from: old, to: new), 1)
-        check("…with your files inside", fm.fileExists(atPath: new.appendingPathComponent("notes.json").path) && !fm.fileExists(atPath: old.path))
-        try? fm.createDirectory(at: old, withIntermediateDirectories: true)
-        try? Data("[2]".utf8).write(to: old.appendingPathComponent("notes.json"))
-        try? Data("[]".utf8).write(to: old.appendingPathComponent("completed.json"))
-        LegacyMigration.moveFolder(from: old, to: new)
-        check("Listy's own files are never replaced", (try? Data(contentsOf: new.appendingPathComponent("notes.json"))) == Data("[1]".utf8))
-        check("Files Listy didn't have yet are brought over", fm.fileExists(atPath: new.appendingPathComponent("completed.json").path))
-        same("Nothing to move on a fresh Mac", LegacyMigration.moveFolder(from: root.appendingPathComponent("nothing"), to: new), 0)
-        let m = LegacyMigration.merged(old: ["config": "old", "page": "orders"], into: ["config": "new"])
-        check("Old settings fill in, Listy's own settings win", (m["config"] as? String) == "new" && (m["page"] as? String) == "orders")
     }
 
     /// Who may open Listy. Listy can only check signatures, so these were signed beforehand with a throwaway key that's gone.

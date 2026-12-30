@@ -197,41 +197,7 @@ extension ListyUnitTests {
             #expect(kept == saved)
         }
 
-        // MARK: Updating from Animo Deadlines
-
-        @Test func testOldDataFolderMovesToListy() throws {
-            let fm = FileManager.default
-            let root = fm.temporaryDirectory.appendingPathComponent("listy-test-\(UUID().uuidString)")
-            defer { try? fm.removeItem(at: root) }
-            let old = root.appendingPathComponent("AnimoDeadlines"), new = root.appendingPathComponent("Listy")
-            try fm.createDirectory(at: old, withIntermediateDirectories: true)
-            try Data("[1]".utf8).write(to: old.appendingPathComponent("notes.json"))
-            #expect(LegacyMigration.moveFolder(from: old, to: new) == 1)
-            #expect(fm.fileExists(atPath: new.appendingPathComponent("notes.json").path))
-            #expect(!fm.fileExists(atPath: old.path))
-        }
-
-        @Test func testListysOwnFilesAreNeverReplaced() throws {
-            let fm = FileManager.default
-            let root = fm.temporaryDirectory.appendingPathComponent("listy-test-\(UUID().uuidString)")
-            defer { try? fm.removeItem(at: root) }
-            let old = root.appendingPathComponent("AnimoDeadlines"), new = root.appendingPathComponent("Listy")
-            try fm.createDirectory(at: old, withIntermediateDirectories: true)
-            try fm.createDirectory(at: new, withIntermediateDirectories: true)
-            try Data("old".utf8).write(to: old.appendingPathComponent("notes.json"))
-            try Data("old".utf8).write(to: old.appendingPathComponent("completed.json"))
-            try Data("mine".utf8).write(to: new.appendingPathComponent("notes.json"))
-            #expect(LegacyMigration.moveFolder(from: old, to: new) == 1)
-            #expect(try Data(contentsOf: new.appendingPathComponent("notes.json")) == Data("mine".utf8))
-            #expect(fm.fileExists(atPath: new.appendingPathComponent("completed.json").path))
-        }
-
-        @Test func testOldSettingsFillInButNeverOverride() {
-            let m = LegacyMigration.merged(old: ["config": "old", "page": "orders"], into: ["config": "new"])
-            #expect(m["config"] as? String == "new")
-            #expect(m["page"] as? String == "orders")
-            #expect(LegacyMigration.oldBundleID == "local.animodeadlines.app")
-        }
+        // MARK: The sign-ins of earlier versions
 
         @Test func testEveryOldSignInHasItsName() {
             #expect(Set(SecretKey.allCases.map(\.rawValue)) == ["canvasToken", "canvasFeedURL", "googleClientSecret", "googleRefreshToken", "googleICSURL", "canvasSession", "accessCode"])

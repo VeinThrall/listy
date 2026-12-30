@@ -92,7 +92,7 @@ import Foundation
 let list = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] ?? []
 for w in list {
     let owner = w[kCGWindowOwnerName as String] as? String ?? ""
-    guard owner.contains("Listy") || owner.contains("Animo") else { continue }
+    guard owner.contains("Listy") else { continue }
     print("window", w[kCGWindowNumber as String] ?? "-", "layer", w[kCGWindowLayer as String] ?? "-",
           "onscreen", w[kCGWindowIsOnscreen as String] ?? "-", "bounds", w[kCGWindowBounds as String] ?? "-", "name", w[kCGWindowName as String] ?? "-")
 }

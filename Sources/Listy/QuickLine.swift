@@ -13,7 +13,7 @@ enum NewTask {
     static func add(_ text: String, engine: SyncEngine, store: ConfigStore, now: Date = Date()) -> ManualTask? {
         guard let t = read(text, engine: engine, store: store, now: now) else { return nil }
         engine.saveManual(t)
-        NotificationCenter.default.post(name: .animoTaskAdded, object: nil, userInfo: ["title": t.title, "id": t.id])
+        NotificationCenter.default.post(name: .listyTaskAdded, object: nil, userInfo: ["title": t.title, "id": t.id])
         return t
     }
 

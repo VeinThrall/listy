@@ -20,7 +20,7 @@ extension ListyUnitTests {
 
         /// Reading one could make macOS ask for your password. Deleting never does.
         @Test func testOldSignInsAreDeletedUnread() {
-            for service in [Keychain.service, LegacyMigration.oldKeychainService] {
+            for service in [Keychain.service, OldSignIns.firstService] {
                 let asked = Asked(), inner = KeychainStore.memory(old, service: service)
                 let items = KeychainStore(exists: inner.exists, read: { s, a in
                     asked.reads += 1

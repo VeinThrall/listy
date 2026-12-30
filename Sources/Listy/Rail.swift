@@ -250,7 +250,7 @@ struct RailView: View {
         .animation(.easeOut(duration: 0.2), value: toast)
         .animation(.easeInOut(duration: SpikeFlight.seconds), value: (shown + anytime).map(\.id))
         .animation(.easeInOut(duration: 0.25), value: view)
-        .onReceive(NotificationCenter.default.publisher(for: .animoTaskAdded)) { note in
+        .onReceive(NotificationCenter.default.publisher(for: .listyTaskAdded)) { note in
             if let title = note.userInfo?["title"] as? String, let key = note.userInfo?["id"] as? String {
                 show(RailToast(kind: .added, key: key, text: title))
             }
@@ -434,7 +434,7 @@ struct RailView: View {
 
 extension Notification.Name {
     /// Posted after the New task form or Siri adds a task, so the rail can say so.
-    static let animoTaskAdded = Notification.Name("animoTaskAdded")
+    static let listyTaskAdded = Notification.Name("listyTaskAdded")
 }
 
 // MARK: - Pieces
