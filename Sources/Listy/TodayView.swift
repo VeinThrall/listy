@@ -301,7 +301,8 @@ struct TodayView: View {
             }
         case .trouble(let why):
             FrontPaper(seed: 5) {
-                SlipWords(title: "Couldn't read your tasks", detail: why)
+                // (The tasks you typed in are in a file of their own, and that can be what's wrong.)
+                SlipWords(title: files.tasks == nil ? "Couldn't read your calendars" : "Couldn't read your tasks", detail: why)
                 TryAgain(why: why, prominent: true)
             }
         case .clear:
