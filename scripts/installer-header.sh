@@ -76,7 +76,7 @@ uninstall() {
         security delete-generic-password -s "AnimoDeadlines" -a "$item" >/dev/null 2>&1 || true
     done
     ok "Removed the app, its settings and everything it saved on this Mac."
-    echo "  To also remove its Google access, visit myaccount.google.com/permissions."
+    echo "  If you had connected Google to an earlier Listy, you can end that at myaccount.google.com/permissions."
     alert "$APP_NAME has been removed."
     exit 0
 }
