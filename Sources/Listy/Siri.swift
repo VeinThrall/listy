@@ -336,7 +336,7 @@ struct GetCookingIntent: AppIntent {
 
 // MARK: - Phrases Siri and Spotlight know
 
-struct AnimoShortcuts: AppShortcutsProvider {
+struct ListyShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: AddTaskIntent(),
                     phrases: ["Add a task in \(.applicationName)", "Add to my rail in \(.applicationName)"],

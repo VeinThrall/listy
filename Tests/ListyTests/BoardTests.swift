@@ -111,21 +111,17 @@ extension ListyUnitTests {
 
         @Test func testNoteLookSettings() throws {
             let fresh = Config()
-            #expect(fresh.taskNoteLook == .sticky, "sticky notes to start with")
             #expect(fresh.taskNotesOnDesktop)
             // Settings saved before this version still load, with the defaults.
             let old = try JSONDecoder().decode(Config.self, from: Data("{\"notesOnDesktop\":false}".utf8))
-            #expect(old.taskNoteLook == .sticky)
             #expect(!old.notesOnDesktop)
             var c = Config()
-            c.taskNoteLook = .ticket
             c.taskNotesOnDesktop = false
             let back = try JSONDecoder().decode(Config.self, from: JSONEncoder().encode(c))
-            #expect(back.taskNoteLook == .ticket)
             #expect(!back.taskNotesOnDesktop)
-            #expect(TaskNoteLook.allCases.map(\.rawValue) == ["sticky", "ticket"])
-            let odd = try JSONDecoder().decode(Config.self, from: Data("{\"taskNoteLook\":\"poster\"}".utf8))
-            #expect(odd.taskNoteLook == .sticky, "an unknown look falls back to sticky notes")
+            // And with a setting there no longer is (the "ticket" look for notes).
+            let gone = try JSONDecoder().decode(Config.self, from: Data("{\"taskNoteLook\":\"ticket\",\"notesOnDesktop\":false}".utf8))
+            #expect(!gone.notesOnDesktop)
         }
 
         @Test func testDesktopSpotIsSaved() throws {
@@ -309,14 +305,14 @@ extension ListyUnitTests {
             #expect(CompletionStore.spikeHolds == 7)
             for g in groups.prefix(6) { store.toggle(g, cal: cal) }
             #expect(store.spike.map(\.id) == (0..<6).map { "t\($0)" }, "oldest at the bottom")
-            #expect(!store.spikeIsFull)
+            #expect(store.spike.count < CompletionStore.spikeHolds)
 
             // Undo takes the ticket back off the spike.
             store.undo("t5")
             #expect(store.spike.count == 5)
             store.toggle(groups[5], cal: cal)
             store.toggle(groups[6], cal: cal)
-            #expect(store.spikeIsFull)
+            #expect(store.spike.count == CompletionStore.spikeHolds)
             #expect(store.spike.allSatisfy { (-9...9).contains($0.angle) })
 
             // A note on a ticket stays with it.

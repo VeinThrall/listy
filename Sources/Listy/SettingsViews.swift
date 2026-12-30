@@ -239,7 +239,7 @@ struct LookSettings: View {
             }
             Section("Also on the desktop") {
                 Toggle(isOn: $store.config.deskPrinter) { SettingLabel("Receipt printer", "printer") }
-                Toggle(isOn: $store.config.notesOnDesktop) { SettingLabel("My sticky notes", "note.text") }
+                MyNotesSwitch()
             }
             Section("Picking up a sticky note") { tape }
             Section("Colors") {
@@ -265,7 +265,7 @@ struct LookSettings: View {
             Text("8").tag(8)
             Text("12").tag(12)
             Text("All").tag(0)
-        } label: { SettingLabel("School tasks on the desktop", "number") }
+        } label: { SettingLabel("Calendar tasks on the desktop", "number") }
         .pickerStyle(.segmented)
     }
 }
@@ -405,7 +405,7 @@ struct PrivacySettings: View {
                 if !Storage.iCloudAvailable {
                     HelpText("To use iCloud Drive, turn it on in System Settings first.", tint: Theme.gold)
                 }
-                if let problem { HelpText(problem, tint: Theme.red) }
+                if let problem { HelpText(problem, tint: Theme.late) }
                 LabeledContent {
                     HStack(spacing: Space.s) {
                         IconButton(symbol: "folder", name: "Show my data in Finder", size: 28) { Storage.reveal(Storage.folder) }

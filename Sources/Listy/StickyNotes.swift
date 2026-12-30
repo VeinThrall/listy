@@ -241,10 +241,10 @@ struct StickyNote: Codable, Identifiable, Hashable {
         frame = try? c.decodeIfPresent(NoteFrame.self, forKey: .frame)
     }
 
-    /// The notes you start with: one on the desktop, two more ready in the gallery.
+    /// The notes you start with, ready in the gallery. (None is on the desktop: your tasks are there already.)
     static var starters: [StickyNote] {
         [
-            StickyNote(content: .upNext, style: NoteStyle(paper: 0xFFF1B8, font: .handwritten, tilt: -1.5, pattern: .lines)),
+            StickyNote(content: .upNext, style: NoteStyle(paper: 0xFFF1B8, font: .handwritten, tilt: -1.5, pattern: .lines), onDesktop: false),
             StickyNote(content: .exams, style: NoteStyle(paper: 0xF9DCE1, font: .rounded, tilt: 1.2, pattern: .plain), onDesktop: false),
             StickyNote(content: .text, style: NoteStyle(paper: 0xDCE8F7, font: .marker, tilt: -0.8, pattern: .grid),
                        onDesktop: false, text: "Drink water ☺︎\nOne ticket at a time.")
@@ -259,6 +259,19 @@ struct StickyNote: Codable, Identifiable, Hashable {
             guard note.content == .text, note.style == old else { return note }
             var note = note
             note.style.tape = true
+            return note
+        }
+    }
+
+    /// The first of them used to start on the desktop, where it only said again what the rail or the task notes say. One that
+    /// still looks the way it came is put away; it stays in the gallery, and a note you've restyled is left alone.
+    static func putAway(_ notes: [StickyNote]) -> [StickyNote] {
+        // (It came in two yellows.)
+        let old = [0xFFF1B8, 0xFFF0A3].map { NoteStyle(paper: $0, font: .handwritten, tilt: -1.5, pattern: .lines) }
+        return notes.map { note in
+            guard note.content == .upNext, old.contains(note.style) else { return note }
+            var note = note
+            note.onDesktop = false
             return note
         }
     }
@@ -315,19 +328,34 @@ final class NotesStore: ObservableObject {
         notes = first
         standIns = saved == nil && NotesStore.isThere
         selected = notes.first?.id
-        // Once, so tape you take off afterwards stays off.
-        let once = "starterNoteTaped"
-        let defaults = Demo.isOn ? Demo.defaults : UserDefaults.standard
-        guard !defaults.bool(forKey: once) else { return }
-        defaults.set(true, forKey: once)
-        if let saved {
-            let taped = StickyNote.taped(saved)
-            if taped != saved {
-                notes = taped
-                base = taped
-                Storage.save(taped, to: NotesStore.file)
-            }
+        // (Yours come first: what's changed on them waits until they can be read.)
+        guard !standIns else { return }
+        let changed = NotesStore.brought(first, defaults: Demo.isOn ? Demo.defaults : .standard)
+        if let saved, changed != saved {
+            notes = changed
+            base = changed
+            Storage.save(changed, to: NotesStore.file)
         }
+    }
+
+    /// Notes from earlier versions, brought up to date. Each change is made once, so tape you take off afterwards stays off, and
+    /// a note you put back on the desktop stays there.
+    static func brought(_ saved: [StickyNote], defaults: UserDefaults) -> [StickyNote] {
+        var all = saved
+        let changes: [(once: String, change: ([StickyNote]) -> [StickyNote])] = [
+            ("starterNoteTaped", StickyNote.taped), ("starterNotePutAway", StickyNote.putAway)
+        ]
+        for c in changes where !defaults.bool(forKey: c.once) {
+            defaults.set(true, forKey: c.once)
+            all = c.change(all)
+        }
+        return all
+    }
+
+    /// What the notes on the desktop are called ("Up next, Focus timer"), or nil when there are none.
+    var deskNames: String? {
+        let names = notes.filter(\.onDesktop).map(\.content.title)
+        return names.isEmpty ? nil : names.joined(separator: ", ")
     }
 
     func reload() {
