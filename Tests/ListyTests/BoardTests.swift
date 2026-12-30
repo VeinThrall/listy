@@ -290,6 +290,30 @@ extension ListyUnitTests {
             }
         }
 
+        /// The timer's note has one button, so when the time is up that starts another round. (It did nothing then.)
+        @Test func testStartAfterTheTimeIsUpIsAnotherRound() throws {
+            try withFolder {
+                let done = CompletionStore(demo: true)
+                let timer = CookTimer(minutes: 25)
+                timer.completions = done
+                var clock = Date(timeIntervalSince1970: 1_800_000_000)
+                timer.now = { clock }
+                timer.begin(key: "a", title: "Case study")
+                clock.addTimeInterval(25 * 60)
+                timer.pause()
+                #expect(timer.finished)
+                #expect(timer.left == 0)
+                timer.start()
+                #expect(timer.running)
+                #expect(!timer.finished)
+                #expect(timer.left == 25 * 60)
+                #expect(timer.ticketTitle == "Case study", "still on the same task")
+                clock.addTimeInterval(10 * 60)
+                timer.stop()
+                #expect(done.cookedMinutes("a") == 35)
+            }
+        }
+
         // MARK: The spike
 
         @Test func testDoneTicketsGoOnTheSpikeAndBurnAtSeven() throws {
