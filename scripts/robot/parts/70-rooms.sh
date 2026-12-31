@@ -39,7 +39,7 @@ while IFS='|' read -r room keeps finish ticket new <&3; do
     : > "$EVENTS"
     try R8 "$room: a ticket is done" hand press --by "~$ticket" --role button "Done"
     sleep 1.6
-    try R8 "$room: “$finish”" hand press "$finish"
+    try R8 "$room: “${finish}”" hand press "$finish"
     sleep 5.5
     try R8 "$room: that worked" event "spike burned"
     try R8 "$room: and it starts again with none" is "$(held)" 0
