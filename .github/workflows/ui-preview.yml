@@ -51,6 +51,8 @@ jobs:
         run: ./scripts/build-app.sh
       - name: Self-test
         run: '"build/Listy.app/Contents/MacOS/Listy" --self-test | tail -3'
+      - name: Without a network
+        run: ./scripts/no-network.sh build/Listy.app
       - name: Open the screens with paper on them and report any crash
         run: |
           set +e

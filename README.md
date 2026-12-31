@@ -20,7 +20,7 @@ You need a Mac with macOS 14 Sonoma or later, Apple silicon or Intel.
 | Page | What it's for |
 |---|---|
 | **Today** | What's next, your next seven days, your sticky notes, and work with no due date |
-| **Tasks** | Every task as a ticket on the rail, as a sticky note, or both |
+| **Tasks** | Every task as a ticket on the rail, as a sticky note, on one lined list, or both |
 | **Calendar** | Everything together, by week or month |
 | **Exam Prep** | For each quiz and exam: what it covers and its recordings, on one sheet |
 | **Report** | What you finished today, and a look back or ahead once a week |

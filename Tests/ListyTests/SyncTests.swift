@@ -59,7 +59,7 @@ extension ListyUnitTests {
             func request(_ to: String) -> URLRequest {
                 var r = URLRequest(url: URL(string: to)!)
                 r.setValue("Bearer secret", forHTTPHeaderField: "Authorization")
-                r.setValue("canvas_session=secret", forHTTPHeaderField: "Cookie")
+                r.setValue("session=secret", forHTTPHeaderField: "Cookie")
                 r.setValue("application/json", forHTTPHeaderField: "Accept")
                 return r
             }
