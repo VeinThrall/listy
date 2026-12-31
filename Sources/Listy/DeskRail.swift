@@ -83,8 +83,9 @@ struct DeskRailView: View {
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: all.map(\.id))
         .onAppear {
             arrivals.known = Set(tickets.map(\.id))
-            // (Fewer fit on this screen than on the one you hung them on.)
-            rows = min(rows, RailStretch.most(on: screen))
+            // (Read again: with another look or other colors all of this starts over, from the number there was when the rail
+            // came up. And fewer may fit on this screen than on the one you hung them on.)
+            rows = min(DeskPlaces.shared.railRows, RailStretch.most(on: screen))
         }
         // A ticket that arrives (or comes back with Undo) prints, with the printer's sound.
         .onChange(of: tickets.map(\.id)) { old, new in
@@ -591,6 +592,8 @@ enum TicketTrip {
         p.isReleasedWhenClosed = false
         p.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
         p.level = DeskLevel.paper
+        // (There's nothing to click on it while it flies, and it passes over the next ticket: a quick second tick has to get there.)
+        p.ignoresMouseEvents = true
         p.title = "Listy ticket"
         p.room = NSEdgeInsets(top: room.height, left: room.width, bottom: room.height, right: room.width)
         let carrier = PaperCarrier(paper: spot.size, room: room, lean: 9, curl: 0)

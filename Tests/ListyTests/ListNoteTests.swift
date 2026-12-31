@@ -143,6 +143,14 @@ extension ListyUnitTests {
             #expect(!goes(9, pressed: true), "never under a click")
         }
 
+        /// A click right after the others have closed up, with the pointer still where it was, was meant for the one before.
+        @Test func testAClickThatComesLateDoesNothing() {
+            #expect(!TickedLines.settled(after: 0.4, moved: true), "they're still moving")
+            #expect(TickedLines.settled(after: 0.5, moved: true))
+            #expect(!TickedLines.settled(after: 0.7, moved: false))
+            #expect(TickedLines.settled(after: 0.9, moved: false))
+        }
+
         @Test func testWhatYouTickedGoesTogether() async throws {
             let lines = TickedLines(), all = own + dated
             var gone: [[String]] = []

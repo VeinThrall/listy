@@ -47,6 +47,13 @@ hand drag "Drag to move the rail" 0 -420 0.8; sleep 0.8
 try 93 "the cord is pulled" hand drag "Number of rails" 0 70 0.6
 try 93 "two rails" event "rails: 2"
 sleep 0.8
+bars() { hand tree | grep -c "Left end of the rail"; }
+try 93 "another look" on "$r" "Drag to move the rail" "On your desktop" "Rail look" "Chef's board"
+sleep 1.2; shot rail-two-board
+try 93 "still two rails" is "$(bars)" 2
+try 93 "and back" on "$r" "Drag to move the rail" "On your desktop" "Rail look" "Kitchen"
+sleep 1.2
+try 93 "still two" is "$(bars)" 2
 try 93 "again" hand drag "Number of rails" 0 70 0.6
 try 93 "three" event "rails: 3"
 sleep 0.8; shot rail-three

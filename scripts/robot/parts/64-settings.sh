@@ -48,26 +48,41 @@ hand press --role button "UP colors"
 try 131 "UP colors are kept" saved school up
 hand press --role button "Both"
 try 131 "how tasks look is kept" saved tasksView both
+for look in "Corner café:cafe" "Green kitchen:tiles" "Pastry case:pastry" "Kitchen:kitchen" "Evening café:evening"; do
+    try 131 "${look%:*}" hand press --role button "${look%:*}"
+    try 131 "${look%:*} is kept" saved railLook "${look#*:}"
+    sleep 1; shot "look-${look#*:}" 800
+done
+for _ in 1 2; do
+    was="$(setting taskNotesOnDesktop)"; other=true; [ "$was" = true ] && other=false
+    try 131 "On the desktop, the way VoiceOver does it" switch "On the desktop"
+    try 131 "is kept" saved taskNotesOnDesktop $other
+done
 settings_page Stations
 hand press "Add a station"; sleep 0.8; shot station-new
 setting stations | head -c 1500; echo
 hand press --role button --nth 1 "Delete"; sleep 0.8
 hand tree | grep -c "Move up"
 try 133 "Restore the default stations" hand press "Restore the default stations"
-sleep 0.8; frozen 5; shot stations-ask; hand press --role button "Restore|Restore them" 2>/dev/null; sleep 0.6; shot stations-restored
+sleep 0.8; frozen 5; shot stations-ask; hand press --role button "Restore defaults"; sleep 0.6; shot stations-restored
 try 133 "Exam is back" there "exam, midterm, finals"
 settings_page Privacy
 hand press "Show my data in Finder"; sleep 2; windows_of_macos | grep Finder | head -4
 osascript -e 'tell application "Finder" to get name of window 1' | tee "$WORK/finder.txt"
-try 135 "Finder opens on Listy's folder" has "$(cat "$WORK/finder.txt")" Listy
+try 135 "Finder opens where Listy's folder is" has "$(cat "$WORK/finder.txt")" "Application Support"
 osascript -e 'tell application "Finder" to close every window' >/dev/null 2>&1
 
-before="$(for k in hideDockIcon soundEffects timeZoneID daysAhead daysBack refreshMinutes appearance school tasksView peekTab; do setting $k; done | tr '\n' ' ')"
+before="$(for k in hideDockIcon soundEffects timeZoneID daysAhead daysBack refreshMinutes appearance school tasksView peekTab railLook reminderLead stations; do setting $k; done | tr '\n' ' ')"
 quit; real
-after="$(for k in hideDockIcon soundEffects timeZoneID daysAhead daysBack refreshMinutes appearance school tasksView peekTab; do setting $k; done | tr '\n' ' ')"
+after="$(for k in hideDockIcon soundEffects timeZoneID daysAhead daysBack refreshMinutes appearance school tasksView peekTab railLook reminderLead stations; do setting $k; done | tr '\n' ' ')"
 try 129 "all of them are there after opening again ($after)" is "$after" "$before"
 settings_page General
 try 129 "and shown" there "Look ahead 37 days"
+settings_page Look; shot look-after
+try 131 "Evening café is still picked" has "$(hand names --role button "Evening café")" " ON "
+hand press --role button "Kitchen"; sleep 1
+try 131 "back to Kitchen" saved railLook kitchen
+try 131 "with the school's colors back" there "UP colors"
 
 settings_page Reminders; shot reminders
 for how in click press; do
