@@ -318,7 +318,9 @@ func press(_ n: Node) {
         click(CGPoint(x: n.frame.midX, y: n.frame.midY))
         return
     }
-    if AXUIElementPerformAction(n.e, kAXPressAction as CFString) == .success { return }
+    let said = AXUIElementPerformAction(n.e, kAXPressAction as CFString)
+    if ProcessInfo.processInfo.environment["WHY"] != nil { print("the press said \(said.rawValue)") }
+    if said == .success { return }
     click(CGPoint(x: n.frame.midX, y: n.frame.midY))
 }
 func number(_ i: Int) -> CGFloat? { i < args.count ? Double(args[i]).map { CGFloat($0) } : nil }
