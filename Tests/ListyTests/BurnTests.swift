@@ -134,34 +134,39 @@ extension ListyUnitTests {
 
         /// A spring that's told to be over ends where it was going.
         @Test func testASpringIsOverWhenItsTold() async throws {
-            // (By itself this one goes on for more than four seconds, and the test waits three.)
-            let seen = try await climbing(.interpolatingSpring(stiffness: 900, damping: 3).over(after: 0.3))
+            // (By itself this one goes on for more than four seconds.)
+            let seen = try await climbing(.interpolatingSpring(stiffness: 900, damping: 3).over(after: 1))
+            #expect(seen.took < 3)
             #expect(seen.all.last == 1)
             #expect(seen.all.contains { $0 > 1.05 }, "it swings until then")
         }
 
-        /// Everything something in a window goes through on its way from 0 to 1. Then it's at rest. (Nobody sees that window, and
-        /// macOS doesn't draw what nobody sees. So it's drawn by hand here, more often than any screen would.)
+        /// Everything something in a window goes through on its way from 0 to 1. Then it's at rest. (macOS doesn't draw what
+        /// isn't on the screen, so that window is up for a moment.)
         private func climbing(_ animation: Animation) async throws -> Steps {
-            _ = NSApplication.shared
             let seen = Steps()
-            let host = NSHostingView(rootView: Climbs(seen: seen, animation: animation))
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 160, height: 60), styleMask: [.borderless], backing: .buffered, defer: true)
+            let w = NotePanel(contentRect: NSRect(x: 120, y: 120, width: 160, height: 60), styleMask: [.borderless, .nonactivatingPanel],
+                              backing: .buffered, defer: false)
             w.isReleasedWhenClosed = false
-            w.contentView = host
-            defer { w.contentView = nil }
-            func draw() async throws {
-                host.needsLayout = true
-                host.layoutSubtreeIfNeeded()
-                try await Task.sleep(nanoseconds: 4_000_000)
+            w.contentView = NSHostingView(rootView: Climbs(seen: seen, animation: animation))
+            w.orderFrontRegardless()
+            defer {
+                w.orderOut(nil)
+                w.contentView = nil
             }
-            try await draw()
+            func soon(_ done: () -> Bool) async throws {
+                let end = Date().addingTimeInterval(6)
+                while Date() < end, !done() { try await Task.sleep(nanoseconds: 10_000_000) }
+            }
+            try await soon { seen.all.last == 0 }
             #expect(seen.all.last == 0, "it's there, and hasn't moved yet")
             seen.all = []
             seen.climbs = true
-            for _ in 0..<750 where seen.all.last != 1 { try await draw() }
+            let began = Date()
+            try await soon { seen.all.last == 1 }
+            seen.took = Date().timeIntervalSince(began)
             let drawn = seen.all.count
-            for _ in 0..<50 { try await draw() }
+            try await Task.sleep(nanoseconds: 500_000_000)
             #expect(seen.all.count == drawn, "it's at rest")
             return seen
         }
@@ -212,6 +217,8 @@ extension ListyUnitTests {
 private final class Steps: ObservableObject {
     @Published var climbs = false
     var all: [CGFloat] = []
+    /// The seconds until it was there.
+    var took = 0.0
 }
 
 private struct Climbs: View {
