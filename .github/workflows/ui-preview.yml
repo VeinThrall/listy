@@ -16,6 +16,9 @@ on:
         description: "Run the unit tests too"
         type: boolean
         default: true
+      filter:
+        description: "Only the unit tests with this in their name (RoomTests); empty for all of them"
+        default: ""
       from:
         description: "Only take pictures, of the app that an earlier run built today (that run's number)"
         default: ""
@@ -33,9 +36,11 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Unit tests
+        env:
+          FILTER: ${{ inputs.filter }}
         run: |
           set +e
-          swift test > tests.log 2>&1
+          swift test ${FILTER:+--filter "$FILTER"} > tests.log 2>&1
           code=$?
           # Every failed check with its file and line first (the end of the log alone can cut them off).
           grep -E "error: |' failed \(|✘|recorded an issue" tests.log | head -60
@@ -120,7 +125,7 @@ jobs:
             "--demo --demo-page orders --demo-tasks-view both --demo-rail-look whites" \
             "--demo --demo-page orders --demo-tasks-view both --demo-rail-look cafe --demo-serve 4" \
             "--demo --demo-page orders --demo-rail-look pastry --demo-serve 4 --demo-appearance dark" \
-            "--demo --demo-page orders --demo-rail-look tiles --demo-open-room evening" \
+            "--demo --demo-page orders --demo-rail-look tiles --demo-wait 2 --demo-open-room evening" \
             "--demo --demo-page today --demo-rail-look evening --demo-desk --demo-desk-view rail --demo-finish" \
             "--demo --demo-page orders --demo-look-picker" \
             "--demo --demo-page connections" \

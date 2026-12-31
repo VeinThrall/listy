@@ -179,19 +179,22 @@ struct RootView: View {
     }
 
     var body: some View {
-        HStack(spacing: 0) {
-            SideRail(page: $page)
-            detail
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                // The calendar opens on today again once you've left it, and on a new day. (A day you click on Today is set
-                // together with the page, so it stays.)
-                .onChange(of: page) { was, _ in if was == .calendar { day = Date() } }
-                .onChange(of: date) { _, _ in day = Date() }
+        // (In a stack, so that what's drawn again when the colors change is the pages, and not what's in front of them.)
+        ZStack {
+            HStack(spacing: 0) {
+                SideRail(page: $page)
+                detail
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    // The calendar opens on today again once you've left it, and on a new day. (A day you click on Today is set
+                    // together with the page, so it stays.)
+                    .onChange(of: page) { was, _ in if was == .calendar { day = Date() } }
+                    .onChange(of: date) { _, _ in day = Date() }
+            }
+            .modifier(BeforeTheWall())
+            // Your school's colors, or the room's: redraw the window's content when they change (open sheets stay as they are).
+            .id(store.config.colorsID)
+            RoomOpening()
         }
-        .modifier(BeforeTheWall())
-        // Your school's colors, or the room's: redraw the window's content when they change (open sheets stay as they are).
-        .id(store.config.colorsID)
-        .overlay { RoomOpening() }
         // (What's under the timer isn't there for VoiceOver either.)
         .accessibilityHidden(timerUp)
         .overlay {
@@ -451,7 +454,7 @@ struct SideRail: View {
         .padding(.vertical, Space.s)
         .frame(width: Self.width)
         .frame(maxHeight: .infinity)
-        .bar(store.config.room, tray, else: store.cardFill)
+        .modifier(RoomGlass(shape: tray))
         .overlay(tray.strokeBorder(Theme.hairline, lineWidth: 0.75))
         // The mark slides to the page you go to.
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: page)

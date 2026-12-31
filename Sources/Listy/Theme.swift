@@ -66,17 +66,28 @@ extension NSColor {
     }
 }
 
+extension NSAppearance {
+    var isDark: Bool {
+        bestMatch(from: [.darkAqua, .vibrantDark, .accessibilityHighContrastDarkAqua, .accessibilityHighContrastVibrantDark]) != nil
+    }
+}
+
 extension Color {
     /// One color in light mode and another in dark mode.
     static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
-            appearance.bestMatch(from: [.darkAqua, .vibrantDark, .accessibilityHighContrastDarkAqua,
-                                        .accessibilityHighContrastVibrantDark]) != nil
-                ? NSColor(hex: dark) : NSColor(hex: light)
+            NSColor(hex: appearance.isDark ? dark : light)
         })
     }
 
     static func adaptive(_ pair: (UInt32, UInt32)) -> Color { adaptive(pair.0, pair.1) }
+
+    /// The same, see-through: a little more or less in Dark Mode.
+    static func adaptive(_ pair: (UInt32, UInt32), opacity: (Double, Double)) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            appearance.isDark ? NSColor(hex: pair.1, alpha: opacity.1) : NSColor(hex: pair.0, alpha: opacity.0)
+        })
+    }
 }
 
 // MARK: - Colors

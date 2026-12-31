@@ -318,6 +318,7 @@ struct ReportView: View {
                     .pickerStyle(.segmented)
                     .labelsHidden()
                     .fixedSize()
+                    .modifier(RoomBar(shape: RoundedRectangle(cornerRadius: 11, style: .continuous), space: 5))
                     WeekSlip(weekly: Report.weekly(mode, groups: engine.groups, anytime: engine.anytime, completions: completions, config: store.config, cal: cal),
                              why: why, selection: $selection)
                 }

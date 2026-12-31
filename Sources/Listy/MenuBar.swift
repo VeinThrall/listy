@@ -514,6 +514,7 @@ struct MenuBarFrames: View {
         }
         .padding(30)
         .background(back)
+        .modifier(RailLookHere())
         .environment(\.colorScheme, scheme)
     }
 }

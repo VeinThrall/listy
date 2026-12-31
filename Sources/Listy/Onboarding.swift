@@ -54,7 +54,7 @@ struct OnboardingView: View {
             bottom
         }
         .frame(width: 700, height: 580)
-        .environment(\.railLook, store.config.lookNow)
+        .modifier(RailLookHere())
         .interactiveDismissDisabled()
         .onAppear {
             if let shot = Demo.argument("--demo-onboarding").flatMap(Step.shot) { step = shot }

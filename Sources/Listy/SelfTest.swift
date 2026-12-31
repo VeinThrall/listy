@@ -494,7 +494,7 @@ enum SelfTest {
         check("The rail is just as high in every look", Set(heights).count == 1, "\(heights)")
         // The rooms came with the app: their pictures, and the letters on their tickets.
         for room in RailLook.rooms.compactMap({ $0.room }) {
-            let missing = ["wall", "soft", "rail", "clip", "small"].filter { RoomArt.read($0, room.look) == nil }
+            let missing = ["wall", "soft", "glass", "rail", "clip", "small"].filter { RoomArt.read($0, room.look) == nil }
             check("\(room.look.title) has its pictures", missing.isEmpty, "\(missing)")
             let letters = [room.letters.regular, room.letters.strong].filter { RoomArt.lettersReady && NSFont(name: $0, size: 12) != nil }
             check("\(room.look.title) has its letters", letters.count == 2, "\(letters)")

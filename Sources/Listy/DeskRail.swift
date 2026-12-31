@@ -27,6 +27,7 @@ struct DeskRailView: View {
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var kitchen: Kitchen
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.roomLight) private var light
 
     /// How many rails hang under each other.
     @State private var rows = DeskPlaces.shared.railRows
@@ -423,6 +424,7 @@ struct DeskRailView: View {
         let paper = ticket(g, Shared(store), hung: false)
             .environment(\.onFire, true)
             .environment(\.railLook, store.config.railLook)
+            .environment(\.roomLight, light)
             .environment(\.railPlace, .desk)
         // (Its timer, if it has one, is drawn by a part of the ticket that needs the clock.)
         guard let cook = AppModel.shared.cook else { return AnyView(EmptyView()) }

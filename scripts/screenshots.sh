@@ -67,6 +67,14 @@ print("STACK display asleep", CGDisplayIsAsleep(CGMainDisplayID()) != 0, "locked
 SWIFT
 swiftc -O "$OUT/stack.swift" -o "$OUT/stack" 2>&1 | grep "error" | head -5
 
+# Puts the mouse somewhere on the screen, in points from its top left corner.
+cat > "$OUT/point.swift" <<'SWIFT'
+import CoreGraphics
+let a = CommandLine.arguments
+if a.count == 3, let x = Double(a[1]), let y = Double(a[2]) { CGWarpMouseCursorPosition(CGPoint(x: x, y: y)) }
+SWIFT
+swiftc -O "$OUT/point.swift" -o "$OUT/point" 2>&1 | grep "error" | head -5
+
 COUNT=0
 wanted() {
     [[ "$1" =~ ^(${ONLY:-.*})$ ]] || return 1
@@ -108,17 +116,18 @@ shot() { # shot NAME [window|screen] args…   (NOWAIT=1: SHOT_WAIT counts from 
 }
 
 # The same window again and again from the moment it's there, smaller, to see how something moves.
-film() { # film NAME PICTURES args…
+film() { # film NAME PICTURES args…   (SIZE=900: how wide each picture is; POINT="x y": where the mouse is)
     local name="$1" n="$2" id=0 i; shift 2
     wanted "$name" || return 0
     pkill -x Listy >/dev/null 2>&1; sleep 1
+    [ -z "${POINT:-}" ] || "$OUT/point" $POINT
     open -n "$APP" --args --demo "$@"
     for _ in $(seq 1 90); do id="$("$OUT/winid")"; [ "$id" != "0" ] && break; sleep 0.3; done
     for i in $(seq -w 1 "$n"); do screencapture -x -o -l "$id" "$OUT/$name-$i.png"; echo "film $name-$i at $(python3 -c 'import time; print(round(time.time() % 1000, 2))')"; done
     # (How it ended, once as the window and once as the screen, and what lies in front of what.)
     screencapture -x -o -l "$id" "$OUT/$name-end.png"; screencapture -x "$OUT/$name-screen.png"; "$OUT/stack"
     pkill -x Listy >/dev/null 2>&1
-    for i in $(seq -w 1 "$n"); do emit "$name-$i" 700; done
+    for i in $(seq -w 1 "$n"); do emit "$name-$i" "${SIZE:-700}"; done
     emit "$name-end" 2440; emit "$name-screen" 1920
 }
 
@@ -171,9 +180,10 @@ done
 for room in cafe tiles pastry; do shot "room-$room-dark" window --demo-page orders --demo-rail-look "$room" --demo-spike 5 --demo-appearance dark; done
 shot "room-tiles-today-dark" window --demo-page today --demo-rail-look tiles --demo-appearance dark
 shot "room-cafe-black" window --demo-page orders --demo-rail-look cafe --demo-spike 5 --demo-appearance black
-for room in cafe pastry evening; do SHOT_WAIT=6.5 shot "room-$room-seven" window --demo-page orders --demo-rail-look "$room" --demo-serve 4; done
+for room in cafe tiles pastry evening; do SHOT_WAIT=6.5 shot "room-$room-seven" window --demo-page orders --demo-rail-look "$room" --demo-serve 4 --demo-size 1220x960; done
 shot "room-evening-black" window --demo-page orders --demo-rail-look evening --demo-appearance black --demo-spike 5
 shot "room-cafe-calendar" window --demo-page calendar --demo-rail-look cafe
+shot "room-tiles-calendar" window --demo-page calendar --demo-rail-look tiles
 shot "room-tiles-big" window --demo-page calendar --demo-rail-look tiles --demo-size 1760x1000
 shot "room-tiles-prep" window --demo-page prep --demo-rail-look tiles
 shot "room-pastry-notes" window --demo-page notes --demo-rail-look pastry
@@ -184,7 +194,10 @@ shot "room-settings" screen --demo-page today --demo-rail-look pastry --demo-set
 SHOT_WAIT=5 shot "room-menu-bar" screen --demo-page today --demo-desk-only --demo-panel-sheet --demo-rail-look cafe
 SHOT_WAIT=5 shot "room-peek" screen --demo-page today --demo-desk --demo-desk-view both --demo-desk-only --demo-rail-look evening --demo-peek
 SHOT_WAIT=5 shot "room-card" screen --demo-page today --demo-desk-only --demo-card-sheet --demo-rail-look tiles
-film "film-opening" 30 --demo-page orders --demo-rail-look cafe --demo-wait 4 --demo-open-room pastry --demo-slow 12
+# (Each room opening over another, slowly, from where the looks are picked. The window has to have settled first.)
+for pair in cafe-tiles tiles-pastry pastry-evening evening-cafe; do
+    SIZE=900 POINT="1400 300" film "film-$pair" 36 --demo-page orders --demo-rail-look "${pair%-*}" --demo-spike 5 --demo-wait 4 --demo-open-room "${pair#*-}" --demo-slow 20
+done
 film "film-none" 16 --demo-page orders --demo-rail-look kitchen --demo-spike 5
 film "film-cafe" 16 --demo-page orders --demo-rail-look cafe --demo-spike 5
 film "film-evening" 16 --demo-page orders --demo-rail-look evening --demo-spike 5

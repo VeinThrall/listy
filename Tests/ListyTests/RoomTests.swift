@@ -37,7 +37,7 @@ extension ListyUnitTests {
                 for room in Self.rooms {
                     let title = room.look.title
                     #expect(size("wall", room) == RoomWall.size, "\(title)")
-                    for name in ["soft", "rail", "clip", "small"] { #expect(size(name, room) != nil, "\(title): \(name)") }
+                    for name in ["soft", "glass", "rail", "clip", "small"] { #expect(size(name, room) != nil, "\(title): \(name)") }
                     // Where done tickets go, with none to seven in it, and what it ends as.
                     var done: [String] = []
                     switch room.done {
@@ -187,13 +187,13 @@ extension ListyUnitTests {
                     Theme.room = room
                     let words: [(String, Color)] = [("quiet", Theme.quiet), ("ink", Theme.ink), ("late", Theme.late), ("second", Theme.second)]
                     for light in room.night ? [RoomLight.day, .low] : [.day, .lamp, .late] {
-                        guard let soft = RoomArt.picture("soft", room.look, light) else {
-                            Issue.record("\(room.look.title) has no soft wall")
+                        guard let behind = RoomArt.picture("glass", room.look, light) else {
+                            Issue.record("\(room.look.title) has nothing to see through its glass")
                             continue
                         }
                         let dark = room.night || light != .day
-                        let glass = Self.parts(Color.adaptive(room.glass), dark: dark)
-                        let panes = Self.spots(soft).map { spot in zip(spot, glass).map { $0 * (1 - Room.clear) + $1 * Room.clear } }
+                        let glass = Self.parts(Color.adaptive(room.glass), dark: dark), clear = dark ? Room.clear.1 : Room.clear.0
+                        let panes = Self.spots(behind).map { spot in zip(spot, glass).map { $0 * (1 - clear) + $1 * clear } }
                         #expect(panes.count > 1000)
                         for (name, word) in words {
                             let ink = Self.bright(Self.parts(word, dark: dark))
@@ -273,13 +273,16 @@ extension ListyUnitTests {
             let page = PagesTests()
             for room in Self.rooms {
                 let style = room.look.ticket
-                for hex in [room.paper.0, room.paper.1] {
-                    let paper = Color(hex: hex)
-                    #expect(page.contrast(style.print, paper, dark: false) >= 7, "\(room.look.title)")
-                    #expect(page.contrast(style.pen, paper, dark: false) >= 4.5, "\(room.look.title)")
-                    // Small print is a little lighter, and never too light.
-                    let small = Color(hex: PaperTone.mix(hex, toward: room.print, style.faint(0.5)))
-                    #expect(page.contrast(small, paper, dark: false) >= 4.5, "\(room.look.title)")
+                // By daylight and by lamplight.
+                for light in room.night ? [RoomLight.day, .low] : [.day, .lamp, .late] {
+                    for hex in [room.paper.0, room.paper.1].map(light.on) {
+                        let paper = Color(hex: hex)
+                        #expect(page.contrast(style.print, paper, dark: false) >= 7, "\(room.look.title), \(light)")
+                        #expect(page.contrast(style.pen, paper, dark: false) >= 4.5, "\(room.look.title), \(light)")
+                        // Small print is a little lighter, and never too light.
+                        let small = Color(hex: PaperTone.mix(hex, toward: room.print, style.faint(0.5)))
+                        #expect(page.contrast(small, paper, dark: false) >= 4.5, "\(room.look.title), \(light)")
+                    }
                 }
             }
         }

@@ -277,11 +277,12 @@ struct SpikeSlipFace: View {
     let stripe: Color
     let stamped: Bool
     @Environment(\.railLook) private var look
+    @Environment(\.roomLight) private var light
 
     var body: some View {
         let seed = PaperTone.seed(slip.id)
         // (In a room, the room's own paper and letters.)
-        let tone = look.room.map { (top: $0.paper.0, bottom: $0.paper.1) } ?? ReceiptPaper.tones(dark: false)
+        let tone = look.room.map { (top: light.on($0.paper.0), bottom: light.on($0.paper.1)) } ?? ReceiptPaper.tones(dark: false)
         let style = look.ticket
         let chef = look == .board || look == .whites
         ZStack(alignment: .topLeading) {

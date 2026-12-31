@@ -1090,6 +1090,7 @@ private struct TabSlip: View {
     @EnvironmentObject var store: ConfigStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.railLook) private var look
+    @Environment(\.roomLight) private var light
     private var style: TicketStyle { look.ticket }
 
     var body: some View {
@@ -1104,7 +1105,7 @@ private struct TabSlip: View {
         }
         .foregroundStyle(style.print)
         .frame(width: TabLayout.slip.width, height: TabLayout.slip.height)
-        .background(style.sheet)
+        .background(style.sheet(light))
         .clipShape(shape)
         .overlay(shape.stroke(Color.black.opacity(0.18), lineWidth: 0.7))
         .compositingGroup()

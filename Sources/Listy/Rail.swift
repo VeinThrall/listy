@@ -312,7 +312,7 @@ struct RailView: View {
                                 VStack(alignment: .leading, spacing: 0) {
                                     RailBar()
                                         .overlay(alignment: .leading) {
-                                            if let label = row.label { RailPlate(text: label).padding(.leading, 52).offset(y: room?.plate ?? -7) }
+                                            if let label = row.label { RailPlate(text: label).padding(.leading, room?.plateStart ?? 52).offset(y: room?.plate ?? -7) }
                                         }
                                         .padding(.top, room?.above ?? 0)
                                     HStack(alignment: .top, spacing: fit.gap) {

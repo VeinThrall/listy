@@ -89,6 +89,7 @@ struct LookPicker: View {
     @EnvironmentObject var store: ConfigStore
     @ObservedObject private var change = RoomChange.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
 
     private var compact: Bool { size == .compact }
 
@@ -127,7 +128,7 @@ struct LookPicker: View {
                 }
             }
         }
-        .environment(\.railLook, store.config.railLook)
+        .railLook(store.config.railLook, scheme, black: store.config.appearance == .black)
     }
 
     /// Another rail, or a whole room around it.
@@ -146,7 +147,7 @@ struct LookPicker: View {
                  compact: compact, action: { open(l) }) {
             RailPicture()
         }
-        .environment(\.railLook, l)
+        .railLook(l, scheme, black: store.config.appearance == .black)
     }
 
     private func open(_ l: RailLook) {

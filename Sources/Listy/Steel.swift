@@ -343,6 +343,7 @@ struct RailKnob: View {
 struct RailPlate: View {
     let text: String
     @Environment(\.railLook) private var look
+    @Environment(\.roomLight) private var light
 
     /// A paper label, in every room but the kitchen.
     private var paper: Bool { look.room.map { $0.done != .spike } ?? false }
@@ -390,8 +391,8 @@ struct RailPlate: View {
         .frame(height: 20)
         .background {
             ZStack {
-                if paper, let room = look.room {
-                    shape.fill(Color(hex: room.paper.0))
+                if paper {
+                    shape.fill(look.ticket.sheet(light))
                 } else {
                     switch look.parts {
                     case .steel:

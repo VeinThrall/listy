@@ -112,12 +112,14 @@ struct CalendarPane: View {
                 IconButton(symbol: "chevron.right", name: "Forward", keys: "⌘→") { step(1) }
                     .keyboardShortcut(.rightArrow, modifiers: [.command])
             }
+            .modifier(RoomBar(shape: Capsule(), space: 3))
             Picker("View", selection: $mode) {
                 ForEach(CalMode.allCases) { m in Text(m.rawValue).tag(m) }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
             .fixedSize()
+            .modifier(RoomBar(shape: RoundedRectangle(cornerRadius: 11, style: .continuous), space: 5))
         }
     }
 

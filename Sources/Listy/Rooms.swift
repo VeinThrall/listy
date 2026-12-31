@@ -57,6 +57,11 @@ struct Room {
     var treats = false
     /// How far up a name plate sits on the rail.
     let plate: CGFloat
+    /// Where it starts: before the first ticket's only clip, or after the first of two. (The spike's rail has a face for it.)
+    @MainActor var plateStart: CGFloat {
+        if done == .spike { return 52 }
+        return Space.page + (clips.count > 1 ? clips[0] * TicketView.width + 11 : 4)
+    }
 
     let done: Done
     /// How high over the bottom of the window a done ticket goes in, and how high what holds them stands.
@@ -121,8 +126,8 @@ extension Room {
 
     /// The glass of a pane: as clear as it can be with every word on it still easy to read, wherever it stands on the wall.
     /// (testEveryWordCanBeReadThroughTheGlass)
-    static let clear: Double = 0.76
-    var cardFill: Color { Color.adaptive(glass).opacity(Self.clear) }
+    static let clear: (Double, Double) = (0.64, 0.72)
+    var cardFill: Color { Color.adaptive(glass, opacity: Self.clear) }
 }
 
 extension Config {
@@ -221,16 +226,20 @@ enum RoomArt {
     @MainActor private static weak var wallNow: Wall?
     @MainActor private static var wallID = ""
 
+    /// A room's wall, if it's been read already.
+    @MainActor static func readyWall(_ look: RailLook, _ light: RoomLight) -> Wall? {
+        wallID == look.rawValue + "@" + light.rawValue ? wallNow : nil
+    }
+
     /// Reads a room's wall and lights it, away from the page.
     @MainActor static func wall(_ look: RailLook, _ light: RoomLight = .day) async -> Wall? {
-        let id = look.rawValue + "@" + light.rawValue
-        if let w = wallNow, wallID == id { return w }
+        if let w = readyWall(look, light) { return w }
         let lit = Task.detached(priority: .userInitiated) { RoomArt.read("wall", look).map { light.on($0, "wall") } }
         guard let image = await lit.value else { return nil }
-        if let w = wallNow, wallID == id { return w }
+        if let w = readyWall(look, light) { return w }
         let w = Wall(image)
         wallNow = w
-        wallID = id
+        wallID = look.rawValue + "@" + light.rawValue
         return w
     }
 
@@ -290,10 +299,22 @@ enum RoomLight: String {
         }
     }
 
+    /// A color of paper in this light. (Paper is there to be read, so it stays the brightest thing in the room.)
+    func on(_ paper: UInt32) -> UInt32 {
+        let tone: UInt32
+        switch self {
+        case .day: return paper
+        case .lamp, .late: tone = 0xEADDCC
+        case .low: tone = 0xE9E1D8
+        }
+        func part(_ shift: UInt32) -> UInt32 { (((paper >> shift) & 0xFF) * ((tone >> shift) & 0xFF) / 0xFF) << shift }
+        return part(16) | part(8) | part(0)
+    }
+
     /// Where in the wall a picture belongs. (A rail hangs all the way across, somewhere under the lamp.)
     private static func place(_ name: String) -> CGRect? {
         switch name {
-        case "wall", "soft": return CGRect(origin: .zero, size: RoomWall.size)
+        case "wall", "soft", "glass": return CGRect(origin: .zero, size: RoomWall.size)
         case "rail": return CGRect(x: 0, y: 540, width: RoomWall.size.width, height: 112)
         default: return nil
         }
@@ -325,7 +346,26 @@ enum RoomLight: String {
     }
 }
 
+private struct RoomLightKey: EnvironmentKey {
+    static let defaultValue = RoomLight.day
+}
+
+extension EnvironmentValues {
+    /// The light that falls on the papers. (What's on a ticket always looks the way it does in Light Mode, so the paper
+    /// can't tell by that.)
+    var roomLight: RoomLight {
+        get { self[RoomLightKey.self] }
+        set { self[RoomLightKey.self] = newValue }
+    }
+}
+
 extension View {
+    /// The look for the rails and papers in here, and the light that falls on them.
+    func railLook(_ look: RailLook, _ scheme: ColorScheme, black: Bool) -> some View {
+        environment(\.railLook, look)
+            .environment(\.roomLight, look.room.map { RoomLight($0, scheme, black: black) } ?? .day)
+    }
+
     /// Something small from a room, in the light there is.
     @ViewBuilder func roomLight(_ room: Room, _ scheme: ColorScheme, black: Bool = false) -> some View {
         if let tone = RoomLight(room, scheme, black: black).tone {
@@ -364,7 +404,9 @@ struct RoomWall: View {
                 Color(hex: room.wall)
                 // (Out of focus for the moment it takes to read the big one.)
                 shown(RoomArt.picture("soft", room.look, light), k)
-                if let picture { shown(picture.image, k).id(ObjectIdentifier(picture)).transition(.opacity) }
+                if let sharp = picture ?? RoomArt.readyWall(room.look, light) {
+                    shown(sharp.image, k).id(ObjectIdentifier(sharp)).transition(.opacity)
+                }
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .bottomTrailing)
             .clipped()
@@ -419,24 +461,29 @@ extension EnvironmentValues {
 
 // MARK: - Glass
 
-/// Clear glass in front of a room's wall: the real thing on macOS 26, frosted glass with a lit edge before that.
+/// The tray with the pages is clear glass in front of a room's wall: the real thing on macOS 26, frosted glass with a lit edge
+/// before that. Outside a room it's what it always was.
 struct RoomGlass<S: Shape>: ViewModifier {
-    let room: Room
     let shape: S
+    @EnvironmentObject var store: ConfigStore
 
     func body(content: Content) -> some View {
+        if let room = store.config.room { glass(content, room) } else { content.background(store.cardFill, in: shape) }
+    }
+
+    @ViewBuilder private func glass(_ content: Content, _ room: Room) -> some View {
         #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             content.glassEffect(.regular.tint(Color.adaptive(room.glass).opacity(room.night ? 0.5 : 0.34)), in: shape)
         } else {
-            frosted(content)
+            frosted(content, room)
         }
         #else
-        frosted(content)
+        frosted(content, room)
         #endif
     }
 
-    private func frosted(_ content: Content) -> some View {
+    private func frosted(_ content: Content, _ room: Room) -> some View {
         content
             .background { shape.fill(Color.adaptive(room.glass).opacity(0.42)).background(shape.fill(.ultraThinMaterial)) }
             .overlay {
@@ -448,7 +495,8 @@ struct RoomGlass<S: Shape>: ViewModifier {
 }
 
 /// A pane of frosted glass in front of a room's wall, for cards and for words that would sit straight on it. What you see
-/// through it is the wall's own soft picture, held still behind the pane while the page scrolls: nothing is blurred live.
+/// through it is a soft and lively picture of the wall, held still behind the pane while the page scrolls: nothing is
+/// blurred live.
 struct RoomPane<S: InsettableShape>: View {
     let room: Room
     let shape: S
@@ -466,10 +514,10 @@ struct RoomPane<S: InsettableShape>: View {
             // (Its shadow is the room's own dark color, never grey.)
             shape.fill(Color.adaptive(room.card))
                 .shadow(color: Color(hex: dark ? 0x000000 : room.print).opacity(stands ? (dark ? 0.34 : 0.17) : 0), radius: 9, y: 4)
-            if wall > 0, !solid, let soft = RoomArt.picture("soft", room.look, RoomLight(room, scheme, black: store.config.appearance == .black)) {
+            if wall > 0, !solid, let behind = RoomArt.picture("glass", room.look, RoomLight(room, scheme, black: store.config.appearance == .black)) {
                 Color.clear
                     .overlay(alignment: .topLeading) {
-                        Image(decorative: soft, scale: 2)
+                        Image(decorative: behind, scale: 2)
                             .resizable()
                             .frame(width: RoomWall.size.width, height: RoomWall.size.height)
                             .modifier(HeldStill(scale: wall))
@@ -544,11 +592,23 @@ struct RoomPlate: ViewModifier {
     }
 }
 
+/// Buttons that sit straight on a room's wall get a bar of glass under them.
+struct RoomBar<S: InsettableShape>: ViewModifier {
+    let shape: S
+    let space: CGFloat
+    @EnvironmentObject var store: ConfigStore
+
+    func body(content: Content) -> some View {
+        if store.config.room != nil { content.padding(space).pane(shape) } else { content }
+    }
+}
+
 extension View {
-    /// What a bar on the page is made of: glass in a room, and otherwise what it always was.
-    @ViewBuilder func bar<S: Shape>(_ room: Room?, _ shape: S, else plain: AnyShapeStyle) -> some View {
+    /// What a bar on the page is made of: a pane in a room, and otherwise what it always was. (Not macOS's own glass: a wide
+    /// piece of that so close to the window's buttons is drawn a second time under them.)
+    @ViewBuilder func bar<S: InsettableShape>(_ room: Room?, _ shape: S, else plain: AnyShapeStyle) -> some View {
         if let room {
-            modifier(RoomGlass(room: room, shape: shape))
+            background { RoomPane(room: room, shape: shape) }
         } else {
             background(plain, in: shape)
         }
@@ -717,7 +777,7 @@ struct TicketStyle {
     var pen: Color { room.map { Color(hex: $0.pen) } ?? Ink.red }
     var soon: Color { room == nil ? Ink.soon : pen }
     /// The paper itself, where it's one flat color.
-    var sheet: Color { Color(hex: room?.paper.0 ?? ReceiptPaper.tones(dark: false).top) }
+    func sheet(_ light: RoomLight) -> Color { Color(hex: room.map { light.on($0.paper.0) } ?? ReceiptPaper.tones(dark: false).top) }
     /// Your own handwriting.
     var hand: Color { room == nil ? Ink.blue : print.opacity(0.9) }
     /// Small print. (Never so faint in a room that its paper's color swallows it.)
@@ -746,13 +806,14 @@ struct TicketPaper: View {
 private struct RoomPaper: View {
     let room: Room
     let seed: Int
+    @Environment(\.roomLight) private var light
 
     var body: some View {
         let shape = room.torn ? AnyShape(ReceiptShape(seed: seed, tooth: 3.4)) : AnyShape(RoundedRectangle(cornerRadius: 2.5, style: .continuous))
         // (Its shadow is the room's own dark color, never grey.)
         let shade = Color(hex: room.night ? 0x0C0502 : room.print)
         ZStack {
-            shape.fill(LinearGradient(colors: [Color(hex: room.paper.0), Color(hex: room.paper.1)], startPoint: .top, endPoint: .bottom))
+            shape.fill(LinearGradient(colors: [Color(hex: light.on(room.paper.0)), Color(hex: light.on(room.paper.1))], startPoint: .top, endPoint: .bottom))
             shape.fill(RollCurl.shade).opacity(0.7)
             CutEdge(shape: shape, strength: 0.6)
         }
@@ -786,10 +847,14 @@ struct TicketRule: View {
 @MainActor
 final class RoomChange: ObservableObject {
     static let shared = RoomChange()
-    /// The look that's opening, until it's on.
+    /// The look that's opening, from the click until it's on.
     @Published private(set) var next: RailLook?
-    /// Where its circle starts, as parts of the window's width and height from its top left corner.
+    /// Its circle is growing: its wall has been read.
+    @Published private(set) var open = false
+    /// Where the circle starts, as parts of the window's width and height from its top left corner.
     private(set) var from = UnitPoint.center
+    /// Whether it will be light or dark in there.
+    private(set) var scheme = ColorScheme.light
     static let seconds: Double = 0.5 * Demo.slow
 
     /// Puts a look on: with the circle when a room is involved and you can see the window, otherwise at once.
@@ -802,11 +867,22 @@ final class RoomChange: ObservableObject {
         }
         let mouse = NSEvent.mouseLocation, f = window.frame
         from = UnitPoint(x: min(1, max(0, (mouse.x - f.minX) / max(1, f.width))), y: min(1, max(0, (f.maxY - mouse.y) / max(1, f.height))))
+        var after = store.config
+        after.railLook = look
+        scheme = after.scheme
         next = look
-        runAfter(Self.seconds) { [weak self] in
+        Task {
+            // Its big wall first, so that's what you see in the circle. (Held until the page shows it.)
+            var wall: RoomArt.Wall?
+            if let room = after.room { wall = await RoomArt.wall(look, RoomLight(room, after.scheme, black: after.appearance == .black)) }
+            open = true
+            try? await Task.sleep(for: .seconds(Self.seconds))
             store.config.railLook = look
             // (A moment for the page to be laid out in the new room.)
-            runAfter(0.12) { self?.next = nil }
+            try? await Task.sleep(for: .seconds(0.12))
+            open = false
+            next = nil
+            withExtendedLifetime(wall) {}
         }
     }
 
@@ -822,12 +898,12 @@ struct RoomOpening: View {
 
     var body: some View {
         ZStack {
-            if let next = change.next {
-                Growing(from: change.from) { DashboardBackground(look: next) }
+            if change.open, let next = change.next {
+                Growing(from: change.from) { DashboardBackground(look: next).environment(\.colorScheme, change.scheme) }
                     .transition(.asymmetric(insertion: .identity, removal: .opacity))
             }
         }
-        .animation(.easeOut(duration: 0.3), value: change.next)
+        .animation(.easeOut(duration: 0.3), value: change.open)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }

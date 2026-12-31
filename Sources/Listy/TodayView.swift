@@ -589,6 +589,7 @@ private struct DayTicket: View {
     let open: () -> Void
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.railLook) private var look
+    @Environment(\.colorScheme) private var scheme
     @State private var hovering = false
 
     static let most = 5
@@ -598,7 +599,8 @@ private struct DayTicket: View {
         let name: String = today ? "Today" : fmt.string(day.date, "EEE")
         Button(action: open) {
             VStack(spacing: 0) {
-                RailClip().zIndex(1)
+                // (A room's clips are as dark as its rail.)
+                RailClip().environment(\.colorScheme, look.room == nil ? .light : scheme).zIndex(1)
                 VStack(spacing: 3) {
                     Text(style.room == nil ? name.uppercased() : name)
                         .font(style.font(style.room == nil ? 9.5 : 11, weight: .bold))

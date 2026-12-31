@@ -249,10 +249,13 @@ private struct SchoolPaper: ViewModifier {
 }
 
 /// The rail's look you picked, for every rail in this window.
-private struct RailLookHere: ViewModifier {
+struct RailLookHere: ViewModifier {
     @EnvironmentObject var store: ConfigStore
+    @Environment(\.colorScheme) private var scheme
 
-    func body(content: Content) -> some View { content.environment(\.railLook, store.config.lookNow) }
+    func body(content: Content) -> some View {
+        content.railLook(store.config.lookNow, scheme, black: store.config.appearance == .black)
+    }
 }
 
 /// Does something once Listy is open to you: straight away, or after you've signed in.
