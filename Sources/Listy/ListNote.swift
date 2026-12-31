@@ -408,6 +408,12 @@ struct DeskListView: View {
         DeskWindows.writeOnList = false
         window.window?.orderFrontRegardless()
         window.window?.makeKey()
+        if let p = window.window as? NotePanel, !carrier.held {
+            // The list may have grown past the bottom of the screen: it comes up, so you see what you write. (Its own place
+            // stays the one you left it in.)
+            let under = DeskWindows.freeScreen(of: p.paper).minY - p.paper.minY
+            if under > 0 { p.slide(to: p.frame.offsetBy(dx: 0, dy: under)) }
+        }
         writing = true
         if engine.demo { Demo.log("desk list writing") }
         runAfter(0.05) { focused = true }
