@@ -647,7 +647,32 @@ enum Reminders {
     static func schedule(groups: [DeadlineGroup], anytime: [DeadlineGroup] = [], completions: CompletionStore, config: Config, cal: Calendar, tz: TimeZone,
                          incomplete: Bool = false) {
         guard let center = Notice.center else { return }
-        let now = Date()
+        let batch = list(groups: groups, anytime: anytime, completions: completions, config: config, cal: cal, tz: tz, incomplete: incomplete)
+
+        // What's waiting is replaced, and notices still on the screen go once their task is done.
+        let waits = groups.filter { $0.isTask && !completions.isDone($0) && !completions.isVoided($0) }
+        let open: Set<String>? = groups.isEmpty ? nil : Set(waits.map { $0.taskKey })
+        let finished = Set(groups.filter { completions.isDone($0) }.map { $0.taskKey })
+        rounds += 1
+        let mine = rounds
+        center.getPendingNotificationRequests { pending in
+            let waiting = pending.map { $0.identifier }
+            Task { @MainActor in
+                guard mine == Reminders.rounds else { return }
+                Reminders.replace(Reminders.stale(waiting, open: open), with: batch, in: center)
+            }
+        }
+        guard !finished.isEmpty else { return }
+        center.getDeliveredNotifications { shown in
+            let over = shown.filter { n in (n.request.content.userInfo["task"] as? String).map { finished.contains($0) } ?? false }
+            if !over.isEmpty { center.removeDeliveredNotifications(withIdentifiers: over.map { $0.request.identifier }) }
+        }
+    }
+
+    /// The notices to set, from what's on your list now.
+    @MainActor
+    static func list(groups: [DeadlineGroup], anytime: [DeadlineGroup] = [], completions: CompletionStore, config: Config, cal: Calendar, tz: TimeZone,
+                     incomplete: Bool = false, now: Date = Date()) -> [UNNotificationRequest] {
         let fmt = Fmt(tz: tz)
         var requests: [UNNotificationRequest] = []
 
@@ -690,15 +715,17 @@ enum Reminders {
         }
 
         let stations = Stations.list(config)
+        // (One on hold is only left alone until then. What comes after is set now: Listy may not be open when the hold is over.)
         let tasks = groups
-            .filter { $0.isTask && !completions.isDone($0) && !completions.isParked($0, now: now) && $0.due(cal: cal) > now }
+            .filter { $0.isTask && !completions.isDone($0) && !completions.isVoided($0) && $0.due(cal: cal) > now }
             .sorted { $0.due(cal: cal) < $1.due(cal: cal) }
 
         // Exam heads-up: a reminder to start reviewing a set number of days before. It opens the exam's prep pack.
         if config.examHeadsUpDays > 0 {
             for g in tasks where Stations.isExam(g, in: stations) && requests.count < 20 {
                 guard let d = cal.date(byAdding: .day, value: -config.examHeadsUpDays, to: cal.startOfDay(for: g.start)),
-                      let at = cal.date(bySettingHour: config.examHeadsUpMinute / 60, minute: config.examHeadsUpMinute % 60, second: 0, of: d) else { continue }
+                      let at = cal.date(bySettingHour: config.examHeadsUpMinute / 60, minute: config.examHeadsUpMinute % 60, second: 0, of: d),
+                      !completions.isHeld(g, now: at) else { continue }
                 let n = config.examHeadsUpDays
                 let name: String = metaLine(g.course, g.title)
                 let dayWord: String = n == 1 ? "day" : "days"
@@ -715,31 +742,12 @@ enum Reminders {
             for offset in config.reminderLead.offsets {
                 guard count < 40 else { break }
                 let fire = moment(offset, due: due, allDay: g.allDay, cal: cal)
-                guard fire > now else { continue }
+                guard fire > now, !completions.isHeld(g, now: fire) else { continue }
                 add("due-\(count)-\(Int(fire.timeIntervalSince1970))", content(g, at: fire, cal: cal, fmt: fmt), at: fire)
                 count += 1
             }
         }
-
-        // What's waiting is replaced, and notices still on the screen go once their task is done.
-        let waits = groups.filter { $0.isTask && !completions.isDone($0) && !completions.isVoided($0) }
-        let open: Set<String>? = groups.isEmpty ? nil : Set(waits.map { $0.taskKey })
-        let finished = Set(groups.filter { completions.isDone($0) }.map { $0.taskKey })
-        let batch = requests
-        rounds += 1
-        let mine = rounds
-        center.getPendingNotificationRequests { pending in
-            let waiting = pending.map { $0.identifier }
-            Task { @MainActor in
-                guard mine == Reminders.rounds else { return }
-                Reminders.replace(Reminders.stale(waiting, open: open), with: batch, in: center)
-            }
-        }
-        guard !finished.isEmpty else { return }
-        center.getDeliveredNotifications { shown in
-            let over = shown.filter { n in (n.request.content.userInfo["task"] as? String).map { finished.contains($0) } ?? false }
-            if !over.isEmpty { center.removeDeliveredNotifications(withIdentifiers: over.map { $0.request.identifier }) }
-        }
+        return requests
     }
 
     /// All in one go, so nothing else is scheduled halfway through.
