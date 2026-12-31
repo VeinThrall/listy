@@ -36,16 +36,10 @@ for path in CommandLine.arguments.dropFirst() {
 }
 S
     swiftc -O "$WORK/icon.swift" -o "$WORK/icon" || return 0
-    local app
-    for app in /System/Applications/Chess.app "$APP" "$REAL"; do
-        soon 25 "$WORK/icon" "$app" && continue
-        echo "  no icon of $app within 25 s"
-        unstick; soon 25 "$WORK/icon" "$app" || echo "  still none"
-    done
+    # (On GitHub's Macs not even Chess's icon comes. Then every question Listy asks takes minutes to open there.)
+    soon 25 "$WORK/icon" "$REAL" || echo "  no icons on this Mac: the first question takes minutes"
     return 0
 }
-# The icon service starts over.
-unstick() { sudo killall -9 iconservicesagent iconservicesd 2>&1 | head -2; sleep 1; }
 # notice [OLDEST ALLOWED] [SWITCHED-OFF INVITE]: what the update notice says from now on.
 notice() { mkdir -p "$NOTICE"; "$WORK/invite" notice "$KEY" "$RELEASE" "${1:-$RELEASE}" "${2:-}" > "$NOTICE/status.json"; }
 # (Not python3 -m http.server: that asks for this Mac's name first, which takes half a minute here.)
@@ -141,7 +135,6 @@ frozen() {
     hand tree | grep -q Window && { echo "it answers"; return 0; }
     sample "$PID" 2 -mayDie > "$OUT/frozen-$from.txt" 2>/dev/null
     echo "::group::what Listy is doing"; sed -n '/Call graph/,/Total number/p' "$OUT/frozen-$from.txt" | head -150 | cut -c1-220; echo "::endgroup::"
-    unstick
     for _ in $(seq 1 60); do hand tree | grep -q Window && break; sleep 1; done
     echo "it didn't answer for $(($(date +%s) - from)) s" >&2
     [ $(($(date +%s) - from)) -le "$1" ]
