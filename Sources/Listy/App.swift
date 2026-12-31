@@ -85,6 +85,13 @@ struct ListyApp: App {
             k.recompute()
             if let page = Demo.argument("--demo-page") { Demo.defaults.set(page, forKey: "page") }
             if let tab = Demo.argument("--demo-settings") { Demo.defaults.set(tab, forKey: "settingsTab") }
+            // (`--demo-started`: you've started on what's next, so its ticket has the small flame. `--demo-timer`: and the focus
+            // timer runs on it. `--demo-cook`: the timer's own page is open.)
+            let runs = CommandLine.arguments.contains("--demo-timer")
+            if let g = k.next, runs || CommandLine.arguments.contains("--demo-started") {
+                done.toggleFire(g)
+                if runs { ck.begin(key: g.taskKey, title: g.title) }
+            }
             if CommandLine.arguments.contains("--demo-cook") { ck.open(for: k.next) }
             Demo.defaults.set(k.exams.first?.taskKey ?? "", forKey: "prepSelection")
         }
