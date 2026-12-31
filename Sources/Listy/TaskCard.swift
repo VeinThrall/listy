@@ -197,7 +197,6 @@ final class CardState: ObservableObject {
         if date == nil && t.isUndated { return }
         if let date, !g.undated, date == g.start { return }
         let cal = store.calendar
-        let steps = completions.steps(g), note = completions.note(g)
         let moved = TaskDates.moved(t, to: date, shown: g.start, cal: cal)
         engine.saveManual(moved)
         // Another time on the same day: every date is still there, and so is this one.
@@ -206,17 +205,12 @@ final class CardState: ObservableObject {
         // A timer that's going for it goes on for it.
         app.cook?.follow(g.taskKey, to: name)
         if t.repeatRule != nil { offerBack(t, from: g.taskKey, to: name, undated: date == nil) }
-        guard name != key else { return }
+        guard name != g.taskKey else { return }
         // Its sticky note stays where you put it.
         if let place = DeskPlaces.shared.spot("note:" + g.taskKey) { DeskPlaces.shared.set("note:" + name, place) }
-        // A repeating task on another day has another key. This card follows it, and its steps and note go along.
+        // A repeating task on another day has another key. This card follows it, and what you did with it goes along.
         key = name
-        guard let there = group, completions.steps(there).isEmpty else { return }
-        for s in steps {
-            completions.addStep(there, s.text)
-            if s.done, let copy = completions.steps(there).last { completions.toggleStep(there, copy.id) }
-        }
-        if let note { completions.setNote(there, note) }
+        completions.carry(from: g.taskKey, to: name)
     }
 
     /// All the dates of a repeating task went along, and the ones before are gone: that can be taken back.
@@ -231,6 +225,7 @@ final class CardState: ObservableObject {
             now.repeatRule = t.repeatRule
             now.zone = t.zone
             engine.saveManual(now)
+            app.completions?.carry(from: new, to: old)
             app.cook?.follow(new, to: old)
         }
     }

@@ -28,8 +28,8 @@ struct StationDef: Codable, Identifiable, Hashable {
         if catchAll { return true }
         let kind = g.kind.lowercased()
         if kind == name.lowercased() { return true }
-        let haystack = (g.title + " " + g.kind).lowercased()
-        return keywords.contains { Stations.says($0, in: haystack) }
+        let title = g.title.lowercased()
+        return keywords.contains { Stations.says($0, in: title) || Stations.says($0, in: kind) }
     }
 
     static let defaults: [StationDef] = [
@@ -108,12 +108,23 @@ enum Stations {
     /// Whether a station's word is in a title. (In small letters already.)
     static func says(_ keyword: String, in title: String) -> Bool {
         let k = keyword.trimmingCharacters(in: .whitespaces).lowercased()
-        return k == "exam" ? saysExam(title) : !k.isEmpty && title.contains(k)
+        return k == "exam" ? saysExam(title) : !k.isEmpty && heard(title, for: k).contains(k)
+    }
+
+    private static let tests = ["exam", "quiz", "midterm", "finals", "final test"]
+    private static let talk: Set = ["email", "e-mail", "mail", "message", "text", "ask", "tell", "call", "talk", "chat", "reply"]
+
+    /// The part of a title to look for a station's word in. Writing to someone about a quiz or an exam isn't one, so there it's
+    /// what comes before "about". (In small letters already.)
+    static func heard(_ title: String, for word: String) -> String {
+        guard tests.contains(word), let about = title.range(of: " about "),
+              let first = title.split(separator: " ").first, talk.contains(String(first)) else { return title }
+        return String(title[..<about.lowerBound]) + " "
     }
 
     /// Whether it says "exam", "exams" or "examination", and not only "example" or "examine".
     static func saysExam(_ title: String) -> Bool {
-        let t = title.lowercased()
+        let t = heard(title.lowercased(), for: "exam")
         var from = t.startIndex
         while let r = t.range(of: "exam", range: from..<t.endIndex) {
             from = r.upperBound
@@ -138,7 +149,7 @@ enum Stations {
         if let picked = picked(g, in: list) { return picked.name.lowercased().contains("exam") }
         if station.name.lowercased().contains("exam") { return true }
         let t = g.title.lowercased()
-        return saysExam(t) || ["midterm", "finals", "final test"].contains { t.contains($0) }
+        return saysExam(t) || ["midterm", "finals", "final test"].contains { says($0, in: t) }
     }
 }
 

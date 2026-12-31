@@ -230,6 +230,17 @@ extension ListyUnitTests {
             #expect(Stations.says("long test", in: "long test 2"))
             #expect(!Stations.says("  ", in: "anything"))
             #expect(parse("Read examples fri").stationID != "exam")
+            // Writing to someone about one isn't one either.
+            for s in ["Email Ms. Reyes about the quiz fri", "Message Sam about exam seats fri", "Ask about the midterm fri"] {
+                #expect(!["quiz", "exam"].contains(parse(s).stationID ?? ""), "\(s)")
+                let e = SourceEntry(id: "manual:w", source: .manual, title: s, start: now)
+                #expect(Stations.station(for: DeadlineGroup(entries: [e]), in: StationDef.defaults).id == "other", "\(s)")
+                #expect(!Stations.isExam(DeadlineGroup(entries: [e]), in: StationDef.defaults), "\(s)")
+            }
+            #expect(parse("Quiz about cells fri").stationID == "quiz")
+            #expect(parse("Study about the exam fri").stationID == "exam")
+            #expect(parse("Text analysis quiz fri").stationID == "quiz")
+            #expect(parse("Ask about the forum fri").stationID == "discussion")
         }
 
         // MARK: Very long words

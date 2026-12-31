@@ -112,19 +112,14 @@ struct EventDraft: Identifiable {
     var target: SourceKind
     var calendarID: String
     var externalID: String?
+    /// What it goes by in Listy, before you change it.
+    var called: String?
     var originalStart: Date?
     var title: String
     var start: Date
     var end: Date
     var allDay: Bool
     var notes: String
-
-    /// What the event went by before you changed it. What you did with it goes along to its new time: of one that repeats,
-    /// nothing else tells which date it was.
-    var wasCalled: String? {
-        guard target == .apple, let externalID, let originalStart else { return nil }
-        return AppleCalendarService.entryID(externalID, originalStart)
-    }
 }
 
 enum AppError: LocalizedError {
