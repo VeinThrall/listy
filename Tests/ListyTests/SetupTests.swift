@@ -204,5 +204,26 @@ extension ListyUnitTests {
             #expect(words(true, false, "/Users/juan/Downloads/Listy.app")?.contains("Move the app") == true)
             #expect(words(false, true, "/Applications/Listy.app")?.contains("Turn Listy off") == true)
         }
+
+        // MARK: The next invite
+
+        /// Pasting an older invite that still works used to take days away.
+        @Test func testAnInviteThatEndsSoonerIsNotTaken() throws {
+            let key = Curve25519.Signing.PrivateKey(), release = "1.2.0-beta.1"
+            func invite(_ days: Double) throws -> String {
+                try Signed.invite(AccessCodes.Code(name: "Juan Dela Cruz", release: release, expires: Date().addingTimeInterval(days * 86_400)), key: key)
+            }
+            let name = "listy-setup-\(UUID().uuidString)"
+            let defaults = try #require(UserDefaults(suiteName: name))
+            defer { defaults.removePersistentDomain(forName: name) }
+            let gate = AccessGate(release: release, publicKey: key.publicKey, readsNotice: false, defaults: defaults)
+            let four = try invite(4), one = try invite(1), month = try invite(30)
+            #expect(gate.submit(four) == nil)
+            let end = gate.inviteEnds
+            #expect(gate.renew(one) != nil)
+            #expect(gate.isOpen)
+            #expect(gate.inviteEnds == end)
+            #expect(gate.renew(month) == nil)
+        }
     }
 }
