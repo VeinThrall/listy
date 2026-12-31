@@ -6,6 +6,7 @@ ID="local.listy.app"
 DATA="$HOME/Library/Application Support/Listy"
 NOTICE="$WORK/notice"
 KEY="$WORK/key"
+MAKER="$WORK/Calendar maker.app"
 RELEASE="$(plutil -extract ListyRelease raw "$APP/Contents/Info.plist")"
 
 # The copy: the same program with another key to check invites with, and the notice from this Mac.
@@ -18,7 +19,22 @@ make_real() {
     plutil -replace NSAppTransportSecurity -json '{"NSAllowsLocalNetworking":true}' "$REAL/Contents/Info.plist"
     codesign --force --options runtime --entitlements Support/Release.entitlements --sign - "$REAL" 2>/dev/null
     codesign --verify --strict "$REAL" || return 1
+    warm
     notice; online
+}
+# A question with the app's picture on it (NSAlert) waits for the Mac's icon service, which takes minutes here the first time
+# an app is asked about. So it's asked before, and timed: for Listy, and for an app of Apple's.
+warm() {
+    cat > "$WORK/icon.swift" <<'S'
+import AppKit
+for path in CommandLine.arguments.dropFirst() {
+    let from = Date()
+    let icon = NSWorkspace.shared.icon(forFile: path)
+    let drawn = icon.cgImage(forProposedRect: nil, context: nil, hints: nil) != nil
+    print("  icon of \(path): \(drawn), \(String(format: "%.1f", Date().timeIntervalSince(from))) s")
+}
+S
+    swiftc -O "$WORK/icon.swift" -o "$WORK/icon" && "$WORK/icon" /System/Applications/Chess.app "$MAKER" "$REAL" "$REAL"
 }
 # notice [OLDEST ALLOWED] [SWITCHED-OFF INVITE]: what the update notice says from now on.
 notice() { mkdir -p "$NOTICE"; "$WORK/invite" notice "$KEY" "$RELEASE" "${1:-$RELEASE}" "${2:-}" > "$NOTICE/status.json"; }
@@ -84,7 +100,6 @@ answer() {
     [ "$2" = ask ] || sqlite3 "$TCC" "insert into access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags) values ('kTCCServiceCalendar', '$1', 0, $value, 3, 1, 'UNUSED', 0)"
     pkill -x tccd; sleep 1
 }
-MAKER="$WORK/Calendar maker.app"
 # calendars make|list: prints what's in the Mac's calendars.
 calendars() {
     if [ ! -d "$MAKER" ]; then
