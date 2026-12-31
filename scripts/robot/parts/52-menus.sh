@@ -18,10 +18,6 @@ try 115 "Kitchen, Focus Timer" hand menu Kitchen "Focus Timer"
 sleep 1; hand key esc; sleep 0.6
 try 115 "Kitchen, Burn the Done Tickets" hand menu Kitchen "Burn the Done Tickets"
 try 115 "it burns" event "spike burned"
-try 115 "About Listy" hand menu Listy "About Listy"
-sleep 1; shot about
-try 115 "is there" there "~CC BY"
-hand key cmd+w
 hand key cmd+comma 2>/dev/null; hand key "cmd+,"; sleep 1.5
 try 115 "⌘, opens Settings" there "General"
 shot settings
@@ -30,8 +26,13 @@ hand key cmd+w; sleep 0.5; hand key cmd+w; sleep 1
 try 8 "it keeps running with the window closed" alive
 open "$APP"; sleep 2
 try 8 "opening it again starts no second one" is "$(pgrep -x Listy | wc -l | tr -d ' ')" 1
-# Where it stands while macOS fills in the Apple menu, which has kept it from answering here: Listy or macOS?
-hand menuhas Apple > /dev/null 2>&1 & asked=$!
-sleep 6; sample "$PID" 1 -mayDie 2>/dev/null | grep -A45 "Call graph" | cut -c1-150
-kill "$asked" 2>/dev/null; wait "$asked" 2>/dev/null
+# (Last: on GitHub's Macs the service that draws an app's icon can take minutes the first time. Then this says where it waits.)
+try 115 "About Listy" hand menu Listy "About Listy"
+sleep 2; shot about
+if there "~CC BY" 20; then
+    try 115 "is there" there "~CC BY" 1
+else
+    sample "$PID" 1 -mayDie 2>/dev/null | grep "^    +" | tail -25 | sed 's/^[ +!:|]*//' | cut -c1-150
+    try 115 "is there, once macOS has the icon" there "~CC BY" 240
+fi
 kill -9 "$PID" 2>/dev/null; PID=""
