@@ -201,6 +201,16 @@ case "$PART" in
         done
         spots "finish-apart" 13 9 --demo-year --demo-speed finish --demo-speed-times 5
         ;;
+    days)
+        # The calendar: a week, a month, further on and back, with a school year in it, and what takes the time in a month.
+        for l in kitchen cafe; do tour now "$APP" "a year, $l" "days" --demo-page calendar --demo-year --demo-rail-look $l --demo-speed-times 3; done
+        tour now "$APP" "few tasks" "days" --demo-page calendar --demo-speed-times 2
+        spots "days" 12 10 --demo-page calendar --demo-year --demo-speed days --demo-speed-times 3
+        ;;
+    general)
+        # Settings on General: opened, with three settings changed, and closed. "asks": how it was before.
+        for t in nothing asks nothing asks; do tour now "$APP" "$t" "general" --demo-page connections --demo-speed-times 2 --demo-try "$t"; done
+        ;;
     pieces)
         # What each thing on a page costs.
         tour now "$APP" "pieces" "pieces" --demo-page today --demo-year

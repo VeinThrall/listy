@@ -246,6 +246,25 @@ enum DemoSpeed {
                 await time("desk pull the rail", settle: 4) { NotificationCenter.default.post(name: .listyDemoStretch, object: nil) }
                 await time("desk finish a task", settle: 6) { NotificationCenter.default.post(name: .listyDemoFinish, object: nil) }
             case "pieces": await pieces()
+            case "days":
+                go(.calendar)
+                await wait(1.5)
+                func days(_ what: String) { NotificationCenter.default.post(name: .listyDemoDays, object: what) }
+                for n in 1...times {
+                    for (what, name) in [("month", "a month"), ("on", "the next month"), ("today", "this month again"), ("week", "a week"), ("on", "the next week"), ("today", "this week again")] {
+                        await time("\(name) \(n)") { days(what) }
+                    }
+                }
+            case "general":
+                guard let store = AppModel.shared.store else { continue }
+                Demo.defaults.set("general", forKey: "settingsTab")
+                go(.connections)
+                await wait(1)
+                for n in 1...times {
+                    await time("Settings open \(n)", settle: 1.5) { AppModel.shared.settings() }
+                    for i in 1...3 { await time("a setting with Settings open \(n).\(i)", settle: 0.6) { store.config.soundVolume = i % 2 == 0 ? 0.5 : 0.6 } }
+                    await time("Settings close \(n)", settle: 1) { OwnWindows.shared.settings?.close() }
+                }
             default: break
             }
         }
@@ -377,4 +396,9 @@ struct OnePiece: ViewModifier {
     func body(content: Content) -> some View {
         if DemoSpeed.tries.contains("loose") { content } else { content.compositingGroup() }
     }
+}
+
+extension Notification.Name {
+    /// (For measuring only: the calendar's week, month, on and today.)
+    static let listyDemoDays = Notification.Name("listyDemoDays")
 }

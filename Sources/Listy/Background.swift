@@ -886,6 +886,8 @@ enum SnapshotBuilder {
 struct BackgroundSettingsSection: View {
     @EnvironmentObject var store: ConfigStore
     @ObservedObject private var login = AtLogin.shared
+    /// (For measuring only: how it was.)
+    @State private var asks = DemoSpeed.tries.contains("asks") ? BackgroundMode.opensAtLogin : false
     @State private var loginError: String?
 
     var body: some View {
