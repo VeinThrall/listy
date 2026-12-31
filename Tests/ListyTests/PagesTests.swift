@@ -42,7 +42,7 @@ extension ListyUnitTests {
             #expect(Set(all.map { $0.title }).count == all.count)
             #expect(Set(all.map { $0.short }).count == all.count)
             #expect(Set(all.map { $0.symbol }).count == all.count)
-            #expect(all.map { $0.keys } == ["⌘1", "⌘2", "⌘3", "⌘4", "⌘5", "⌘6", "⌘7"])
+            #expect(all.map { $0.keys } == ["⌘1", "⌘2", "⌘3", "⌘4", "⌘5", "⌘6"])
         }
 
         @Test func testTheEverydayPagesAreCommandOneToSix() {

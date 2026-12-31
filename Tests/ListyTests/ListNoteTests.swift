@@ -92,12 +92,12 @@ extension ListyUnitTests {
 
         @Test func testAClickFindsItsTask() {
             let top = ListLayout.heading
-            #expect(ListLayout.index(at: top - 1, top: top, count: 3) == nil, "the heading")
-            #expect(ListLayout.index(at: top, top: top, count: 3) == 0)
-            #expect(ListLayout.index(at: top + ListLayout.row, top: top, count: 3) == 1)
-            #expect(ListLayout.index(at: top + ListLayout.row * 3 - 1, top: top, count: 3) == 2)
-            #expect(ListLayout.index(at: top + ListLayout.row * 3, top: top, count: 3) == nil, "the line for a new one")
-            #expect(ListLayout.index(at: top + 1, top: top, count: 0) == nil)
+            #expect(ListLayout.picked(at: top - 1, top: top, count: 3) == nil, "the heading")
+            #expect(ListLayout.picked(at: top, top: top, count: 3) == 0)
+            #expect(ListLayout.picked(at: top + ListLayout.row, top: top, count: 3) == 1)
+            #expect(ListLayout.picked(at: top + ListLayout.row * 3 - 1, top: top, count: 3) == 2)
+            #expect(ListLayout.picked(at: top + ListLayout.row * 3, top: top, count: 3) == nil, "the line for a new one")
+            #expect(ListLayout.picked(at: top + 1, top: top, count: 0) == nil)
         }
 
         /// A line that came out taller than it should would put your click on the wrong task.

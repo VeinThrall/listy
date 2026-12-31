@@ -65,7 +65,7 @@ Press **+** (⌘N) and type it the way you'd say it. Listy picks out the kind, t
 
 | | | | |
 |---|---|---|---|
-| ⌘N | New task | ⌘1 to ⌘7 | The pages, in order |
+| ⌘N | New task | ⌘1 to ⌘6 | The pages, in order |
 | ⇧⌘N | New note on your desktop | ⌘K | Focus timer |
 | ⌘R | Refresh | ⌘, | Settings |
 | ⌃⌥Space | All your paper in front, from any app | | |
