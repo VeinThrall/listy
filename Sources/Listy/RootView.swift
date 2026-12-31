@@ -99,8 +99,8 @@ struct RootView: View {
     @State private var shown: Set<SourceKind> = Set(SourceKind.allCases)
     /// The day the calendar is open on. (A day of the week on Today opens it there.)
     @State private var day = Date()
-    /// The focus timer fills the window. (Only this, not the timer itself: that changes every second, and the whole window
-    /// would be drawn again each time.)
+    /// The focus timer fills the window. (Only this, not the timer itself, or the whole window would be drawn again each time
+    /// you press something on it.)
     @State private var timerUp = false
     /// Asked once after this update: how your desktop should look.
     @State private var askDesk = false
@@ -353,6 +353,13 @@ private struct TimerWatch: View {
 /// The focus timer in the toolbar, with the time that's left while it runs.
 private struct FocusTimerButton: View {
     @EnvironmentObject var cook: CookTimer
+
+    var body: some View { FocusTimerFace(cook: cook, seconds: cook.seconds) }
+}
+
+private struct FocusTimerFace: View {
+    @ObservedObject var cook: CookTimer
+    @ObservedObject var seconds: CookSeconds
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var completions: CompletionStore
 
@@ -362,7 +369,7 @@ private struct FocusTimerButton: View {
             cook.open(for: g)
         } label: {
             if cook.running {
-                Label(CookTimer.clock(cook.left), systemImage: "timer")
+                Label(CookTimer.clock(seconds.left), systemImage: "timer")
                     .labelStyle(.titleAndIcon)
                     .monospacedDigit()
                     .foregroundStyle(Theme.ink)
@@ -374,7 +381,7 @@ private struct FocusTimerButton: View {
     }
 
     private var name: String {
-        cook.running ? "Focus timer, \(CookTimer.clock(cook.left)) left" : "Focus timer"
+        cook.running ? "Focus timer, \(CookTimer.clock(seconds.left)) left" : "Focus timer"
     }
 }
 

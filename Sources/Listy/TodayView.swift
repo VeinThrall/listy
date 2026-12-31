@@ -581,7 +581,7 @@ private struct NextTicket: View {
                 .help("Details")
             if let since = completions.fired[group.taskKey] {
                 HStack(spacing: Space.xs) {
-                    FlickerFlame()
+                    FlickerFlame(style: style, size: 11)
                     let time: String = Fmt(tz: store.timeZone).time(since)
                     Text(look.room == nil ? "COOKING · " + time.uppercased() : "Cooking since " + time)
                 }
