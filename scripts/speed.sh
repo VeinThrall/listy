@@ -1,7 +1,7 @@
 #!/bin/bash
 # How light Listy is on this Mac, with sample data only: opening it, every page, scrolling, typing, finishing tasks, and what it
 # uses while nobody touches it. (GitHub's Macs are several times slower than yours: compare numbers with each other.)
-#   ./scripts/speed.sh "build/Listy.app" window|desk|cooking|burn|spots|more|waits|finish|pieces ["before/Listy.app"]
+#   ./scripts/speed.sh "build/Listy.app" window|desk|cooking|burn|spots|more|waits|finish|pieces|tries|glide ["before/Listy.app"]
 # With an earlier app as well the two take turns on the same Mac, so what's different is Listy and not the Mac.
 set -uo pipefail
 APP="${1:?app}"; PART="${2:-window}"; BEFORE="${3:-}"
@@ -191,9 +191,13 @@ case "$PART" in
         for t in nothing spike toast bars close fly drop shiver pass still flight hover nothing; do
             tour now "$APP" "without $t" "finish" --demo-page orders --demo-year --demo-speed-times 3 --demo-speed-line --demo-try "$t"
         done
-        # Scrolling, without what's on each ticket for its flight and for the spike that steps aside.
-        for t in nothing flight hover flight,hover nothing; do
-            tour now "$APP" "scrolling without $t" "scroll" --demo-page orders --demo-speed-on orders --demo-year --demo-speed-times 3 --demo-try "$t"
+        ;;
+    glide)
+        # Scrolling, without something on each ticket: with a year of tasks, where new ones come in all the time, and with few,
+        # where they only move.
+        for t in nothing flight hover names flight,hover,names nothing; do
+            tour now "$APP" "a year, without $t" "scroll" --demo-page orders --demo-speed-on orders --demo-year --demo-speed-times 3 --demo-try "$t"
+            tour now "$APP" "few, without $t" "scroll" --demo-page orders --demo-speed-on orders,today --demo-speed-times 3 --demo-try "$t"
         done
         ;;
     pieces)

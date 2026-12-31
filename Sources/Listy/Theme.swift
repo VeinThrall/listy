@@ -873,7 +873,12 @@ private struct InstantName: ViewModifier {
         _spot = State(initialValue: Self.demo != nil && Self.demo == words.name ? ScreenSpot() : nil)
     }
 
+    // (For measuring only: what the names cost a page that only moves.)
     func body(content: Content) -> some View {
+        if DemoSpeed.tries.contains("names") { content.accessibilityLabel(words.name) } else { named(content) }
+    }
+
+    private func named(_ content: Content) -> some View {
         content
             .background {
                 if let spot {
