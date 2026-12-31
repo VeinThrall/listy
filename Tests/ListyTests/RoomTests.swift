@@ -177,6 +177,41 @@ extension ListyUnitTests {
             }
         }
 
+        /// The quick bar and the menu bar's ticket hang at the top of a window of their own. A room's rail reaches over its bar,
+        /// and it isn't cut off there.
+        @Test func testARoomsRailIsWholeAtTheTopOfAWindow() {
+            func tall(_ look: RailLook) -> CGFloat {
+                let paper = HungPaper(clips: 20, under: 14) { Color.clear.frame(width: 200, height: 100) }
+                return NSHostingView(rootView: paper.environment(\.railLook, look)).fittingSize.height
+            }
+            let kitchen = tall(.kitchen)
+            Self.withPictures {
+                for room in Self.rooms {
+                    #expect(abs(tall(room.look) - kitchen - room.over) < 0.6, "\(room.look.title) keeps room for it")
+                    guard let rail = RoomArt.read("rail", room.look) else {
+                        Issue.record("\(room.look.title) has no rail")
+                        continue
+                    }
+                    // (Painted at twice its size.)
+                    let reach = RoomRail.line - room.line - CGFloat(Self.firstRow(rail)) / 2
+                    #expect(reach <= room.over && reach > room.over - 2, "\(room.look.title): as much as its picture needs, \(reach)")
+                }
+            }
+        }
+
+        /// The first row of a picture with something in it (more than a soft shadow).
+        nonisolated private static func firstRow(_ picture: CGImage) -> Int {
+            let w = picture.width, h = picture.height
+            var bytes = [UInt8](repeating: 0, count: w * h * 4)
+            bytes.withUnsafeMutableBytes { room in
+                guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+                      let c = CGContext(data: room.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: space,
+                                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+                c.draw(picture, in: CGRect(x: 0, y: 0, width: w, height: h))
+            }
+            return (0..<h).first { y in (0..<w).contains { bytes[(y * w + $0) * 4 + 3] > 64 } } ?? h
+        }
+
         /// Wherever a pane stands on the wall, and however light it is there, the words on it can be read.
         @Test func testEveryWordCanBeReadThroughTheGlass() {
             let was = Theme.room

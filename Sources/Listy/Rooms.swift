@@ -51,6 +51,8 @@ struct Room {
     let deskLine: CGFloat
     /// Room over each rail for what stands on it.
     let above: CGFloat
+    /// How far the rail itself reaches over the top of its bar.
+    let over: CGFloat
     /// Where a ticket is held, along its top edge.
     let clips: [CGFloat]
     /// A pastry for each kind of task stands over its ticket.
@@ -91,7 +93,7 @@ extension Room {
         page: (0xF6F0E4, 0x1B1A16), card: (0xFFFDF8, 0x26241E), glass: (0xFFFFFF, 0x1C1812), wall: 0xEEE3D0,
         paper: (0xEAF5E1, 0xE1EED6), print: 0x17382A, pen: 0x2545BD, penAtNight: 0xA9B8FF, rule: .line,
         letters: Letters(regular: "BricolageGrotesque-Regular", strong: "BricolageGrotesque-SemiBold", grow: 1.06),
-        line: 8.3, deskLine: 8.4, above: 14, clips: [0.5], plate: -19, done: .jar, open: 150, tall: 152
+        line: 8.3, deskLine: 8.4, above: 14, over: 21, clips: [0.5], plate: -19, done: .jar, open: 150, tall: 152
     )
 
     /// Green tiles and a steel rail with marbles in it, the spike, a bell and a red timer.
@@ -101,7 +103,7 @@ extension Room {
         page: (0xEDF3EF, 0x141A17), card: (0xFFFFFF, 0x1E2622), glass: (0xFFFFFF, 0x121A16), wall: 0x82A993,
         paper: (0xFEFFFE, 0xF6F8F6), print: 0x1B1D1F, pen: 0xAE1E10, penAtNight: 0xFF8E7C, rule: .dashes,
         letters: Letters(regular: "DMMono-Regular", strong: "DMMono-Medium", grow: 1, titles: false),
-        line: 8.3, deskLine: 8.4, above: 12, clips: [0.25, 0.75], plate: -15.6, done: .spike
+        line: 8.3, deskLine: 8.4, above: 12, over: 21.5, clips: [0.25, 0.75], plate: -15.6, done: .spike
     )
 
     /// A pink wall, a glass shelf, a pastry for every kind of task and a box to take the finished ones away.
@@ -111,7 +113,7 @@ extension Room {
         page: (0xFBEDE9, 0x1E1416), card: (0xFFFBF9, 0x2A1C1F), glass: (0xFFFFFF, 0x201214), wall: 0xF0AEA6,
         paper: (0xFFFCF9, 0xFFF6F0), print: 0x5B0F1C, pen: 0xA50F27, penAtNight: 0xFF9AA8, torn: false, rule: .hair,
         letters: Letters(regular: "Fraunces-Regular", strong: "Fraunces-SemiBold", grow: 1.08),
-        line: 14.5, deskLine: 12.1, above: 66, clips: [0.18, 0.82], treats: true, plate: -5, done: .box, open: 82, tall: 154
+        line: 14.5, deskLine: 12.1, above: 66, over: 7, clips: [0.18, 0.82], treats: true, plate: -5, done: .box, open: 82, tall: 154
     )
 
     /// Walnut and brass by lamplight, and a coffee card that gets a stamp for every task.
@@ -121,7 +123,7 @@ extension Room {
         page: (0xF3E7D3, 0x1E120A), card: (0xFFF8EC, 0x2B1B10), glass: (0xFFFFFF, 0x2A160A), wall: 0x2A170C,
         paper: (0xF9ECD0, 0xF2E1BF), print: 0x2F1809, pen: 0x992311, penAtNight: 0xFFB29B, rule: .hair,
         letters: Letters(regular: "Jost-Regular", strong: "Jost-SemiBold", grow: 1.12),
-        line: 5.2, deskLine: 6.5, above: 8, clips: [0.2, 0.8], plate: -16, done: .card, open: 110, tall: 150
+        line: 5.2, deskLine: 6.5, above: 8, over: 15.5, clips: [0.2, 0.8], plate: -16, done: .card, open: 110, tall: 150
     )
 
     /// The glass of a pane: as clear as it can be with every word on it still easy to read, wherever it stands on the wall.
@@ -628,7 +630,7 @@ struct RoomRail: View {
     /// How far the picture goes past the rail's ends, how far down it the tickets hang, how tall it is, and how much of each
     /// end keeps its shape.
     private static let past: CGFloat = 30.8
-    private static let line: CGFloat = 50.05
+    static let line: CGFloat = 50.05
     private static let tall: CGFloat = 112
     private static let end: CGFloat = 170
 

@@ -96,7 +96,7 @@ struct LookPicker: View {
 
     var body: some View {
         let rail = store.config.hasRail, notes = store.config.hasNotes
-        VStack(alignment: .leading, spacing: compact ? Space.m : Space.l) {
+        VStack(alignment: .leading, spacing: Space.m) {
             systems
             if notes { styles.transition(slide) }
             if rail { looks.transition(slide) }
@@ -118,7 +118,7 @@ struct LookPicker: View {
     private var systems: some View {
         row("How your tasks look") {
             ForEach(TasksView.allCases) { v in
-                LookCard(name: v.short, symbol: v.symbol, tip: v.tip, chosen: store.config.paper == v, height: compact ? 66 : 112,
+                LookCard(name: v.short, symbol: v.symbol, tip: v.tip, chosen: store.config.paper == v, height: compact ? 66 : 96,
                          compact: compact, action: { pick { $0.paper = v } }) {
                     SystemPicture(system: v, notes: store.config.notesStyle, listPaper: store.config.listPaper)
                 }
@@ -130,7 +130,7 @@ struct LookPicker: View {
     private var styles: some View {
         row("Your notes") {
             ForEach(NotesStyle.allCases) { s in
-                LookCard(name: s.title, symbol: s.symbol, tip: s.tip, chosen: store.config.notesStyle == s, height: compact ? 62 : 100,
+                LookCard(name: s.title, symbol: s.symbol, tip: s.tip, chosen: store.config.notesStyle == s, height: compact ? 62 : 72,
                          compact: compact, action: { pick { $0.notesStyle = s } }) {
                     NotesPicture(style: s, listPaper: store.config.listPaper)
                 }
@@ -141,7 +141,7 @@ struct LookPicker: View {
 
     /// Another rail, or a whole room around it.
     private var looks: some View {
-        VStack(alignment: .leading, spacing: compact ? Space.m : Space.l) {
+        VStack(alignment: .leading, spacing: Space.m) {
             row("The rail's look") { ForEach(RailLook.bars) { look($0) } }
             // (Four next to each other would be too narrow for the small picker.)
             ForEach(compact ? [Array(RailLook.rooms.prefix(2)), Array(RailLook.rooms.dropFirst(2))] : [RailLook.rooms], id: \.self) { few in
@@ -151,7 +151,7 @@ struct LookPicker: View {
     }
 
     private func look(_ l: RailLook) -> some View {
-        LookCard(name: l.title, tip: l.tip, chosen: (change.next ?? store.config.railLook) == l, height: compact ? 56 : 92,
+        LookCard(name: l.title, tip: l.tip, chosen: (change.next ?? store.config.railLook) == l, height: compact ? 56 : 80,
                  compact: compact, action: { open(l) }) {
             RailPicture()
         }

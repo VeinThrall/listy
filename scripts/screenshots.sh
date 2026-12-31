@@ -212,6 +212,7 @@ SHOT_WAIT=5 shot "room-popover" screen --demo-page orders --demo-rail-look cafe 
 shot "room-settings" screen --demo-page today --demo-rail-look pastry --demo-settings look
 SHOT_WAIT=5 shot "room-menu-bar" screen --demo-page today --demo-desk-only --demo-panel-sheet --demo-rail-look cafe
 SHOT_WAIT=5 shot "room-peek" screen --demo-page today --demo-desk --demo-desk-view both --demo-desk-only --demo-rail-look evening --demo-peek
+SHOT_WAIT=5 shot "room-peek-cafe" screen --demo-page today --demo-desk --demo-desk-view both --demo-desk-only --demo-rail-look cafe --demo-peek
 SHOT_WAIT=5 shot "room-card" screen --demo-page today --demo-desk-only --demo-card-sheet --demo-rail-look tiles
 # (Each room opening over another, slowly, from where the looks are picked. The window has to have settled first.)
 for pair in cafe-tiles tiles-pastry pastry-evening evening-cafe; do
@@ -278,9 +279,12 @@ shot "today-up" window --demo-page today --demo-school up
 shot "sign-in" window --demo-page today --demo-sign-in tester
 shot "onboarding" screen --demo-page today --demo-onboarding
 shot "onboarding-look" screen --demo-page today --demo-onboarding look
+# (The page with the most to pick from.)
+shot "onboarding-both" screen --demo-page today --demo-onboarding look --demo-tasks-view both --demo-rail-look cafe
 # (A room picked there: the setup is in its colors, and still at the same step.)
 SHOT_WAIT=6 shot "onboarding-room" screen --demo-page today --demo-onboarding look --demo-open-room pastry
 shot "onboarding-ready" screen --demo-page today --demo-onboarding ready
+shot "onboarding-ready-room" screen --demo-page today --demo-onboarding ready --demo-rail-look tiles
 # A normal first launch, without sample data: one window, in front, with the setup in it. (Only on GitHub's Macs. On yours
 # it would be your own Listy.)
 if [ "${GITHUB_ACTIONS:-}" = "true" ] && wanted "first-launch"; then

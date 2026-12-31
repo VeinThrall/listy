@@ -356,6 +356,8 @@ struct HungPaper<Paper: View>: View {
                     .allowsHitTesting(false)
             }
         }
+        // (A room's rail reaches over the top of its bar. At the top of a window it would be cut off there.)
+        .padding(.top, look.room?.over ?? 0)
     }
 
     private var held: some View {

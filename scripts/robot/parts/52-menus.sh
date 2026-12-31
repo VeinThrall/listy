@@ -30,3 +30,8 @@ hand key cmd+w; sleep 0.5; hand key cmd+w; sleep 1
 try 8 "it keeps running with the window closed" alive
 open "$APP"; sleep 2
 try 8 "opening it again starts no second one" is "$(pgrep -x Listy | wc -l | tr -d ' ')" 1
+# Where it stands while macOS fills in the Apple menu, which has kept it from answering here: Listy or macOS?
+hand menuhas Apple > /dev/null 2>&1 & asked=$!
+sleep 6; sample "$PID" 1 -mayDie 2>/dev/null | grep -A45 "Call graph" | cut -c1-150
+kill "$asked" 2>/dev/null; wait "$asked" 2>/dev/null
+kill -9 "$PID" 2>/dev/null; PID=""

@@ -725,9 +725,22 @@ final class NameTag {
     private var turn = 0
     private var closedAt = Date.distantPast
     private var monitor: Any?
+    /// A menu is open. A name would lie over its first line.
+    private var menuOpen = false
 
     /// Room around the label for its shadow.
     static let air: CGFloat = 8
+
+    private init() {
+        for (name, open) in [(NSMenu.didBeginTrackingNotification, true), (NSMenu.didEndTrackingNotification, false)] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated {
+                    NameTag.shared.menuOpen = open
+                    if open { NameTag.shared.close() }
+                }
+            }
+        }
+    }
 
     /// You're pointing at a control. Its name comes up after a moment, or straight away if you've just read another one.
     func point(at spot: ScreenSpot, words: Words, side: NameSide, wait: Double) {
@@ -740,6 +753,13 @@ final class NameTag {
             guard let self, self.turn == mine else { return }
             self.show(words, at: spot, side: side)
         }
+        watch()
+    }
+
+    /// The control you're pointing at does something else now ("Skip for now" on one page is "Next" on the following).
+    func rename(at spot: ScreenSpot, words: Words, side: NameSide, wait: Double) {
+        guard owner === spot else { return }
+        point(at: spot, words: words, side: side, wait: wait)
     }
 
     func leave(_ spot: ScreenSpot) {
@@ -758,6 +778,7 @@ final class NameTag {
     }
 
     private func show(_ words: Words, at spot: ScreenSpot, side: NameSide, tries: Int = 6) {
+        guard !menuOpen else { return }
         guard let view = spot.view, let window = view.window, window.isVisible else {
             // (You've only just come over it, and what marks its place takes a moment to get there.)
             let mine = turn
@@ -780,7 +801,6 @@ final class NameTag {
         p.contentView = label
         p.setFrame(NSRect(x: corner.x - Self.air, y: corner.y - Self.air, width: all.width, height: all.height), display: true)
         p.orderFrontRegardless()
-        watch()
         // (In case nothing tells us you've left: its window closed under the pointer, say.)
         let mine = turn
         runAfter(6) { [weak self] in
@@ -857,9 +877,11 @@ private struct InstantName: ViewModifier {
         content
             .background {
                 if let spot {
-                    SpotMarker(spot: spot).onAppear {
-                        if Self.demo != nil { runAfter(2) { NameTag.shared.point(at: spot, words: words, side: side, wait: 0) } }
-                    }
+                    SpotMarker(spot: spot)
+                        .onChange(of: words) { _, now in NameTag.shared.rename(at: spot, words: now, side: side, wait: wait) }
+                        .onAppear {
+                            if Self.demo != nil { runAfter(2) { NameTag.shared.point(at: spot, words: words, side: side, wait: 0) } }
+                        }
                 }
             }
             .onHover { inside in

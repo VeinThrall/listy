@@ -157,6 +157,15 @@ extension ListyUnitTests {
             #expect(february.count == 28, "February 2026 starts on a Sunday: four weeks are enough")
         }
 
+        /// January 2027 has six weeks. In a window as it opens (some 610 points for them) the last one was cut off.
+        @Test func testAMonthWithSixWeeksFits() {
+            let six = MonthGrid.row(in: 610, weeks: 6)
+            #expect(six * 6 + Space.xs * 5 + Space.s <= 610)
+            #expect(six >= 90)
+            #expect(MonthGrid.row(in: 610, weeks: 5) == 104)
+            #expect(MonthGrid.row(in: 200, weeks: 6) == 76, "in a small window it scrolls")
+        }
+
         @Test func testTheTodayButtonIsOnlyThereWhenYouveMovedAway() {
             #expect(CalDays.showsToday(at(20), mode: .week, cal: cal, now: now))
             #expect(!CalDays.showsToday(at(29), mode: .week, cal: cal, now: now))

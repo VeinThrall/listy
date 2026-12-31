@@ -160,9 +160,56 @@ struct NoteTextEditor: View {
             .padding(.horizontal, 10)
             .padding(.bottom, bottom)
         }
+        .background(ClickAway(action: onSave))
         .onAppear { runAfter(0.05) { focused = true } }
         .onChange(of: focused) { _, now in if !now { onSave() } }
         .onExitCommand(perform: onSave)
+    }
+}
+
+/// Behind what you're writing on in Listy's window: a click anywhere else there keeps it. (An empty part of a page doesn't take
+/// the keyboard by itself.)
+private struct ClickAway: NSViewRepresentable {
+    let action: @MainActor () -> Void
+
+    func makeNSView(context: Context) -> Watcher { Watcher() }
+    func updateNSView(_ view: Watcher, context: Context) { view.action = action }
+    static func dismantleNSView(_ view: Watcher, coordinator: ()) { view.stop() }
+
+    final class Watcher: NSView {
+        var action: @MainActor () -> Void = {}
+        private var monitor: Any?
+        /// Whether the click that's going on began somewhere else. (One that began in the words may end anywhere: you're
+        /// picking some of them.)
+        private var away = false
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            stop()
+            // (On the desktop it's kept when its window lets go of the keyboard.)
+            guard let window, !(window is NotePanel) else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { [weak self] event in
+                MainActor.assumeIsolated { self?.saw(event) }
+                return event
+            }
+        }
+
+        func stop() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+        }
+
+        private func saw(_ event: NSEvent) {
+            if event.type == .leftMouseDown {
+                away = event.window === window && !convert(bounds, to: nil).insetBy(dx: -4, dy: -4).contains(event.locationInWindow)
+            } else if away {
+                away = false
+                // (What was clicked has its click first.)
+                runAfter(0.05) { [weak self] in self?.action() }
+            }
+        }
     }
 }
 

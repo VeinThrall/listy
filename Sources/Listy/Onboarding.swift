@@ -39,6 +39,13 @@ struct OnboardingView: View {
 
     @State private var step: Step = .connect
 
+    /// As tall as the page with the most to pick from: both kinds of paper, and all of their looks. (It's no taller than
+    /// Listy's smallest window.)
+    static let size = CGSize(width: 700, height: 676)
+    /// What's left for a page between the title and the arrows. (testTheSetupFitsItsFullestPage)
+    static let page: CGFloat = size.height - (Space.xxl + title + Space.xl) - (Space.xl + arrow + Space.xl)
+    private static let title: CGFloat = 36, arrow: CGFloat = 40
+
     var body: some View {
         VStack(spacing: 0) {
             top
@@ -53,7 +60,7 @@ struct OnboardingView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             bottom
         }
-        .frame(width: 700, height: 580)
+        .frame(width: Self.size.width, height: Self.size.height)
         // (A room you pick here changes the colors. Everything's drawn again, and you're still at the same step.)
         .id(store.config.colorsID)
         .modifier(RailLookHere())
@@ -77,7 +84,7 @@ struct OnboardingView: View {
                 IconButton(symbol: "xmark", name: "Skip the setup", action: finish)
             }
         }
-        .frame(minHeight: 36)
+        .frame(minHeight: Self.title)
         .padding(EdgeInsets(top: Space.xxl, leading: Space.xxl, bottom: Space.xl, trailing: Space.xxl))
     }
 
@@ -94,11 +101,11 @@ struct OnboardingView: View {
             .accessibilityLabel("Step \(step.rawValue + 1) of \(Step.allCases.count)")
             HStack {
                 if step != .connect {
-                    IconButton(symbol: "chevron.left", name: "Back", size: 40, action: back)
+                    IconButton(symbol: "chevron.left", name: "Back", size: Self.arrow, action: back)
                 }
                 Spacer()
                 IconButton(symbol: step == .ready ? "checkmark" : "arrow.right", name: forward,
-                           prominent: step != .connect || connected, size: 40, action: next)
+                           prominent: step != .connect || connected, size: Self.arrow, action: next)
                     .keyboardShortcut(.defaultAction)
             }
         }

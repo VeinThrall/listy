@@ -261,6 +261,7 @@ final class ConfigStore: ObservableObject {
         Theme.school = config.school
         if Theme.room?.look != config.room?.look { RoomArt.keepOnly(config.room?.look) }
         Theme.room = config.room
+        config.scheme.wear()
         Sounds.enabled = config.soundEffects
         Sounds.volume = Float(config.soundVolume)
         Countdown.calendar = calendar
