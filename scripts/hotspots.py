@@ -43,7 +43,7 @@ def read(lines):
     return threads
 
 
-idle, waiting, everyone, moment = 0, {}, {}, {}
+idle, waiting, ways, everyone, moment = 0, {}, {}, {}, {}
 
 
 def count(n, above):
@@ -61,6 +61,8 @@ def count(n, above):
                 asked = next((name for name, where in reversed(above) if where not in ("libsystem_kernel.dylib", "libsystem_pthread.dylib", "libdispatch.dylib")
                               and not name.startswith("mach_msg")), n.name)
                 waiting[asked] = waiting.get(asked, 0) + own
+                there = tuple(name for name, _ in above if not dull.match(name))
+                ways[there] = ways.get(there, 0) + own
         else:
             n.busy = own
             moment[(n.name, n.where)] = moment.get((n.name, n.where), 0) + own
@@ -96,6 +98,11 @@ print(f"main thread: worked in {busy} of {total} samples, waited for others in {
 for name, n in sorted(waiting.items(), key=lambda x: -x[1])[:6]:
     if n * 50 >= total:
         print(f"   waited {100 * n / total:4.1f}%  {name[:150]}")
+for there, n in sorted(ways.items(), key=lambda x: -x[1])[:4]:
+    if n * 100 >= total:
+        print(f"-- the way to {n} of the waits (the first and the last calls)")
+        for name in (there if len(there) <= 60 else there[:14] + ("...",) + there[-46:]):
+            print(f"      {name[:150]}")
 print("-- Listy's own, with all they set off")
 own = [(name, n) for (name, where), n in everyone.items() if where == "Listy"]
 for name, n in sorted(own, key=lambda x: -x[1])[:45]:
