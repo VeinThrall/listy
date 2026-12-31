@@ -4,8 +4,8 @@ hand show "Sticky notes"; sleep 0.5
 # A click on the board itself, between the notes.
 board() { hand click "Sticky notes" 152 70; sleep 0.8; }
 try 20 "the board has its notes" there "Task note: Print NSTP waiver"
-try 20 "a new note is added" hand press "New note (it's a task too)"
-sleep 0.8
+try 20 "a new note is added, the way VoiceOver does it" hand voice "New note (it's a task too)"
+sleep 1
 hand type "Return the lab keys"; sleep 0.4
 board
 shot board-new
@@ -70,3 +70,24 @@ start --demo-page today --demo-tasks-view both --demo-notes-style list
 try 23 "with one list, there's no board" gone "Sticky notes" 2
 try 23 "and what was on it is on the page" there "~Print NSTP waiver"
 shot today-list-style
+
+start --demo-page today
+hand show "Sticky notes"; sleep 0.5
+# (On the heading, so that it never lands on one of the new notes.)
+away() { hand click "Sticky notes"; sleep 0.8; }
+# Several in a row: + again while the last one is still being written.
+try 20 "+ for another" hand click "New note (it's a task too)"
+sleep 0.8; hand type "Bring a stapler"; sleep 0.4
+try 20 "+ again without clicking away first" hand click "New note (it's a task too)"
+sleep 0.8
+try 20 "the one before is kept" there "Task note: Bring a stapler"
+try 20 "and there's a new one to write on" there "~Keep it"
+hand type "Sharpen pencils"; sleep 0.4
+shot board-row
+away
+try 20 "that one is kept too" there "Task note: Sharpen pencils"
+try 20 "a quick double click on +" hand double "New note (it's a task too)"
+sleep 0.8; hand type "Fill the water bottle"; sleep 0.4; away
+try 20 "leaves one new note" there "Task note: Fill the water bottle"
+hand click "New note (it's a task too)"; sleep 0.8; away
+try 20 "a note with nothing on it goes away again" is "$(hand count "~Task note")" 7
