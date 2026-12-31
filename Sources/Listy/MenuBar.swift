@@ -485,7 +485,7 @@ private struct StartTimerTool: View {
 
     var body: some View {
         if cook.isIdle {
-            IconButton(symbol: "timer", name: "Start the focus timer (\(cook.minutes) minutes)", size: 30) { AppModel.shared.startTimer() }
+            IconButton(symbol: "timer", name: "Start the focus timer (" + CookTimer.words(cook.minutes) + ")", size: 30) { AppModel.shared.startTimer() }
         }
     }
 }

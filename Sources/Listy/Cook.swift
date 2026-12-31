@@ -220,7 +220,7 @@ final class CookTimer: ObservableObject {
         let content = UNMutableNotificationContent()
         content.title = "Time's up"
         let lead: String = ticketTitle.map { "“\($0)”: " } ?? ""
-        content.body = lead + "\(total / 60) minutes of focus. Mark it done, or take another round."
+        content.body = lead + Self.words(total / 60) + " of focus. Mark it done, or take another round."
         content.sound = .default
         // Its buttons: Done (when it's for a task), and ten minutes more.
         content.categoryIdentifier = ticketKey == nil ? Notice.round : Notice.taskRound
@@ -235,6 +235,9 @@ final class CookTimer: ObservableObject {
     private func cancelEndNotice() {
         Notice.center?.removePendingNotificationRequests(withIdentifiers: [Notice.timeUp])
     }
+
+    /// "50 minutes", "1 minute".
+    nonisolated static func words(_ minutes: Int) -> String { minutes == 1 ? "1 minute" : "\(minutes) minutes" }
 
     static func clock(_ seconds: Int) -> String {
         let h = seconds / 3600, m = (seconds % 3600) / 60, s = seconds % 60

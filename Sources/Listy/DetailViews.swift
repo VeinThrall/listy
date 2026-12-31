@@ -234,7 +234,7 @@ private struct TimerTool: View {
 
     var body: some View {
         if !TimerStrip.shows(key, ticket: cook.ticketKey, going: cook.started || cook.finished) {
-            ToolButton(symbol: TaskTool.timer.symbol, name: "Start the focus timer (\(cook.minutes) minutes)", action: action)
+            ToolButton(symbol: TaskTool.timer.symbol, name: "Start the focus timer (" + CookTimer.words(cook.minutes) + ")", action: action)
         }
     }
 }
