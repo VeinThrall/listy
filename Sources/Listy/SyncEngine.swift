@@ -483,7 +483,6 @@ final class SyncEngine: ObservableObject {
         rebuild()
     }
 
-    /// Syncs again when the Mac wakes up, and when you come back to Listy after a while.
     /// You allowed your calendars in System Settings, or took that back: they're read again straight away.
     private func watchAccess() {
         accessWatch = apple.$status
@@ -493,6 +492,7 @@ final class SyncEngine: ObservableObject {
             .sink { [weak self] _ in Task { @MainActor in await self?.refresh() } }
     }
 
+    /// Syncs again when the Mac wakes up, and when you come back to Listy after a while.
     func watchForReturns() {
         let ws = NSWorkspace.shared.notificationCenter
         wake.append(ws.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
