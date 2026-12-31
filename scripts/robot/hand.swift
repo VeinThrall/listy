@@ -19,6 +19,8 @@
 //   hand status                     clicks the menu bar's ticket
 //   hand windows                    every window: layer, frame, name
 //   hand under SECONDS X Y [X Y]    which window a click there would get, each time that changes
+//   hand solid [NAME]               whether clicks on it reach Listy, wherever on it (without NAME: on every button and field)
+//   hand map WINDOW [STEP]          a window's places: # a click gets it, + another of Listy's gets it, . it goes through
 //   hand may                        whether macOS lets it
 //
 // NAME is the whole name; "~word" is a part of it; "a|b" is either. Before the command:
@@ -513,6 +515,41 @@ case "under":
             fflush(stdout)
         }
         usleep(3000)
+    }
+case "solid":
+    // (Without pointing at them first: what only comes up under the pointer doesn't count.)
+    _ = NSApplication.shared
+    let top = NSScreen.screens.first?.frame.maxY ?? 0, pid = processID() ?? 0
+    let mine = Set((CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? [])
+        .filter { $0[kCGWindowOwnerPID as String] as? Int32 == pid }.compactMap { $0[kCGWindowNumber as String] as? Int })
+    func reaches(_ p: CGPoint) -> Bool { mine.contains(NSWindow.windowNumber(at: NSPoint(x: p.x, y: top - p.y), belowWindowWithWindowNumber: 0)) }
+    let kinds = ["AXButton", "AXMenuButton", "AXPopUpButton", "AXCheckBox", "AXTextField", "AXTextArea", "AXSlider"]
+    let them = name.isEmpty ? matches("~").filter { kinds.contains($0.role) } : matches(name)
+    guard !them.isEmpty else { fail("nothing there") }
+    var through: [String] = []
+    for n in them {
+        let f = n.frame.insetBy(dx: min(4, n.frame.width / 3), dy: min(4, n.frame.height / 3))
+        var places = [CGPoint(x: f.midX, y: f.midY)]
+        if !name.isEmpty { for x in stride(from: f.minX, through: f.maxX, by: 8) { for y in stride(from: f.minY, through: f.maxY, by: 8) { places.append(CGPoint(x: x, y: y)) } } }
+        let lost = places.filter { !reaches($0) }
+        if let p = lost.first { through.append("\(lost.count) of \(places.count) places go through, the first at \(Int(p.x)),\(Int(p.y)): \(line(n))") }
+    }
+    print("\(them.count) looked at")
+    through.forEach { print($0) }
+    if !through.isEmpty { fail("\(through.count) of \(them.count) let clicks through: \(through[0])") }
+case "map":
+    _ = NSApplication.shared
+    let top = NSScreen.screens.first?.frame.maxY ?? 0, pid = processID() ?? 0, step = Double(number(2) ?? 12)
+    let list = (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []).filter { $0[kCGWindowOwnerPID as String] as? Int32 == pid }
+    let mine = Set(list.compactMap { $0[kCGWindowNumber as String] as? Int })
+    guard let w = list.first(where: { $0[kCGWindowName as String] as? String == name }), let me = w[kCGWindowNumber as String] as? Int,
+          let b = w[kCGWindowBounds as String] as? NSDictionary, let f = CGRect(dictionaryRepresentation: b as CFDictionary) else { fail("no window \(name)") }
+    print(name, "from \(Int(f.minX)),\(Int(f.minY)), one for each \(Int(step)) points")
+    for y in stride(from: Double(f.minY) + step / 2, to: Double(f.maxY), by: step) {
+        print(String(stride(from: Double(f.minX) + step / 2, to: Double(f.maxX), by: step).map { x -> Character in
+            let n = NSWindow.windowNumber(at: NSPoint(x: x, y: Double(top) - y), belowWindowWithWindowNumber: 0)
+            return n == me ? "#" : mine.contains(n) ? "+" : "."
+        }))
     }
 case "windows":
     let pid = processID() ?? 0

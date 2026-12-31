@@ -775,7 +775,7 @@ struct TicketHead: View {
                 Image(systemName: "pin.fill")
                     .font(.system(size: 9, weight: .semibold))
                     .opacity(0.45)
-                    .instantName("On your sticky board on Today", steady: false)
+                    .instantName("On your sticky board on Today")
             }
             Text(style.room == nil ? countdown.uppercased() : countdown)
                 .font(style.font(big ? 13 : (style.room == nil ? 10.5 : 11.5), weight: .bold))
@@ -931,11 +931,11 @@ struct TicketView: View {
                     if fired == nil {
                         Button(action: onFire) { Image(systemName: "frying.pan") }
                             .buttonStyle(PrintedIconStyle(tint: style.print))
-                            .instantName("Start cooking", steady: false)
+                            .instantName("Start cooking")
                     } else {
                         Button(action: onCook) { Image(systemName: "timer") }
                             .buttonStyle(PrintedIconStyle(tint: style.soon))
-                            .instantName("Focus timer", steady: false)
+                            .instantName("Focus timer")
                     }
                     Menu {
                         Button { startWriting() } label: { Label(onRewrite != nil ? "Edit" : "Write on it", systemImage: "pencil") }
@@ -962,7 +962,7 @@ struct TicketView: View {
                     .buttonStyle(.plain)
                     .menuIndicator(.hidden)
                     .fixedSize()
-                    .instantName("More", steady: false)
+                    .instantName("More")
                 }
             }
             .padding(EdgeInsets(top: 15, leading: 14, bottom: 17, trailing: 14))

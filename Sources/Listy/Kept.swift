@@ -195,6 +195,10 @@ struct PaperPicture: Hashable {
 
     var image: CGImage? { Kept.shared.picture(self, draw) }
 
+    /// Its color, and how far inside its edges (the bottom one is torn) there's nothing but paper.
+    var tone: UInt32 { look.room.map { light.on($0.paper.0) } ?? ReceiptPaper.tones(dark: dark).top }
+    static let core = EdgeInsets(top: 2, leading: 2, bottom: 8, trailing: 2)
+
     private func draw() -> CGImage? {
         let size = CGSize(width: width, height: Self.end * 2 + Self.strip)
         return Easel.picture(size, air: Self.air, scale: scale) { easel in
@@ -298,12 +302,14 @@ struct TicketPaper: View {
 
     private func sheet(_ width: CGFloat) -> some View {
         let air = PaperPicture.air
-        let picture = PaperPicture(seed: seed, width: width, look: look, light: light, dark: scheme == .dark, scale: scale).image
-        // (You can click the paper, but not its shadow.)
-        return Color.clear
+        let paper = PaperPicture(seed: seed, width: width, look: look, light: light, dark: scheme == .dark, scale: scale)
+        // You can click the paper, but not its shadow. So the picture is left out, and there's a plain sheet under it: in a
+        // see-through window, macOS gives a click where there's nothing else to whatever is behind that window.
+        return Color(hex: paper.tone)
+            .padding(PaperPicture.core)
             .contentShape(Rectangle())
-            .background {
-                if let picture {
+            .overlay {
+                if let picture = paper.image {
                     Image(decorative: picture, scale: scale)
                         .resizable(capInsets: PaperPicture.caps)
                         .padding(EdgeInsets(top: -air.top, leading: -air.leading, bottom: -air.bottom, trailing: -air.trailing))
