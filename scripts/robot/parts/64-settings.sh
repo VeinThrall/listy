@@ -53,6 +53,11 @@ for look in "Corner café:cafe" "Green kitchen:tiles" "Pastry case:pastry" "Kitc
     try 131 "${look%:*} is kept" saved railLook "${look#*:}"
     sleep 1; shot "look-${look#*:}" 800
 done
+for _ in 1 2; do
+    was="$(setting taskNotesOnDesktop)"; other=true; [ "$was" = true ] && other=false
+    try 131 "On the desktop, the way VoiceOver does it" switch "On the desktop"
+    try 131 "is kept" saved taskNotesOnDesktop $other
+done
 settings_page Stations
 hand press "Add a station"; sleep 0.8; shot station-new
 setting stations | head -c 1500; echo
