@@ -85,9 +85,11 @@ enum Storage {
     static var folder: URL { folder(for: current) }
 
     /// Where Exam Prep sheets go: Documents (this Mac) or iCloud Drive.
-    static var prepFolder: URL {
+    static var prepFolder: URL { prepFolder(for: current) }
+
+    private static func prepFolder(for location: DataLocation) -> URL {
         if let demoFolder { return demoFolder.appendingPathComponent("Prep packs", isDirectory: true) }
-        if current == .iCloud, let drive = iCloudDrive {
+        if location == .iCloud, let drive = iCloudDrive {
             return drive.appendingPathComponent("Listy/Prep packs", isDirectory: true)
         }
         guard isTheApp else { return home.appendingPathComponent("Documents/Listy Prep", isDirectory: true) }
@@ -311,7 +313,13 @@ enum Storage {
         unread = []
         troubles = [:]
         tellTrouble()
-        if includingPrep { try? fm.removeItem(at: prepFolder) }
+        // (Sheets stay where they were saved when you change where your data is kept.)
+        if includingPrep { for loc in DataLocation.allCases { try? fm.removeItem(at: prepFolder(for: loc)) } }
+        // Your background picture. (With sample data, what's outside its own folder is yours.)
+        guard demoFolder == nil else { return }
+        for name in (try? fm.contentsOfDirectory(atPath: applicationSupport.path)) ?? [] where name.hasPrefix("background-") {
+            try? fm.removeItem(at: applicationSupport.appendingPathComponent(name))
+        }
     }
 
     static func reveal(_ url: URL) {

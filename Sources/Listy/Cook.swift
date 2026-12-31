@@ -142,6 +142,15 @@ final class CookTimer: ObservableObject {
         left = total
     }
 
+    /// Everything you saved was deleted: the timer stops, and nothing of its task is kept.
+    func forget() {
+        running = false
+        total = left
+        ticketKey = nil
+        ticketTitle = nil
+        putAway()
+    }
+
     func addMinutes(_ m: Int) {
         total += m * 60
         left += m * 60

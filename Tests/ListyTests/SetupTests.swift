@@ -107,5 +107,87 @@ extension ListyUnitTests {
             #expect(term.start == first)
             #expect(term.end == over, "the last day counts")
         }
+
+        // MARK: Starting over
+
+        /// Your data was on this Mac first and in iCloud Drive after: the prep sheets of both go.
+        @Test func testDeletingPrepSheetsDeletesThemEverywhere() throws {
+            let fm = FileManager.default
+            let drive = fm.temporaryDirectory.appendingPathComponent("listy-drive-\(UUID().uuidString)")
+            try fm.createDirectory(at: drive, withIntermediateDirectories: true)
+            let before = (Storage.demoFolder, Storage.current, Storage.drivePlace)
+            defer {
+                (Storage.demoFolder, Storage.current, Storage.drivePlace) = before
+                try? fm.removeItem(at: drive)
+            }
+            Storage.demoFolder = nil
+            Storage.drivePlace = drive
+            var sheets: [URL] = []
+            for place in [DataLocation.thisMac, .iCloud] {
+                Storage.current = place
+                try fm.createDirectory(at: Storage.prepFolder, withIntermediateDirectories: true)
+                sheets.append(Storage.prepFolder.appendingPathComponent("Quiz 1.md"))
+                try Data("sheet".utf8).write(to: sheets[sheets.count - 1])
+            }
+            Storage.deleteAllData(includingPrep: false)
+            #expect(sheets.allSatisfy { fm.fileExists(atPath: $0.path) }, "only when you ask")
+            Storage.deleteAllData(includingPrep: true)
+            for sheet in sheets { #expect(!fm.fileExists(atPath: sheet.path), "\(sheet.path)") }
+        }
+
+        /// Your picture, your own stations and your term are about you too.
+        @Test func testDeletingEverythingTakesWhatIsYoursOutOfTheSettings() {
+            var c = Config()
+            c.backgroundID = "image"
+            c.backgroundImageName = "background-1.png"
+            c.stations = [StationDef(id: "thesis", name: "Thesis with Ana", color: 0xD7ECE7)] + StationDef.defaults
+            c.termStart = Date()
+            c.termEnd = Date()
+            c.school = .up
+            c.reminderLead = .both
+            let after = PrivacySettings.withoutSources(c)
+            #expect(after.backgroundImageName.isEmpty)
+            #expect(after.backgroundID == "none")
+            #expect(after.stations == StationDef.defaults)
+            #expect(after.termStart == nil)
+            #expect(after.termEnd == nil)
+            #expect(after.school == .up, "how Listy looks and works stays")
+            #expect(after.reminderLead == .both)
+        }
+
+        @Test func testDeletingEverythingDeletesYourPicture() throws {
+            let fm = FileManager.default, before = Storage.demoFolder
+            defer { Storage.demoFolder = before }
+            Storage.demoFolder = nil
+            try fm.createDirectory(at: Backgrounds.folder, withIntermediateDirectories: true)
+            let picture = Backgrounds.imageURL("background-1.png")
+            defer { try? fm.removeItem(at: picture) }
+            try Data("picture".utf8).write(to: picture)
+            // (With sample data, what's outside its own folder is yours.)
+            Storage.demoFolder = fm.temporaryDirectory.appendingPathComponent("listy-setup-\(UUID().uuidString)")
+            Storage.deleteAllData(includingPrep: false)
+            #expect(fm.fileExists(atPath: picture.path))
+            Storage.demoFolder = nil
+            Storage.deleteAllData(includingPrep: false)
+            #expect(!fm.fileExists(atPath: picture.path))
+        }
+
+        /// A timer that was going kept the name of a task you deleted, and wrote its minutes down when it stopped.
+        @Test func testTheTimerForgetsADeletedTask() {
+            let before = Storage.demoFolder
+            Storage.demoFolder = FileManager.default.temporaryDirectory.appendingPathComponent("listy-setup-\(UUID().uuidString)")
+            defer { Storage.demoFolder = before }
+            let done = CompletionStore(demo: true), timer = CookTimer(minutes: 50)
+            timer.completions = done
+            var clock = Date(timeIntervalSince1970: 1_800_000_000)
+            timer.now = { clock }
+            timer.begin(key: "a", title: "Case study")
+            clock.addTimeInterval(20 * 60)
+            timer.forget()
+            #expect(timer.ticketTitle == nil)
+            #expect(timer.isIdle)
+            #expect(timer.left == 50 * 60)
+            #expect(done.extras.cooked.isEmpty)
+        }
     }
 }

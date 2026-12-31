@@ -498,6 +498,10 @@ struct PrivacySettings: View {
     /// Keychain goes too.
     private func deleteEverything() {
         store.config = Self.withoutSources(store.config)
+        // (A timer or a card that's still open would write its task down again.)
+        AppModel.shared.cook?.forget()
+        TaskCard.shared.close()
+        DeskUndo.shared.close()
         Storage.deleteAllData(includingPrep: deleteDownloads)
         // (With sample data, what's outside its own folder is yours.)
         if !Demo.isOn {
@@ -516,7 +520,8 @@ struct PrivacySettings: View {
         Task { await engine.refresh() }
     }
 
-    /// The same settings with nothing connected, and no names of your courses or calendars.
+    /// The same settings with nothing connected, and nothing that's about you: no courses, calendars, stations of your own,
+    /// term or picture.
     static func withoutSources(_ old: Config) -> Config {
         var c = old
         c.appleEnabled = false
@@ -524,6 +529,11 @@ struct PrivacySettings: View {
         c.appleCalendarIDs = []
         c.hiddenCourses = []
         c.knownCourses = []
+        c.stations = StationDef.defaults
+        c.termStart = nil
+        c.termEnd = nil
+        c.backgroundImageName = ""
+        if c.backgroundID == "image" { c.backgroundID = "none" }
         return c
     }
 }
