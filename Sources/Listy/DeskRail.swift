@@ -32,6 +32,9 @@ struct DeskRailView: View {
     @State private var rows = DeskPlaces.shared.railRows
     /// Tickets on their way to the spike.
     @State private var leaving: Set<String> = []
+    /// Places that stay free for a moment after that: with the others closing up at once, a quick second tick would land on
+    /// the wrong ticket.
+    @StateObject private var places = TickedLines()
     /// The ticket the line was last sent to. (With its turn: it can be sent to the same one again, after you swiped it away.)
     @State private var target: Target?
     private struct Target: Equatable {
@@ -57,10 +60,11 @@ struct DeskRailView: View {
 
     var body: some View {
         let tickets = DeskWindows.railGroups(kitchen: kitchen, config: store.config)
-        let hung = RailStretch.hung(tickets, rows: rows, per: fits)
+        let all = places.hung(tickets)
+        let hung = RailStretch.hung(all, rows: rows, per: fits)
         VStack(alignment: .leading, spacing: Self.between) {
             ForEach(0..<rows, id: \.self) { row in
-                rail(row, hung[row], empty: tickets.isEmpty)
+                rail(row, hung[row], empty: all.isEmpty)
                     // The rails above are in front, so a new one drops out from behind.
                     .zIndex(Double(rows - row))
                     .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
@@ -74,7 +78,7 @@ struct DeskRailView: View {
         .onReceive(NotificationCenter.default.publisher(for: .listyDemoStretch)) { _ in
             if engine.demo, let w = window.window { puller.demo(window: w, carrier: carrier) }
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: tickets.map(\.id))
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: all.map(\.id))
         .onAppear {
             arrivals.known = Set(tickets.map(\.id))
             // (Fewer fit on this screen than on the one you hung them on.)
@@ -321,9 +325,13 @@ struct DeskRailView: View {
     private func hanging(_ g: DeadlineGroup, _ shared: Shared) -> some View {
         let key = g.taskKey
         let share = 0.75 + Double(PaperTone.seed(key) % 50) / 100
+        let gone = leaving.contains(key) || places.isFree(key)
         return ticket(g, shared)
+            .environment(\.tickLine, TickLine(key: key, crossed: false, list: places))
+            .allowsHitTesting(!gone && !places.closing)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { spots.frames[key] = $0 }
-            .opacity(leaving.contains(key) ? 0 : 1)
+            .opacity(gone ? 0 : 1)
+            .accessibilityHidden(gone)
             .modifier(HeldTurn(carrier: carrier, share: share, anchor: .top))
             // A new ticket prints onto the rail; one that only moves to another rail doesn't.
             .transition(arrivals.known.contains(g.id) || reduceMotion ? .opacity : .feedIn)
@@ -396,12 +404,13 @@ struct DeskRailView: View {
             return
         }
         Sounds.play(.peel)
-        // (Its place on the rail stays free until it has landed, then the others close up.)
+        // (Its place on the rail stays free until it has landed and you've stopped ticking, then the others close up.)
         leaving.insert(key)
     }
 
     private func landed(_ g: DeadlineGroup, cal: Calendar) {
         let key = g.taskKey
+        places.leaveFree(g, among: places.hung(DeskWindows.railGroups(kitchen: kitchen, config: store.config)))
         if !completions.isDone(g) { completions.toggle(g, cal: cal, spike: true) }
         // (It's a moment before the rail knows it's done. Until then the ticket would be back on it.)
         runAfter(0.4) { leaving.remove(key) }

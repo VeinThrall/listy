@@ -4,7 +4,8 @@ import Combine
 
 // Ticking tasks off a list. The lines stay where they are while you're at it: with one gone at once, the next would move up
 // under your pointer, and the second tick would land on the wrong task. Every list with boxes to tick uses this: the lined
-// note, the sticky notes on the Tasks page, Today, the menu bar, the quick bar, and the To do and Missed lists.
+// note, the sticky notes on the Tasks page, Today, the menu bar, the quick bar, and the To do and Missed lists. (A ticket on a
+// rail goes to the spike at once. Its place on the rail stays free just as long.)
 
 /// What you've ticked on a list. A line is crossed out right away and stays in its place. Once you've stopped ticking,
 /// everything you crossed out goes together, and one Undo brings it all back.
@@ -23,12 +24,16 @@ final class TickedLines: ObservableObject {
     /// Listy is closing: nothing waits any more.
     private var over = false
     private var done: Done?
+    /// How the tickets hung when the last one went.
+    private var order: [String] = []
     private var watch: [AnyCancellable] = []
 
     init() {
         // Taken back with Undo before the list had closed up: it isn't crossed out any more, or it couldn't be ticked again.
         watch.append(NotificationCenter.default.publisher(for: .listyTaskUnfinished).sink { [weak self] note in
-            if let key = note.userInfo?["key"] as? String { self?.uncross(key) }
+            guard let key = note.userInfo?["key"] as? String else { return }
+            // (Not before it's back on the list, or the others would start to close up.)
+            runAfter(0.1) { self?.uncross(key) }
         })
         // (Listy is closing: what's crossed out is done.)
         watch.append(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification).sink { [weak self] _ in
@@ -57,6 +62,33 @@ final class TickedLines: ObservableObject {
         guard !waiting else { return }
         waiting = true
         look()
+    }
+
+    // MARK: Places on a rail
+
+    /// A ticket has gone to the spike: its place stays free for now. `hung`: the tickets as they hang, with the free places.
+    func leaveFree(_ g: DeadlineGroup, among hung: [DeadlineGroup]) {
+        guard !closing, !over, !has(g.taskKey) else { return }
+        order = hung.map(\.taskKey)
+        tick(g, quietly: true) { _ in }
+    }
+
+    func isFree(_ key: String) -> Bool { !closing && has(key) }
+
+    /// The tickets with the free places in between.
+    func hung(_ tickets: [DeadlineGroup]) -> [DeadlineGroup] {
+        closing || crossed.isEmpty ? tickets : Self.hung(tickets, free: crossed, order: order)
+    }
+
+    nonisolated static func hung(_ tickets: [DeadlineGroup], free: [DeadlineGroup], order: [String]) -> [DeadlineGroup] {
+        var all = tickets
+        // (From the last one back, so the one after it is there already.)
+        for i in order.indices.reversed() {
+            guard let g = free.first(where: { $0.taskKey == order[i] }), !all.contains(where: { $0.taskKey == order[i] }) else { continue }
+            let next = order[(i + 1)...].lazy.compactMap { key in all.firstIndex { $0.taskKey == key } }.first
+            all.insert(g, at: next ?? all.count)
+        }
+        return all
     }
 
     func point(at key: String, _ on: Bool) {

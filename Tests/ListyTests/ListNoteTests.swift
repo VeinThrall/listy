@@ -159,6 +159,20 @@ extension ListyUnitTests {
             #expect(!lines.closing && lines.crossed.isEmpty)
         }
 
+        /// On a rail, a done ticket's place stays free, and nothing slides under your pointer.
+        @Test func testATicketsPlaceStaysFree() {
+            let all = dated, keys = all.map(\.taskKey)
+            func hung(_ left: [Int], free: [Int]) -> [String] {
+                TickedLines.hung(left.map { all[$0] }, free: free.map { all[$0] }, order: keys).map(\.taskKey)
+            }
+            #expect(hung([0, 2, 4], free: [3, 1]) == keys)
+            #expect(hung([0, 1], free: [2, 3, 4]) == keys, "at the end")
+            #expect(hung([], free: [0]) == [keys[0]], "the last one")
+            #expect(hung([0, 1, 2, 3, 4], free: [2]) == keys, "not twice, while it's still there")
+            #expect(TickedLines.hung([own[0], all[0], all[2]], free: [all[1]], order: keys).map(\.taskKey) == [own[0].taskKey, keys[0], keys[1], keys[2]],
+                    "with a new one in front")
+        }
+
         @Test func testOnlyWhatIsStillOpenIsDone() {
             var renamed = own[0]
             renamed.entries[0].title = "Renamed"

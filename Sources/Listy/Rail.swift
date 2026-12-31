@@ -167,6 +167,9 @@ struct RailView: View {
     let onCook: (DeadlineGroup) -> Void
     @State private var station = "All"
     @State private var toast: RailToast?
+    /// Places on the rails that stay free for a moment: with the others closing up at once, a quick second tick would land on
+    /// the wrong ticket.
+    @StateObject private var places = TickedLines()
     @State private var moves = RailMoves()
     @State private var aside = SpikeAside()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -179,7 +182,8 @@ struct RailView: View {
         let current = list.first { $0.id == station }
         let shown = filtered(kitchen.open, current, list)
         let anytime = filtered(kitchen.anytime, current, list)
-        let _ = moves.look(at: (shown + anytime).map(\.id), station: station)
+        let hung = places.hung(shown + anytime)
+        let _ = moves.look(at: hung.map(\.id), station: station)
 
         let view = store.config.tasksView
         VStack(alignment: .leading, spacing: 0) {
@@ -258,7 +262,10 @@ struct RailView: View {
             }
         }
         .animation(.easeOut(duration: 0.2), value: toast)
-        .animation(.easeInOut(duration: SpikeFlight.seconds), value: (shown + anytime).map(\.id))
+        .animation(.easeInOut(duration: SpikeFlight.seconds), value: hung.map { places.isFree($0.taskKey) ? "free " + $0.id : $0.id })
+        // (Another station's tickets, or another style: nothing's left to keep free.)
+        .onChange(of: station) { places.goNow() }
+        .onChange(of: view) { places.goNow() }
         .animation(.easeInOut(duration: 0.25), value: view)
         .onReceive(NotificationCenter.default.publisher(for: .listyTaskAdded)) { note in
             if let title = note.userInfo?["title"] as? String, let key = note.userInfo?["id"] as? String {
@@ -287,8 +294,9 @@ struct RailView: View {
     /// on each rail, and the rest hang on another rail below. (`others`: there are tasks on the notes below them.)
     func railArea(_ shown: [DeadlineGroup], _ anytime: [DeadlineGroup], current: StationDef?, list: [StationDef],
                   now: Date, cal: Calendar, fmt: Fmt, bottom: CGFloat, others: Bool = false) -> some View {
-        Group {
-            if shown.isEmpty && anytime.isEmpty {
+        let hung = places.hung(shown + anytime)
+        return Group {
+            if hung.isEmpty {
                 VStack(spacing: 0) {
                     RailBar()
                         .padding(.top, Space.l)
@@ -297,7 +305,7 @@ struct RailView: View {
             } else {
                 GeometryReader { geo in
                     let fit = RailRows.fit(width: geo.size.width)
-                    let rows = RailRows.hung(due: shown, anytime: anytime, per: fit.per)
+                    let rows = RailRows.hung(due: hung.filter { !$0.undated }, anytime: hung.filter(\.undated), per: fit.per)
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: Space.xl) {
                             ForEach(rows) { row in
@@ -308,15 +316,22 @@ struct RailView: View {
                                         }
                                     HStack(alignment: .top, spacing: fit.gap) {
                                         ForEach(Array(row.tickets.enumerated()), id: \.element.id) { i, g in
-                                            ticket(g, list: list, now: now, cal: cal, fmt: fmt)
-                                                .onContinuousHover(coordinateSpace: .named(SpikeFlight.page)) { aside.point($0) }
-                                                // (A ticket that goes from under the pointer doesn't say that you left it, and
-                                                // the spike would stay see-through.)
-                                                .onDisappear { aside.point(.ended) }
-                                                .transition(PaperMove(key: g.taskKey, moves: moves, completions: completions,
-                                                                      step: TicketView.width + fit.gap, calm: reduceMotion))
-                                                // (On its way to the spike it passes in front of the ones after it.)
-                                                .zIndex(Double(row.tickets.count - i))
+                                            if places.isFree(g.taskKey) {
+                                                // (As tall as it was, so the rails below stay where they are too.)
+                                                ticket(g, list: list, now: now, cal: cal, fmt: fmt).hidden().transition(.identity)
+                                            } else {
+                                                ticket(g, list: list, now: now, cal: cal, fmt: fmt)
+                                                    .environment(\.tickLine, TickLine(key: g.taskKey, crossed: false, list: places))
+                                                    .allowsHitTesting(!places.closing)
+                                                    .onContinuousHover(coordinateSpace: .named(SpikeFlight.page)) { aside.point($0) }
+                                                    // (A ticket that goes from under the pointer doesn't say that you left it, and
+                                                    // the spike would stay see-through.)
+                                                    .onDisappear { aside.point(.ended) }
+                                                    .transition(PaperMove(key: g.taskKey, moves: moves, completions: completions,
+                                                                          step: TicketView.width + fit.gap, calm: reduceMotion))
+                                                    // (On its way to the spike it passes in front of the ones after it.)
+                                                    .zIndex(Double(row.tickets.count - i))
+                                            }
                                         }
                                     }
                                     .padding(.horizontal, Space.page)
@@ -420,6 +435,7 @@ struct RailView: View {
         guard !completions.isDone(g) else { return }
         moves.back = nil
         aside.point(.ended)
+        places.leaveFree(g, among: places.hung(kitchen.open + kitchen.anytime))
         completions.toggle(g, cal: cal)
         show(RailToast(kind: .served, key: g.taskKey, text: g.title))
     }

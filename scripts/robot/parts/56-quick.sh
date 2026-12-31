@@ -43,3 +43,12 @@ try 104 "the one after them isn't" there "~Data Privacy Notice form"
 shot quick-peek-after
 try 104 "Undo" hand press --in "Listy: Undo" --role button "~Undo"
 hand key esc; sleep 0.6
+
+# On the rail a done ticket flies off at once, and its place stays free.
+start --demo-page orders --demo-tasks-view rail
+boxes "Reflection Journal: Week 10" "Business Case Analysis" "Quiz 4: Ratio Analysis"
+try 44 "three tickets ticked quickly" quick
+sleep 0.4; shot quick-rail
+sleep 3; shot quick-rail-after
+for t in "Reflection Journal: Week 10" "Business Case Analysis" "Quiz 4: Ratio Analysis"; do try 44 "$t is done" gone "~$t" 9; done
+for t in "Data Privacy Notice form" "Group case presentation"; do try 44 "$t isn't" there "~$t"; done
