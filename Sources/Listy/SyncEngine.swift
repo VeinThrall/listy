@@ -27,6 +27,7 @@ final class SyncEngine: ObservableObject {
     weak var completions: CompletionStore?
     private var configWatch: AnyCancellable?
     private var accessWatch: AnyCancellable?
+    private var calendarWatch: AnyCancellable?
 
     init(config: ConfigStore, apple: AppleCalendarService, demo: Bool = false) {
         self.store = config
@@ -71,6 +72,7 @@ final class SyncEngine: ObservableObject {
         drainWidgetInbox()
         watchForReturns()
         watchAccess()
+        watchCalendars()
         scheduleTimer()
         // Dones from the desktop widget arrive through a small inbox file in the App Group. The widget says so when it
         // writes one; this looks now and then in case that was missed.
@@ -93,6 +95,7 @@ final class SyncEngine: ObservableObject {
     func stop() {
         started = false
         accessWatch = nil
+        calendarWatch = nil
         for t in [timer, inboxTimer] { t?.invalidate() }
         timer = nil
         inboxTimer = nil
@@ -506,6 +509,16 @@ final class SyncEngine: ObservableObject {
             .dropFirst()
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in Task { @MainActor in await self?.refresh() } }
+    }
+
+    /// What you add, move or delete in the Calendar app is on your list a moment later.
+    private func watchCalendars() {
+        calendarWatch = apple.changes().sink { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.store.config.appleEnabled else { return }
+                await self.refresh()
+            }
+        }
     }
 
     /// Syncs again when the Mac wakes up, and when you come back to Listy after a while.

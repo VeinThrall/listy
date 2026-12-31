@@ -68,6 +68,8 @@ connections
 [ "$(setting appleEnabled)" = false ] && try 124 "on again" hand press --role checkbox "Show calendar events"
 hand key cmd+3; sleep 1
 try 124 "it comes back" there "~Quiz 7" 8
+calendars add
+try 126 "what's added in the Calendar app comes by itself" there "~Swimming robots" 12
 
 try 64 "without editing there's no New event" gone "New calendar event|New event" 1
 options

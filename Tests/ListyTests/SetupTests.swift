@@ -1,3 +1,4 @@
+import Combine
 import EventKit
 import Foundation
 import Testing
@@ -76,6 +77,24 @@ extension ListyUnitTests {
             apple.look()
             try await wait { engine.problem != nil }
             #expect(engine.problem?.contains("isn't allowed") == true, "and it's said when it's taken back")
+        }
+
+        /// An event you added in the Calendar app came up to fifteen minutes later. macOS says several times that something changed,
+        /// and Listy reads once.
+        @Test func testAChangeOnYourCalendarsIsReadOnce() async throws {
+            let apple = AppleCalendarService()
+            var times = 0
+            let watch = apple.changes(quiet: 0.2).sink { times += 1 }
+            defer { watch.cancel() }
+            func change() { NotificationCenter.default.post(name: .EKEventStoreChanged, object: apple.store) }
+            for _ in 0..<3 { change() }
+            #expect(times == 0, "it waits until nothing more changes")
+            for _ in 0..<100 where times == 0 { try await Task.sleep(nanoseconds: 50_000_000) }
+            try await Task.sleep(nanoseconds: 400_000_000)
+            #expect(times == 1)
+            change()
+            for _ in 0..<100 where times == 1 { try await Task.sleep(nanoseconds: 50_000_000) }
+            #expect(times == 2, "and the next change is read too")
         }
 
         // MARK: Your term
