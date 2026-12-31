@@ -58,6 +58,21 @@ struct SettingLabel: View {
     }
 }
 
+/// A switch that shares its row with something else, like a slider.
+private struct RowSwitch: View {
+    let name: String
+    @Binding var on: Bool
+
+    var body: some View {
+        Toggle(name, isOn: $on)
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+            .labelsHidden()
+            // (In a form's row that's not all its own, macOS 26 lets VoiceOver press a switch, and nothing happens.)
+            .accessibilityRepresentation { Toggle(name, isOn: $on) }
+    }
+}
+
 /// Small grey help text under a setting. Used across Settings.
 struct HelpText: View {
     let text: String
@@ -116,10 +131,7 @@ struct GeneralSettings: View {
                     .help("Volume")
                     .accessibilityLabel("Volume")
                 }
-                Toggle("Sounds", isOn: $store.config.soundEffects)
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
-                    .labelsHidden()
+                RowSwitch(name: "Sounds", on: $store.config.soundEffects)
             }
         } label: { SettingLabel("Sounds", store.config.soundEffects ? "speaker.wave.2" : "speaker.slash") }
     }
@@ -420,9 +432,7 @@ struct NotificationSettings: View {
                 if store.config.dailyReport {
                     DatePicker("Daily report at", selection: minuteBinding(\.dailyReportMinute), displayedComponents: .hourAndMinute)
                 }
-                Toggle("Daily report", isOn: $store.config.dailyReport)
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
+                RowSwitch(name: "Daily report", on: $store.config.dailyReport)
             }
             .labelsHidden()
             .fixedSize()
