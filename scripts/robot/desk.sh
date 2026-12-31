@@ -1,4 +1,9 @@
 # What the desktop's parts share (40 to 49).
+# (A click on the wallpaper mustn't push windows aside here, and macOS's tip about that would lie over the paper.)
+if [ "$(defaults read com.apple.WindowManager EnableStandardClickToShowDesktop 2>/dev/null)" != 0 ]; then
+    defaults write com.apple.WindowManager EnableStandardClickToShowDesktop -bool false
+    killall WindowManager 2>/dev/null; sleep 2
+fi
 # desk ARGS…: only the paper, without Listy's window.
 desk() { menus; start --demo-page today --demo-desk-only "$@" || return 1; sleep 1.5; }
 # win NAME: where the window with that name is: "x y width height". (~ in front: a part of its name.)
@@ -19,6 +24,8 @@ near() {
     local dx=$((a[0] - b[0])) dy=$((a[1] - b[1])) s="${3:-3}"
     [ "${dx#-}" -le "$s" ] && [ "${dy#-}" -le "$s" ] || { echo "it's at ${b[0]},${b[1]}, not ${a[0]},${a[1]}" >&2; return 1; }
 }
+# between LOW N HIGH.
+between() { [ "$2" -gt "$1" ] && [ "$2" -lt "$3" ]; }
 # moved "x y …" DX DY: where that would be, moved so far.
 moved() { local a; read -r -a a <<< "$1"; echo "$((a[0] + $2)) $((a[1] + $3))"; }
 # pick X Y ITEM [ITEM…]: a right-click there, and then the menu's items, one inside the other.

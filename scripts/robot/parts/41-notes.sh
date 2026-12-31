@@ -62,7 +62,7 @@ try 83 "Due…" m "Due…"
 sleep 1; shot notes-due
 try 83 "a day is saved" hand press "Save"
 sleep 1
-try 83 "and it's on the note" there "~in 5" 3
+try 83 "and it's on the note" there "~in " 3 --in "$w"
 try 83 "Details" m "Details"
 try 83 "its card opens" event "task card open"
 sleep 0.8; shot notes-card; hand key esc
