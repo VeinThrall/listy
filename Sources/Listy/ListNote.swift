@@ -160,7 +160,7 @@ struct ListLineMenu: View {
     let group: DeadlineGroup
     let onTick: () -> Void
     let onOpen: () -> Void
-    /// Says what it did, with the way back.
+    /// Says what it did, with the way back. (On the desktop a slip by the pointer does.)
     var say: ((RailToast) -> Void)? = nil
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var completions: CompletionStore
@@ -176,8 +176,9 @@ struct ListLineMenu: View {
         Menu {
             ForEach(Rail.holdOptions(for: group, cal: store.calendar), id: \.self) { o in
                 Button(o.label + " · " + fmt.string(o.date, "EEE MMM d")) {
+                    guard let say else { return AppModel.shared.hold(group, until: o.date) }
                     completions.hold(group, until: o.date)
-                    say?(RailToast(kind: .held, key: group.taskKey, text: o.label))
+                    say(RailToast(kind: .held, key: group.taskKey, text: o.label))
                 }
             }
         } label: { Label("Hold until", systemImage: "pause") }
@@ -185,8 +186,9 @@ struct ListLineMenu: View {
             Button(role: .destructive) { AppModel.shared.delete(group) } label: { Label("Delete", systemImage: "trash") }
         } else {
             Button {
+                guard let say else { return AppModel.shared.notForMe(group) }
                 completions.void(group)
-                say?(RailToast(kind: .voided, key: group.taskKey, text: group.title))
+                say(RailToast(kind: .voided, key: group.taskKey, text: group.title))
             } label: { Label("Not for me", systemImage: "eye.slash") }
         }
     }
@@ -391,7 +393,7 @@ struct DeskListView: View {
         guard !completions.isDone(g) else { return }
         completions.toggle(g, cal: store.calendar, spike: false)
         if engine.demo { Demo.log("desk list ticked") }
-        DeskUndo.shared.offer(g.title) { [completions] in
+        DeskUndo.shared.offer(g.title, list: (window.window as? NotePanel)?.paper) { [completions] in
             // (Taken back before the list had closed up: it isn't crossed out any more, or it couldn't be ticked again.)
             crossed[key] = nil
             completions.undo(g.taskKey)
@@ -440,7 +442,7 @@ struct DeskListView: View {
     /// A task that's far off isn't on the list yet: a slip says from when it is.
     private func say(_ t: ManualTask) {
         guard let later = NewTask.later(t, daysAhead: store.config.daysAhead, cal: store.calendar) else { return }
-        DeskUndo.shared.offer(UndoSlip.words(t.title, later), symbol: "clock", label: "Added") { [engine] in engine.deleteManual(id: t.id) }
+        DeskUndo.shared.offer(UndoSlip.words(t.title, later), symbol: "clock", label: "Added", list: (window.window as? NotePanel)?.paper) { [engine] in engine.deleteManual(id: t.id) }
     }
 
     // MARK: Moving it
