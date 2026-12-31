@@ -134,15 +134,26 @@ extension ListyUnitTests {
             c.paper = .rail
             let store = ConfigStore(demo: true, initial: c)
             defer { store.config.railLook = .kitchen }
-            let green = Theme.accent
+            let green = Self.seen(Theme.accent)
             RoomChange.shared.go(to: .pastry, in: store)
             #expect(store.config.railLook == .pastry)
             #expect(Theme.room?.look == .pastry)
-            #expect(Theme.accent != green)
+            #expect(Self.seen(Theme.accent) != green)
             #expect(RoomChange.shared.next == nil)
             RoomChange.shared.go(to: .board, in: store)
             #expect(Theme.room?.look == nil)
-            #expect(Theme.accent == green, "the school's colors come back")
+            #expect(Self.seen(Theme.accent) == green, "the school's colors come back")
+        }
+
+        /// What a color comes out as in Light Mode. (Two colors that change with the appearance are never equal, whatever they
+        /// look like.)
+        private static func seen(_ color: Color) -> [Int] {
+            var parts: [Int] = []
+            NSAppearance(named: .aqua)?.performAsCurrentDrawingAppearance {
+                guard let c = NSColor(color).usingColorSpace(.sRGB) else { return }
+                parts = [c.redComponent, c.greenComponent, c.blueComponent].map { Int(($0 * 255).rounded()) }
+            }
+            return parts
         }
 
         @Test func testOnlyTheRoomYouAreInIsKept() {
@@ -164,6 +175,97 @@ extension ListyUnitTests {
                 let k = RoomWall.scale(window)
                 #expect(k >= 1)
                 #expect(RoomWall.size.width * k >= window.width - 0.01 && RoomWall.size.height * k >= window.height - 0.01, "\(window)")
+            }
+        }
+
+        /// Wherever a pane stands on the wall, and however light it is there, the words on it can be read.
+        @Test func testEveryWordCanBeReadThroughTheGlass() {
+            let was = Theme.room
+            defer { Theme.room = was }
+            Self.withPictures {
+                for room in Self.rooms {
+                    Theme.room = room
+                    let words: [(String, Color)] = [("quiet", Theme.quiet), ("ink", Theme.ink), ("late", Theme.late), ("second", Theme.second)]
+                    for light in room.night ? [RoomLight.day, .low] : [.day, .lamp, .late] {
+                        guard let soft = RoomArt.picture("soft", room.look, light) else {
+                            Issue.record("\(room.look.title) has no soft wall")
+                            continue
+                        }
+                        let dark = room.night || light != .day
+                        let glass = Self.parts(Color.adaptive(room.glass), dark: dark)
+                        let panes = Self.spots(soft).map { spot in zip(spot, glass).map { $0 * (1 - Room.clear) + $1 * Room.clear } }
+                        #expect(panes.count > 1000)
+                        for (name, word) in words {
+                            let ink = Self.bright(Self.parts(word, dark: dark))
+                            let worst = panes.map { pane -> Double in
+                                let under = Self.bright(pane)
+                                return (max(ink, under) + 0.05) / (min(ink, under) + 0.05)
+                            }.min() ?? 0
+                            #expect(worst >= 4.5, "\(name) in \(room.look.title), \(light)")
+                        }
+                    }
+                }
+            }
+        }
+
+        /// A color's red, green and blue, from 0 to 1.
+        private static func parts(_ color: Color, dark: Bool) -> [Double] {
+            var parts: [Double] = []
+            NSAppearance(named: dark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance {
+                guard let c = NSColor(color).usingColorSpace(.sRGB) else { return }
+                parts = [Double(c.redComponent), Double(c.greenComponent), Double(c.blueComponent)]
+            }
+            return parts
+        }
+
+        /// How bright a color looks, from 0 to 1.
+        private static func bright(_ parts: [Double]) -> Double {
+            let lit = parts.map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
+            return lit.count == 3 ? 0.2126 * lit[0] + 0.7152 * lit[1] + 0.0722 * lit[2] : 0
+        }
+
+        /// A picture's colors, spot by spot.
+        private static func spots(_ picture: CGImage) -> [[Double]] {
+            let w = 48, h = 29
+            var bytes = [UInt8](repeating: 0, count: w * h * 4)
+            bytes.withUnsafeMutableBytes { room in
+                guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+                      let c = CGContext(data: room.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: space,
+                                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+                c.interpolationQuality = .high
+                c.draw(picture, in: CGRect(x: 0, y: 0, width: w, height: h))
+            }
+            return stride(from: 0, to: bytes.count, by: 4).map { i in (0..<3).map { Double(bytes[i + $0]) / 255 } }
+        }
+
+        /// Dark Mode is dusk with a lamp on: the wall is brightest under it, and what isn't a wall or a rail stays as it was.
+        @Test func testALampIsOnInDarkMode() {
+            #expect(RoomLight(.cafe, .light) == .day)
+            #expect(RoomLight(.cafe, .dark) == .lamp)
+            #expect(RoomLight(.cafe, .dark, black: true) == .late)
+            #expect(RoomLight(.evening, .dark) == .day, "it was painted by lamplight")
+            #expect(RoomLight(.evening, .dark, black: true) == .low)
+            Self.withPictures {
+                guard let day = RoomArt.read("soft", .cafe), let clip = RoomArt.read("clip", .cafe) else {
+                    Issue.record("no pictures")
+                    return
+                }
+                #expect(RoomLight.day.on(day, "soft") === day)
+                #expect(RoomLight.lamp.on(clip, "clip") === clip)
+                let lamp = RoomLight.lamp.on(day, "soft"), late = RoomLight.late.on(day, "soft")
+                #expect(lamp.width == day.width && lamp.height == day.height)
+                /// How bright it is there, from the picture's top left corner.
+                func at(_ p: CGImage, _ x: Int, _ y: Int) -> Double { Self.bright(Self.spots(p)[y * 48 + x]) }
+                for p in [lamp, late] {
+                    #expect(at(p, 34, 10) > 2 * at(p, 1, 27), "under the lamp and in the far corner")
+                    #expect(at(p, 34, 10) < at(day, 34, 10))
+                }
+                #expect(at(late, 34, 10) < at(lamp, 34, 10))
+                // The air around a rail stays air.
+                guard let rail = RoomArt.read("rail", .cafe) else { return }
+                let lit = RoomLight.lamp.on(rail, "rail")
+                #expect(lit.width == rail.width)
+                #expect(lit.alphaInfo != .none && lit.alphaInfo != .noneSkipFirst)
             }
         }
 

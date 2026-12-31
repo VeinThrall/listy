@@ -60,6 +60,13 @@ wanted() {
     [ -z "${PART:-}" ] || [ $((COUNT % ${PART#*/})) -eq $((${PART%/*} % ${PART#*/})) ]
 }
 
+# How much of the processor Listy uses while nobody touches it. (REST=1 before a shot. It should be next to nothing.)
+rest() {
+    local pid before after; pid="$(pgrep -x Listy | head -1)"
+    before="$(ps -o time= -p "$pid" | tr -d ' ')"; sleep 6; after="$(ps -o time= -p "$pid" | tr -d ' ')"
+    echo "REST $1: $before of processor time, $after six seconds later"
+}
+
 shot() { # shot NAME [window|screen] args…   (NOWAIT=1: SHOT_WAIT counts from launch, not from the window appearing)
     local name="$1" kind="$2"; shift 2
     wanted "$name" || return 0
@@ -81,6 +88,7 @@ shot() { # shot NAME [window|screen] args…   (NOWAIT=1: SHOT_WAIT counts from 
             emit "$name-close" 1400
         fi
     fi
+    [ -z "${REST:-}" ] || rest "$name"
     pkill -x Listy >/dev/null 2>&1
     echo "shot $name (window $id)"
 }
@@ -125,24 +133,29 @@ shot "tasks-board" window --demo-page orders --demo-rail-look board
 shot "tasks-whites" window --demo-page orders --demo-rail-look whites
 shot "tasks-whites-dark" window --demo-page orders --demo-rail-look whites --demo-appearance dark
 # The four rooms: the Tasks page, Today and the desktop in each; then in the dark, with seven done, and one opening.
+REST=1 shot "room-none" window --demo-page orders --demo-rail-look kitchen --demo-spike 5
 for room in cafe tiles pastry evening; do
-    shot "room-$room" window --demo-page orders --demo-rail-look "$room" --demo-spike 5
+    REST=1 shot "room-$room" window --demo-page orders --demo-rail-look "$room" --demo-spike 5
     shot "room-$room-today" window --demo-page today --demo-rail-look "$room"
-    shot "room-$room-desk" screen --demo-page today --demo-desk --demo-desk-view rail --demo-desk-only --demo-rails 2 --demo-rail-look "$room"
+    REST=1 shot "room-$room-desk" screen --demo-page today --demo-desk --demo-desk-view rail --demo-desk-only --demo-rails 2 --demo-rail-look "$room"
 done
 for room in cafe tiles pastry; do shot "room-$room-dark" window --demo-page orders --demo-rail-look "$room" --demo-spike 5 --demo-appearance dark; done
+shot "room-tiles-today-dark" window --demo-page today --demo-rail-look tiles --demo-appearance dark
+shot "room-cafe-black" window --demo-page orders --demo-rail-look cafe --demo-spike 5 --demo-appearance black
 for room in cafe pastry evening; do SHOT_WAIT=6.5 shot "room-$room-seven" window --demo-page orders --demo-rail-look "$room" --demo-serve 4; done
-shot "room-evening-black" window --demo-page orders --demo-rail-look evening --demo-appearance black
+shot "room-evening-black" window --demo-page orders --demo-rail-look evening --demo-appearance black --demo-spike 5
 shot "room-cafe-calendar" window --demo-page calendar --demo-rail-look cafe
+shot "room-tiles-big" window --demo-page calendar --demo-rail-look tiles --demo-size 1760x1000
 shot "room-tiles-prep" window --demo-page prep --demo-rail-look tiles
 shot "room-pastry-notes" window --demo-page notes --demo-rail-look pastry
 shot "room-evening-report" window --demo-page report --demo-rail-look evening
+shot "room-cafe-connections" window --demo-page connections --demo-rail-look cafe
 SHOT_WAIT=5 shot "room-popover" screen --demo-page orders --demo-rail-look cafe --demo-look-popover
 shot "room-settings" screen --demo-page today --demo-rail-look pastry --demo-settings look
 SHOT_WAIT=5 shot "room-menu-bar" screen --demo-page today --demo-desk-only --demo-panel-sheet --demo-rail-look cafe
 SHOT_WAIT=5 shot "room-peek" screen --demo-page today --demo-desk --demo-desk-view both --demo-desk-only --demo-rail-look evening --demo-peek
 SHOT_WAIT=5 shot "room-card" screen --demo-page today --demo-desk-only --demo-card-sheet --demo-rail-look tiles
-SHOT_WAIT=6 shot "room-opening" window --demo-page orders --demo-rail-look cafe --demo-open-room pastry --demo-slow 14
+SHOT_WAIT=4 shot "room-opening" window --demo-page orders --demo-rail-look cafe --demo-open-room pastry --demo-slow 14
 SHOT_WAIT=5 shot "look-question" screen --demo-page orders --demo-look-picker
 SHOT_WAIT=5 shot "look-popover" screen --demo-page orders --demo-look-popover
 SHOT_WAIT=5 shot "courses-ask" window --demo-page today --demo-ask-courses

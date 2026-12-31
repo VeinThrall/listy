@@ -615,14 +615,12 @@ struct PeekBar: View {
     @EnvironmentObject var kitchen: Kitchen
     @EnvironmentObject var store: ConfigStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.railLook) private var look
     @State private var here = false
 
     var body: some View {
         let rows = Peek.rows(line.text, kitchen: kitchen, store: store)
-        VStack(spacing: 0) {
-            rail
-            ticket(rows)
-        }
+        HungPaper(clips: 96, under: 22) { ticket(rows) }
         .frame(width: BarLayout.ticket + 44)
         .opacity(here ? 1 : 0)
         .offset(y: here || reduceMotion ? 0 : -16)
@@ -632,28 +630,14 @@ struct PeekBar: View {
         .accessibilityLabel("Quick bar")
     }
 
-    private var rail: some View {
-        RailBar(inset: 0)
-            .overlay(alignment: .bottom) {
-                HStack {
-                    RailClip(under: 22)
-                    Spacer()
-                    RailClip(under: 22)
-                }
-                .padding(.horizontal, 96)
-                .offset(y: 4)
-            }
-            .zIndex(1)
-    }
-
     private func ticket(_ rows: [DeadlineGroup]) -> some View {
         VStack(alignment: .leading, spacing: 11) {
             QuickLine(autofocus: true, words: $line.text, size: 17)
+            // (In a room the line you write on is enough.)
+            if look.room == nil, !rows.isEmpty || line.text.trimmed.isEmpty { TicketRule() }
             if !rows.isEmpty {
-                TicketRule()
                 list(rows)
             } else if line.text.trimmed.isEmpty {
-                TicketRule()
                 PeekNothing()
             }
         }

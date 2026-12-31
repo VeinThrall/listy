@@ -120,10 +120,10 @@ enum Backgrounds {
 
 /// Fills the area behind the calendar with the chosen color, gradient or picture.
 struct DashboardBackground: View {
-    /// The page with the rails is open. (There a room's wall is in focus.)
-    var rail = false
     /// Another look than the one that's on, while it opens.
     var look: RailLook?
+    /// Told how much bigger than painted a room's wall is shown.
+    var onScale: (CGFloat) -> Void = { _ in }
     @EnvironmentObject var store: ConfigStore
 
     var body: some View {
@@ -131,7 +131,7 @@ struct DashboardBackground: View {
         let room = look.map { $0.room } ?? c.room
         ZStack {
             if let room {
-                RoomWall(room: room, sharp: rail, black: c.appearance == .black)
+                RoomWall(room: room, black: c.appearance == .black, onScale: onScale)
             } else {
                 plain(c)
             }

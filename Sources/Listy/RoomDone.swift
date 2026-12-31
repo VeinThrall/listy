@@ -33,17 +33,21 @@ struct RoomDone: View {
     /// Where a done ticket goes in, from the page's bottom right corner.
     static func opening(_ room: Room) -> CGSize { CGSize(width: trailing + size.width / 2, height: room.open) }
     /// How wide it is itself. (Its picture has air around it.)
-    static func width(_ room: Room) -> CGFloat { room.done == .jar ? 112 : (room.done == .box ? 172 : 156) }
+    static func width(_ room: Room) -> CGFloat { room.done == .jar ? 112 : (room.done == .box ? 142 : 156) }
+    /// The box is shown a little smaller than it was painted, so that it covers less of the ticket behind it.
+    static func scale(_ room: Room) -> CGFloat { room.done == .box ? 0.82 : 1 }
 
     private var holds: Int { CompletionStore.spikeHolds }
 
     var body: some View {
         let full = slips.count >= holds
         let n = act == .filling ? min(slips.filter { landed.contains($0.id) }.count, holds) : holds
+        let k = Self.scale(room)
         ZStack(alignment: .topLeading) {
             thing(n)
-                .scaleEffect(x: 1 + press * 0.012, y: 1 - press * 0.03, anchor: UnitPoint(x: 0.5, y: 0.9))
-                .roomLight(room, scheme, black: black)
+                .scaleEffect(x: k * (1 + press * 0.012), y: k * (1 - press * 0.03), anchor: UnitPoint(x: 0.5, y: 0.9))
+                // (The coffee card is paper, like the tickets: as light as they are.)
+                .roomLight(room, scheme, black: black && !room.night)
                 // It stands in front of the rail but never blocks a ticket's buttons.
                 .allowsHitTesting(false)
             nowButton

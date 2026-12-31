@@ -268,7 +268,7 @@ extension ListyUnitTests {
                     }
                     #expect(contrast(Theme.onAccent, Theme.accent, dark: dark) >= 4.5, "words on the accent, dark: \(dark), \(school)")
                     for (name, fill) in [("late", Theme.lateFill), ("soon", Theme.soonFill)] {
-                        #expect(contrast(Color.white, fill, dark: dark) >= 4.5, "white on \(name), dark: \(dark), \(school)")
+                        #expect(contrast(Theme.onFill, fill, dark: dark) >= 4.5, "the number on \(name), dark: \(dark), \(school)")
                     }
                 }
             }

@@ -167,7 +167,8 @@ struct TodayView: View {
         let plan = self.plan
         ScrollView {
             VStack(alignment: .leading, spacing: Space.xl) {
-                header
+                // (A room's rail is thicker than the kitchen's, and stands up closer to it.)
+                header.padding(.bottom, store.config.room == nil ? 0 : Space.s)
                 notice
                 rail(plan)
                 QuickLine()
@@ -199,7 +200,6 @@ struct TodayView: View {
         PageHeader(title: greeting, subtitle: Fmt(tz: store.timeZone).string(Date(), "EEEE, MMMM d")) {
             WeekTally(taskList: $taskList)
         }
-        .readable()
     }
 
     private var greeting: String {
@@ -429,8 +429,8 @@ struct WeekTally: View {
             }
         }
         .padding(.horizontal, Space.xs)
-        .background(store.cardFill, in: Capsule())
-        .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 0.75))
+        .bar(store.config.room, Capsule(), else: store.cardFill)
+        .overlay { if store.config.room == nil { Capsule().strokeBorder(Theme.hairline, lineWidth: 0.75) } }
         .fixedSize()
     }
 
@@ -455,6 +455,7 @@ private struct FrontPaper<Words: View>: View {
     let seed: Int
     @ViewBuilder let words: () -> Words
     @Environment(\.railLook) private var look
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         VStack(spacing: 0) {
@@ -464,6 +465,8 @@ private struct FrontPaper<Words: View>: View {
                 RailClip()
             }
             .padding(.horizontal, 44)
+            // (A room's clips are as dark as its rail.)
+            .environment(\.colorScheme, look.room == nil ? .light : scheme)
             .zIndex(1)
             VStack(alignment: .leading, spacing: 10) { words() }
                 .padding(EdgeInsets(top: 18, leading: 18, bottom: 20, trailing: 18))

@@ -98,19 +98,24 @@ enum Theme {
     /// Your school's second color: DLSU gold or UP forest green. (Or the room's.)
     static var second: Color { .adaptive(room?.second ?? school.secondHex) }
 
+    /// The name of a page, at the top of it.
+    static var title: Color { room == nil ? .primary : ink }
+
     // Status colors, the same for every school, chosen to sit calmly next to green and maroon. Each is dark enough (or in
     // Dark Mode, light enough) for small words on a card, on the page and on a wash of itself: at least 4.5 to 1.
+    // (A room has one loud color, for all that can't wait, and the rest is quiet.)
     /// Late or missed.
-    static let late = Color.adaptive(0xB5341F, 0xFF7A63)
+    static var late: Color { room.map { Color.adaptive($0.pen, $0.penAtNight) } ?? Color.adaptive(0xB5341F, 0xFF7A63) }
     /// Due within a day.
-    static let soon = Color.adaptive(0x9C4D0E, 0xF2A250)
+    static var soon: Color { room == nil ? .adaptive(0x9C4D0E, 0xF2A250) : late }
     /// Due within three days; also "held".
-    static let gold = Color.adaptive(0x7D6215, 0xD9B95E)
-    /// Red and amber with white words on them.
-    static let lateFill = Color.adaptive(0xC23A28, 0xC8402D)
-    static let soonFill = Color.adaptive(0xAD5711, 0xB45A12)
+    static var gold: Color { room == nil ? .adaptive(0x7D6215, 0xD9B95E) : ink }
+    /// Red and amber, and the words on them.
+    static var lateFill: Color { room == nil ? .adaptive(0xC23A28, 0xC8402D) : accent }
+    static var soonFill: Color { room == nil ? .adaptive(0xAD5711, 0xB45A12) : accent }
+    static var onFill: Color { room == nil ? .white : onAccent }
     /// Small print. (macOS's own secondary grey is too light for it in Light Mode.)
-    static let quiet = Color.adaptive(0x5F6368, 0xA6A8AD)
+    static var quiet: Color { .adaptive(room?.quiet ?? (0x5F6368, 0xA6A8AD)) }
 
     // Surfaces: Apple's soft greys, so the school color is the only color that stands out. (A room has its own paper tones.)
     /// Behind every page.
@@ -171,16 +176,15 @@ struct CardStyle: ViewModifier {
         return content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .topLeading)
-            .background(store.cardFill, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Radius.l, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.75))
+            .pane(RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
             .shadow(color: .black.opacity(light ? 0.035 : 0), radius: 1, y: 1)
             .shadow(color: .black.opacity(light ? 0.045 : 0), radius: 14, y: 6)
     }
 }
 
 extension ConfigStore {
-    /// What cards are made of: plain, near-black in Black mode, or frosted glass over a background of your own. (Over a
-    /// room's wall, which is soft already, they're only tinted.)
+    /// What cards are made of: plain, near-black in Black mode, or frosted glass over a background of your own. (In a room
+    /// they're panes of glass, and this is only its tint: see RoomPane.)
     var cardFill: AnyShapeStyle {
         if let room = config.room { return AnyShapeStyle(room.cardFill) }
         if config.backgroundID != "none" { return AnyShapeStyle(.regularMaterial) }
@@ -197,15 +201,15 @@ extension View {
     /// always read them.
     func readable() -> some View { modifier(ReadablePlate()) }
     /// The same for a small button that sits straight on the page, in its own shape.
-    func plated<S: Shape>(_ shape: S) -> some View { modifier(ButtonPlate(shape: shape)) }
+    func plated<S: InsettableShape>(_ shape: S) -> some View { modifier(ButtonPlate(shape: shape)) }
 }
 
-private struct ButtonPlate<S: Shape>: ViewModifier {
+private struct ButtonPlate<S: InsettableShape>: ViewModifier {
     let shape: S
     @EnvironmentObject var store: ConfigStore
 
     func body(content: Content) -> some View {
-        content.background { if store.config.hasBackdrop { shape.fill(store.cardFill) } }
+        if store.config.hasBackdrop { content.pane(shape, edge: false) } else { content }
     }
 }
 
@@ -213,13 +217,14 @@ private struct ReadablePlate: ViewModifier {
     @EnvironmentObject var store: ConfigStore
 
     func body(content: Content) -> some View {
-        let plain: Bool = !store.config.hasBackdrop
-        return content
-            .padding(.horizontal, plain ? 0 : Space.m)
-            .padding(.vertical, plain ? 0 : Space.s)
-            .background {
-                if !plain { RoundedRectangle(cornerRadius: Radius.m, style: .continuous).fill(store.cardFill) }
-            }
+        if store.config.hasBackdrop {
+            content
+                .padding(.horizontal, Space.m)
+                .padding(.vertical, Space.s)
+                .pane(RoundedRectangle(cornerRadius: Radius.m, style: .continuous), edge: false)
+        } else {
+            content
+        }
     }
 }
 
@@ -252,7 +257,7 @@ extension SectionHeading where Trailing == EmptyView {
     }
 }
 
-/// Title and subtitle at the top of a page.
+/// Title and subtitle at the top of a page. (On a plate of their own when there's something behind the page.)
 struct PageHeader<Trailing: View>: View {
     let title: String
     var subtitle: String?
@@ -261,11 +266,12 @@ struct PageHeader<Trailing: View>: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.l) {
             VStack(alignment: .leading, spacing: Space.xs) {
-                Text(title).font(.pageTitle).lineLimit(2).accessibilityAddTraits(.isHeader)
+                Text(title).font(.pageTitle).foregroundStyle(Theme.title).lineLimit(2).accessibilityAddTraits(.isHeader)
                 if let subtitle {
                     Text(subtitle).font(.callout).foregroundStyle(Theme.quiet)
                 }
             }
+            .readable()
             Spacer(minLength: Space.l)
             trailing()
         }
@@ -590,7 +596,8 @@ private struct RowFace: View {
     }
 }
 
-/// The small number on a symbol: amber for what's due today, red for what's late. Nothing at all for zero.
+/// The small number on a symbol: amber for what's due today, red for what's late (a room's loud color for both). Nothing at
+/// all for zero.
 struct CountBadge: View {
     let count: Int
     var late = false
@@ -599,7 +606,7 @@ struct CountBadge: View {
         if count > 0 {
             Text(count > 99 ? "99+" : "\(count)")
                 .font(.system(size: 10, weight: .bold, design: .rounded).monospacedDigit())
-                .foregroundStyle(Color.white)
+                .foregroundStyle(Theme.onFill)
                 .padding(.horizontal, 4)
                 .frame(minWidth: 16, minHeight: 16)
                 .background(late ? Theme.lateFill : Theme.soonFill, in: Capsule())

@@ -149,19 +149,7 @@ struct MenuBarPanel: View {
 
     var body: some View {
         VStack(spacing: Space.m) {
-            VStack(spacing: 0) {
-                RailBar(inset: 0, brackets: false)
-                    // The clips that hold the ticket.
-                    .overlay(alignment: .bottom) {
-                        HStack {
-                            RailClip(under: 14)
-                            Spacer()
-                            RailClip(under: 14)
-                        }
-                        .padding(.horizontal, 58)
-                        .offset(y: 4)
-                    }
-                    .zIndex(1)
+            HungPaper(brackets: false, clips: 58, under: 14) {
                 ticket
                     .padding(.horizontal, 12)
                     .padding(.top, -4)
@@ -183,7 +171,8 @@ struct MenuBarPanel: View {
             QuickLine(autofocus: true)
                 .transaction { $0.disablesAnimations = true }
             if let cook = AppModel.shared.cook { TimerStrip(cook: cook) }
-            TicketRule()
+            // (In a room the line you write on is enough.)
+            if look.room == nil { TicketRule() }
             heading
             if let finished { undoLine(finished) }
             rows(tasks, now: now, cal: cal)

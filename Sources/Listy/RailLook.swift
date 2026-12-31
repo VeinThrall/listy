@@ -330,6 +330,45 @@ struct RailClip: View {
     }
 }
 
+/// A paper that hangs from a short piece of rail by two clips: the quick bar, and the menu bar's ticket. It tucks under a
+/// kitchen's rail. In a room it hangs in front of the rail, so the rail's shadow falls on the wall and not on the words.
+struct HungPaper<Paper: View>: View {
+    var brackets = true
+    /// How far the clips are from the ends of the rail, and how far under its top their middle is.
+    let clips: CGFloat
+    let under: CGFloat
+    @ViewBuilder let paper: () -> Paper
+    @Environment(\.railLook) private var look
+
+    var body: some View {
+        let inRoom = look.room != nil
+        VStack(spacing: 0) {
+            RailBar(inset: 0, brackets: brackets)
+                .overlay(alignment: .bottom) { if !inRoom { held } }
+                .zIndex(inRoom ? 0 : 1)
+            paper()
+        }
+        .overlay(alignment: .top) {
+            if inRoom {
+                Color.clear
+                    .frame(height: brackets ? SteelRail.plate : SteelRail.height)
+                    .overlay(alignment: .bottom) { held }
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+
+    private var held: some View {
+        HStack {
+            RailClip(under: under)
+            Spacer()
+            RailClip(under: under)
+        }
+        .padding(.horizontal, clips)
+        .offset(y: 4)
+    }
+}
+
 /// An S-shaped hook, over the rod and through the ticket.
 struct CopperHook: View {
     var body: some View {

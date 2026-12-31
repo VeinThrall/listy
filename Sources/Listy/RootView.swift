@@ -148,9 +148,6 @@ struct RootView: View {
         return engine.courses.filter { !known.contains($0.name) }
     }
 
-    /// The page with the rails is open. (There the room's wall is in focus.)
-    private var onRail: Bool { page == .orders && store.config.tasksView != .notes }
-
     /// Changes once a day, at midnight in your time zone.
     private var date: Date { store.calendar.startOfDay(for: Date()) }
 
@@ -174,6 +171,8 @@ struct RootView: View {
             let why = EmptyReason.now(engine: engine, store: store)
             if why != .clear { return why.title }
         }
+        // (In a room the bar on the page says how many there are.)
+        if store.config.room != nil { return "" }
         let cooking = (kitchen.open + kitchen.anytime).filter { completions.fired[$0.taskKey] != nil }.count
         let orders = hanging == 1 ? "1 order" : "\(hanging) orders"
         return cooking > 0 ? orders + " · \(cooking) cooking" : orders
@@ -189,10 +188,10 @@ struct RootView: View {
                 .onChange(of: page) { was, _ in if was == .calendar { day = Date() } }
                 .onChange(of: date) { _, _ in day = Date() }
         }
-        .background(DashboardBackground(rail: onRail))
+        .modifier(BeforeTheWall())
         // Your school's colors, or the room's: redraw the window's content when they change (open sheets stay as they are).
         .id(store.config.colorsID)
-        .overlay { RoomOpening(rail: onRail) }
+        .overlay { RoomOpening() }
         // (What's under the timer isn't there for VoiceOver either.)
         .accessibilityHidden(timerUp)
         .overlay {
@@ -630,7 +629,7 @@ private struct ConnectionButton: View {
     private func sign(_ symbol: String, _ color: Color) -> some View {
         Image(systemName: symbol)
             .font(.system(size: 8, weight: .black))
-            .foregroundStyle(Color.white)
+            .foregroundStyle(Theme.onFill)
             .frame(width: 16, height: 16)
             .background(color, in: Circle())
             .offset(x: 3, y: -2)
@@ -656,7 +655,7 @@ private struct WhoButton: View {
                         .frame(height: 22)
                     Text(release)
                         .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(Theme.soon)
+                        .foregroundStyle(Theme.room == nil ? Theme.soon : Theme.quiet)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                 }

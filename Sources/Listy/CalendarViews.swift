@@ -89,7 +89,7 @@ struct CalendarPane: View {
             // (An empty month speaks for itself.)
             WhyEmpty(why: why, symbol: "cup.and.saucer", title: "A quiet week")
                 .frame(width: why == .clear ? 210 : 280)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
+                .modifier(OverDays())
                 .allowsHitTesting(why != .clear)
         }
     }
@@ -97,7 +97,7 @@ struct CalendarPane: View {
     private func top(cal: Calendar, fmt: Fmt) -> some View {
         HStack(spacing: Space.m) {
             VStack(alignment: .leading, spacing: Space.xxs) {
-                Text(title(cal: cal, fmt: fmt)).font(.pageTitle).lineLimit(1).minimumScaleFactor(0.75).accessibilityAddTraits(.isHeader)
+                Text(title(cal: cal, fmt: fmt)).font(.pageTitle).foregroundStyle(Theme.title).lineLimit(1).minimumScaleFactor(0.75).accessibilityAddTraits(.isHeader)
                 if let elsewhere { Text(elsewhere).font(.caption).foregroundStyle(Theme.quiet) }
             }
             .readable()
@@ -181,6 +181,16 @@ struct WeekGrid: View {
         .overlay {
             if today { RoundedRectangle(cornerRadius: Radius.l, style: .continuous).strokeBorder(Theme.ink, lineWidth: 1.5) }
         }
+    }
+}
+
+/// What the words in the middle of empty days are on: something the days don't show through.
+private struct OverDays: ViewModifier {
+    @EnvironmentObject var store: ConfigStore
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Radius.l, style: .continuous)
+        if store.config.room != nil { content.pane(shape) } else { content.background(.regularMaterial, in: shape) }
     }
 }
 

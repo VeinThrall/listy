@@ -24,9 +24,10 @@ struct Room {
     /// Buttons and what's picked, and the words on them.
     let loud: (UInt32, UInt32)
     var onLoud: (UInt32, UInt32) = (0xFFFFFF, 0xFFFFFF)
-    /// Words and symbols in the room's own dark color, and a second one beside it.
+    /// Words and symbols in the room's own dark color, a second one beside it, and small print.
     let ink: (UInt32, UInt32)
     let second: (UInt32, UInt32)
+    let quiet: (UInt32, UInt32)
     /// Behind a sheet, and its cards.
     let page: (UInt32, UInt32)
     let card: (UInt32, UInt32)
@@ -39,6 +40,8 @@ struct Room {
     let paper: (UInt32, UInt32)
     let print: UInt32
     let pen: UInt32
+    /// The pen's color on a dark card.
+    let penAtNight: UInt32
     var torn = true
     let rule: Rule
     let letters: Letters
@@ -79,9 +82,9 @@ extension Room {
     /// Birch and brass in the morning light, green order slips and one blue coffee pot.
     static let cafe = Room(
         look: .cafe,
-        loud: (0x2C4FD0, 0x4A67DE), ink: (0x1D4634, 0x9FD2B6), second: (0x8A5A22, 0xDDB37C),
+        loud: (0x2C4FD0, 0x4A67DE), ink: (0x1D4634, 0x9FD2B6), second: (0x794D1B, 0xDDB37C), quiet: (0x4F5C55, 0xBDB7AA),
         page: (0xF6F0E4, 0x1B1A16), card: (0xFFFDF8, 0x26241E), glass: (0xFFFFFF, 0x1C1812), wall: 0xEEE3D0,
-        paper: (0xEAF5E1, 0xE1EED6), print: 0x17382A, pen: 0x2545BD, rule: .line,
+        paper: (0xEAF5E1, 0xE1EED6), print: 0x17382A, pen: 0x2545BD, penAtNight: 0xA9B8FF, rule: .line,
         letters: Letters(regular: "BricolageGrotesque-Regular", strong: "BricolageGrotesque-SemiBold", grow: 1.06),
         line: 8.3, deskLine: 8.4, above: 14, clips: [0.5], plate: -19, done: .jar, open: 150, tall: 152
     )
@@ -89,9 +92,9 @@ extension Room {
     /// Green tiles and a steel rail with marbles in it, the spike, a bell and a red timer.
     static let tiles = Room(
         look: .tiles,
-        loud: (0xC62818, 0xCF3B2A), ink: (0x1F4A38, 0x9CD0B7), second: (0x7D6215, 0xD9B95E),
+        loud: (0xC62818, 0xCF3B2A), ink: (0x1F4A38, 0x9CD0B7), second: (0x6B5411, 0xD9B95E), quiet: (0x4E5B54, 0xA9B5AF),
         page: (0xEDF3EF, 0x141A17), card: (0xFFFFFF, 0x1E2622), glass: (0xFFFFFF, 0x121A16), wall: 0x82A993,
-        paper: (0xFEFFFE, 0xF6F8F6), print: 0x1B1D1F, pen: 0xBD2314, rule: .dashes,
+        paper: (0xFEFFFE, 0xF6F8F6), print: 0x1B1D1F, pen: 0xAE1E10, penAtNight: 0xFF8E7C, rule: .dashes,
         letters: Letters(regular: "DMMono-Regular", strong: "DMMono-Medium", grow: 1, titles: false),
         line: 8.3, deskLine: 8.4, above: 12, clips: [0.25, 0.75], plate: -15.6, done: .spike
     )
@@ -99,25 +102,27 @@ extension Room {
     /// A pink wall, a glass shelf, a pastry for every kind of task and a box to take the finished ones away.
     static let pastry = Room(
         look: .pastry,
-        loud: (0xB5122B, 0xCC2F47), ink: (0x5B0F1C, 0xF5AFB6), second: (0x8A4B14, 0xE8B27C),
+        loud: (0xB5122B, 0xCC2F47), ink: (0x5B0F1C, 0xF5AFB6), second: (0x8A4B14, 0xE8B27C), quiet: (0x6B4C51, 0xC2ADB0),
         page: (0xFBEDE9, 0x1E1416), card: (0xFFFBF9, 0x2A1C1F), glass: (0xFFFFFF, 0x201214), wall: 0xF0AEA6,
-        paper: (0xFFFCF9, 0xFFF6F0), print: 0x5B0F1C, pen: 0xA50F27, torn: false, rule: .hair,
+        paper: (0xFFFCF9, 0xFFF6F0), print: 0x5B0F1C, pen: 0xA50F27, penAtNight: 0xFF9AA8, torn: false, rule: .hair,
         letters: Letters(regular: "Fraunces-Regular", strong: "Fraunces-SemiBold", grow: 1.08),
-        line: 14.5, deskLine: 12.1, above: 66, clips: [0.18, 0.82], treats: true, plate: -5, done: .box, open: 95, tall: 184
+        line: 14.5, deskLine: 12.1, above: 66, clips: [0.18, 0.82], treats: true, plate: -5, done: .box, open: 82, tall: 154
     )
 
     /// Walnut and brass by lamplight, and a coffee card that gets a stamp for every task.
     static let evening = Room(
         look: .evening, night: true,
-        loud: (0xA8402A, 0xFFB29B), onLoud: (0xFFFFFF, 0x341307), ink: (0x5A3416, 0xFFD9B0), second: (0x7D6215, 0xE2BE7A),
+        loud: (0xA8402A, 0xFFB29B), onLoud: (0xFFFFFF, 0x341307), ink: (0x5A3416, 0xFFD9B0), second: (0x7D6215, 0xE2BE7A), quiet: (0x6B5441, 0xD2BAA3),
         page: (0xF3E7D3, 0x1E120A), card: (0xFFF8EC, 0x2B1B10), glass: (0xFFFFFF, 0x2A160A), wall: 0x2A170C,
-        paper: (0xF9ECD0, 0xF2E1BF), print: 0x2F1809, pen: 0x992311, rule: .hair,
+        paper: (0xF9ECD0, 0xF2E1BF), print: 0x2F1809, pen: 0x992311, penAtNight: 0xFFB29B, rule: .hair,
         letters: Letters(regular: "Jost-Regular", strong: "Jost-SemiBold", grow: 1.12),
         line: 5.2, deskLine: 6.5, above: 8, clips: [0.2, 0.8], plate: -16, done: .card, open: 110, tall: 150
     )
 
-    /// The cards on the pages, over the soft wall. (Nothing is blurred live: the wall behind them already is.)
-    var cardFill: Color { Color.adaptive(glass).opacity(0.8) }
+    /// The glass of a pane: as clear as it can be with every word on it still easy to read, wherever it stands on the wall.
+    /// (testEveryWordCanBeReadThroughTheGlass)
+    static let clear: Double = 0.76
+    var cardFill: Color { Color.adaptive(glass).opacity(Self.clear) }
 }
 
 extension Config {
@@ -193,10 +198,10 @@ enum RoomArt {
     }
 
     /// A small picture, read the first time it's needed. Nil where there are none (in the tests).
-    @MainActor static func picture(_ name: String, _ look: RailLook) -> CGImage? {
-        let key = look.rawValue + "/" + name
+    @MainActor static func picture(_ name: String, _ look: RailLook, _ light: RoomLight = .day) -> CGImage? {
+        let key = look.rawValue + "/" + name + (light == .day ? "" : "@" + light.rawValue)
         if let p = kept[key] { return p }
-        guard let p = read(name, look) else { return nil }
+        guard let p = read(name, look).map({ light.on($0, name) }) else { return nil }
         kept[key] = p
         return p
     }
@@ -214,16 +219,18 @@ enum RoomArt {
     }
 
     @MainActor private static weak var wallNow: Wall?
-    @MainActor private static var wallLook: RailLook?
+    @MainActor private static var wallID = ""
 
-    /// Reads a room's wall, away from the page.
-    @MainActor static func wall(_ look: RailLook) async -> Wall? {
-        if let w = wallNow, wallLook == look { return w }
-        guard let image = await Task.detached(priority: .userInitiated, operation: { read("wall", look) }).value else { return nil }
-        if let w = wallNow, wallLook == look { return w }
+    /// Reads a room's wall and lights it, away from the page.
+    @MainActor static func wall(_ look: RailLook, _ light: RoomLight = .day) async -> Wall? {
+        let id = look.rawValue + "@" + light.rawValue
+        if let w = wallNow, wallID == id { return w }
+        let lit = Task.detached(priority: .userInitiated) { RoomArt.read("wall", look).map { light.on($0, "wall") } }
+        guard let image = await lit.value else { return nil }
+        if let w = wallNow, wallID == id { return w }
         let w = Wall(image)
         wallNow = w
-        wallLook = look
+        wallID = id
         return w
     }
 
@@ -242,13 +249,87 @@ enum RoomArt {
     }()
 }
 
+// MARK: - Light
+
+/// How light it is in a room.
+enum RoomLight: String {
+    /// The way it was painted.
+    case day
+    /// Dark Mode: it's dusk, and a lamp is on over the counter.
+    case lamp
+    /// Black: it's late, and the lamp is turned down.
+    case late
+    /// Black in the evening café, where it was painted by lamplight already.
+    case low
+
+    init(_ room: Room, _ scheme: ColorScheme, black: Bool = false) {
+        if room.night {
+            self = black ? .low : .day
+        } else {
+            self = scheme == .dark ? (black ? .late : .lamp) : .day
+        }
+    }
+
+    /// The colors of its light, from under the lamp to the far corners.
+    private var tones: [UInt32] {
+        switch self {
+        case .day: return []
+        case .lamp: return [0xDAB489, 0xA68C74, 0x6E6460, 0x3A3F52]
+        case .late: return [0x94765A, 0x6A564A, 0x433A3C, 0x1E212C]
+        case .low: return [0xB0A69C, 0xA0978F, 0x8A8580, 0x6E6C6C]
+        }
+    }
+
+    /// The same as one color, for the small things.
+    var tone: UInt32? {
+        switch self {
+        case .day: return nil
+        case .lamp: return 0x7E7066
+        case .late: return 0x4B423E
+        case .low: return 0x9A9A9A
+        }
+    }
+
+    /// Where in the wall a picture belongs. (A rail hangs all the way across, somewhere under the lamp.)
+    private static func place(_ name: String) -> CGRect? {
+        switch name {
+        case "wall", "soft": return CGRect(origin: .zero, size: RoomWall.size)
+        case "rail": return CGRect(x: 0, y: 540, width: RoomWall.size.width, height: 112)
+        default: return nil
+        }
+    }
+
+    /// Paints the light into a picture, once, when it's read. (As a layer over the window it would cost something each time
+    /// anything in front of the wall moves.) What isn't the wall or a rail is left as it is.
+    func on(_ p: CGImage, _ name: String) -> CGImage {
+        let steps: [CGFloat] = [0, 0.3, 0.6, 1]
+        guard self != .day, let part = Self.place(name), let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let light = CGGradient(colorsSpace: space, colors: tones.map { NSColor(hex: $0).cgColor } as CFArray, locations: steps),
+              let c = CGContext(data: nil, width: p.width, height: p.height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return p }
+        let all = CGRect(x: 0, y: 0, width: p.width, height: p.height)
+        c.draw(p, in: all)
+        c.saveGState()
+        c.setBlendMode(.multiply)
+        // (In the wall's own points, down from its top left corner.)
+        c.translateBy(x: 0, y: all.height)
+        c.scaleBy(x: all.width / part.width, y: -all.height / part.height)
+        c.translateBy(x: -part.minX, y: -part.minY)
+        let lamp = CGPoint(x: 1008, y: 292)
+        c.drawRadialGradient(light, startCenter: lamp, startRadius: 0, endCenter: lamp, endRadius: 1040, options: .drawsAfterEndLocation)
+        c.restoreGState()
+        // (On the thing itself, and not on the air around it.)
+        c.setBlendMode(.destinationIn)
+        c.draw(p, in: all)
+        return c.makeImage() ?? p
+    }
+}
+
 extension View {
-    /// Something from a room with the lights turned down, in Dark Mode.
+    /// Something small from a room, in the light there is.
     @ViewBuilder func roomLight(_ room: Room, _ scheme: ColorScheme, black: Bool = false) -> some View {
-        if scheme == .dark && !room.night {
-            colorMultiply(Color(hex: black ? 0x423E3B : 0x6E6862))
-        } else if room.night && black {
-            colorMultiply(Color(hex: 0x9A9A9A))
+        if let tone = RoomLight(room, scheme, black: black).tone {
+            colorMultiply(Color(hex: tone))
         } else {
             self
         }
@@ -257,39 +338,48 @@ extension View {
 
 // MARK: - The wall
 
-/// A room's wall and its counter, behind everything. It's in focus behind the rail; on the other pages it's a little out of
-/// focus, so what's in front of it is easy to read.
+/// A room's wall and its counter, behind everything. It's in focus: only the glass in front of it blurs it.
 struct RoomWall: View {
     let room: Room
-    var sharp = true
     var black = false
+    /// Told how much bigger than painted it's shown.
+    var onScale: (CGFloat) -> Void = { _ in }
     @State private var picture: RoomArt.Wall?
     @Environment(\.colorScheme) private var scheme
 
     /// How big it was painted, and how high the counter's back edge is over the bottom.
-    static let size = CGSize(width: 1440, height: 860)
+    nonisolated static let size = CGSize(width: 1440, height: 860)
     static let counter: CGFloat = 65
+    /// What the pages in front of it call the place it's in. Its bottom right corner is the wall's.
+    nonisolated static let space = "the wall"
 
     /// How much bigger it's shown in a window of this size. (It's never smaller: what's cut off is wall.)
-    static func scale(_ window: CGSize) -> CGFloat { max(1, window.width / size.width, window.height / size.height) }
+    nonisolated static func scale(_ window: CGSize) -> CGFloat { max(1, window.width / size.width, window.height / size.height) }
 
     var body: some View {
+        let light = RoomLight(room, scheme, black: black)
         GeometryReader { geo in
             let k = Self.scale(geo.size)
             ZStack(alignment: .bottomTrailing) {
                 Color(hex: room.wall)
-                shown(RoomArt.picture("soft", room.look), k)
-                if sharp, let picture { shown(picture.image, k).transition(.opacity) }
+                // (Out of focus for the moment it takes to read the big one.)
+                shown(RoomArt.picture("soft", room.look, light), k)
+                if let picture { shown(picture.image, k).id(ObjectIdentifier(picture)).transition(.opacity) }
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .bottomTrailing)
             .clipped()
+            .onChange(of: k, initial: true) { _, k in onScale(k) }
         }
-        .roomLight(room, scheme, black: black)
-        .animation(.easeInOut(duration: 0.3), value: sharp)
+        // A little haze at the top, for the page's name and the window's buttons.
+        .overlay(alignment: .top) {
+            LinearGradient(colors: [Color.adaptive(room.glass).opacity(room.night ? 0.42 : 0.5), Color.adaptive(room.glass).opacity(0)],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: 104)
+        }
         .accessibilityHidden(true)
         // (It's a big one: read away from the page, and gone with the window.)
-        .task(id: sharp) {
-            guard sharp, picture == nil, let p = await RoomArt.wall(room.look), !Task.isCancelled else { return }
+        .task(id: light) {
+            guard let p = await RoomArt.wall(room.look, light), !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.25)) { picture = p }
         }
     }
@@ -300,6 +390,30 @@ struct RoomWall: View {
                 .resizable()
                 .frame(width: Self.size.width * k, height: Self.size.height * k)
         }
+    }
+}
+
+/// A window's pages in front of what's behind them: the room's wall, or the background you picked.
+struct BeforeTheWall: ViewModifier {
+    @State private var scale: CGFloat = 1
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.wallScale, scale)
+            .background(DashboardBackground { scale = $0 })
+            .coordinateSpace(.named(RoomWall.space))
+    }
+}
+
+private struct WallScaleKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 0
+}
+
+extension EnvironmentValues {
+    /// How much bigger than painted the wall behind this page is shown. Zero where there's no wall: on a sheet, or in Settings.
+    var wallScale: CGFloat {
+        get { self[WallScaleKey.self] }
+        set { self[WallScaleKey.self] = newValue }
     }
 }
 
@@ -333,6 +447,88 @@ struct RoomGlass<S: Shape>: ViewModifier {
     }
 }
 
+/// A pane of frosted glass in front of a room's wall, for cards and for words that would sit straight on it. What you see
+/// through it is the wall's own soft picture, held still behind the pane while the page scrolls: nothing is blurred live.
+struct RoomPane<S: InsettableShape>: View {
+    let room: Room
+    let shape: S
+    /// Whether it stands in front of the wall, with a shadow and a lit edge, or is a part of a pane that does.
+    var stands = true
+    @Environment(\.wallScale) private var wall
+    @Environment(\.colorScheme) private var scheme
+    /// (Asked for in System Settings: then it's a plain card.)
+    @Environment(\.accessibilityReduceTransparency) private var solid
+    @EnvironmentObject var store: ConfigStore
+
+    var body: some View {
+        let dark = scheme == .dark
+        ZStack {
+            // (Its shadow is the room's own dark color, never grey.)
+            shape.fill(Color.adaptive(room.card))
+                .shadow(color: Color(hex: dark ? 0x000000 : room.print).opacity(stands ? (dark ? 0.34 : 0.17) : 0), radius: 9, y: 4)
+            if wall > 0, !solid, let soft = RoomArt.picture("soft", room.look, RoomLight(room, scheme, black: store.config.appearance == .black)) {
+                Color.clear
+                    .overlay(alignment: .topLeading) {
+                        Image(decorative: soft, scale: 2)
+                            .resizable()
+                            .frame(width: RoomWall.size.width, height: RoomWall.size.height)
+                            .modifier(HeldStill(scale: wall))
+                    }
+                    .clipShape(shape)
+            }
+            if !solid { shape.fill(room.cardFill) }
+            if stands {
+                shape.strokeBorder(LinearGradient(colors: [Color.white.opacity(dark ? 0.26 : 0.95), Color.white.opacity(dark ? 0.07 : 0.35)],
+                                                  startPoint: .top, endPoint: .bottom), lineWidth: 1)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// Keeps a picture of the wall where the wall is, wherever the pane in front of it goes. (Not seen where there's no wall
+    /// behind it, like in a popover.)
+    private struct HeldStill: ViewModifier {
+        let scale: CGFloat
+
+        func body(content: Content) -> some View {
+            let k = scale, size = RoomWall.size
+            return content.visualEffect { seen, here in
+                let wall = here.bounds(of: .named(RoomWall.space))
+                let corner = CGPoint(x: wall?.maxX ?? 0, y: wall?.maxY ?? 0)
+                return seen
+                    .scaleEffect(k, anchor: .topLeading)
+                    .offset(x: corner.x - size.width * k, y: corner.y - size.height * k)
+                    .opacity(wall == nil ? 0 : 1)
+            }
+        }
+    }
+}
+
+/// What cards and plates on a page are made of: a pane of glass in a room, and otherwise what they always were.
+struct PaneStyle<S: InsettableShape>: ViewModifier {
+    let shape: S
+    var stands = true
+    var edge = true
+    @EnvironmentObject var store: ConfigStore
+
+    func body(content: Content) -> some View {
+        if let room = store.config.room {
+            content.background { RoomPane(room: room, shape: shape, stands: stands) }
+        } else {
+            content
+                .background(store.cardFill, in: shape)
+                .overlay { if edge { shape.strokeBorder(Theme.hairline, lineWidth: 0.75) } }
+        }
+    }
+}
+
+extension View {
+    func pane<S: InsettableShape>(_ shape: S, stands: Bool = true, edge: Bool = true) -> some View {
+        modifier(PaneStyle(shape: shape, stands: stands, edge: edge))
+    }
+}
+
 /// Words that sit straight on a room's wall get a card of their own under them.
 struct RoomPlate: ViewModifier {
     @EnvironmentObject var store: ConfigStore
@@ -341,7 +537,7 @@ struct RoomPlate: ViewModifier {
         if store.config.room != nil {
             content
                 .frame(maxWidth: 380)
-                .background(store.cardFill, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
+                .pane(RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
         } else {
             content
         }
@@ -382,12 +578,11 @@ struct RoomRail: View {
         Color.clear
             .frame(height: brackets ? SteelRail.plate : SteelRail.height)
             .overlay(alignment: .top) {
-                if let p = RoomArt.picture("rail", room.look) {
+                if let p = RoomArt.picture("rail", room.look, RoomLight(room, scheme)) {
                     drawn(p, k)
                         .frame(height: Self.tall * k)
                         .padding(.horizontal, -Self.past * k)
                         .offset(y: line - Self.line * k)
-                        .roomLight(room, scheme)
                 } else {
                     Capsule().fill(Color.adaptive(room.second)).frame(height: 5).offset(y: line - 2.5)
                 }
@@ -623,14 +818,12 @@ final class RoomChange: ObservableObject {
 
 /// The circle, in front of the page while it grows.
 struct RoomOpening: View {
-    /// The Tasks page is open, so the new wall is in focus.
-    let rail: Bool
     @ObservedObject private var change = RoomChange.shared
 
     var body: some View {
         ZStack {
             if let next = change.next {
-                Growing(from: change.from) { DashboardBackground(rail: rail, look: next) }
+                Growing(from: change.from) { DashboardBackground(look: next) }
                     .transition(.asymmetric(insertion: .identity, removal: .opacity))
             }
         }

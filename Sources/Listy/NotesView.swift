@@ -14,8 +14,7 @@ struct StickyNotesView: View {
                     .id(id)
                     .frame(width: 316)
                     .frame(maxHeight: .infinity)
-                    .background(store.cardFill, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: Radius.l, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.75))
+                    .pane(RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
                     .padding(.vertical, Space.s)
                     .padding(.trailing, Space.s)
             }
@@ -185,7 +184,7 @@ struct NoteInspector: View {
         .padding(.horizontal, Space.xl)
         .padding(.vertical, Space.m)
         // (What the panel above it is made of, so they're one piece.)
-        .background(store.cardFill)
+        .pane(Rectangle(), stands: false, edge: false)
         // (Not a Divider: over a row that's one that stands up.)
         .overlay(alignment: .top) { Rectangle().fill(Theme.hairline).frame(height: 1) }
         .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: Radius.l, bottomTrailingRadius: Radius.l, style: .continuous))

@@ -134,7 +134,10 @@ struct LookPicker: View {
     private var looks: some View {
         VStack(alignment: .leading, spacing: compact ? Space.m : Space.l) {
             row("The rail's look") { ForEach(RailLook.bars) { look($0) } }
-            row("A room for your tasks") { ForEach(RailLook.rooms) { look($0) } }
+            // (Four next to each other would be too narrow for the small picker.)
+            ForEach(compact ? [Array(RailLook.rooms.prefix(2)), Array(RailLook.rooms.dropFirst(2))] : [RailLook.rooms], id: \.self) { few in
+                row("A room for your tasks") { ForEach(few) { look($0) } }
+            }
         }
     }
 
