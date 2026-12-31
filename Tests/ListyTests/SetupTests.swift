@@ -217,16 +217,17 @@ extension ListyUnitTests {
             #expect(words(false, true, "/Applications/Listy.app")?.contains("Turn Listy off") == true)
         }
 
-        /// A pretend macOS that takes its time to answer, and may not do what it's told.
+        /// A pretend macOS that answers only when it may, and doesn't always do what you ask.
         final class SlowMac: @unchecked Sendable {
-            private let lock = NSLock()
+            private let lock = NSLock(), may = DispatchSemaphore(value: 0)
             private var on = false, main = 0, answers = 0
             let does: Bool
             init(does: Bool = true) { self.does = does }
 
+            func letItAnswer(_ times: Int = 1) { for _ in 0..<times { may.signal() } }
             func turn(_ to: Bool) { lock.withLock { if does { on = to } } }
             func answer() -> Bool {
-                Thread.sleep(forTimeInterval: 0.15)
+                _ = may.wait(timeout: .now() + 10)
                 return lock.withLock {
                     answers += 1
                     if Thread.isMainThread { main += 1 }
@@ -239,9 +240,15 @@ extension ListyUnitTests {
 
         func login(_ mac: SlowMac) -> AtLogin { AtLogin(turnIt: { mac.turn($0) }, answer: { mac.answer() }) }
 
+        func soon(_ done: () -> Bool) async -> Bool {
+            for _ in 0..<500 where !done() { try? await Task.sleep(nanoseconds: 10_000_000) }
+            return done()
+        }
+
         /// General asked macOS each time it was drawn, and the window stood still for a third of a second.
         @Test func testNoPageWaitsForOpenAtLogin() async {
             let mac = SlowMac(), it = login(mac)
+            mac.letItAnswer(2)
             #expect(await it.turn(true) == true)
             #expect(it.isOn)
             mac.turn(false)   // In System Settings.
@@ -251,22 +258,23 @@ extension ListyUnitTests {
         }
 
         /// The switch moves at once, and goes back when macOS didn't do it.
-        @Test func testOpenAtLoginGoesBackWhenMacOSDoesnt() async throws {
-            let it = login(SlowMac(does: false))
+        @Test func testOpenAtLoginGoesBackWhenMacOSDoesnt() async {
+            let mac = SlowMac(does: false), it = login(mac)
             let turning = Task { await it.turn(true) }
-            try await Task.sleep(nanoseconds: 50_000_000)
-            #expect(it.isOn)
+            #expect(await soon { it.isOn }, "before macOS has said anything")
+            mac.letItAnswer()
             #expect(await turning.value == false)
             #expect(!it.isOn)
         }
 
-        @Test func testPressingOpenAtLoginTwiceEndsWithTheLastPress() async throws {
+        @Test func testPressingOpenAtLoginTwiceEndsWithTheLastPress() async {
             let mac = SlowMac(), it = login(mac)
             let first = Task { await it.turn(true) }
-            try await Task.sleep(nanoseconds: 50_000_000)
+            #expect(await soon { it.isOn })
             let second = Task { await it.turn(false) }
+            #expect(await soon { !it.isOn })
+            mac.letItAnswer(2)
             #expect(await first.value == nil, "you've changed your mind")
-            #expect(!it.isOn)
             #expect(await second.value == false)
             #expect(!it.isOn)
         }
