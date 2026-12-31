@@ -127,10 +127,9 @@ enum QuickAdd {
         /// The next one there is, or the one in the year that was said.
         func dayMonth(_ m: Int, _ d: Int, year: Int? = nil) -> Date? {
             if let year { return make(year, m, d) }
-            var y = cal.component(.year, from: today)
-            guard let first = make(y, m, d) else { return nil }
-            if first < today { y += 1 }
-            return make(y, m, d)
+            // (This year or the next. February 29 isn't in every one.)
+            let y = cal.component(.year, from: today)
+            return [y, y + 1].compactMap { make($0, m, d) }.first { $0 >= today }
         }
         /// The first day that's said counts. A date says more than the name of a day, though ("fri jan 15").
         func setDate(_ d: Date, exact: Bool = false) {
@@ -164,6 +163,14 @@ enum QuickAdd {
             return false
         }
 
+        /// "Tom" is a friend when the line says which day further on ("Call Tom friday"), and tomorrow when it doesn't.
+        func isAName(_ i: Int) -> Bool {
+            low[i] == "tom" && low.indices.contains { j in
+                j > i && (days[low[j]] != nil || ["today", "tonight", "tdy", "tomorrow", "tmr", "tmrw"].contains(low[j])
+                    || (months[low[j]] != nil && [w(j - 1), w(j + 1)].contains { $0.flatMap(ordinal) != nil }))
+            }
+        }
+
         var i = 0
         while i < raw.count {
             defer { i += 1 }
@@ -192,7 +199,7 @@ enum QuickAdd {
                 if t == "tonight" { tonight = true }
                 take(i); continue
             }
-            if ["tomorrow", "tmr", "tmrw", "tom"].contains(t) { setDate(addDays(1)); explicitDay = true; take(i); continue }
+            if ["tomorrow", "tmr", "tmrw", "tom"].contains(t), !isAName(i) { setDate(addDays(1)); explicitDay = true; take(i); continue }
             if t == "next" && n1 == "week" {
                 nextWeek = true
                 if date == nil { setDate(addDays(7)) }

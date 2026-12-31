@@ -61,6 +61,9 @@ final class AppleCalendarService: ObservableObject {
         return here.date(from: there.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)) ?? date
     }
 
+    /// What an event goes by in Listy. The time is in it, so each date of one that repeats is a task of its own.
+    nonisolated static func entryID(_ event: String, _ start: Date) -> String { "apple:\(event):\(Int(start.timeIntervalSince1970))" }
+
     /// When an event is, for Listy, and back again for the Mac's calendar.
     private func here(_ date: Date, allDay: Bool) -> Date { allDay ? Self.sameClock(date, from: .current, in: zone) : date }
     private func onTheMac(_ date: Date, allDay: Bool) -> Date { allDay ? Self.sameClock(date, from: zone, in: .current) : date }
@@ -91,7 +94,7 @@ final class AppleCalendarService: ObservableObject {
         return store.events(matching: pred).map { ev in
             let start: Date = here(ev.startDate ?? from, allDay: ev.isAllDay)
             let evCal: EKCalendar? = ev.calendar
-            var e = SourceEntry(id: "apple:\(ev.calendarItemIdentifier):\(Int(start.timeIntervalSince1970))",
+            var e = SourceEntry(id: Self.entryID(ev.calendarItemIdentifier, start),
                                 source: .apple, title: ev.title ?? "(No title)", start: start)
             e.end = ev.endDate.map { here($0, allDay: ev.isAllDay) }
             e.allDay = ev.isAllDay
@@ -99,6 +102,8 @@ final class AppleCalendarService: ObservableObject {
             e.note = ev.notes
             e.calendarID = evCal?.calendarIdentifier
             e.externalID = ev.calendarItemIdentifier
+            // (A birthday is there every year.)
+            e.repeats = ev.hasRecurrenceRules || ev.isDetached || evCal?.type == .birthday
             e.writable = writable && (evCal?.allowsContentModifications ?? false)
             if evCal?.type == .birthday {
                 e.kind = "Birthday"

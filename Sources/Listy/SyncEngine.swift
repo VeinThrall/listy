@@ -327,9 +327,9 @@ final class SyncEngine: ObservableObject {
         return true
     }
 
-    /// Another time zone in Settings: your all-day tasks stay on their day. (They're saved as the moment it begins, which is
-    /// the day before in a zone further west.) One that repeats at a time goes on counting its days where it was made, so
-    /// what you ticked stays ticked: 11:59 PM can be the next day in the new zone.
+    /// Another time zone in Settings: what's for a whole day stays on its day, yours and your calendars'. (It's saved as the
+    /// moment the day begins, which is the day before in a zone further west.) One that repeats at a time goes on counting its
+    /// days where it was made, so what you ticked stays ticked: 11:59 PM can be the next day in the new zone.
     func keepAllDay(from old: TimeZone, to new: TimeZone) {
         guard old != new else { return }
         catchUp()
@@ -348,9 +348,35 @@ final class SyncEngine: ObservableObject {
             manualTasks[i].zone = old.identifier
             moved = true
         }
-        guard moved else { return }
-        ManualTaskFile.save(manualTasks)
-        regroup()
+        if moved { ManualTaskFile.save(manualTasks) }
+        let read = keepReadDays(from: old, to: new)
+        if moved || read { regroup() }
+    }
+
+    /// The same for what was read from your calendars. An event goes by its time, so what you did with it goes along. Says
+    /// whether any moved.
+    private func keepReadDays(from old: TimeZone, to new: TimeZone) -> Bool {
+        apple.zone = new
+        var before = Calendar(identifier: .gregorian)
+        before.timeZone = old
+        var keys: [(from: String, to: String)] = [], moved = false
+        fetched = fetched.map { e in
+            guard e.allDay, e.start == before.startOfDay(for: e.start) else { return e }
+            var e = e
+            e.start = AppleCalendarService.sameClock(e.start, from: old, in: new)
+            e.end = e.end.map { AppleCalendarService.sameClock($0, from: old, in: new) }
+            if let event = e.externalID {
+                let id = AppleCalendarService.entryID(event, e.start)
+                keys.append((from: e.id, to: id))
+                e.id = id
+            }
+            moved = true
+            return e
+        }
+        guard moved else { return false }
+        completions?.carry(keys)
+        if !demo, let lastSync { SourceCache.save(SourceCache(dated: fetched, saved: lastSync)) }
+        return true
     }
 
     func saveManual(_ t: ManualTask) {
@@ -434,6 +460,7 @@ final class SyncEngine: ObservableObject {
         let manual = manualEntries()
         groups = Grouper.group(fetched + manual.filter { !$0.undated }, cal: store.calendar)
         anytime = Self.anytimeGroups(manual.filter(\.undated))
+        completions?.adopt(groups)
         publish()
     }
 

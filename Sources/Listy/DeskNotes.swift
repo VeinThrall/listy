@@ -33,8 +33,8 @@ enum TaskNotes {
     }
 
     /// The first of a task's dates that isn't over, or else its last. (An all-day one isn't over before its day is.)
-    static func next(_ dates: [DeadlineGroup], now: Date) -> DeadlineGroup? {
-        dates.first { $0.undated || $0.start.addingTimeInterval($0.allDay ? 86_400 : 0) > now } ?? dates.last
+    static func next(_ dates: [DeadlineGroup], now: Date, cal: Calendar = Countdown.calendar) -> DeadlineGroup? {
+        dates.first { $0.undated || $0.due(cal: cal, now: now) > now } ?? dates.last
     }
 
     /// The task with the day that counts now: a repeating one's next open date.

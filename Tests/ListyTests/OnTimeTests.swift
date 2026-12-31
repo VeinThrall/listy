@@ -1,0 +1,245 @@
+import Foundation
+import Testing
+import UserNotifications
+@testable import Listy
+
+// Tasks that are put on hold, move to another day, or cross into another time zone: nothing is lost, and nothing comes late.
+extension ListyUnitTests {
+    @MainActor
+    struct OnTimeTests {
+        let tz = TimeZone(identifier: "Asia/Manila")!
+        var cal: Calendar { calendar(tz) }
+
+        func calendar(_ zone: TimeZone) -> Calendar {
+            var c = Calendar(identifier: .gregorian)
+            c.timeZone = zone
+            return c
+        }
+
+        func at(_ y: Int, _ mo: Int, _ d: Int, _ h: Int = 0, _ mi: Int = 0) -> Date {
+            cal.date(from: DateComponents(year: y, month: mo, day: d, hour: h, minute: mi))!
+        }
+
+        /// Listy in a folder that's thrown away, without sound.
+        func withListy(_ body: (SyncEngine, CompletionStore, ConfigStore) throws -> Void) throws {
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("listy-ontime-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let before = Storage.demoFolder
+            Storage.demoFolder = dir
+            defer {
+                Storage.demoFolder = before
+                try? FileManager.default.removeItem(at: dir)
+            }
+            var c = Config()
+            c.soundEffects = false
+            let settings = ConfigStore(demo: true, initial: c)
+            defer { Sounds.enabled = true }
+            let engine = SyncEngine(config: settings, apple: AppleCalendarService(), demo: true), done = CompletionStore(demo: true)
+            engine.completions = done
+            try body(engine, done, settings)
+        }
+
+        // MARK: On hold
+
+        /// When the notices about this task come up.
+        func moments(_ g: DeadlineGroup, _ done: CompletionStore, _ c: Config, now: Date) -> [Date] {
+            Reminders.list(groups: [g], completions: done, config: c, cal: cal, tz: tz, now: now)
+                .filter { $0.content.userInfo["task"] as? String == g.taskKey }
+                .compactMap { ($0.trigger as? UNCalendarNotificationTrigger).flatMap { cal.date(from: $0.dateComponents) } }
+                .sorted()
+        }
+
+        /// Put off until tomorrow morning, a quiz tomorrow afternoon is still brought up an hour before, also when Listy isn't
+        /// opened again until then.
+        @Test func testATaskOnHoldIsStillBroughtUp() throws {
+            try withListy { _, done, _ in
+                var e = SourceEntry(id: "manual:quiz", source: .manual, title: "Quiz", start: at(2027, 3, 10, 15))
+                e.kind = "Exam"
+                let g = DeadlineGroup(entries: [e]), now = at(2027, 3, 9, 12)
+                var c = Config()
+                c.reminderLead = .both
+                c.examHeadsUpDays = 1
+                c.examHeadsUpMinute = 18 * 60
+                #expect(moments(g, done, c, now: now) == [at(2027, 3, 9, 15), at(2027, 3, 9, 18), at(2027, 3, 10, 14)])
+                done.hold(g, until: at(2027, 3, 10, 7))
+                #expect(moments(g, done, c, now: now) == [at(2027, 3, 10, 14)], "nothing before the hold is over")
+                done.release(g.taskKey)
+                done.void(g)
+                #expect(moments(g, done, c, now: now).isEmpty)
+            }
+        }
+
+        // MARK: An event that moved in your calendar
+
+        func event(_ id: String, _ start: Date, _ title: String = "Accounting exam", repeats: Bool? = false, allDay: Bool = false) -> SourceEntry {
+            var e = SourceEntry(id: "apple:\(id):\(Int(start.timeIntervalSince1970))", source: .apple, title: title, start: start)
+            e.externalID = id
+            e.kind = "Exam"
+            e.allDay = allDay
+            e.repeats = repeats
+            return e
+        }
+
+        /// The exam is an hour later, or on another day: your steps, your note and the time you spent on it stay with it.
+        @Test func testAnEventThatMovedKeepsWhatYouDid() throws {
+            try withListy { engine, done, _ in
+                engine.loadDemo(dated: [event("a", at(2027, 3, 10, 9)), event("b", at(2027, 3, 12, 9), "Law exam")])
+                let g = try #require(engine.groups.first)
+                done.addStep(g, "Chapters 1 to 4")
+                done.setNote(g, "Bring a calculator")
+                done.logCooked(key: g.taskKey, minutes: 50)
+                engine.loadDemo(dated: [event("a", at(2027, 3, 11, 10)), event("b", at(2027, 3, 12, 9), "Law exam")])
+                let moved = try #require(engine.groups.first)
+                #expect(moved.start == at(2027, 3, 11, 10))
+                #expect(done.steps(moved).map(\.text) == ["Chapters 1 to 4"])
+                #expect(done.note(moved) == "Bring a calculator")
+                #expect(done.cookedMinutes(moved.taskKey) == 50)
+                #expect(done.steps(engine.groups[1]).isEmpty, "the other one has nothing to do with it")
+            }
+        }
+
+        /// Of an event that repeats, each date stands by itself: last week's tick isn't this week's.
+        @Test func testARepeatingEventsTickStaysOnItsDate() throws {
+            try withListy { engine, done, _ in
+                for repeats in [true, nil] {
+                    engine.loadDemo(dated: [event("lab", at(2027, 3, 3, 9), "Lab exam", repeats: repeats)])
+                    done.toggle(engine.groups[0], cal: cal)
+                    engine.loadDemo(dated: [event("lab", at(2027, 3, 10, 9), "Lab exam", repeats: repeats)])
+                    #expect(!done.isDone(engine.groups[0]))
+                    done.undo("apple:lab:\(Int(at(2027, 3, 3, 9).timeIntervalSince1970))")
+                }
+            }
+        }
+
+        /// Whether it repeats is kept with what was read last. A list from before Listy knew still loads, and doesn't say.
+        @Test func testWhatWasReadLastSaysWhetherItRepeats() throws {
+            let read = SourceCache(dated: [event("a", at(2027, 3, 10)), event("b", at(2027, 3, 10), repeats: true)], saved: at(2027, 3, 9))
+            let saved = try JSONEncoder().encode(read.bare)
+            #expect(try JSONDecoder().decode(SourceCache.self, from: saved).dated.map(\.repeats) == [false, true])
+            let old = String(decoding: saved, as: UTF8.self).replacingOccurrences(of: #""repeats":(true|false),?"#, with: "", options: .regularExpression)
+                .replacingOccurrences(of: ",}", with: "}")
+            #expect(!old.contains("repeats"))
+            #expect(try JSONDecoder().decode(SourceCache.self, from: Data(old.utf8)).dated.map(\.repeats) == [nil, nil])
+        }
+
+        // MARK: Your own task that's also in your calendar
+
+        /// You connect your calendar and it has the quiz you'd typed in: one ticket, with what you did on yours. The event goes
+        /// away again, and it's all still on yours.
+        @Test func testYourTaskKeepsWhatYouDidWhenItsInYourCalendarToo() throws {
+            try withListy { engine, done, _ in
+                var mine = ManualTask(id: "manual:quiz", due: at(2027, 3, 10, 9)), other = ManualTask(id: "manual:essay", due: at(2027, 3, 10, 9))
+                mine.title = "Accounting exam"
+                other.title = "Essay"
+                engine.loadDemoBoard([mine, other])
+                let g = try #require(engine.groups.first { $0.title == mine.title })
+                done.addStep(g, "Chapters 1 to 4")
+                done.setNote(g, "Bring a calculator")
+                done.logCooked(key: g.taskKey, minutes: 50)
+                done.toggle(g, cal: cal)
+                engine.loadDemo(dated: [event("a", at(2027, 3, 10, 9))])
+                let both = try #require(engine.groups.first { $0.entries.count == 2 })
+                #expect(both.lead.source == .apple)
+                #expect(done.isDone(both))
+                #expect(done.steps(both).map(\.text) == ["Chapters 1 to 4"])
+                #expect(done.note(both) == "Bring a calculator")
+                #expect(done.cookedMinutes(both.taskKey) == 50)
+                engine.loadDemo(dated: [])
+                #expect(engine.groups.count == 2)
+                let again = try #require(engine.groups.first { $0.title == mine.title })
+                #expect(done.isDone(again))
+                #expect(done.steps(again).map(\.text) == ["Chapters 1 to 4"])
+                #expect(engine.groups.filter { done.isDone($0) }.count == 1)
+            }
+        }
+
+        /// The event moves to another day: what you did goes with it, once.
+        @Test func testWhatYouDidGoesWithTheEventWhenItLeavesYourTask() throws {
+            try withListy { engine, done, _ in
+                var mine = ManualTask(id: "manual:quiz", due: at(2027, 3, 10, 9))
+                mine.title = "Accounting exam"
+                engine.loadDemoBoard([mine])
+                engine.loadDemo(dated: [event("a", at(2027, 3, 10, 9))])
+                done.addStep(engine.groups[0], "Chapters 1 to 4")
+                engine.loadDemo(dated: [event("a", at(2027, 3, 12, 9))])
+                #expect(engine.groups.map { done.steps($0).count } == [0, 1])
+            }
+        }
+
+        // MARK: Another time zone
+
+        /// An all-day exam in your calendar stays on its day, and what you wrote on it stays on it.
+        @Test func testAnAllDayExamKeepsItsDayInAnotherTimeZone() throws {
+            try withListy { engine, done, settings in
+                var exam = event("a", at(2027, 3, 10), repeats: true, allDay: true)
+                exam.end = at(2027, 3, 11)
+                let quiz = event("q", at(2027, 3, 10, 15), "Law exam")
+                engine.loadDemo(dated: [exam, quiz])
+                let g = try #require(engine.groups.first { $0.allDay })
+                done.addStep(g, "Chapters 1 to 4")
+                let york = try #require(TimeZone(identifier: "America/New_York")), there = calendar(york)
+                engine.keepAllDay(from: tz, to: york)
+                settings.config.timeZoneID = york.identifier
+                engine.regroup()
+                let now = try #require(engine.groups.first { $0.allDay })
+                #expect(now.start == there.date(from: DateComponents(year: 2027, month: 3, day: 10)))
+                #expect(now.end == there.date(from: DateComponents(year: 2027, month: 3, day: 11)))
+                #expect(now.taskKey == "apple:a:\(Int(now.start.timeIntervalSince1970))", "the same as when it's read again")
+                #expect(done.steps(now).map(\.text) == ["Chapters 1 to 4"])
+                #expect(engine.groups.first { $0.title == "Law exam" }?.start == at(2027, 3, 10, 15), "one with a time stays at its moment")
+            }
+        }
+
+        // MARK: Dates you type
+
+        /// February 29 is only there every four years.
+        @Test func testTheTwentyNinthOfFebruary() {
+            func due(_ text: String, _ now: Date) -> QuickParse { QuickAdd.parse(text, now: now, cal: cal, stations: StationDef.defaults, courses: []) }
+            for text in ["Quiz feb 29", "Quiz 29 feb", "Quiz 2/29"] {
+                let p = due(text, at(2027, 11, 3, 10))
+                #expect(p.due == at(2028, 2, 29, 23, 59), "\(text)")
+                #expect(p.title == "Quiz")
+            }
+            #expect(due("Quiz feb 29", at(2028, 2, 1)).due == at(2028, 2, 29, 23, 59))
+            #expect(due("Quiz feb 29", at(2028, 3, 1)).title == "Quiz feb 29", "there's none for years")
+            #expect(due("Quiz feb 30", at(2027, 11, 3)).title == "Quiz feb 30")
+        }
+
+        /// "Tom" is short for tomorrow, but not when the line says another day.
+        @Test func testTomIsAlsoAFriend() {
+            func read(_ text: String) -> QuickParse {
+                QuickAdd.parse(text, now: at(2027, 1, 6, 13), cal: cal, stations: StationDef.defaults, courses: [])
+            }
+            for (text, title, day) in [("Call Tom friday", "Call Tom", 8), ("Email Tom about the lab jan 15", "Email Tom about the lab", 15),
+                                       ("quiz tom", "Quiz", 7), ("quiz tom 3pm", "Quiz", 7)] {
+                let p = read(text)
+                #expect(p.title == title)
+                #expect(cal.component(.day, from: p.due) == day, "\(text)")
+            }
+        }
+
+        // MARK: Days that aren't 24 hours
+
+        /// The night the clocks go forward, a day has 23 hours. An all-day task that's over then is over.
+        @Test func testANoteGoesOnWhenItsDayIsOver() throws {
+            let york = calendar(try #require(TimeZone(identifier: "America/New_York")))
+            func day(_ d: Int) throws -> DeadlineGroup {
+                var e = SourceEntry(id: "manual:a@\(d)", source: .manual, title: "Log", start: try #require(york.date(from: DateComponents(year: 2027, month: 3, day: d))))
+                e.allDay = true
+                return DeadlineGroup(entries: [e])
+            }
+            let night = try #require(york.date(from: DateComponents(year: 2027, month: 3, day: 15, hour: 0, minute: 30)))
+            #expect(TaskNotes.next([try day(14), try day(15)], now: night, cal: york)?.id == "manual:a@15")
+        }
+
+        /// The night the clocks go back, a day has 25 hours, and what you focused in the last one is today's too.
+        @Test func testALongDayCountsItsLastHour() throws {
+            try withListy { _, done, _ in
+                let york = calendar(try #require(TimeZone(identifier: "America/New_York")))
+                func at(_ d: Int, _ h: Int) throws -> Date { try #require(york.date(from: DateComponents(year: 2027, month: 11, day: d, hour: h, minute: 30))) }
+                for (d, h, m) in [(6, 23, 1), (7, 9, 20), (7, 23, 30), (8, 0, 5)] { done.logCooked(key: nil, minutes: m, at: try at(d, h)) }
+                #expect(done.cookedMinutes(on: try at(7, 23), cal: york) == 50)
+            }
+        }
+    }
+}
