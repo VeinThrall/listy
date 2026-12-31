@@ -1009,6 +1009,10 @@ struct LooseReceiptView: View {
                 guard note.userInfo?["id"] as? String == id else { return }
                 withAnimation(.easeIn(duration: Skewered.seconds)) { skewering = true }
             }
+            // Listy closes while it burns, crumples or goes down the spike: then it's done.
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+                if burn > 0 { receipts.burn(id) } else if crumple { receipts.throwAway(id) } else if skewering { receipts.spike(id) }
+            }
             .onChange(of: carrier.held) { _, held in
                 withAnimation(.spring(response: 0.26, dampingFraction: 0.72)) { lifted = held }
                 if held {
