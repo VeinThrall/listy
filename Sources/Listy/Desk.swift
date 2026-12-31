@@ -1119,7 +1119,7 @@ struct DeskNoteView: View {
         guard t.title != new.title || (t.note ?? "") != (new.note ?? "") else { return }
         // (One that says it repeats goes by another name from now on. Its note stays where it is.)
         let name = TaskDates.key(new, stations: Stations.list(store.config), cal: store.calendar)
-        if name != key, let place = DeskPlaces.shared.spot("note:" + key) { DeskPlaces.shared.set("note:" + name, place) }
+        if name != key, let place = DeskWindows.place(ofNote: key) { DeskPlaces.shared.set("note:" + name, place) }
         engine.saveManual(new)
     }
 

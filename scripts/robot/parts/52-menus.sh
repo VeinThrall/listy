@@ -1,7 +1,7 @@
 # Every menu, with its keys.
 start --demo-page today
 hand menuhas | tee "$OUT/menus.txt"
-page() { sleep 0.9; hand tree | grep -m1 'Window' ; }
+page() { sleep 0.9; hand tree | grep -m1 'Window/StandardWindow' ; }
 i=1
 for name in "Tasks" "Calendar" "Exam Prep" "Report"; do
     i=$((i + 1)); hand key "cmd+$i"

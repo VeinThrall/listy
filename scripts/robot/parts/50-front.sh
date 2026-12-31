@@ -8,12 +8,13 @@ hand type "midterm"; sleep 0.8; shot peek-search
 try 105 "part of a name finds the task" there "~Midterm Exam"
 hand key down; sleep 0.4; hand key return; sleep 1.5; shot card
 try 105 "the down arrow and Return open its card" event "task card open"
-try 108 "its buttons are there" there "Start the focus timer"
+try 108 "its buttons are there" there "~Start the focus timer"
 hand tree | grep -iE 'button' | head -30
 hand key esc; sleep 1
 try 108 "Esc closes it" event "task card closed"
-hand key ctrl+alt+space; sleep 1.2
-hand type "Buy stamps saturday 10am"; sleep 0.6; shot peek-new; hand key return; sleep 1.2
+# (The quick bar is still up behind the card.)
+there "Quick bar" 1 2>/dev/null || { hand key ctrl+alt+space; sleep 1.2; }
+hand key cmd+a; hand type "Buy stamps saturday 10am"; sleep 0.6; shot peek-new; hand key return; sleep 1.2
 hand key esc; sleep 0.8
 hand status; sleep 1.2
 try 106 "a new task typed there is added" there "~Buy stamps"

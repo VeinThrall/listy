@@ -2,7 +2,7 @@
 start --demo-page orders
 back() { hand press --by "~$1" --role button "Bring it back"; }
 try 36 "Not for me" menu "Data Privacy Notice form" "Not for me"
-try 36 "it leaves the rail" gone "~Data Privacy Notice form"
+try 36 "it leaves the rail" gone "~Data Privacy Notice form, due"
 try 54 "the held list opens" hand press "~held: see them"
 sleep 1; shot list-held
 try 36 "it's on that list, not for you" there "~Not for you"

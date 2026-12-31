@@ -206,8 +206,8 @@ final class CardState: ObservableObject {
         app.cook?.follow(g.taskKey, to: name)
         if t.repeatRule != nil { offerBack(t, from: g.taskKey, to: name, undated: date == nil) }
         guard name != g.taskKey else { return }
-        // Its sticky note stays where you put it.
-        if let place = DeskPlaces.shared.spot("note:" + g.taskKey) { DeskPlaces.shared.set("note:" + name, place) }
+        // Its sticky note stays where it is.
+        if let place = DeskWindows.place(ofNote: g.taskKey) { DeskPlaces.shared.set("note:" + name, place) }
         // A repeating task on another day has another key. This card follows it, and what you did with it goes along.
         key = name
         completions.carry(from: g.taskKey, to: name)
@@ -224,6 +224,7 @@ final class CardState: ObservableObject {
             now.noDueDate = t.noDueDate
             now.repeatRule = t.repeatRule
             now.zone = t.zone
+            if let place = DeskWindows.place(ofNote: new) { DeskPlaces.shared.set("note:" + old, place) }
             engine.saveManual(now)
             app.completions?.carry(from: new, to: old)
             app.cook?.follow(new, to: old)
