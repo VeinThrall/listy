@@ -78,7 +78,7 @@ enum Rail {
         return t.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// AnimoSpace writes a link as "[Week 9 class] (https://…)". This leaves its name.
+    /// Turns a link written as "[Week 9 class] (https://…)" into its name.
     static func linkNames(_ s: String) -> String {
         s.replacingOccurrences(of: #"\[([^\[\]\n]{1,200})\] ?\(https?://[^\s()]+\)"#, with: "$1", options: .regularExpression)
     }
@@ -184,7 +184,7 @@ struct RailView: View {
             HStack(spacing: Space.m) {
                 StationBar(list: list, open: kitchen.open + kitchen.anytime, current: current) { station = $0?.id ?? "All" }
                 CounterBar(
-                    served: completions.servedCount(engine.groups + engine.anytime),
+                    served: completions.items.count,
                     held: kitchen.heldCount,
                     missed: kitchen.missed.count,
                     openServed: { taskList = .completed },
@@ -722,7 +722,7 @@ struct TicketView: View {
                         .multilineTextAlignment(.leading)
                         .lineLimit(4)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text(metaLine(group.course, undated ? sourceLabel : dueText, group.repeatRule.map { "↻ " + $0.label }))
+                    Text(metaLine(group.course, undated ? group.lead.source.label : dueText, group.repeatRule.map { "↻ " + $0.label }))
                         .font(.receipt(10.5))
                         .opacity(0.62)
                         .lineLimit(2)
@@ -756,11 +756,6 @@ struct TicketView: View {
                     Label(review, systemImage: "book")
                         .font(.receipt(10.5, weight: .medium))
                         .foregroundStyle(Ink.blue)
-                }
-                if group.conflict != nil {
-                    Label("Dates differ between sources", systemImage: "exclamationmark.triangle")
-                        .font(.receipt(10.5))
-                        .foregroundStyle(Ink.soon)
                 }
                 }
                 }
@@ -876,15 +871,14 @@ struct TicketView: View {
         }
     }
 
-    /// Where it's from, when that adds something (a course name, a section, who sent the email).
+    /// Which calendar it's in, when that adds something.
     var detailLine: String? {
-        let skip: Set<String> = ["Added by you", "AnimoSpace", "Read-only calendar address", "Canvas notification"]
-        guard let d = group.entries.compactMap({ $0.detail }).map(Rail.plain).first(where: { !$0.isEmpty && !skip.contains($0) }) else { return nil }
+        guard let d = group.entries.compactMap({ $0.detail }).map(Rail.plain).first(where: { !$0.isEmpty && $0 != SourceKind.manual.label }) else { return nil }
         if let c = group.course, d.caseInsensitiveCompare(c) == .orderedSame { return nil }
         return d
     }
 
-    /// The description or status the source gave (a quiz's instructions, "Turned in").
+    /// The description the calendar gave (a quiz's instructions).
     var sourceNote: String? {
         // (Your own words are shown as you wrote them, with their "<" and their empty lines.)
         if DeskPick.isMine(group) { return group.entries.compactMap { $0.note?.trimmed }.first { !$0.isEmpty } }
@@ -895,16 +889,6 @@ struct TicketView: View {
         if group.undated { return group.title + ", no due date" }
         let state: String = late ? "missed" : "due"
         return group.title + ", " + state + " " + dueText
-    }
-
-    var sourceLabel: String {
-        switch group.lead.source {
-        case .canvas: return "AnimoSpace"
-        case .classroom: return "Classroom"
-        case .gmail: return "Starred email"
-        case .manual: return "Added by you"
-        default: return group.lead.source.shortLabel
-        }
     }
 
     var stepList: some View {

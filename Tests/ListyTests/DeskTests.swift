@@ -8,7 +8,7 @@ extension ListyUnitTests {
     @MainActor
     struct DeskTests {
         let school = (1...5).map { i in
-            DeadlineGroup(entries: [SourceEntry(id: "s\(i)", source: .canvas, title: "School \(i)", start: Date())])
+            DeadlineGroup(entries: [SourceEntry(id: "s\(i)", source: .apple, title: "School \(i)", start: Date())])
         }
         let own = (1...2).map { i in
             DeadlineGroup(entries: [SourceEntry(id: "manual:m\(i)", source: .manual, title: "Mine \(i)", start: Date())])

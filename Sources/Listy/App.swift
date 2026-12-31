@@ -75,7 +75,7 @@ struct ListyApp: App {
         if demo {
             let cal = s.calendar
             let now = Date()
-            e.loadDemo(dated: Demo.dated(cal: cal), undated: [])
+            e.loadDemo(dated: Demo.dated(cal: cal))
             e.loadDemoBoard(Demo.board(cal: cal, now: now))
             done.loadDemoSpike(Demo.spike(now: now))
             // A couple of tasks already served this week, so the counts look lived-in.

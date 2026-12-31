@@ -19,7 +19,7 @@ extension ListyUnitTests {
         let courses = ["FDNACCT", "FDNECON", "NSTP101"]
 
         func task(_ id: String, _ title: String, _ course: String? = nil, _ kind: String = "Assignment", hours: Double = 24) -> DeadlineGroup {
-            var e = SourceEntry(id: id, source: .canvas, title: title, start: now.addingTimeInterval(hours * 3600))
+            var e = SourceEntry(id: id, source: .apple, title: title, start: now.addingTimeInterval(hours * 3600))
             e.course = course
             e.kind = kind
             return DeadlineGroup(entries: [e])

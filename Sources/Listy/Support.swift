@@ -167,10 +167,6 @@ struct Config: Codable, Equatable {
     /// The Tasks page as a rail, sticky notes, or both. Asked the first time you open it.
     var tasksView: TasksView = .rail
     var tasksViewAsked: Bool = false
-    /// Courses whose tasks you don't want to see (by course name, as your sources write it).
-    var hiddenCourses: [String] = []
-    /// Courses you've already been asked about, so new ones (a new term) are asked about once.
-    var knownCourses: [String] = []
     /// Download each quiz's and exam's prep pack on its own once its review window starts.
     var autoPrep: Bool = true
     var appleEnabled: Bool = false
@@ -180,7 +176,7 @@ struct Config: Codable, Equatable {
     init() {}
 
     enum CodingKeys: String, CodingKey {
-        case timeZoneID, refreshMinutes, daysAhead, daysBack, onboardingDone, appearance, backgroundID, backgroundImageName, backgroundDim, overviewRange, termStart, termEnd, keepInMenuBar, hideDockIcon, reminderLead, soundEffects, soundVolume, school, stations, reportDay, dailyReport, dailyReportMinute, examHeadsUpDays, examHeadsUpMinute, cookMinutes, dataLocation, notesOnDesktop, taskNotesOnDesktop, tasksView, tasksViewAsked, hiddenCourses, knownCourses, deskView, deskAsked, deskNoteCount, railLook, tapeWay, peekKey, peekTab, loginItemSet, deskPrinter, autoPrep, appleEnabled, appleCalendarIDs, appleWriteEnabled
+        case timeZoneID, refreshMinutes, daysAhead, daysBack, onboardingDone, appearance, backgroundID, backgroundImageName, backgroundDim, overviewRange, termStart, termEnd, keepInMenuBar, hideDockIcon, reminderLead, soundEffects, soundVolume, school, stations, reportDay, dailyReport, dailyReportMinute, examHeadsUpDays, examHeadsUpMinute, cookMinutes, dataLocation, notesOnDesktop, taskNotesOnDesktop, tasksView, tasksViewAsked, deskView, deskAsked, deskNoteCount, railLook, tapeWay, peekKey, peekTab, loginItemSet, deskPrinter, autoPrep, appleEnabled, appleCalendarIDs, appleWriteEnabled
     }
 
     // Missing keys fall back to defaults, so adding settings in an update never resets the user's setup.
@@ -217,8 +213,6 @@ struct Config: Codable, Equatable {
         taskNotesOnDesktop = (try? c.decodeIfPresent(Bool.self, forKey: .taskNotesOnDesktop)) ?? d.taskNotesOnDesktop
         tasksView = (try? c.decodeIfPresent(TasksView.self, forKey: .tasksView)) ?? d.tasksView
         tasksViewAsked = (try? c.decodeIfPresent(Bool.self, forKey: .tasksViewAsked)) ?? d.tasksViewAsked
-        hiddenCourses = (try? c.decodeIfPresent([String].self, forKey: .hiddenCourses)) ?? d.hiddenCourses
-        knownCourses = (try? c.decodeIfPresent([String].self, forKey: .knownCourses)) ?? d.knownCourses
         deskView = (try? c.decodeIfPresent(TasksView.self, forKey: .deskView)) ?? d.deskView
         deskAsked = (try? c.decodeIfPresent(Bool.self, forKey: .deskAsked)) ?? d.deskAsked
         deskNoteCount = (try? c.decodeIfPresent(Int.self, forKey: .deskNoteCount)) ?? d.deskNoteCount

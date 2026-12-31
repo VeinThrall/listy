@@ -126,8 +126,6 @@ shot "tasks-whites" window --demo-page orders --demo-rail-look whites
 shot "tasks-whites-dark" window --demo-page orders --demo-rail-look whites --demo-appearance dark
 SHOT_WAIT=5 shot "look-question" screen --demo-page orders --demo-look-picker
 SHOT_WAIT=5 shot "look-popover" screen --demo-page orders --demo-look-popover
-SHOT_WAIT=5 shot "courses-ask" window --demo-page today --demo-ask-courses
-shot "tasks-hide-course" window --demo-page orders --demo-hide-course FDNACCT
 # Done pressed three times on the Tasks page fills the spike to seven: the lighter must come and burn it.
 SHOT_WAIT=2.3 shot "spike-serve-full" window --demo-page orders --demo-serve 3
 SHOT_WAIT=4.6 shot "spike-serve-burning" window --demo-page orders --demo-serve 3

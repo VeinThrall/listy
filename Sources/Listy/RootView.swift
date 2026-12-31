@@ -102,8 +102,6 @@ struct RootView: View {
     @State private var shown: Set<SourceKind> = Set(SourceKind.allCases)
     /// The day the calendar is open on. (A day of the week on Today opens it there.)
     @State private var day = Date()
-    /// New courses to ask about (your first sync, or a new term).
-    @State private var askCourses: CourseAsk?
     /// The focus timer fills the window. (Only this, not the timer itself: that changes every second, and the whole window
     /// would be drawn again each time.)
     @State private var timerUp = false
@@ -125,27 +123,9 @@ struct RootView: View {
         askDesk = true
     }
 
-    /// Asks which courses to show when Listy finds ones it hasn't asked about, once nothing else is open.
-    func checkNewCourses() {
-        guard !newCourses.isEmpty else { return }
-        runAfter(1.2) {
-            // (Something may have opened meanwhile, or the courses changed.)
-            let fresh = newCourses
-            if !fresh.isEmpty { askCourses = CourseAsk(courses: fresh) }
-        }
-    }
-
     /// Something is open in front of the pages.
     private var sheetIsOpen: Bool {
-        !store.config.onboardingDone || askDesk || askCourses != nil || selection != nil || taskEdit != nil || draft != nil || taskList != nil
-    }
-
-    /// The courses to ask about now. None while something else is open.
-    private var newCourses: [CourseInfo] {
-        guard !sheetIsOpen else { return [] }
-        if engine.demo && !CommandLine.arguments.contains("--demo-ask-courses") { return [] }
-        let known = Set(store.config.knownCourses)
-        return engine.courses.filter { !known.contains($0.name) }
+        !store.config.onboardingDone || askDesk || selection != nil || taskEdit != nil || draft != nil || taskList != nil
     }
 
     /// Changes once a day, at midnight in your time zone.
@@ -219,17 +199,11 @@ struct RootView: View {
                 .environmentObject(engine)
                 .environmentObject(apple)
         }
-        .sheet(isPresented: $askDesk, onDismiss: { checkNewCourses() }) {
+        .sheet(isPresented: $askDesk) {
             DeskChooserSheet { askDesk = false }
                 .environmentObject(store)
         }
         .onReceive(NotificationCenter.default.publisher(for: .listyOpenTask)) { _ in openPendingTask() }
-        .sheet(item: $askCourses) { ask in
-            CourseAskSheet(courses: ask.courses) { askCourses = nil }
-                .environmentObject(engine)
-                .environmentObject(store)
-        }
-        .onChange(of: engine.courses) { _, _ in checkNewCourses() }
         .sheet(item: $taskEdit) { e in
             NewTaskSheet(task: e.task, isNew: e.isNew)
                 .environmentObject(engine)
@@ -259,9 +233,8 @@ struct RootView: View {
             let open = openWindow
             AppModel.shared.openMain = { open(id: "main") }
             if Demo.isOn { demoSheets() }
-            // Asked once each: how the desktop should look, then which courses to show.
+            // Asked once: how the desktop should look.
             checkDesk()
-            checkNewCourses()
             // Opened to show a task's details (Details on a desktop note), or for a new task: here it is.
             runAfter(0.3) {
                 openPendingTask()
@@ -270,7 +243,7 @@ struct RootView: View {
         }
         .onChange(of: store.config.onboardingDone) { _, done in
             // Right after setting up, once the setup sheet has gone.
-            if done { runAfter(0.8) { checkDesk(); checkNewCourses() } }
+            if done { runAfter(0.8) { checkDesk() } }
         }
         .onReceive(NotificationCenter.default.publisher(for: .listyNewTask)) { _ in newTask() }
     }
@@ -310,10 +283,9 @@ struct RootView: View {
         ToolbarItemGroup(placement: .primaryAction) {
             if page == .orders {
                 TasksViewPicker()
-                CoursesMenu()
             }
             if page == .calendar {
-                SourceFilter(shown: $shown, there: Set(engine.groups.flatMap(\.sources)))
+                SourceFilter(shown: $shown)
                 if engine.newDraft() != nil {
                     Button { draft = engine.newDraft() } label: { Label("New event", systemImage: "calendar.badge.plus") }
                         .instantName("New calendar event")
@@ -674,12 +646,10 @@ private struct WhoButton: View {
 
 struct SourceFilter: View {
     @Binding var shown: Set<SourceKind>
-    /// Where the tasks you have now came from. (Some may still be from AnimoSpace or Google, from before.)
-    let there: Set<SourceKind>
 
     var body: some View {
         Menu {
-            ForEach(SourceKind.allCases.filter { $0 == .apple || $0 == .manual || there.contains($0) }) { s in
+            ForEach(SourceKind.allCases) { s in
                 Toggle(s.label, isOn: Binding(
                     get: { shown.contains(s) },
                     set: { on in if on { shown.insert(s) } else { shown.remove(s) } }
@@ -726,7 +696,7 @@ struct TaskRow: View {
         let cal = store.calendar
         let done: Bool = completions.isDone(group)
         HStack(spacing: Space.xs) {
-            CheckButton(done: done, locked: group.done) {
+            CheckButton(done: done) {
                 if let onDone, !done { onDone() } else { completions.toggle(group, cal: cal) }
             }
             Button(action: open) {
@@ -737,7 +707,7 @@ struct TaskRow: View {
                             .strikethrough(done)
                             .foregroundStyle(done ? Theme.quiet : Color.primary)
                             .lineLimit(1)
-                        Text(metaLine(group.course, group.undated ? sourceName : when))
+                        Text(metaLine(group.course, group.undated ? group.lead.source.label : when))
                             .font(.caption)
                             .foregroundStyle(Theme.quiet)
                             .lineLimit(1)
@@ -759,23 +729,7 @@ struct TaskRow: View {
             .fixedSize()
     }
 
-    private var sourceName: String {
-        switch group.lead.source {
-        case .canvas: return "AnimoSpace"
-        case .classroom: return "Classroom"
-        case .gmail: return "Starred email"
-        case .manual: return "Added by you"
-        default: return group.lead.source.shortLabel
-        }
-    }
-
     private var when: String {
         Fmt(tz: store.timeZone).string(group.start, group.allDay ? "EEE MMM d" : "EEE MMM d, h:mm a")
     }
-}
-
-/// New courses to ask about.
-struct CourseAsk: Identifiable {
-    let id = UUID()
-    let courses: [CourseInfo]
 }

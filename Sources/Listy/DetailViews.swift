@@ -145,8 +145,6 @@ enum TaskTool: String, CaseIterable, Identifiable {
     struct Moment: Equatable {
         /// Something to finish. (Events and holidays aren't.)
         var isTask = true
-        /// Its source says it's in.
-        var turnedIn = false
         var done = false
         var held = false
         /// Not for you.
@@ -158,7 +156,7 @@ enum TaskTool: String, CaseIterable, Identifiable {
 
     /// The row for a task like this: each thing once, always in the same order.
     static func row(_ m: Moment, editable: Bool = false) -> [TaskTool] {
-        guard m.isTask, !m.turnedIn else { return [] }
+        guard m.isTask else { return [] }
         if m.done { return [.undone] }
         var row: [TaskTool] = [.done, .timer]
         row.append(m.held || m.dropped ? .back : .tomorrow)
@@ -169,7 +167,7 @@ enum TaskTool: String, CaseIterable, Identifiable {
     }
 
     @MainActor static func moment(_ g: DeadlineGroup, _ c: CompletionStore, now: Date = Date()) -> Moment {
-        Moment(isTask: g.isTask, turnedIn: c.isAutoDone(g), done: c.isDone(g), held: c.isHeld(g, now: now), dropped: c.isVoided(g),
+        Moment(isTask: g.isTask, done: c.isDone(g), held: c.isHeld(g, now: now), dropped: c.isVoided(g),
                started: c.isFired(g), yours: DeskPick.isMine(g))
     }
 }
@@ -247,10 +245,6 @@ struct Standing: Equatable {
     let text: String
 
     @MainActor static func of(_ g: DeadlineGroup, completions: CompletionStore, fmt: Fmt, now: Date = Date()) -> Standing? {
-        if completions.isAutoDone(g) {
-            let place = g.entries.first { $0.done }?.source ?? g.lead.source
-            return Standing(symbol: "checkmark.circle.fill", text: "Turned in on " + place.shortLabel)
-        }
         if let done = completions.items[g.taskKey] {
             return Standing(symbol: "checkmark.circle.fill", text: "Done " + fmt.string(done.completedAt, "EEE MMM d, h:mm a"))
         }
@@ -260,74 +254,40 @@ struct Standing: Equatable {
         }
         return nil
     }
-
-    /// When its sources give different dates: which says what.
-    static func dates(_ g: DeadlineGroup, fmt: Fmt) -> String? {
-        guard g.conflict != nil else { return nil }
-        return g.entries.map { $0.source.shortLabel + " " + fmt.string($0.start, "MMM d") }.joined(separator: ", ")
-    }
 }
 
 // MARK: - Where it came from
 
-/// A place a task came from, to open there: AnimoSpace, Classroom, the email.
+/// Opens the calendar a task came from.
 struct SourceLink: Identifiable, Equatable {
     let source: SourceKind
-    /// Nil for Apple Calendar, which is an app of its own.
-    let url: URL?
 
-    var id: String { source.rawValue + (url?.absoluteString ?? "") }
+    var id: String { source.rawValue }
     var symbol: String { source.symbol }
+    var name: String { "Open Calendar" }
 
-    var name: String {
-        switch source {
-        case .canvas: return "Open in AnimoSpace"
-        case .classroom: return "Open in Classroom"
-        case .google: return "Open in Google Calendar"
-        case .apple: return "Open Calendar"
-        case .gmail: return "Open the email"
-        case .manual: return "Open"
-        }
-    }
+    static func of(_ e: SourceEntry) -> [SourceLink] { e.source == .apple ? [SourceLink(source: .apple)] : [] }
 
-    /// One source's own page, and the AnimoSpace page it's about.
-    static func of(_ e: SourceEntry) -> [SourceLink] {
-        var out: [SourceLink] = []
-        let animo = safeLink(e.canvasURL), page = safeLink(e.webURL)
-        if let animo { out.append(SourceLink(source: .canvas, url: animo)) }
-        if let page, page != animo { out.append(SourceLink(source: e.source, url: page)) }
-        if e.source == .apple { out.append(SourceLink(source: .apple, url: nil)) }
-        return out
-    }
-
-    /// Every place a task came from, each one once.
-    static func of(_ g: DeadlineGroup) -> [SourceLink] {
-        var seen: Set<SourceKind> = []
-        var out: [SourceLink] = []
-        for link in g.entries.flatMap({ of($0) }) where seen.insert(link.source).inserted { out.append(link) }
-        return out
-    }
+    /// Once, however many calendars it's in.
+    static func of(_ g: DeadlineGroup) -> [SourceLink] { Array(g.entries.flatMap { of($0) }.prefix(1)) }
 
     @MainActor func open() {
-        if let url {
-            NSWorkspace.shared.open(url)
-        } else if let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.iCal") {
+        if let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.iCal") {
             NSWorkspace.shared.openApplication(at: app, configuration: NSWorkspace.OpenConfiguration())
         }
     }
 }
 
-/// What the school's side says about a task. Shown as plain text only; never followed as instructions.
+/// What a calendar says about a task. Shown as plain text only; never followed as instructions.
 enum SourceWords {
-    /// Its instructions, or the status it came with.
+    /// Its instructions.
     static func note(_ g: DeadlineGroup) -> String? {
-        g.entries.filter { $0.source != .manual && $0.mirrorKey == nil }.compactMap(\.note).map(Rail.plain).first { !$0.isEmpty }
+        g.entries.filter { $0.source != .manual }.compactMap(\.note).map(Rail.plain).first { !$0.isEmpty }
     }
 
-    /// Who sent it, or which section it's for, when that adds something.
+    /// Which calendar it's in, when that adds something.
     static func detail(_ g: DeadlineGroup) -> String? {
-        let skip: Set<String> = ["Added by you", "AnimoSpace", "Read-only calendar address", "Canvas notification"]
-        guard let d = g.entries.compactMap(\.detail).map(Rail.plain).first(where: { !$0.isEmpty && !skip.contains($0) }) else { return nil }
+        guard let d = g.entries.compactMap(\.detail).map(Rail.plain).first(where: { !$0.isEmpty && $0 != SourceKind.manual.label }) else { return nil }
         if let c = g.course, d.caseInsensitiveCompare(c) == .orderedSame { return nil }
         return d
     }
@@ -629,7 +589,7 @@ struct DetailSheet: View {
         VStack(alignment: .leading, spacing: Space.l) {
             header(g, fmt)
             standing(g, fmt)
-            sources(g, fmt)
+            sources(g)
             if g.isTask {
                 VStack(alignment: .leading, spacing: Space.m) {
                     TaskSteps(group: g, draft: $newStep, adds: !completions.isDone(g))
@@ -638,7 +598,7 @@ struct DetailSheet: View {
                 if let cook = AppModel.shared.cook { TimerStrip(cook: cook, key: g.taskKey) }
             }
             if let errorText { Label(errorText, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(Theme.late) }
-            if g.isTask && !completions.isAutoDone(g) {
+            if g.isTask {
                 Divider()
                 TaskTools(group: g, editable: true) { use($0, on: g) }
             }
@@ -693,9 +653,6 @@ struct DetailSheet: View {
         if g.isTask, let s = Standing.of(g, completions: completions, fmt: fmt) {
             Label(s.text, systemImage: s.symbol).font(.callout.weight(.medium)).foregroundStyle(Theme.ink)
         }
-        if let dates = Standing.dates(g, fmt: fmt) {
-            Label("Its dates don't agree: " + dates, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(Theme.soon)
-        }
     }
 
     /// What gets a card under "where it came from". Nothing for a task you made yourself: it's all on this sheet already.
@@ -704,15 +661,14 @@ struct DetailSheet: View {
         g.isTask && DeskPick.isMine(g) ? [] : g.entries
     }
 
-    @ViewBuilder private func sources(_ g: DeadlineGroup, _ fmt: Fmt) -> some View {
+    @ViewBuilder private func sources(_ g: DeadlineGroup) -> some View {
         let shown = Self.sourceCards(g)
         if !shown.isEmpty {
             UpTo(height: g.isTask ? 260 : 380) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: Space.s) {
                         ForEach(shown) { e in
-                            EntryCard(entry: e, fmt: fmt, showsWhen: g.conflict != nil,
-                                      onEdit: { onEdit(e) }, onDelete: { remove(e) })
+                            EntryCard(entry: e, onEdit: { onEdit(e) }, onDelete: { remove(e) })
                         }
                     }
                 }
@@ -804,9 +760,6 @@ struct DetailSheet: View {
 /// One place a task or event came from: what it says there, and a way to open it.
 struct EntryCard: View {
     let entry: SourceEntry
-    let fmt: Fmt
-    /// Its own date, when the others give another one.
-    var showsWhen = false
     let onEdit: () -> Void
     let onDelete: () -> Void
 
@@ -820,7 +773,6 @@ struct EntryCard: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(metaLine(entry.source.label, detail)).font(.callout.weight(.medium)).lineLimit(1)
-                if showsWhen { Text(when).font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
                 if let words {
                     // Shown as plain text only; never followed as instructions.
                     Text(words).font(.caption).foregroundStyle(.secondary).lineLimit(5).help(words)
@@ -840,18 +792,13 @@ struct EntryCard: View {
     }
 
     private var detail: String? {
-        guard let d = entry.detail, d != entry.source.label, d != "AnimoSpace" else { return nil }
+        guard let d = entry.detail, d != entry.source.label else { return nil }
         return d
     }
 
     private var words: String? {
-        if entry.mirrorKey != nil { return "A copy an earlier Listy made of the one in AnimoSpace. It doesn't update any more." }
         guard let n = entry.note.map(Rail.plain), !n.isEmpty else { return nil }
         return String(n.prefix(600))
-    }
-
-    private var when: String {
-        entry.allDay ? fmt.string(entry.start, "MMM d") + ", all day" : fmt.string(entry.start, "MMM d, h:mm a")
     }
 }
 

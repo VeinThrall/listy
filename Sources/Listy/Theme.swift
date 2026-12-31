@@ -948,10 +948,6 @@ enum Countdown {
 extension SourceKind {
     var color: Color {
         switch self {
-        case .canvas: return .adaptive(0xA34A30, 0xE38A6E)
-        case .classroom: return .adaptive(0x26716A, 0x6CC3B8)
-        case .gmail: return .adaptive(0x8A4C86, 0xC58CC1)
-        case .google: return .adaptive(0x3563A0, 0x86AEE3)
         case .apple: return .adaptive(0x5F6269, 0xA4A7AD)
         case .manual: return Theme.ink
         }
@@ -959,10 +955,6 @@ extension SourceKind {
 
     var symbol: String {
         switch self {
-        case .canvas: return "graduationcap"
-        case .classroom: return "studentdesk"
-        case .gmail: return "envelope"
-        case .google: return "calendar"
         case .apple: return "calendar.badge.clock"
         case .manual: return "square.and.pencil"
         }

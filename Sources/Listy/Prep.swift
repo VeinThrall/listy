@@ -1,7 +1,7 @@
 import Foundation
 import AppKit
 
-/// A lecture recording: Zoom, Microsoft Stream/Teams, YouTube, Google Drive, Panopto, Kaltura or AnimoSpace media.
+/// A lecture recording: Zoom, Microsoft Stream/Teams, YouTube, Google Drive, Panopto or Kaltura.
 struct Recording: Identifiable, Hashable {
     let title: String
     let url: URL
@@ -38,7 +38,6 @@ enum Recordings {
         if host == "drive.google.com" && (path.contains("/file/") || path.contains("/open")) {
             return url.absoluteString.lowercased().contains("video") ? "Google Drive video" : nil
         }
-        if path.contains("/media_objects/") || path.contains("/media_attachments/") { return "AnimoSpace media" }
         if [".mp4", ".mov", ".m4v", ".webm"].contains(where: { path.hasSuffix($0) }) { return "Video file" }
         return nil
     }
@@ -48,7 +47,7 @@ enum Recordings {
         return ["recording", "recorded", "lecture video", "video lecture", "playback"].contains { t.contains($0) }
     }
 
-    /// The recordings a text links to. AnimoSpace writes a link as "[Week 9 class] (https://…)"; others are just the address.
+    /// The recordings a text links to. Some are written as "[Week 9 class] (https://…)"; others are just the address.
     static func found(in text: String) -> [Recording] {
         // (A name has an end: looked for without one, a page of brackets takes minutes.)
         let pattern = #"(?:\[([^\]\n]{1,300})\]\s?\()?(https://[^\s<>\])"]+)"#
@@ -107,7 +106,7 @@ enum PrepBuilder {
         let due = g.start
 
         // What's covered, and recordings: from its instructions.
-        let texts = g.entries.filter { $0.source != .gmail }.compactMap(\.note)
+        let texts = g.entries.compactMap(\.note)
         var seen = Set<URL>()
         let recordings = texts.flatMap(Recordings.found).filter { seen.insert($0.url).inserted }
 
@@ -123,7 +122,6 @@ enum PrepBuilder {
         s += "- **Course:** \(g.course ?? "—")\n"
         s += "- **When:** \(fmt.string(g.start, g.allDay ? "EEEE, MMMM d" : "EEEE, MMMM d 'at' h:mm a"))\n"
         if let r = p.reviewFrom { s += "- **Start reviewing:** \(fmt.string(r, "EEEE, MMMM d"))\n" }
-        if let u = g.entries.compactMap({ safeLink($0.canvasURL) ?? safeLink($0.webURL) }).first { s += "- **Link:** \(u.absoluteString)\n" }
         if !p.coverage.isEmpty {
             s += "\n## What's covered\n\n"
             for c in p.coverage { s += "- \(c)\n" }
@@ -169,7 +167,7 @@ final class PrepSaver: ObservableObject {
 
     nonisolated static func write(_ p: PrepPack, to dir: URL, fmt: Fmt) throws {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        // (Files you put there, and what earlier versions downloaded, are on the sheet too.)
+        // (Files you put there are on the sheet too.)
         let others = ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? [])
             .map(\.lastPathComponent).filter { $0 != sheetName }.sorted()
         let sheet = PrepBuilder.sheet(p, fmt: fmt, savedFiles: others)
