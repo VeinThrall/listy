@@ -424,11 +424,16 @@ final class SyncEngine: ObservableObject {
     /// minus courses you've hidden, plus your own tasks.
     func rebuild() {
         let hidden = Set(store.config.hiddenCourses)
-        courses = CourseInfo.found(in: fetched + fetchedUndated)
         let manual = manualEntries()
         let dated = CourseInfo.visible(fetched, hiding: hidden) + manual.filter { !$0.undated }
-        groups = Grouper.group(dated, cal: store.calendar)
-        anytime = Self.anytimeGroups(CourseInfo.visible(fetchedUndated, hiding: hidden) + manual.filter { $0.undated })
+        // (The same as before is the usual thing: after a sync, or a setting that has nothing to do with it. Then nothing needs
+        // to be drawn again.)
+        let found = CourseInfo.found(in: fetched + fetchedUndated)
+        if found != courses { courses = found }
+        let together = Grouper.group(dated, cal: store.calendar)
+        if together != groups { groups = together }
+        let whenever = Self.anytimeGroups(CourseInfo.visible(fetchedUndated, hiding: hidden) + manual.filter { $0.undated })
+        if whenever != anytime { anytime = whenever }
         completions?.adopt(groups)
         publish()
     }

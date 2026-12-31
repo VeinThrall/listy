@@ -142,7 +142,7 @@ enum DemoSpeed {
                 for p in [Page.today, .orders, .calendar] {
                     go(p)
                     await wait(1)
-                    for n in 1...times { await time("minute \(p.rawValue) \(n)", settle: 0.4) { kitchen?.recompute() } }
+                    for n in 1...times { await time("minute \(p.rawValue) \(n)", settle: 0.4) { kitchen?.tick() } }
                 }
             case "setting":
                 guard let store = AppModel.shared.store else { continue }
@@ -172,7 +172,7 @@ enum DemoSpeed {
                 }
             case "desk":
                 await time("desk at rest, ten seconds", settle: 10) {}
-                await time("desk minute", settle: 0.4) { kitchen?.recompute() }
+                await time("desk minute", settle: 0.4) { kitchen?.tick() }
                 await time("desk carry a note", settle: DemoHand.seconds + 1.5) { NotificationCenter.default.post(name: .listyDemoCarry, object: nil) }
                 await time("desk pull the rail", settle: 4) { NotificationCenter.default.post(name: .listyDemoStretch, object: nil) }
                 await time("desk finish a task", settle: 6) { NotificationCenter.default.post(name: .listyDemoFinish, object: nil) }

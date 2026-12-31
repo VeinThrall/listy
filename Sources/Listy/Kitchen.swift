@@ -16,6 +16,8 @@ final class Kitchen: ObservableObject {
     @Published private(set) var today: [DeadlineGroup] = []
     @Published private(set) var tomorrow: [DeadlineGroup] = []
     @Published private(set) var overview = OverviewResult(window: DateInterval(start: Date(), duration: 1))
+    /// Goes up once a minute, for everything that says how long there's left.
+    @Published private(set) var minute = 0
 
     private let engine: SyncEngine
     private let completions: CompletionStore
@@ -33,10 +35,21 @@ final class Kitchen: ObservableObject {
             .sink { [weak self] _ in self?.recompute() }
         // Times move on even when nothing changes: refresh "late" and "today" once a minute.
         clock = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.recompute() }
+            Task { @MainActor in self?.tick() }
         }
         // (A few seconds either way let macOS do this together with other small jobs, which saves battery.)
         clock?.tolerance = 8
+    }
+
+    /// A minute has gone by.
+    func tick() {
+        recompute()
+        minute += 1
+    }
+
+    /// Sets a list only when it's different: every page that shows one is drawn again when it's set.
+    private func set<List: Equatable>(_ list: ReferenceWritableKeyPath<Kitchen, List>, _ new: List) {
+        if self[keyPath: list] != new { self[keyPath: list] = new }
     }
 
     func recompute() {
@@ -45,31 +58,32 @@ final class Kitchen: ObservableObject {
         let cfg = store.config
         let stations = Stations.list(cfg)
         let groups = engine.groups
-        open = Rail.tickets(groups: groups, completions: completions, config: cfg, cal: cal, now: now)
-        missed = Rail.missed(groups: groups, completions: completions, cal: cal, now: now)
-        heldCount = TaskListSheet.parked(groups: groups, anytime: engine.anytime, completions: completions, now: now).count
-        next = open.first { $0.due(cal: cal, now: now) >= now }
+        let hanging = Rail.tickets(groups: groups, completions: completions, config: cfg, cal: cal, now: now)
+        set(\.open, hanging)
+        set(\.missed, Rail.missed(groups: groups, completions: completions, cal: cal, now: now))
+        set(\.heldCount, TaskListSheet.parked(groups: groups, anytime: engine.anytime, completions: completions, now: now).count)
+        set(\.next, hanging.first { $0.due(cal: cal, now: now) >= now })
         let horizon = now.addingTimeInterval(45 * 86_400)
-        exams = groups.filter { g in
+        set(\.exams, groups.filter { g in
             guard g.isTask, !completions.isDone(g), !completions.isVoided(g) else { return false }
             let isTest = Stations.isExam(g, in: stations) || g.kind == "Quiz"
             return isTest && g.due(cal: cal, now: now) > now && g.start < horizon
         }
-        .sorted { $0.start < $1.start }
-        anytime = engine.anytime.filter { !completions.isDone($0) && !completions.isParked($0, now: now) }
+        .sorted { $0.start < $1.start })
+        set(\.anytime, engine.anytime.filter { !completions.isDone($0) && !completions.isParked($0, now: now) })
         let start = cal.startOfDay(for: now)
         let day2 = cal.date(byAdding: .day, value: 1, to: start) ?? start
         let day3 = cal.date(byAdding: .day, value: 2, to: start) ?? start
         let wasDueToday = today.count
         // (An exam week is on every one of its days.)
-        today = open.filter { $0.occurs(on: start, cal: cal) }
+        set(\.today, CalDays.things(on: start, hanging, cal: cal))
         if wasDueToday > 0, today.isEmpty, let served = completions.lastServed, now.timeIntervalSince(served) < 3 {
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 450_000_000)   // after the serve sound
                 Sounds.play(.allDone)
             }
         }
-        tomorrow = open.filter { $0.start >= day2 && $0.start < day3 }
-        overview = Overview.compute(groups: groups, completions: completions, config: cfg, cal: cal, now: now)
+        set(\.tomorrow, hanging.filter { $0.start >= day2 && $0.start < day3 })
+        set(\.overview, Overview.compute(groups: groups, completions: completions, config: cfg, cal: cal, now: now))
     }
 }

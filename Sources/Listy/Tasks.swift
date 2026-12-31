@@ -438,7 +438,7 @@ enum OverviewRange: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-struct OverviewResult {
+struct OverviewResult: Equatable {
     var completed: [DeadlineGroup] = []
     var pending: [DeadlineGroup] = []
     var missing: [DeadlineGroup] = []

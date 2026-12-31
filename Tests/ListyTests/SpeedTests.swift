@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Testing
 @testable import Listy
 
@@ -57,6 +58,42 @@ extension ListyUnitTests {
             list[i].name = "Short exams"
             #expect(Stations.station(for: quiz, in: list).name == "Short exams")
             #expect(Stations.isExam(quiz, in: list) && !Stations.isExam(quiz, in: StationDef.defaults))
+        }
+
+        /// Pages are only drawn again when something on them is different, and once a minute for the times.
+        @Test func testOnlyWhatsDifferentIsAnnounced() throws {
+            let before = Storage.demoFolder
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("listy-quiet-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            Storage.demoFolder = dir
+            defer {
+                Storage.demoFolder = before
+                Sounds.enabled = true
+                try? FileManager.default.removeItem(at: dir)
+            }
+            var c = Config()
+            c.soundEffects = false
+            let store = ConfigStore(demo: true, initial: c)
+            let engine = SyncEngine(config: store, apple: AppleCalendarService(), demo: true)
+            let done = CompletionStore(demo: true)
+            engine.loadDemoBoard(["Essay", "Lab report"].enumerated().map { i, title in
+                var t = ManualTask(due: Date().addingTimeInterval(Double(i + 1) * 86_400))
+                t.title = title
+                return t
+            })
+            let kitchen = Kitchen(engine: engine, completions: done, store: store)
+            #expect(kitchen.open.count == 2)
+            var told = 0
+            let watch = [kitchen.objectWillChange.sink { _ in told += 1 }, engine.objectWillChange.sink { _ in told += 1 }]
+            kitchen.recompute()
+            engine.regroup()
+            #expect(told == 0)
+            kitchen.tick()
+            #expect(told == 1)
+            done.toggle(try #require(kitchen.open.first), cal: store.calendar)
+            kitchen.recompute()
+            #expect(told > 1 && kitchen.open.count == 1)
+            withExtendedLifetime(watch) {}
         }
     }
 }
