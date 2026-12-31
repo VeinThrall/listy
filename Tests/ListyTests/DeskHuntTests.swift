@@ -1,0 +1,380 @@
+import AppKit
+import SwiftUI
+import Testing
+@testable import Listy
+
+extension ListyUnitTests {
+    /// Paper on the desktop, with the real views and windows: what's burning, what's waiting for its screen, places that must
+    /// not be forgotten, and windows that must go once they're closed.
+    @MainActor
+    struct DeskHuntTests {
+        /// Everything the desktop's paper needs, with sample tasks, in a folder that's thrown away.
+        @MainActor
+        final class Desk {
+            let store: ConfigStore
+            let engine: SyncEngine
+            let done: CompletionStore
+            let kitchen: Kitchen
+            let receipts: ReceiptStore
+            let cook = CookTimer()
+            private let folder: URL
+            private let before: URL?
+            private let places = UserDefaults.standard.data(forKey: "deskPlaces")
+
+            init(_ choice: DeskChoice = .notes, printer: Bool = false, tasks: [ManualTask] = []) throws {
+                _ = NSApplication.shared
+                folder = FileManager.default.temporaryDirectory.appendingPathComponent("listy-desk-\(UUID().uuidString)")
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                before = Storage.demoFolder
+                Storage.demoFolder = folder
+                DeskPlaces.shared.forget()
+                var c = Config()
+                c.soundEffects = false
+                c.deskChoice = choice
+                c.deskPrinter = printer
+                store = ConfigStore(demo: true, initial: c)
+                engine = SyncEngine(config: store, apple: AppleCalendarService(), demo: true)
+                done = CompletionStore(demo: true)
+                if !tasks.isEmpty { engine.loadDemoBoard(tasks) }
+                kitchen = Kitchen(engine: engine, completions: done, store: store)
+                receipts = ReceiptStore()
+            }
+
+            /// Puts everything back as it was.
+            func clear() {
+                DeskUndo.shared.close()
+                DeskPlaces.shared.forget()
+                if let places { UserDefaults.standard.set(places, forKey: "deskPlaces") }
+                Storage.demoFolder = before
+                Sounds.enabled = true
+                try? FileManager.default.removeItem(at: folder)
+            }
+
+            func wrap(_ view: AnyView) -> AnyView {
+                AnyView(view.environmentObject(store).environmentObject(engine).environmentObject(done)
+                    .environmentObject(kitchen).environmentObject(receipts).environmentObject(cook))
+            }
+
+            var windows: DeskWindows { DeskWindows(engine: engine, completions: done, store: store, kitchen: kitchen) { [self] in wrap($0) } }
+
+            /// A view in a window of its own.
+            func show<V: View>(size: NSSize, _ view: (WindowRef) -> V) -> (panel: NotePanel, ref: WindowRef) {
+                let p = NotePanel(contentRect: NSRect(origin: NSPoint(x: 120, y: 120), size: size), styleMask: [.borderless, .nonactivatingPanel],
+                                  backing: .buffered, defer: false)
+                p.isReleasedWhenClosed = false
+                let ref = WindowRef()
+                ref.window = p
+                p.handle = ref
+                p.contentView = DeskHosting(rootView: wrap(AnyView(view(ref))))
+                p.orderFrontRegardless()
+                return (p, ref)
+            }
+        }
+
+        func task(_ title: String, days: Double = 1) -> ManualTask {
+            var t = ManualTask(due: Date().addingTimeInterval(days * 86_400))
+            t.title = title
+            return t
+        }
+
+        func wait(_ seconds: Double) async { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
+
+        func soon(_ seconds: Double = 12, _ done: () -> Bool) async -> Bool {
+            let end = Date().addingTimeInterval(seconds)
+            while Date() < end {
+                if done() { return true }
+                await wait(0.03)
+            }
+            return done()
+        }
+
+        func slips(_ n: Int) -> [SpikeSlip] {
+            (0..<n).map { SpikeSlip(id: "old\($0)", title: "Old \($0)", course: nil, kind: "To-do", at: Date(), angle: 0) }
+        }
+
+        // MARK: The spike
+
+        /// A ticket that's done while the seven before it burn wasn't in the fire: it stays on the spike.
+        @Test func testATicketDoneDuringTheFireStaysOnTheSpike() async throws {
+            let desk = try Desk()
+            defer { desk.clear() }
+            desk.done.loadDemoSpike(slips(7))
+            let (panel, _) = desk.show(size: NSSize(width: 220, height: 300)) { DeskSpikeView(window: $0) }
+            defer {
+                panel.orderOut(nil)
+                panel.contentView = nil
+            }
+            // (The lighter comes after 0.7 seconds, and the fire is out 4.1 after that.)
+            await wait(2.2)
+            #expect(desk.done.spike.count == 7, "they're still burning")
+            desk.done.spikeReceipt(id: "late", title: "Late")
+            let burnt = await soon { !desk.done.spike.contains { $0.id == "old0" } }
+            #expect(burnt)
+            #expect(desk.done.spike.map(\.id) == ["late"])
+        }
+
+        /// Seven more by the time the fire is out: the lighter comes back for them.
+        @Test func testASpikeThatsFullAgainBurnsAgain() async throws {
+            let desk = try Desk()
+            defer { desk.clear() }
+            desk.done.loadDemoSpike(slips(7))
+            let (panel, _) = desk.show(size: NSSize(width: 220, height: 300)) { DeskSpikeView(window: $0) }
+            defer {
+                panel.orderOut(nil)
+                panel.contentView = nil
+            }
+            await wait(2.2)
+            for i in 0..<7 { desk.done.spikeReceipt(id: "late\(i)", title: "Late") }
+            let empty = await soon(16) { desk.done.spike.isEmpty }
+            #expect(empty)
+        }
+
+        // MARK: Places
+
+        /// Listy opens its paper before your tasks are read. With many places saved, all of the notes' were forgotten then.
+        @Test func testPlacesAreKeptUntilYourTasksAreRead() throws {
+            let desk = try Desk(.off)
+            defer { desk.clear() }
+            for i in 0..<160 { DeskPlaces.shared.set("note:t\(i)", DeskSpot(x: Double(i), y: 5)) }
+            let windows = desk.windows
+            windows.start()
+            defer { windows.stop() }
+            #expect(DeskPlaces.shared.spot("note:t7") == DeskSpot(x: 7, y: 5))
+        }
+
+        /// A task on hold is still yours, and so is its note's place. Places of tasks that are gone do go.
+        @Test func testATaskOnHoldKeepsItsPlace() throws {
+            let desk = try Desk(.off)
+            defer { desk.clear() }
+            let e = SourceEntry(id: "held", source: .apple, title: "Held", start: Date().addingTimeInterval(3 * 86_400))
+            desk.engine.loadDemo(dated: [e], undated: [])
+            let g = try #require(desk.engine.groups.first)
+            desk.done.hold(g, until: Date().addingTimeInterval(86_400))
+            desk.kitchen.recompute()
+            for i in 0..<160 { DeskPlaces.shared.set("note:gone\(i)", DeskSpot(x: 1, y: 1)) }
+            DeskPlaces.shared.set("note:" + g.taskKey, DeskSpot(x: 40, y: 50))
+            let windows = desk.windows
+            windows.start()
+            defer { windows.stop() }
+            #expect(DeskPlaces.shared.spot("note:" + g.taskKey) == DeskSpot(x: 40, y: 50))
+            #expect(DeskPlaces.shared.spot("note:gone3") == nil)
+        }
+
+        /// A note that waits on this screen while its own is unplugged is done, and that's undone: its own place is still the
+        /// one on the other screen.
+        @Test func testUndoKeepsThePlaceOnTheOtherScreen() async throws {
+            let t = task("Essay")
+            let desk = try Desk(.notes, tasks: [t])
+            defer { desk.clear() }
+            let key = try #require((desk.kitchen.open + desk.kitchen.anytime).first?.taskKey)
+            let own = DeskSpot(x: 9_000, y: 9_000)
+            DeskPlaces.shared.set("note:" + key, own)
+            let (panel, _) = desk.show(size: DeskWindows.noteWindow) { DeskNoteView(key: key, window: $0) }
+            defer {
+                panel.orderOut(nil)
+                panel.contentView = nil
+                DeskWindows.firstNoteKey = nil
+            }
+            DeskWindows.firstNoteKey = key
+            await wait(0.4)
+            NotificationCenter.default.post(name: .listyDemoFinish, object: nil)
+            let done = await soon { desk.done.isDone(key: key) }
+            #expect(done)
+            DeskUndo.shared.undoNow()
+            #expect(!desk.done.isDone(key: key))
+            #expect(DeskPlaces.shared.spot("note:" + key) == own)
+        }
+
+        /// A repeating task goes by another key once its day changes. Its note stays where you put it.
+        @Test func testANoteStaysPutWhenItsDayChanges() throws {
+            var t = task("Water the plants")
+            t.repeatRule = .weekly
+            let desk = try Desk(.notes, tasks: [t])
+            defer { desk.clear() }
+            let app = AppModel.shared
+            let was = (app.engine, app.completions, app.store)
+            defer { (app.engine, app.completions, app.store) = was }
+            (app.engine, app.completions, app.store) = (desk.engine, desk.done, desk.store)
+            let g = try #require(desk.kitchen.open.first)
+            let place = DeskSpot(x: 321, y: 234)
+            DeskPlaces.shared.set("note:" + g.taskKey, place)
+            CardState.move(g.taskKey, to: g.start.addingTimeInterval(86_400))
+            desk.kitchen.recompute()
+            let now = try #require(desk.kitchen.open.first)
+            #expect(now.taskKey != g.taskKey)
+            #expect(DeskPlaces.shared.spot("note:" + now.taskKey) == place)
+        }
+
+        /// The rail waits on this screen while its own is unplugged. Hanging another one under it doesn't make this its place.
+        @Test func testHangingARailKeepsThePlaceOnTheOtherScreen() throws {
+            let desk = try Desk(.off)
+            defer { desk.clear() }
+            let places = DeskPlaces.shared
+            places.setRail(NSRect(x: 9_000, y: 9_000, width: 700, height: 190), rows: 1)
+            #expect(DeskWindows.railIsHome == false)
+            places.hung(NSRect(x: 40, y: 10, width: 700, height: 360), rows: 2)
+            #expect(places.spot("rail") == DeskSpot(x: 9_000, y: 9_000))
+            #expect(places.spot("rail:size") == DeskSpot(x: 700, y: 190))
+            #expect(places.railRows == 2)
+            // On its own screen, it's saved as it hangs there now.
+            let s = DeskWindows.screen
+            places.setRail(NSRect(x: s.minX + 20, y: s.minY + 200, width: 700, height: 190), rows: 1)
+            #expect(DeskWindows.railIsHome == true)
+            places.hung(NSRect(x: s.minX + 20, y: s.minY + 30, width: 700, height: 360), rows: 2)
+            #expect(places.spot("rail") == DeskSpot(x: Double(s.minX) + 20, y: Double(s.minY) + 30))
+        }
+
+        // MARK: The receipt
+
+        /// The paper is full and one line waits. A task on the paper is undone, so there's room: the one that waited is next.
+        @Test func testAWaitingLineTakesTheFreePlace() {
+            func line(_ n: Int) -> ReceiptLine {
+                ReceiptLine(id: "task:\(n)", at: Date(timeIntervalSince1970: Double(n)), text: "Task \(n)", taskKey: "\(n)")
+            }
+            var book = ReceiptBook()
+            for n in 1...(ReceiptBook.maxLines + 2) { book.add(line(n)) }
+            #expect(book.waiting.count == 2)
+            book.remove(taskKey: "3")
+            #expect(book.current.count == ReceiptBook.maxLines)
+            #expect(book.current.last?.taskKey == "17")
+            #expect(book.waiting.map(\.taskKey) == ["18"])
+            // Whatever comes next is still after it.
+            book.remove(taskKey: "4")
+            book.add(line(30))
+            #expect(book.current.last?.taskKey == "18")
+            #expect(book.waiting.map(\.taskKey) == ["30"])
+            // After PRINT nothing goes on it any more.
+            book.finish()
+            book.remove(taskKey: "5")
+            #expect(book.current.count == ReceiptBook.maxLines)
+            #expect(book.waiting.map(\.taskKey) == ["30"])
+        }
+
+        /// Listy closes while a receipt burns: it's burnt, and not back the next time.
+        @Test func testAReceiptThatBurnsAsListyClosesIsGone() async throws {
+            let desk = try Desk(printer: true)
+            defer { desk.clear() }
+            desk.receipts.log("workout", minutes: 60)
+            let r = try #require(desk.receipts.tear(left: nil, top: nil))
+            let carrier = PaperCarrier(paper: PrinterWindows.paperSize(of: r), room: CGSize(width: 110, height: 66))
+            let (panel, _) = desk.show(size: NSSize(width: 480, height: 520)) { _ in LooseReceiptView(receipt: r, carrier: carrier) }
+            defer {
+                panel.orderOut(nil)
+                panel.contentView = nil
+            }
+            await wait(0.4)
+            NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: NSApp)
+            #expect(desk.receipts.book.loose.count == 1, "just lying there, it stays")
+            NotificationCenter.default.post(name: .listyBurnReceipt, object: nil, userInfo: ["id": r.id])
+            await wait(1)
+            NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: NSApp)
+            #expect(desk.receipts.book.loose.isEmpty)
+        }
+
+        // MARK: Windows that are gone
+
+        /// How many of Listy's panels with a name like this are still in memory.
+        func panels(_ title: String) -> Int {
+            autoreleasepool { NotePanel.all.filter { $0.title.hasPrefix(title) }.count }
+        }
+
+        /// Pulling at the paper and letting go makes a window each time. It must go again.
+        @Test func testPullingAtThePaperLeavesNothingBehind() async throws {
+            let desk = try Desk(.off, printer: true)
+            defer { desk.clear() }
+            desk.receipts.log("workout", minutes: 60)
+            let before = panels("Listy receipt")
+            let printer = PrinterWindows(store: desk.store, receipts: desk.receipts) { desk.wrap($0) }
+            autoreleasepool { printer.start() }
+            await wait(0.4)
+            for _ in 0..<5 {
+                autoreleasepool {
+                    printer.getReady(desk.receipts.book)
+                    printer.forgetReady()
+                }
+                await wait(0.1)
+            }
+            _ = await soon(4) { panels("Listy receipt") <= before + 1 }
+            #expect(panels("Listy receipt") <= before + 1, "only the printer itself")
+            autoreleasepool { printer.stop() }
+            _ = await soon(4) { panels("Listy receipt") <= before }
+            #expect(panels("Listy receipt") <= before)
+        }
+
+        /// A receipt that's thrown away takes its window along.
+        @Test func testAThrownAwayReceiptTakesItsWindowAlong() async throws {
+            let desk = try Desk(.off, printer: true)
+            defer { desk.clear() }
+            let before = panels("Listy receipt")
+            let printer = PrinterWindows(store: desk.store, receipts: desk.receipts) { desk.wrap($0) }
+            autoreleasepool { printer.start() }
+            for _ in 0..<4 {
+                desk.receipts.log("coffee", cents: 100)
+                desk.receipts.tear(left: 300, top: 600)
+            }
+            await wait(0.4)
+            #expect(panels("Listy receipt") == before + 5)
+            for r in desk.receipts.book.loose { desk.receipts.throwAway(r.id) }
+            _ = await soon(4) { panels("Listy receipt") <= before + 1 }
+            #expect(panels("Listy receipt") <= before + 1)
+            autoreleasepool { printer.stop() }
+        }
+
+        /// The same for sticky notes, the rail and the spike, for someone who signs out and in again.
+        @Test func testDeskWindowsGoWhenTheyreClosed() async throws {
+            let desk = try Desk(.both, tasks: [task("One"), task("Two")])
+            defer { desk.clear() }
+            let names = ["Listy note", "Listy rail", "Listy spike"], before = names.map(panels)
+            for _ in 0..<3 {
+                let windows = desk.windows
+                autoreleasepool { windows.start() }
+                await wait(0.4)
+                autoreleasepool { windows.stop() }
+            }
+            _ = await soon(4) { names.map(panels) == before }
+            #expect(names.map(panels) == before)
+        }
+
+        @Test func testUndoSlipsGo() async throws {
+            let desk = try Desk(.off)
+            defer { desk.clear() }
+            let before = panels("Listy: Undo")
+            for i in 0..<5 {
+                autoreleasepool { DeskUndo.shared.offer("Task \(i)") {} }
+                await wait(0.1)
+            }
+            autoreleasepool { DeskUndo.shared.close() }
+            _ = await soon(4) { panels("Listy: Undo") <= before }
+            #expect(panels("Listy: Undo") <= before)
+        }
+
+        /// A note is taken off the desktop while it's in your hand. What carried it doesn't go on for ever.
+        @Test func testPaperTakenOutOfYourHandLetsGo() async throws {
+            _ = NSApplication.shared
+            weak var gone: PaperCarrier?
+            weak var window: NotePanel?
+            func pickUp() {
+                let p = NotePanel(contentRect: NSRect(x: 200, y: 200, width: 300, height: 300), styleMask: [.borderless, .nonactivatingPanel],
+                                  backing: .buffered, defer: false)
+                p.isReleasedWhenClosed = false
+                p.contentView = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 300))
+                p.orderFrontRegardless()
+                let c = PaperCarrier(paper: CGSize(width: 150, height: 150), room: CGSize(width: 75, height: 75))
+                c.grab(window: p, jolt: 1)
+                runAfter(0.5) {
+                    // (Until here it's in use.)
+                    _ = c.held
+                    p.orderOut(nil)
+                    p.contentView = nil
+                }
+                gone = c
+                window = p
+            }
+            autoreleasepool { pickUp() }
+            await wait(0.3)
+            #expect(gone != nil)
+            let letGo = await soon(4) { gone == nil && window == nil }
+            #expect(letGo, "carrier \(gone == nil ? "gone" : "still there"), window \(window == nil ? "gone" : "still there")")
+        }
+    }
+}

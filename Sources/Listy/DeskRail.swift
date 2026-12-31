@@ -498,7 +498,7 @@ struct DeskRailView: View {
         if more { w.setFrame(NSRect(x: w.frame.minX, y: w.frame.maxY - frame.height, width: w.frame.width, height: frame.height), display: true) }
         withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.34, dampingFraction: 0.72)) { rows = to }
         (w as? NotePanel)?.room.bottom = RailStretch.below(rows: to)
-        DeskPlaces.shared.setRail(frame, rows: to)
+        DeskPlaces.shared.hung(frame, rows: to)
         Demo.log("rails: \(to)")
         if more {
             w.slide(to: frame)

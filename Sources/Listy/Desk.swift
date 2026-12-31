@@ -155,6 +155,11 @@ final class DeskPlaces {
         save()
     }
 
+    /// Another rail hung under the others, or one taken off.
+    func hung(_ frame: NSRect, rows: Int) {
+        setRail(frame, rows: rows)
+    }
+
     /// How many rails you've hung. (`--demo-rails 2`: in the demo, this many.)
     var railRows: Int {
         if Demo.isOn, let n = Demo.argument("--demo-rails").flatMap(Int.init) { return max(1, min(RailStretch.mostEver, n)) }
