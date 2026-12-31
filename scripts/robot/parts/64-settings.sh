@@ -20,7 +20,9 @@ flip 129 "Never in the Dock" hideDockIcon
 flip 129 "Never in the Dock" hideDockIcon
 flip 129 "Keep running in the menu bar" keepInMenuBar
 flip 129 "Keep running in the menu bar" keepInMenuBar
-hand press --role checkbox "Sounds"
+hand names --role checkbox "Sounds"
+try 127 "Sounds off" hand press --role checkbox "Sounds"
+shot sounds; hand names --role checkbox "Sounds"
 try 127 "Sounds off is kept" saved soundEffects false
 hand press --role popupbutton "Asia/Manila"; sleep 0.8
 try 128 "another time zone" hand press --role menuitem "~Honolulu"

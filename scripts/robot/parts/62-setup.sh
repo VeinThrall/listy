@@ -62,7 +62,7 @@ try 123 "with none, it's off" saved appleEnabled false
 hand key cmd+3; sleep 2
 try 123 "and nothing shows" gone "~Quiz 7"
 connections
-try 124 "on again" hand press --role checkbox "Show calendar events"
+[ "$(setting appleEnabled)" = false ] && try 124 "on again" hand press --role checkbox "Show calendar events"
 hand key cmd+3; sleep 1
 try 124 "it comes back" there "~Quiz 7" 8
 
@@ -97,8 +97,7 @@ hand key cmd+1; sleep 0.6; hand key cmd+3; sleep 1; hand press --by "Forward" --
 hand key cmd+r; sleep 2
 try 126 "⌘R reads again" there "~Quiz 7"
 # Taken away in System Settings.
-answer "$ID" no; sleep 2
-if ! alive 2>/dev/null; then echo "macOS stopped it"; real; fi
+quit; answer "$ID" no; real
 hand key cmd+3; sleep 1; hand key cmd+r; sleep 3; shot taken-page
 hand names "~Quiz 7" | head -3
 connections; shot connections-taken; hand tree | grep -iE "allow|calendar" | head
