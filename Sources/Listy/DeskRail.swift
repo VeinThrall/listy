@@ -674,9 +674,12 @@ enum TicketTrip {
         carrier.fly(window: p, to: to, seconds: seconds, arc: trip.arc) {
             SpikeAim.shared.set(false)
             runAfter(0.08) {
-                carrier.stop()
-                p.orderOut(nil)
-                flying.removeValue(forKey: key)?.arrived()
+                // (You may be ticking the next one just then.)
+                whenLetGo {
+                    carrier.stop()
+                    p.orderOut(nil)
+                    flying.removeValue(forKey: key)?.arrived()
+                }
             }
         }
         return true

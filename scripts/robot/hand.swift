@@ -11,7 +11,7 @@
 //   hand act NAME ACTION            one of its other actions, such as a button of a notice
 //   hand more|less NAME             turns a stepper or a slider up or down, the way VoiceOver does it
 //   hand click|double|right|hover NAME [DX DY]                with the pointer, in its middle (or that far from it)
-//   hand clickat|rightat|hoverat X Y
+//   hand clickat|rightat|hoverat X Y [SECONDS]               (how long the button stays down)
 //   hand drag NAME DX DY [SECONDS]  hand dragat X Y X2 Y2 [SECONDS]
 //   hand type TEXT                  hand key cmd+shift+n      hand set NAME TEXT
 //   hand menu File "New Task"       hand choose ITEM [ITEM]   in a menu that's open (and in the one that opens from it)
@@ -210,11 +210,11 @@ func move(_ p: CGPoint) {
     }
     rest(0.12)
 }
-func click(_ p: CGPoint, _ button: CGMouseButton = .left, times: Int = 1) {
+func click(_ p: CGPoint, _ button: CGMouseButton = .left, times: Int = 1, held: Double = 0.06) {
     move(p)
     for i in 1...times {
         mouse(button == .left ? .leftMouseDown : .rightMouseDown, p, button, clicks: Int64(i))
-        rest(0.06)
+        rest(held)
         mouse(button == .left ? .leftMouseUp : .rightMouseUp, p, button, clicks: Int64(i))
         rest(0.07)
     }
@@ -404,7 +404,7 @@ case "hover":
 case "clickat", "rightat", "hoverat":
     guard let x = number(1), let y = number(2) else { fail("where?") }
     let p = CGPoint(x: x, y: y)
-    if command == "hoverat" { move(p) } else { click(p, command == "clickat" ? .left : .right) }
+    if command == "hoverat" { move(p) } else { click(p, command == "clickat" ? .left : .right, held: number(3) ?? 0.06) }
 case "drag":
     guard let dx = number(2), let dy = number(3) else { fail("where to?") }
     let f = shown(name).frame, a = CGPoint(x: f.midX, y: f.midY)
