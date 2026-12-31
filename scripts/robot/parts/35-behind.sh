@@ -12,7 +12,7 @@ behind() {
         [ -n "${h:-}" ] || continue
         # (On the lowest paper, a little beside the middle: clear of the rod, the number under it and the button.)
         px=$((x + w / 2 - 34)); py=$((y + h - 78))
-        ticket="$(hand names "~, due" | python3 -c '
+        ticket="$(hand names "~" | grep -E ", (due|missed) " | python3 -c '
 import re, sys
 x, y = float(sys.argv[1]), float(sys.argv[2])
 for l in sys.stdin:
