@@ -13,11 +13,12 @@ named() {
 }
 start --demo-page orders
 hand hoverat 960 1060; sleep 1
-for p in Today Tasks Calendar "Exam Prep" Report Settings; do named "$p" "$p" --role button; done
+named Today "~Today, " --role button
+for p in Tasks Calendar "Exam Prep" Report Settings; do named "$p" "$p" --role button; done
 named "New task" "New task" --role button
 for t in Done "Start cooking" More; do named "a ticket's $t" --by "~Business Case Analysis, due" "$t"; done
 # From one to the next, without a stop.
-for p in Today Tasks Calendar Report Today; do hand hover "$p" --role button; done; sleep 0.7
+for p in Tasks Calendar "Exam Prep" Report Tasks; do hand hover "$p" --role button; done; sleep 0.7
 try N1 "from one to the next: only the last one's is there" is "$(tags)" 1
 hand click "Calendar" --role button; sleep 1.2
 try N1 "a click puts it away" is "$(tags)" 0

@@ -144,6 +144,7 @@ extension ListyUnitTests {
         /// Everything something in a window goes through on its way from 0 to 1. Then it's at rest. (macOS doesn't draw what
         /// isn't on the screen, so that window is up for a moment.)
         private func climbing(_ animation: Animation) async throws -> Steps {
+            _ = NSApplication.shared
             let seen = Steps()
             let w = NotePanel(contentRect: NSRect(x: 120, y: 120, width: 160, height: 60), styleMask: [.borderless, .nonactivatingPanel],
                               backing: .buffered, defer: false)
@@ -159,7 +160,7 @@ extension ListyUnitTests {
                 while Date() < end, !done() { try await Task.sleep(nanoseconds: 10_000_000) }
             }
             try await soon { seen.all.last == 0 }
-            #expect(seen.all.last == 0, "it's there, and hasn't moved yet")
+            #expect(seen.all.last == 0, "it's there, and hasn't moved yet (\(w.isVisible), \(w.occlusionState.contains(.visible)), \(w.frame))")
             seen.all = []
             seen.climbs = true
             let began = Date()

@@ -95,15 +95,6 @@ struct CalendarPane: View {
                 .overlay { if bare { nothing } }
         }
         .padding(Space.page)
-        // (For measuring only.)
-        .onReceive(NotificationCenter.default.publisher(for: .listyDemoDays)) { n in
-            switch n.object as? String {
-            case "week": mode = .week
-            case "month": mode = .month
-            case "on": step(1)
-            default: day = Date()
-            }
-        }
     }
 
     /// The days that are showing.

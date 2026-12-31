@@ -27,8 +27,9 @@ try 74 "54 left" there "~54:"
 try 76 "Back" hand press "~Back"
 sleep 1
 try 76 "it keeps going, in the toolbar" there "~54:"
-was="$(hand tree | grep "Focus timer, ")"; sleep 2.2
-try 76 "second by second" hasnt "$(hand tree | grep "Focus timer, ")" "$was"
+clock() { hand tree | grep -oE "Button .*“5[0-9]:[0-9]{2}”" | head -1; }
+was="$(clock)"; sleep 2.2
+try 76 "second by second" test -n "$was" -a "$(clock)" != "$was"
 hand key cmd+w; sleep 1.5
 try 71 "and in the menu bar" has "$(hand tree | grep MenuExtra)" "focus timer"
 was="$(hand tree | grep MenuExtra)"; sleep 2.2

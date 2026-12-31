@@ -30,9 +30,8 @@ struct RoomDone: View {
         ZStack(alignment: .topLeading) {
             // It stands in front of the rail but never blocks a ticket's buttons. (In a view of its own: nothing on the page
             // is gone through again for what moves in here.)
-            Group {
-                let scene = RoomDoneScene(room: room, slips: slips, onEmptied: onEmptied, wait: wait, black: black, presses: presses) { filling = $0 }
-                if DemoSpeed.tries.contains("together") { scene } else { Apart { scene } }
+            Apart {
+                RoomDoneScene(room: room, slips: slips, onEmptied: onEmptied, wait: wait, black: black, presses: presses) { filling = $0 }
             }
             .allowsHitTesting(false)
             if !slips.isEmpty && filling { nowButton }
