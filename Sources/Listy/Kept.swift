@@ -195,6 +195,10 @@ struct PaperPicture: Hashable {
 
     var image: CGImage? { Kept.shared.picture(self, draw) }
 
+    /// Its color, and how far inside its edges (the bottom one is torn) there's nothing but paper.
+    var tone: UInt32 { look.room.map { light.on($0.paper.0) } ?? ReceiptPaper.tones(dark: dark).top }
+    static let core = EdgeInsets(top: 2, leading: 2, bottom: 8, trailing: 2)
+
     private func draw() -> CGImage? {
         let size = CGSize(width: width, height: Self.end * 2 + Self.strip)
         return Easel.picture(size, air: Self.air, scale: scale) { easel in
@@ -298,12 +302,15 @@ struct TicketPaper: View {
 
     private func sheet(_ width: CGFloat) -> some View {
         let air = PaperPicture.air
-        let picture = PaperPicture(seed: seed, width: width, look: look, light: light, dark: scheme == .dark, scale: scale).image
-        // (You can click the paper, but not its shadow.)
-        return Color.clear
+        let paper = PaperPicture(seed: seed, width: width, look: look, light: light, dark: scheme == .dark, scale: scale)
+        // (You can click the paper, but not its shadow. The plain sheet under the picture is for windows you can see through,
+        // like the ones on the desktop: there macOS sends a click on to whatever lies below, unless something is drawn that
+        // can be clicked. Without it a click on bare paper, or on a box to tick, went to the desktop.)
+        return Color(hex: paper.tone)
+            .padding(PaperPicture.core)
             .contentShape(Rectangle())
-            .background {
-                if let picture {
+            .overlay {
+                if let picture = paper.image {
                     Image(decorative: picture, scale: scale)
                         .resizable(capInsets: PaperPicture.caps)
                         .padding(EdgeInsets(top: -air.top, leading: -air.leading, bottom: -air.bottom, trailing: -air.trailing))
