@@ -22,7 +22,22 @@ make_real() {
 }
 # notice [OLDEST ALLOWED] [SWITCHED-OFF INVITE]: what the update notice says from now on.
 notice() { mkdir -p "$NOTICE"; "$WORK/invite" notice "$KEY" "$RELEASE" "${1:-$RELEASE}" "${2:-}" > "$NOTICE/status.json"; }
-online() { [ -n "${SERVER:-}" ] && return 0; python3 -m http.server 8765 --bind 127.0.0.1 --directory "$NOTICE" > "$WORK/server.txt" 2>&1 & SERVER=$!; sleep 1; }
+# (Not python3 -m http.server: that asks for this Mac's name first, which takes half a minute here.)
+online() {
+    [ -n "${SERVER:-}" ] && return 0
+    python3 -c '
+import functools, http.server as h, socketserver, sys
+class Quick(h.ThreadingHTTPServer):
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = "localhost", 8765
+Quick(("127.0.0.1", 8765), functools.partial(h.SimpleHTTPRequestHandler, directory=sys.argv[1])).serve_forever()' "$NOTICE" > "$WORK/server.txt" 2>&1 &
+    SERVER=$!
+    for _ in $(seq 1 40); do curl -s -o /dev/null -m 1 http://localhost:8765/status.json && return 0; sleep 0.25; done
+    echo "the notice isn't served" >&2; return 1
+}
+# soon SECONDS PROGRAM…: stopped if it takes longer. (Some of macOS's own wait for a password.)
+soon() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 offline() { [ -n "${SERVER:-}" ] && kill "$SERVER" 2>/dev/null; wait "${SERVER:-}" 2>/dev/null; SERVER=""; }
 invite() { "$WORK/invite" make "$KEY" "$RELEASE" "$@"; }
 
@@ -35,12 +50,16 @@ wipe() {
 # Opens the real Listy and waits for its window.
 real() {
     quit
+    pkill -x Listy; sleep 0.5
     open "$REAL" --args -ApplePersistenceIgnoreState YES "$@"
     for _ in $(seq 1 40); do PID="$(pgrep -n -x Listy)" && break; sleep 0.25; done
     sleep 3
     alive
 }
 force_quit() { [ -n "$PID" ] && kill -9 "$PID"; sleep 1; PID=""; }
+# switch NAME: presses the switch in that row.
+switch() { hand press --role checkbox --by "$1" "0|1"; }
+settings_page() { hand key "cmd+,"; sleep 1.2; hand press --role button "$1"; sleep 1; }
 # setting NAME: what's saved in the settings.
 setting() {
     defaults export "$ID" - 2>/dev/null | python3 -c '
@@ -52,11 +71,19 @@ print(json.dumps(v) if not isinstance(v, str) else v)' "$1"
 saved() { local got; for _ in $(seq 1 12); do got="$(setting "$1")"; [ "$got" = "$2" ] && return 0; sleep 0.25; done; is "$got" "$2"; }
 paste_invite() {
     printf '%s' "$1" | pbcopy
-    hand click "Your invite" && hand key cmd+a cmd+v && sleep 0.5 && hand press --role button "Open Listy"
+    hand click --role textfield "Your invite" && hand key cmd+a cmd+v && sleep 0.8 && hand press --role button "Open Listy"
 }
 
 # MARK: Calendars
 
+# answer APP yes|no|ask: what macOS keeps about that app and the calendars, as if you'd answered its question, or it never asked.
+TCC="$HOME/Library/Application Support/com.apple.TCC/TCC.db"
+answer() {
+    sqlite3 "$TCC" "delete from access where service='kTCCServiceCalendar' and client='$1'"
+    local value=2; [ "$2" = no ] && value=0
+    [ "$2" = ask ] || sqlite3 "$TCC" "insert into access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags) values ('kTCCServiceCalendar', '$1', 0, $value, 3, 1, 'UNUSED', 0)"
+    pkill -x tccd; sleep 1
+}
 MAKER="$WORK/Calendar maker.app"
 # calendars make|list: prints what's in the Mac's calendars.
 calendars() {
@@ -69,16 +96,16 @@ calendars() {
 <key>CFBundlePackageType</key><string>APPL</string><key>NSCalendarsFullAccessUsageDescription</key><string>To test Listy.</string></dict></plist>
 P
         codesign --force --sign - "$MAKER" 2>/dev/null
+        answer local.robot.calendars yes
     fi
     rm -f "$WORK/calendars.txt"
     open -n "$MAKER" --args "$WORK/calendars.txt" "$1"
-    for _ in $(seq 1 60); do
-        [ -f "$WORK/calendars.txt" ] && break
-        allow_calendars 2>/dev/null
-        sleep 0.5
-    done
-    cat "$WORK/calendars.txt"
+    for _ in $(seq 1 60); do [ -f "$WORK/calendars.txt" ] && break; sleep 0.25; done
+    cat "$WORK/calendars.txt" || { pkill -x maker; return 1; }
 }
-# macOS's own question.
-allow_calendars() { hand --app UserNotificationCenter press "Allow Full Access|Allow"; }
-refuse_calendars() { hand --app UserNotificationCenter press "Don’t Allow|Don't Allow"; }
+# windows_of_macos: whose windows are on the screen now, to find the one macOS asks in.
+windows_of_macos() { swift "$HERE/whose.swift"; }
+# A Listy that's just been signed in to, past the setup.
+fresh() { make_real && wipe && real && paste_invite "$(invite 30)" && there "Skip the setup" && hand press "Skip the setup" && sleep 1.5; }
+new_task() { hand key cmd+n && sleep 1.2 && hand type "$1" && sleep 0.6 && hand key return && sleep 1.5; }
+kept_task() { for _ in $(seq 1 12); do grep -rqs "$1" "$DATA" && return 0; sleep 0.25; done; echo "“$1” isn't in Listy's files" >&2; return 1; }
