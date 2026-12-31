@@ -7,8 +7,9 @@ calendars make
 answer "$ID" ask
 real; paste_invite "$(invite 30)"; sleep 2
 try 9 "the setup is there" there "Allow"
-hand press --role button "Allow"; sleep 3
-shot asks; windows_of_macos | head -12
+hand press --role button "Allow"
+for _ in $(seq 1 30); do sleep 4; windows_of_macos > "$WORK/whose.txt"; grep -qv "Listy\|Dock\|Window Server\|Control Center\|^ \|^}\|Finder" "$WORK/whose.txt" && break; done
+shot asks; grep -v "^ \|^}" "$WORK/whose.txt" | head -20
 for a in UserNotificationCenter universalAccessAuthWarn "Notification Center" CoreServicesUIAgent; do hand --app "$a" tree 2>/dev/null | head -20; done
 try 11 "Allow asks macOS, and Allow Full Access there" hand --app UserNotificationCenter press "Allow Full Access"
 sleep 3
@@ -56,7 +57,7 @@ try 123 "one is taken off" hand press --role button "Robot home"
 hand key cmd+3; sleep 2
 try 123 "its events go" gone "~Dentist robots"
 try 123 "the other's stay" there "~Quiz 7"
-options; hand press --role button "Robot school"
+options; for c in "Robot school" "Calendar" "Birthdays" "US Holidays"; do hand press --role button --by "Birthdays" "$c"; sleep 0.4; done; shot connections-none
 try 123 "with none, it's off" saved appleEnabled false
 hand key cmd+3; sleep 2
 try 123 "and nothing shows" gone "~Quiz 7"
@@ -92,7 +93,7 @@ try 63 "yes" hand press --role button "~Delete from"
 sleep 2.5
 try 63 "it's gone from the Mac's calendar" hasnt "$(calendars list)" "Robot dinner"
 
-hand press --role button "Today" 2>/dev/null
+hand key cmd+1; sleep 0.6; hand key cmd+3; sleep 1; hand press --by "Forward" --role button "Today"; sleep 0.8
 hand key cmd+r; sleep 2
 try 126 "⌘R reads again" there "~Quiz 7"
 # Taken away in System Settings.
