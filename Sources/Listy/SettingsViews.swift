@@ -307,9 +307,14 @@ struct NotificationSettings: View {
         }
         .formStyle(.grouped)
         .environment(\.timeZone, store.timeZone)
-        .task {
-            let now = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
-            notAllowed = now == .denied
+        .task { await look() }
+        // (You may be back from System Settings, where you turned them on.)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task {
+                let before = notAllowed
+                await look()
+                if before, !notAllowed { engine.publish() }
+            }
         }
         .onChange(of: store.config.reminderLead) { _, lead in
             Task {
@@ -320,6 +325,10 @@ struct NotificationSettings: View {
                 engine.publish()
             }
         }
+    }
+
+    private func look() async {
+        notAllowed = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
     }
 
     /// How many days before, and at what time, in one row.
