@@ -900,6 +900,8 @@ struct DeskNoteView: View {
     @State private var home: DeskSpot?
     @State private var pickingDue = false
     @State private var dueDraft = Date()
+    /// What the bubble showed first, or what's been saved from it.
+    @State private var dueWas = Date()
 
     init(key: String, window: WindowRef, fresh: Bool = false) {
         self.key = key
@@ -953,6 +955,8 @@ struct DeskNoteView: View {
             .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
             .contextMenu { menu(g) }
             .popover(isPresented: $pickingDue, arrowEdge: .bottom) { duePicker }
+            // (macOS's own calendar lies over the ✓. So a day you've picked is kept however the bubble closes.)
+            .onChange(of: pickingDue) { _, up in if !up, dueDraft != dueWas { CardState.move(key, to: dueDraft) } }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .onReceive(NotificationCenter.default.publisher(for: .listyDemoFinish)) { _ in
                 if engine.demo, DeskWindows.firstNoteKey == key { finish(g) }
@@ -1172,6 +1176,7 @@ struct DeskNoteView: View {
         if let t = mine {
             Button {
                 dueDraft = t.isUndated ? ManualTask.blank(cal: cal).due : g.start
+                dueWas = dueDraft
                 pickingDue = true
             } label: { Label("Due…", systemImage: "calendar") }
             Menu {
@@ -1201,6 +1206,7 @@ struct DeskNoteView: View {
             DuePicker(due: $dueDraft, dayOnly: group.map { $0.allDay && !$0.undated } ?? false)
             IconButton(symbol: "checkmark", name: "Save", prominent: true, size: 28) {
                 CardState.move(key, to: dueDraft)
+                dueWas = dueDraft
                 pickingDue = false
             }
             .keyboardShortcut(.defaultAction)
