@@ -53,7 +53,7 @@ Without a paid Apple Developer account the app is signed for local use, so macOS
 
 ## Checks
 
-The **UI preview** workflow, started by hand, runs the unit tests and the self-test on GitHub's Macs, opens every screen with sample data, and fails if anything crashes or a moving note is cut off. A release also runs `scripts/verify-mac.sh` on each Mac: it verifies the .dmg and the app inside, installs it, opens it several times, tries every screen, then updates and removes it. The latest results are in [CHECKS.txt](../CHECKS.txt).
+The **UI preview** workflow, started by hand, runs the unit tests and the self-test on GitHub's Macs, opens every screen with sample data, and fails if anything crashes or a moving note is cut off. With `robot` filled in, a script (`scripts/robot`) clicks, types and drags its way through everything in Listy instead, with one line of results for each thing. A release also runs `scripts/verify-mac.sh` on each Mac: it verifies the .dmg and the app inside, installs it, opens it several times, tries every screen, then updates and removes it. The results are on the run's own page, under Actions.
 
 ## What's where
 
