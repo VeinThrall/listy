@@ -260,6 +260,7 @@ struct RailView: View {
             if view != .notes, !DemoSpeed.tries.contains("spike") { doneSpot(list).modifier(StandAside(aside: aside)) }
         }
         .animation(.easeOut(duration: 0.2), value: toast)
+        .background { if DemoSpeed.tries.contains("beats") { Color.clear.modifier(MoveBeats(part: places.closing ? 1 : 0)) } }
         .animation(DemoSpeed.tries.contains(places.closing ? "close" : "fly") ? nil : .easeInOut(duration: SpikeFlight.seconds), value: hung.map { places.isFree($0.taskKey) ? "free " + $0.id : $0.id })
         // (Another station's tickets, or another style: nothing's left to keep free.)
         .onChange(of: station) { places.goNow() }
@@ -346,6 +347,7 @@ struct RailView: View {
                                                     // (A ticket that goes from under the pointer doesn't say that you left it, and
                                                     // the spike would stay see-through.)
                                                     .onDisappear { aside.point(.ended) }
+                                                    .modifier(AsOne())
                                                     .transition(PaperMove(key: g.taskKey, moves: moves, completions: completions,
                                                                           step: TicketView.width + fit.gap, room: room, calm: reduceMotion))
                                                     // (On its way to the spike it passes in front of the ones after it.)
@@ -357,6 +359,7 @@ struct RailView: View {
                                     // (Their balls sit in the rail's groove.)
                                     .padding(.top, -14)
                                 }
+                                .modifier(HeightNoted(row: row.id))
                                 // A done ticket flies to the spike in front of the rails below it.
                                 .zIndex(Double(rows.count - row.order))
                             }
