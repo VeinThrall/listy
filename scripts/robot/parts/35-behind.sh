@@ -33,7 +33,11 @@ for look in kitchen cafe pastry evening; do
     hand clickat "$px" "$py"; sleep 0.8
     try B1 "$look: a click there writes on that ticket" is "$(events "ticket writing")" "$((before + 1))"
     shot "behind-$look-writing"
-    hand key esc; sleep 0.5
+    hand key esc
+    try B1 "$look: esc puts the pen down" gone "~Keep it, or just click away" 3
+    shot "behind-$look-esc"
+    # (If it's still there, the button below would be under the words.)
+    hand clickat "$((px - 500))" "$((py - 600))"; sleep 0.6
     # Its own button still works.
     case "$look" in
         kitchen) now="Burn the done tickets now" ;;
