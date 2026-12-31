@@ -1,0 +1,31 @@
+# The calendar.
+start --demo-page calendar
+shot calendar-week
+first="$(hand names "~ – " | head -1)"
+try 56 "the week has today's task" there "~Reflection Journal: Week 10"
+try 57 "Forward" hand press "Forward"
+sleep 0.6
+try 57 "another week shows" test "$first" != "$(hand names "~ – " | head -1)"
+try 57 "Today comes up" hand press --role button "Today"
+sleep 0.6
+try 57 "and goes back" is "$(hand names "~ – " | head -1)" "$first"
+hand key cmd+right; sleep 0.6
+try 57 "⌘→ too" test "$first" != "$(hand names "~ – " | head -1)"
+hand key cmd+left; sleep 0.6
+try 57 "and ⌘←" is "$(hand names "~ – " | head -1)" "$first"
+try 56 "the month" hand press "Month"
+sleep 1; shot calendar-month
+try 56 "has the final exam" there "~Final Exam"
+hand key cmd+right cmd+right cmd+right cmd+right; sleep 1.2
+try 58 "a month that's far away opens" alive
+shot calendar-far
+hand press --role button "Today"; sleep 0.8
+try 60 "a click on an entry" hand press --role button "~Midterm Exam"
+sleep 1; shot calendar-details
+try 60 "opens its details" there "Close"
+try 61 "it's finished there" hand press --role button "Done"
+sleep 0.8; hand press "Close"; sleep 0.8
+try 61 "and crossed out in the calendar" has "$(hand value "~Midterm Exam")" "Done"
+try 59 "the filter" hand press "Sources on the calendar|Sources"
+sleep 0.8; hand tree | grep MenuItem; shot calendar-filter
+hand key esc
