@@ -82,7 +82,10 @@ done
 desk --demo-desk --demo-desk-view rail
 hand drag "Number of rails" 0 70 0.6; sleep 2; low="$(lowest)"; grep "rail up by" "$EVENTS"
 try 93 "so does every box on one you've just hung (the lowest ends at $low)" between 860 "$low" 991
-on "$r" "Drag to move the rail" "On your desktop" "Rail look" "Evening café"; sleep 2; low="$(lowest)"
+on "$r" "Drag to move the rail" "On your desktop" "Rail look" "Evening café"
+# (It's drawn anew in the other look first, and these Macs are slow at that.)
+for _ in $(seq 1 16); do sleep 0.5; low="$(lowest)"; [ "$low" -gt 0 ] && [ "$low" -lt 991 ] && break; done
+sleep 1.5; low="$(lowest)"; grep "rail up by" "$EVENTS"
 try 93 "and with another look (the lowest ends at $low)" between 300 "$low" 991
 hand drag "Drag to move the rail" 0 120 0.8; sleep 2.5; now="$(lowest)"
 try 93 "put lower by hand, it stays there ($now)" test "$now" -gt "$((low + 100))"
