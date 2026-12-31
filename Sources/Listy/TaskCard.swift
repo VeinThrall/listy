@@ -74,6 +74,15 @@ enum TaskFind {
         return dates.first(where: isOpen) ?? dates.first
     }
 
+    /// The ones of these that are still to be done, as they are now. (Meanwhile one may have been put on hold or deleted.)
+    @MainActor static func still(_ all: [DeadlineGroup], engine: SyncEngine, completions: CompletionStore) -> [DeadlineGroup] {
+        known(all, in: engine.groups + engine.anytime).filter { !completions.isDone($0) && !completions.isParked($0) }
+    }
+
+    static func known(_ all: [DeadlineGroup], in groups: [DeadlineGroup]) -> [DeadlineGroup] {
+        all.compactMap { g in groups.first { $0.taskKey == g.taskKey } ?? groups.first { $0.entries.contains { $0.id == g.taskKey } } }
+    }
+
     /// The same task as it is now, with what you've just changed on it. (A view keeps the one it was drawn with.)
     static func latest(_ g: DeadlineGroup, in groups: [DeadlineGroup]) -> DeadlineGroup {
         groups.first { $0.taskKey == g.taskKey } ?? g

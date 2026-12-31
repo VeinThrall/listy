@@ -131,6 +131,7 @@ struct MenuBarPanel: View {
     @EnvironmentObject var kitchen: Kitchen
     @EnvironmentObject var engine: SyncEngine
     @State private var list = Listed.next
+    @StateObject private var ticks = TickedLines()
     /// What you just ticked, for a few seconds.
     @State private var finished: Finished?
 
@@ -141,7 +142,7 @@ struct MenuBarPanel: View {
     enum Listed { case next, late, all }
 
     private struct Finished: Equatable {
-        let key: String
+        let keys: [String]
         let title: String
     }
 
@@ -183,8 +184,9 @@ struct MenuBarPanel: View {
             if let cook = AppModel.shared.cook { TimerStrip(cook: cook) }
             DashedRule()
             heading
-            if let finished { undoLine(finished) }
             rows(tasks, now: now, cal: cal)
+            // (Under them, so they don't move when it goes.)
+            if let finished { undoLine(finished) }
             more(Self.rest(next: tasks.count, anytime: kitchen.anytime.count))
         }
         .foregroundStyle(Ink.print)
@@ -276,7 +278,8 @@ struct MenuBarPanel: View {
     }
 
     private func row(_ g: DeadlineGroup, now: Date, cal: Calendar) -> some View {
-        MenuBarRow(group: g, now: now, cal: cal, fmt: Fmt(tz: store.timeZone)) { finish(g) }
+        MenuBarRow(group: g, now: now, cal: cal, fmt: Fmt(tz: store.timeZone)) { ticks.tick(g) { finish($0) } }
+            .tickable(g, ticks)
     }
 
     /// "+ 4 MORE", which lists them right here.
@@ -300,11 +303,14 @@ struct MenuBarPanel: View {
     // MARK: Done
 
     /// Ticked. It can be taken back right here for a few seconds.
-    private func finish(_ g: DeadlineGroup) {
-        guard !completions.isDone(g) else { return }
-        let done = Finished(key: g.taskKey, title: g.title)
-        if let cook = AppModel.shared.cook, cook.ticketKey == done.key { cook.putAway() }
-        completions.toggle(g, cal: store.calendar, spike: AppModel.shared.hasRail)
+    private func finish(_ ticked: [DeadlineGroup]) {
+        let all = TaskFind.still(ticked, engine: engine, completions: completions)
+        guard !all.isEmpty else { return }
+        let done = Finished(keys: all.map(\.taskKey), title: UndoSlip.done(all))
+        for g in all {
+            if let cook = AppModel.shared.cook, cook.ticketKey == g.taskKey { cook.putAway() }
+            completions.toggle(g, cal: store.calendar, spike: AppModel.shared.hasRail)
+        }
         finished = done
         runAfter(6) { if finished == done { finished = nil } }
     }
@@ -315,7 +321,7 @@ struct MenuBarPanel: View {
             Text(done.title).font(.receipt(11.5)).strikethrough().opacity(0.6).lineLimit(1)
             Spacer(minLength: 0)
             ToolButton(symbol: "arrow.uturn.backward", name: "Undo") {
-                completions.undo(done.key)
+                for key in done.keys { completions.undo(key) }
                 finished = nil
             }
         }
@@ -347,6 +353,7 @@ private struct MenuBarRow: View {
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
+                            .crossedWhenTicked()
                         Spacer(minLength: 0)
                         Text(countdown)
                             .font(.receipt(9.5, weight: .bold))

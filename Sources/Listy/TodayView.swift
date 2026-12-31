@@ -161,6 +161,8 @@ struct TodayView: View {
     @State private var inviteProblem: String?
     @AppStorage("prepSelection") private var prepSelection: String = ""
     @State private var undo: UndoOffer?
+    /// (For the whole page: with the front ticket done, the first line moves up onto it.)
+    @StateObject private var ticks = TickedLines()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -185,6 +187,8 @@ struct TodayView: View {
             .frame(maxWidth: .infinity)
         }
         .undoSlip($undo)
+        // (You went to another page: what's crossed out is done.)
+        .onDisappear { ticks.goNow() }
     }
 
     private var plan: TodayPlan {
@@ -286,7 +290,8 @@ struct TodayView: View {
     @ViewBuilder private var front: some View {
         switch first {
         case .task(let g):
-            NextTicket(group: g, exam: isExam(g), onDone: { done(g) }, onOpen: { selection = g }, onPrep: { prepare(g) })
+            NextTicket(group: g, exam: isExam(g), onDone: { tick(g) }, onOpen: { selection = g }, onPrep: { prepare(g) })
+                .tickable(g, ticks)
                 .id(g.taskKey)
                 .transition(reduceMotion ? AnyTransition.opacity : AnyTransition.feedIn)
         case .setUp:
@@ -323,11 +328,13 @@ struct TodayView: View {
     }
 
     /// Done from anywhere on the page: it goes on the spike (when there's a rail), and a slip offers to take it back.
-    private func done(_ g: DeadlineGroup) {
-        guard !completions.isDone(g) else { return }
-        let key = g.taskKey
-        completions.toggle(g, cal: store.calendar, spike: store.config.hasRail)
-        undo = UndoOffer(text: g.title, undo: { completions.undo(key) })
+    private func tick(_ g: DeadlineGroup) {
+        ticks.tick(g) { ticked in
+            let all = TaskFind.still(ticked, engine: engine, completions: completions)
+            guard !all.isEmpty else { return }
+            for g in all { completions.toggle(g, cal: store.calendar, spike: store.config.hasRail) }
+            undo = UndoOffer(text: UndoSlip.done(all), undo: { for g in all { completions.undo(g.taskKey) } })
+        }
     }
 
     // MARK: Under it
@@ -370,7 +377,8 @@ struct TodayView: View {
             }
             .padding(.bottom, Space.xs)
             ForEach(list.prefix(most)) { g in
-                TaskRow(group: g, onDone: { done(g) }, open: { selection = g })
+                TaskRow(group: g, onDone: { tick(g) }, open: { selection = g })
+                    .tickable(g, ticks)
             }
         }
     }
@@ -557,6 +565,7 @@ private struct NextTicket: View {
                     .multilineTextAlignment(.leading)
                     .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
+                    .crossedWhenTicked()
                 Text(metaLine(group.course, when))
                     .font(.receipt(11.5))
                     .foregroundStyle(Ink.print.opacity(0.72))

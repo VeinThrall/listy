@@ -126,15 +126,22 @@ final class AppModel {
     var hasRail: Bool { store?.config.hasRail ?? true }
 
     /// Done, with a slip by the pointer to take it back.
-    func finish(_ g: DeadlineGroup) {
-        guard let completions, let store, !completions.isDone(g) else { return }
-        let key = g.taskKey, back = noteBack(g)
-        // (The timer on it stops first, so its minutes print on the receipt.)
-        if let cook, cook.ticketKey == key { cook.putAway() }
-        completions.toggle(g, cal: store.calendar, spike: hasRail)
-        DeskUndo.shared.offer(g.title) { [weak completions] in
-            back()
-            completions?.undo(key)
+    func finish(_ g: DeadlineGroup) { finish([g]) }
+
+    /// The same for everything you've ticked on a `list`. The slip comes up next to that.
+    func finish(_ ticked: [DeadlineGroup], list: NSRect? = nil) {
+        guard let completions, let store else { return }
+        let all = ticked.filter { !completions.isDone($0) }
+        guard !all.isEmpty else { return }
+        let back = all.map { noteBack($0) }
+        for g in all {
+            // (The timer on it stops first, so its minutes print on the receipt.)
+            if let cook, cook.ticketKey == g.taskKey { cook.putAway() }
+            completions.toggle(g, cal: store.calendar, spike: hasRail)
+        }
+        DeskUndo.shared.offer(UndoSlip.done(all), list: list) { [weak completions] in
+            for put in back { put() }
+            for g in all { completions?.undo(g.taskKey) }
         }
     }
 
@@ -158,7 +165,7 @@ final class AppModel {
         guard let store else { return }
         let back = noteBack(g)
         completions?.hold(g, until: date)
-        offerBack(g, UndoSlip.words(g.title, "Until " + Fmt(tz: store.timeZone).string(date, "EEE MMM d")), "pause", "On hold", back)
+        offerBack(g, UndoSlip.words(g.title, "Until " + Fmt(tz: store.timeZone).string(date, "EEE MMM d").unbroken), "pause", "On hold", back)
     }
 
     /// Off your list. (It's from your calendar, so it isn't deleted.)

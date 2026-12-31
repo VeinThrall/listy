@@ -129,6 +129,44 @@ extension ListyUnitTests {
             #expect(ListLayout.sheets([], of: 3).isEmpty)
         }
 
+        // MARK: Ticking
+
+        /// The next box has to be where you saw it: nothing moves while you're still ticking.
+        @Test func testLinesStayUntilYouHaveStoppedTicking() {
+            func goes(_ after: TimeInterval, pointing: Bool = false, pressed: Bool = false) -> Bool {
+                TickedLines.mayGo(after: after, pointing: pointing, pressed: pressed)
+            }
+            #expect(!goes(0.6), "the next tick comes about half a second later")
+            #expect(goes(1.6))
+            #expect(!goes(1.6, pointing: true), "you're about to tick the next one")
+            #expect(goes(6.1, pointing: true), "but not forever")
+            #expect(!goes(9, pressed: true), "never under a click")
+        }
+
+        @Test func testWhatYouTickedGoesTogether() async throws {
+            let lines = TickedLines(), all = own + dated
+            var gone: [[String]] = []
+            for g in all.prefix(3) { lines.tick(g) { gone.append($0.map(\.taskKey)) } }
+            lines.tick(all[0]) { _ in }
+            #expect(lines.crossed.map(\.taskKey) == all.prefix(3).map(\.taskKey))
+            #expect(gone.isEmpty && !lines.closing)
+            lines.uncross(all[1].taskKey)
+            lines.goNow()
+            lines.goNow()
+            #expect(gone == [[all[0].taskKey, all[2].taskKey]], "once, without the one you took back")
+            #expect(lines.closing, "a click while the lines move isn't for what comes under it")
+            try await Task.sleep(nanoseconds: 900_000_000)
+            #expect(!lines.closing && lines.crossed.isEmpty)
+        }
+
+        @Test func testOnlyWhatIsStillOpenIsDone() {
+            var renamed = own[0]
+            renamed.entries[0].title = "Renamed"
+            #expect(TaskFind.known(own, in: dated + [renamed]).map(\.title) == ["Renamed"], "the other was deleted meanwhile")
+            #expect(UndoSlip.done([renamed]) == "Renamed")
+            #expect(UndoSlip.done(own) == "2 tasks")
+        }
+
         // MARK: Where it is
 
         @Test func testItsPlaceIsItsTopLeftCorner() {

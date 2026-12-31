@@ -21,9 +21,23 @@ try 87 "Undo" hand press --in "Listy: Undo" --role button "~Undo"
 try 87 "it's back" there "+4 more"
 sleep 0.8
 try 87 "ticked again" hand click --in "$l" --by "~Business Case Analysis" --role button "Done"
-sleep 1.5
+sleep 3
 try 87 "gone again" is "$(hand count --in "$l" "Business Case Analysis")" 0
 sleep 6
+# One after the other: nothing moves until the last one.
+try 87 "three ticked in a row" hand click --in "$l" --by "~Business Case Analysis" --role button "Done"
+sleep 0.4; hand click --in "$l" --by "~Quiz 4: Ratio Analysis" --role button "Done"
+sleep 0.4; hand click --in "$l" --by "~Water the plants" --role button "Done"
+sleep 0.5; shot list-three
+try 87 "they stay until you stop" hand find --in "$l" "~Quiz 4: Ratio Analysis"
+sleep 3
+try 87 "all three are gone" is "$(hand count --in "$l" "~Quiz 4: Ratio Analysis")$(hand count --in "$l" "Business Case Analysis")$(hand count --in "$l" "Water the plants")" 000
+try 87 "one Undo" hand press --in "Listy: Undo" --role button "~Undo"
+sleep 1
+try 87 "brings all three back" hand find --in "$l" "~Quiz 4: Ratio Analysis"
+try 87 "Water the plants too" hand find --in "$l" "Water the plants"
+try 87 "ticked by itself again" hand click --in "$l" --by "~Business Case Analysis" --role button "Done"
+sleep 9
 try 87 "a click opens a task" hand click --in "$l" "Quiz 4: Ratio Analysis"
 try 87 "its card is up" event "task card open"
 sleep 0.6; hand key esc; sleep 0.6

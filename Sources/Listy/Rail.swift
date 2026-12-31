@@ -131,6 +131,8 @@ struct RailToast: Identifiable, Equatable {
     let kind: Kind
     let key: String
     let text: String
+    /// The other tasks it's about.
+    var more: [String] = []
 
     /// What happened, for VoiceOver (the slip shows it as a symbol).
     var label: String {
@@ -343,11 +345,11 @@ struct RailView: View {
                      title: "No sticky notes", message: emptyText(current))
         } else if store.config.notesStyle == .list {
             ListWall(groups: groups, now: now, cal: cal, strip: horizontal,
-                     onDone: { serve($0, cal: cal, spike: false) }, onOpen: { selection = $0 }, say: { show($0) })
+                     onDone: { cross(off: $0, cal: cal) }, onOpen: { selection = $0 }, say: { show($0) })
         } else {
             StickyWall(
                 groups: groups, stations: list, now: now, cal: cal,
-                onDone: { serve($0, cal: cal, spike: false) },
+                onDone: { cross(off: $0, cal: cal) },
                 onOpen: { selection = $0 },
                 onFire: { completions.toggleFire($0) },
                 onHold: { g in
@@ -382,7 +384,7 @@ struct RailView: View {
             onToggleStep: { completions.toggleStep(g, $0) },
             onHold: { date in
                 completions.hold(g, until: date)
-                show(RailToast(kind: .held, key: g.taskKey, text: "Until " + fmt.string(date, "EEE MMM d")))
+                show(RailToast(kind: .held, key: g.taskKey, text: "Until " + fmt.string(date, "EEE MMM d").unbroken))
             },
             onVoid: {
                 completions.void(g)
@@ -411,15 +413,24 @@ struct RailView: View {
         return "Kitchen's clean. Nothing cooking."
     }
 
-    /// Done: a ticket goes on the spike. (A sticky note has burned, so there's nothing to put there.)
-    func serve(_ g: DeadlineGroup, cal: Calendar, spike: Bool = true) {
+    /// Done: a ticket goes on the spike.
+    func serve(_ g: DeadlineGroup, cal: Calendar) {
         // (With the title it has now: you may have just changed it.)
         let g = TaskFind.latest(g, in: engine.groups + engine.anytime)
         guard !completions.isDone(g) else { return }
         moves.back = nil
         aside.point(.ended)
-        completions.toggle(g, cal: cal, spike: spike)
+        completions.toggle(g, cal: cal)
         show(RailToast(kind: .served, key: g.taskKey, text: g.title))
+    }
+
+    /// Done: everything you've ticked on the notes or the list, together. (Notes have burned, so there's nothing for the spike.)
+    func cross(off ticked: [DeadlineGroup], cal: Calendar) {
+        let all = TaskFind.still(ticked, engine: engine, completions: completions)
+        guard let first = all.first else { return }
+        moves.back = nil
+        for g in all { completions.toggle(g, cal: cal, spike: false) }
+        show(RailToast(kind: .served, key: first.taskKey, text: UndoSlip.done(all), more: all.dropFirst().map(\.taskKey)))
     }
 
     func show(_ t: RailToast) {
@@ -434,7 +445,7 @@ struct RailView: View {
         switch t.kind {
         case .served:
             moves.back = t.key
-            completions.undo(t.key)
+            for key in [t.key] + t.more { completions.undo(key) }
             // (Only this once. If it leaves the rail later and returns, it doesn't come from the spike.)
             runAfter(1) { if moves.back == t.key { moves.back = nil } }
         case .held, .voided: completions.release(t.key)

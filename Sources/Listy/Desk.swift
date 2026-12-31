@@ -1363,6 +1363,11 @@ final class DeskUndo {
     }
 }
 
+extension String {
+    /// Stays on one line, like the date in "Until Mon Jan 4".
+    var unbroken: String { replacingOccurrences(of: " ", with: "\u{00A0}") }
+}
+
 /// What just happened to a task, torn off a receipt roll, with an arrow to take it back.
 struct UndoSlip: View {
     /// A task's name and what there is to say about it. A long name is cut, so the rest can still be read.
@@ -1374,6 +1379,9 @@ struct UndoSlip: View {
             return said + (".!?…".contains(last) ? " " : ". ") + next
         }
     }
+
+    /// What it says when these are done.
+    nonisolated static func done(_ all: [DeadlineGroup]) -> String { all.count == 1 ? all[0].title : "\(all.count) tasks" }
 
     let text: String
     var symbol = "checkmark"

@@ -657,10 +657,13 @@ struct HandCheckButton: View {
     @State private var times = 0
     @State private var hovering = false
     @Environment(\.onFire) private var onFire
+    /// The line of a list it's on: ticked there, it's crossed out until you've stopped ticking.
+    @Environment(\.tickLine) private var line
 
     var body: some View {
-        let drawn = ticked || onFire
+        let drawn = ticked || onFire || line?.crossed == true
         Button {
+            if line?.takeBack() == true { ticked = false }
             guard !drawn else { return }
             withAnimation(.easeOut(duration: 0.22)) { ticked = true }
             times += 1
@@ -686,7 +689,10 @@ struct HandCheckButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
+        .onHover { h in
+            withAnimation(.easeOut(duration: 0.12)) { hovering = h }
+            line?.point(h)
+        }
         .instantName(help)
         // Taken back while its paper was still on its way out: SwiftUI keeps the same box for it, so the tick comes off.
         .onReceive(NotificationCenter.default.publisher(for: .listyTaskUnfinished)) { _ in ticked = false }

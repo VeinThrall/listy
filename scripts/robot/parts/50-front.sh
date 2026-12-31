@@ -22,7 +22,7 @@ shot menubar
 
 try 110 "how many are due" has "$(hand tree | grep MenuExtra)" "due today or late"
 try 111 "a task is ticked there" hand press --by "~Business Case Analysis" --role button "Done"
-sleep 0.8
+try 111 "it goes, with Undo" there "Undo"
 try 111 "Undo" hand press "Undo"
 sleep 0.6
 try 111 "it's back" there "~Business Case Analysis"
