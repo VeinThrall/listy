@@ -57,10 +57,12 @@ enum NewTask {
         return t.allDay ? day : day + ", " + fmt.time(t.due)
     }
 
-    /// "On your list from Feb 14", for a task that's further off than you look ahead (Settings → General). Until then it's in
+    /// "On your list from Feb 15", for a task that's further off than you look ahead (Settings → General). Until then it's in
     /// the calendar, and it would look lost if nothing said so.
     nonisolated static func later(_ t: ManualTask, daysAhead: Int, cal: Calendar, now: Date = Date()) -> String? {
-        guard !t.isUndated, let from = cal.date(byAdding: .day, value: -daysAhead, to: cal.startOfDay(for: t.due)),
+        // (The list has the days before the last one you look ahead to, and what's due as that one begins: see Rail.tickets.)
+        let last = cal.startOfDay(for: t.allDay ? t.due : t.due.addingTimeInterval(-1))
+        guard !t.isUndated, let from = cal.date(byAdding: .day, value: 1 - daysAhead, to: last),
               from > cal.startOfDay(for: now) else { return nil }
         let sameYear = cal.component(.year, from: from) == cal.component(.year, from: now)
         return "On your list from " + Fmt(tz: cal.timeZone).string(from, sameYear ? "MMM d" : "MMM d, yyyy")
