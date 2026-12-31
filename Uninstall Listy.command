@@ -9,7 +9,13 @@ if pgrep -x Listy >/dev/null 2>&1; then
     for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -x Listy >/dev/null 2>&1 || break; sleep 1; done
     pkill -KILL -x Listy >/dev/null 2>&1 || true
 fi
-rm -rf "/Applications/Listy.app" "$HOME/Applications/Listy.app"
+rm -rf "/Applications/Listy.app" "$HOME/Applications/Listy.app" 2>/dev/null
+# (Another account on this Mac may have put it there, or macOS may keep Terminal from removing apps.)
+for app in "/Applications/Listy.app" "$HOME/Applications/Listy.app"; do
+    [ -e "$app" ] || continue
+    echo "macOS didn't let this remove $app. Drag it to the Trash in Finder, then open this again. Nothing you saved was deleted."
+    exit 1
+done
 [ -L "$HOME/Desktop/Listy" ] && rm -f "$HOME/Desktop/Listy"
 # Take its tile out of the Dock, leaving every other tile as it was.
 plist="$HOME/Library/Preferences/com.apple.dock.plist"
@@ -26,9 +32,13 @@ rm -rf "$HOME/Library/Application Support/Listy"
 defaults delete local.listy.app >/dev/null 2>&1 || true
 # What macOS keeps for Listy: its web cache, and the cookies and pages of the AnimoSpace sign-in window.
 rm -rf "$HOME/Library/Caches/local.listy.app" "$HOME/Library/WebKit/local.listy.app" \
-    "$HOME/Library/HTTPStorages/local.listy.app" "$HOME/Library/HTTPStorages/local.listy.app.binarycookies"
+    "$HOME/Library/HTTPStorages/local.listy.app" "$HOME/Library/HTTPStorages/local.listy.app.binarycookies" \
+    "$HOME/Library/Saved Application State/local.listy.app.savedState"
 for item in sign-ins sign-ins-saving accessCode canvasSession canvasToken canvasFeedURL googleClientSecret googleRefreshToken googleICSURL; do
     security delete-generic-password -s "Listy" -a "$item" >/dev/null 2>&1 || true
     security delete-generic-password -s "AnimoDeadlines" -a "$item" >/dev/null 2>&1 || true
+done
+for left in "$HOME/Library/Mobile Documents/com~apple~CloudDocs/Listy" "$HOME/Documents/Listy Prep"; do
+    [ -d "$left" ] && echo "Still there, in case you need it: $left"
 done
 echo "Listy has been removed. If you had connected Google to an earlier Listy, you can end that at myaccount.google.com/permissions."
