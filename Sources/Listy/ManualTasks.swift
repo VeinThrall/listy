@@ -115,6 +115,8 @@ struct NewTaskSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State var task: ManualTask
     let isNew: Bool
+    /// The way it was when the form opened.
+    private let opened: ManualTask
     @State private var quick = ""
     /// What the words on the line said, up to the last key you pressed.
     @State private var read: ManualTask?
@@ -126,6 +128,7 @@ struct NewTaskSheet: View {
     init(task: ManualTask, isNew: Bool) {
         _task = State(initialValue: task)
         self.isNew = isNew
+        opened = task
     }
 
     var courses: [String] {
@@ -232,7 +235,7 @@ struct NewTaskSheet: View {
             engine.saveManual(t)
         }
         if isNew {
-            NotificationCenter.default.post(name: .listyTaskAdded, object: nil, userInfo: ["title": t.title, "id": t.id])
+            NotificationCenter.default.post(name: .listyTaskAdded, object: nil, userInfo: ["title": t.title, "id": t.id, "form": true])
         }
         dismiss()
     }
@@ -331,9 +334,22 @@ struct NewTaskSheet: View {
 
     var undatedBinding: Binding<Bool> {
         Binding(get: { task.isUndated }, set: { on in
-            task.noDueDate = on ? true : nil
-            if on { task.repeatRule = nil }
+            if on {
+                task.noDueDate = true
+                task.repeatRule = nil
+            } else {
+                task = Self.dated(task, opened: opened, cal: store.calendar)
+            }
         })
+    }
+
+    /// The task with a due date. One that never had a date is offered tonight, like a new one: the day it has inside is only when
+    /// you made it, and that has passed.
+    static func dated(_ form: ManualTask, opened: ManualTask, cal: Calendar, now: Date = Date()) -> ManualTask {
+        var t = form
+        t.noDueDate = nil
+        if opened.isUndated, t.due == opened.due { t.due = ManualTask.blank(cal: cal, now: now).due }
+        return t
     }
 
     /// The station picked in the form, or the one matching the task's type.
