@@ -110,5 +110,49 @@ extension ListyUnitTests {
                 }
             }
         }
+
+        // MARK: Your own task that's also in your calendar
+
+        /// You connect your calendar and it has the quiz you'd typed in: one ticket, with what you did on yours. The event goes
+        /// away again, and it's all still on yours.
+        @Test func testYourTaskKeepsWhatYouDidWhenItsInYourCalendarToo() throws {
+            try withListy { engine, done, _ in
+                var mine = ManualTask(id: "manual:quiz", due: at(2027, 3, 10, 9)), other = ManualTask(id: "manual:essay", due: at(2027, 3, 10, 9))
+                mine.title = "Accounting exam"
+                other.title = "Essay"
+                engine.loadDemoBoard([mine, other])
+                let g = try #require(engine.groups.first { $0.title == mine.title })
+                done.addStep(g, "Chapters 1 to 4")
+                done.setNote(g, "Bring a calculator")
+                done.logCooked(key: g.taskKey, minutes: 50)
+                done.toggle(g, cal: cal)
+                engine.loadDemo(dated: [event("a", at(2027, 3, 10, 9))])
+                let both = try #require(engine.groups.first { $0.entries.count == 2 })
+                #expect(both.lead.source == .apple)
+                #expect(done.isDone(both))
+                #expect(done.steps(both).map(\.text) == ["Chapters 1 to 4"])
+                #expect(done.note(both) == "Bring a calculator")
+                #expect(done.cookedMinutes(both.taskKey) == 50)
+                engine.loadDemo(dated: [])
+                #expect(engine.groups.count == 2)
+                let again = try #require(engine.groups.first { $0.title == mine.title })
+                #expect(done.isDone(again))
+                #expect(done.steps(again).map(\.text) == ["Chapters 1 to 4"])
+                #expect(engine.groups.filter { done.isDone($0) }.count == 1)
+            }
+        }
+
+        /// The event moves to another day: what you did goes with it, once.
+        @Test func testWhatYouDidGoesWithTheEventWhenItLeavesYourTask() throws {
+            try withListy { engine, done, _ in
+                var mine = ManualTask(id: "manual:quiz", due: at(2027, 3, 10, 9))
+                mine.title = "Accounting exam"
+                engine.loadDemoBoard([mine])
+                engine.loadDemo(dated: [event("a", at(2027, 3, 10, 9))])
+                done.addStep(engine.groups[0], "Chapters 1 to 4")
+                engine.loadDemo(dated: [event("a", at(2027, 3, 12, 9))])
+                #expect(engine.groups.map { done.steps($0).count } == [0, 1])
+            }
+        }
     }
 }

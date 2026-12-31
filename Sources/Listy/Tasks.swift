@@ -211,9 +211,33 @@ final class CompletionStore: ObservableObject {
         onChange?()
     }
 
-    /// A ticket can go by another key from now on, when its event moved: it stays done, on hold or started, and what you wrote
-    /// on it stays. (Called while the tickets are put together, so nobody's told.)
-    func adopt(_ groups: [DeadlineGroup]) { take(movedEvents(groups)) }
+    /// A ticket can go by another key from now on: your calendar has your task too, or hasn't any more, or
+    /// its event moved. It stays done, on hold or started, and what you wrote on it stays. (Called while the tickets are put
+    /// together, so nobody's told.)
+    func adopt(_ groups: [DeadlineGroup]) {
+        func isUsed(_ key: String) -> Bool {
+            items[key] != nil || fired[key] != nil || extras.steps[key] != nil || extras.notes[key] != nil
+                || extras.held[key] != nil || extras.voided[key] != nil
+        }
+        let moved = movedEvents(groups), several = groups.filter { $0.entries.count > 1 }
+        guard !(moved.isEmpty && several.isEmpty && together.isEmpty) else { return }
+        let keys = Set(groups.map(\.taskKey)), used = usedKeys.subtracting(moved.map(\.from))
+        // Found in another place too, and that one leads now.
+        let joined = several.filter { !isUsed($0.taskKey) }.compactMap { g in
+            g.entries.first { $0.id != g.taskKey && !keys.contains($0.id) && used.contains($0.id) }.map { (from: $0.id, to: g.taskKey) }
+        }
+        // The one that led has gone, and what went with it is still there.
+        let there = Set(groups.flatMap { $0.entries.map(\.id) })
+        let parted = together.compactMap { key, others in
+            keys.contains(key) || there.contains(key) || !used.contains(key) ? nil
+                : others.first { keys.contains($0) && !isUsed($0) }.map { (from: key, to: $0) }
+        }
+        together = Dictionary(several.map { g in (g.taskKey, g.entries.map(\.id).filter { $0 != g.taskKey }) }, uniquingKeysWith: { a, _ in a })
+        take(moved + joined + parted)
+    }
+
+    /// Tickets for a task that was found in more than one place, by their key, with what else is in them.
+    private var together: [String: [String]] = [:]
 
     /// Events that are at another time in your calendar now. (The time is in the key they go by. Of one that repeats, each date
     /// is a task of its own, so those never count as moved.)
