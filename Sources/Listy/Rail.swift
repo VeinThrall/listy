@@ -345,6 +345,8 @@ struct RailView: View {
                                                     // (A ticket that goes from under the pointer doesn't say that you left it, and
                                                     // the spike would stay see-through.)
                                                     .onDisappear { aside.point(.ended) }
+                                                    // (It moves as one piece, not letter by letter and line by line.)
+                                                    .compositingGroup()
                                                     .transition(PaperMove(key: g.taskKey, moves: moves, completions: completions,
                                                                           step: TicketView.width + fit.gap, room: room, calm: reduceMotion))
                                                     // (On its way to the spike it passes in front of the ones after it.)
