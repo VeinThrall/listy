@@ -207,6 +207,14 @@ enum DemoSpeed {
                 await time("desk pull the rail", settle: 4) { NotificationCenter.default.post(name: .listyDemoStretch, object: nil) }
                 await time("desk finish a task", settle: 6) { NotificationCenter.default.post(name: .listyDemoFinish, object: nil) }
             case "pieces": await pieces()
+            case "drawn":
+                for p in pages + pages.prefix(1) {
+                    go(p)
+                    await wait(0.1)
+                    drawn(p, "at once")
+                    await wait(1.2)
+                    drawn(p, "a second later")
+                }
             default: break
             }
         }
@@ -245,6 +253,26 @@ enum DemoSpeed {
                             name, costs[0][0], c[0], c[1], c[2], c[3], parts.0, parts.1))
         }
         w.orderOut(nil)
+    }
+
+    /// What macOS doesn't show as a picture but draws with its own engine, and where in the window that is (from its top left
+    /// corner). Each new one of those waits until the last one has been shown: up to a tenth of a second.
+    private static func drawn(_ p: Page, _ when: String) {
+        guard let engine = NSClassFromString("RBLayer"), let all = OwnWindows.shared.main?.contentView?.superview?.layer else { return }
+        var places: [String] = [], kinds: [String: Int] = [:]
+        func look(_ l: CALayer, _ way: [String]) {
+            let kind = NSStringFromClass(type(of: l))
+            kinds[kind, default: 0] += 1
+            if l.isKind(of: engine) {
+                let r = l.convert(l.bounds, to: all)
+                places.append(String(format: "%@ at %.0f,%.0f %.0fx%.0f%@", kind, r.minX, all.bounds.height - r.maxY, r.width, r.height, l.isHidden ? " hidden" : "")
+                              + " in " + way.suffix(4).joined(separator: " > "))
+            }
+            for s in l.sublayers ?? [] { look(s, way + [(l.delegate as? NSView).map { NSStringFromClass(type(of: $0)) } ?? kind]) }
+        }
+        look(all, [])
+        Demo.log("SPEED drawn \(p.rawValue), \(when): \(places.count) of \(kinds.values.reduce(0, +)) layers")
+        for place in places.prefix(60) { Demo.log("SPEED    " + place) }
     }
 
     private static func layers(_ l: CALayer?) -> Int { l.map { 1 + ($0.sublayers ?? []).reduce(0) { $0 + layers($1) } } ?? 0 }

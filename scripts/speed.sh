@@ -153,9 +153,11 @@ case "$PART" in
         spots "desk" 24 10 --demo-page today --demo-year --demo-desk --demo-desk-view both --demo-printer --demo-desk-only --demo-speed desk
         ;;
     waits)
-        # Going to another page: what the window waits for, and whether that depends on the scroll bars.
-        for bars in Automatic WhenScrolling Always; do tour now "$APP" "scroll bars $bars" "pages" --demo-page today -AppleShowScrollBars "$bars"; done
-        spots "pages" 18 10 --demo-speed pages --demo-speed-times 9
+        # Going to another page: what the window waits for, and what macOS draws with its own engine there.
+        both tour "drawn" "drawn" --demo-page connections
+        both tour "drawn, café" "drawn" --demo-page connections --demo-rail-look cafe
+        both tour "few tasks" "pages,pages,finish" --demo-page today
+        both tour "few tasks, café" "pages,finish" --demo-page today --demo-rail-look cafe
         spots "report-and-connections" 14 10 --demo-speed pages --demo-speed-on report --demo-speed-times 9
         ;;
     pieces)
