@@ -51,9 +51,9 @@ struct OnboardingView: View {
             top
             Group {
                 switch step {
-                case .connect: connect
+                case .connect: hung { connect }
                 case .look: LookPicker().padding(.horizontal, Space.xxl)
-                case .ready: ready
+                case .ready: hung { ready }
                 }
             }
             .transition(.opacity)
@@ -71,6 +71,16 @@ struct OnboardingView: View {
     }
 
     // MARK: Around every step
+
+    /// The pages with little on them: it hangs a little above the middle, and not right under the title.
+    private func hung<Few: View>(@ViewBuilder _ few: () -> Few) -> some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            few()
+            Spacer(minLength: 0)
+            Spacer(minLength: 0)
+        }
+    }
 
     private var top: some View {
         HStack(alignment: .center, spacing: Space.l) {

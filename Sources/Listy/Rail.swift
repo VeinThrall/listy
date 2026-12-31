@@ -208,7 +208,9 @@ struct RailView: View {
                 let schoolAnytime = anytime.filter { !Self.isMine($0) }
                 let mine = (shown + anytime).filter(Self.isMine)
                 VStack(alignment: .leading, spacing: 0) {
-                    railArea(school, schoolAnytime, current: current, list: list, now: now, cal: cal, fmt: fmt, bottom: Space.l, others: !mine.isEmpty)
+                    railArea(school, schoolAnytime, current: current, list: list, now: now, cal: cal, fmt: fmt,
+                             bottom: room == nil ? Space.l : SoftEnd.height, others: !mine.isEmpty)
+                        .modifier(SoftEnd(room: room, notes: !mine.isEmpty))
                     if !mine.isEmpty {
                         notesArea(mine, current: current, list: list, now: now, cal: cal, horizontal: true)
                             .frame(height: 214)
@@ -538,6 +540,26 @@ struct StationBar: View {
         .buttonStyle(.plain)
         .accessibilityLabel("\(label), \(count)")
         .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// In a room the tickets on the rails fade out where your notes begin. (In the Kitchen their board ends there.)
+private struct SoftEnd: ViewModifier {
+    static let height: CGFloat = Space.xl
+    let room: Room?
+    let notes: Bool
+
+    func body(content: Content) -> some View {
+        if room == nil {
+            content
+        } else {
+            content.mask {
+                VStack(spacing: 0) {
+                    Rectangle()
+                    LinearGradient(colors: [.black, notes ? .clear : .black], startPoint: .top, endPoint: .bottom).frame(height: Self.height)
+                }
+            }
+        }
     }
 }
 
