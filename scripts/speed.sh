@@ -220,6 +220,12 @@ case "$PART" in
         tour now "$APP" "few tasks" "days" --demo-page calendar --demo-speed-times 2
         spots "days" 12 10 --demo-page calendar --demo-year --demo-speed days --demo-speed-times 3
         ;;
+    month)
+        # What a month costs, with something left out each time ("rows": stacks instead of a lazy grid).
+        for t in nothing rows nohelp plain nonames nocard nochips nothing; do
+            tour now "$APP" "a year, $t" "days" --demo-page calendar --demo-year --demo-speed-times 2 --demo-try "$t"
+        done
+        ;;
     general)
         # Settings on General: opened, with three settings changed, and closed. "asks" and "oldzones": how it was before.
         for t in nothing asks oldzones nozones nothing asks oldzones nozones; do tour now "$APP" "$t" "general" --demo-page connections --demo-speed-times 2 --demo-try "$t"; done

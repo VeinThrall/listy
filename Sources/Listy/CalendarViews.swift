@@ -268,8 +268,20 @@ struct MonthGrid: View {
             GeometryReader { room in
                 let tall = Self.row(in: room.size.height, weeks: days.count / 7)
                 ScrollView {
-                    LazyVGrid(columns: Self.columns, spacing: Space.xs) {
-                        ForEach(days, id: \.self) { day in cell(day, tall: tall) }
+                    Group {
+                        if DemoSpeed.tries.contains("rows") {
+                            VStack(spacing: Space.xs) {
+                                ForEach(Array(stride(from: 0, to: days.count, by: 7)), id: \.self) { i in
+                                    HStack(spacing: Space.xs) {
+                                        ForEach(Array(days[i..<min(i + 7, days.count)]), id: \.self) { day in cell(day, tall: tall) }
+                                    }
+                                }
+                            }
+                        } else {
+                            LazyVGrid(columns: Self.columns, spacing: Space.xs) {
+                                ForEach(days, id: \.self) { day in cell(day, tall: tall) }
+                            }
+                        }
                     }
                     .modifier(RoomBehind())
                     .padding(.bottom, Space.s)
@@ -294,9 +306,9 @@ struct MonthGrid: View {
             Button { open(day) } label: {
                 DayNumber(text: fmt.string(day, "d"), size: 12, today: today, faint: !inMonth)
             }
-            .buttonStyle(RowStyle(radius: 11))
-            .instantName(fmt.string(day, "EEE MMM d") + ", see its week")
-            ForEach(items.prefix(3)) { g in EventChip(group: g, fmt: fmt, begins: cal.isDate(g.start, inSameDayAs: day)) { selection = g } }
+            .modifier(TryRow(radius: 11))
+            .modifier(TryName(name: fmt.string(day, "EEE MMM d") + ", see its week"))
+            ForEach(items.prefix(DemoSpeed.tries.contains("nochips") ? 0 : 3)) { g in EventChip(group: g, fmt: fmt, begins: cal.isDate(g.start, inSameDayAs: day)) { selection = g } }
             if items.count > 3 {
                 Button { open(day) } label: {
                     Text("+\(items.count - 3)")
@@ -305,14 +317,14 @@ struct MonthGrid: View {
                         .padding(.horizontal, Space.xs)
                         .frame(height: 18)
                 }
-                .buttonStyle(RowStyle(radius: Radius.s))
-                .instantName("\(items.count - 3) more, see its week")
+                .modifier(TryRow(radius: Radius.s))
+                .modifier(TryName(name: "\(items.count - 3) more, see its week"))
             }
             Spacer(minLength: 0)
         }
         .padding(Space.xs + 2)
         .frame(maxWidth: .infinity, minHeight: tall, alignment: .topLeading)
-        .card(padding: 0)
+        .modifier(TryCard())
         .opacity(inMonth ? 1 : 0.62)
     }
 }
@@ -358,8 +370,8 @@ struct EventChip: View {
             .background(group.chipColor.opacity(0.12), in: RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
             .opacity(done ? 0.62 : 1)
         }
-        .buttonStyle(RowStyle(radius: Radius.s))
-        .help(from)
+        .modifier(TryRow(radius: Radius.s))
+        .modifier(TryHelp(words: from))
         .accessibilityLabel(metaLine(group.title, group.course, time))
         .accessibilityValue(done ? "Done" : "")
     }
@@ -393,5 +405,33 @@ struct EventChip: View {
     /// The whole title, when, and where it came from.
     private var from: String {
         metaLine(group.title, group.course, time, group.sources.map { $0.label }.joined(separator: ", "))
+    }
+}
+
+// (All of these are for measuring only: a month with something left out.)
+private struct TryRow: ViewModifier {
+    let radius: CGFloat
+    func body(content: Content) -> some View {
+        if DemoSpeed.tries.contains("plain") { content.buttonStyle(.plain) } else { content.buttonStyle(RowStyle(radius: radius)) }
+    }
+}
+
+private struct TryName: ViewModifier {
+    let name: String
+    func body(content: Content) -> some View {
+        if DemoSpeed.tries.contains("nonames") { content.accessibilityLabel(name) } else { content.instantName(name) }
+    }
+}
+
+private struct TryCard: ViewModifier {
+    func body(content: Content) -> some View {
+        if DemoSpeed.tries.contains("nocard") { content } else { content.card(padding: 0) }
+    }
+}
+
+private struct TryHelp: ViewModifier {
+    let words: String
+    func body(content: Content) -> some View {
+        if DemoSpeed.tries.contains("nohelp") { content } else { content.help(words) }
     }
 }
