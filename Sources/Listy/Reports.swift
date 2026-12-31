@@ -317,13 +317,8 @@ struct ReportView: View {
                 DaySlip(daily: Report.daily(groups: engine.groups, anytime: engine.anytime, completions: completions, cal: cal), why: why, selection: $selection, calendar: calendar)
                     .frame(minWidth: 280, idealWidth: 330, maxWidth: 360)
                 VStack(alignment: .trailing, spacing: Space.m) {
-                    Picker("Which week", selection: Binding(get: { mode }, set: { other = $0 })) {
-                        ForEach(ReportDay.allCases) { d in Text(d.span).tag(d) }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .fixedSize()
-                    .modifier(RoomBar(shape: RoundedRectangle(cornerRadius: 11, style: .continuous), space: 5))
+                    RoomSwitch(name: "Which week", choices: ReportDay.allCases, picked: Binding(get: { mode }, set: { other = $0 }), title: \.span)
+                        .modifier(RoomBar(shape: RoundedRectangle(cornerRadius: 11, style: .continuous), space: 5))
                     WeekSlip(weekly: Report.weekly(mode, groups: engine.groups, anytime: engine.anytime, completions: completions, config: store.config, cal: cal),
                              why: why, selection: $selection, missed: { taskList = .missing }, calendar: calendar)
                 }

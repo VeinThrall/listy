@@ -93,7 +93,8 @@ rest() {
     echo "REST $1: $before of processor time, $after six seconds later"
 }
 
-shot() { # shot NAME [window|screen] args…   (NOWAIT=1: SHOT_WAIT counts from launch, not from the window appearing)
+shot() { # shot NAME [window|screen] args…   (NOWAIT=1: SHOT_WAIT counts from launch, not from the window appearing; BEHIND=1: with
+    # another app in front, when macOS takes the color off its own switches)
     local name="$1" kind="$2"; shift 2
     wanted "$name" || return 0
     pkill -x Listy >/dev/null 2>&1; sleep 1; fresh
@@ -103,6 +104,7 @@ shot() { # shot NAME [window|screen] args…   (NOWAIT=1: SHOT_WAIT counts from 
         for _ in $(seq 1 30); do id="$("$OUT/winid")"; [ "$id" != "0" ] && break; sleep 1; done
     fi
     sleep "${SHOT_WAIT:-4}"
+    [ -z "${BEHIND:-}" ] || { open -a Finder; sleep 1.5; }
     if [ "$kind" = "window" ] && [ "$id" != "0" ]; then
         screencapture -x -o -l "$id" "$OUT/$name.png"
         emit "$name" 1400
@@ -211,6 +213,12 @@ for room in cafe tiles pastry evening; do shot "room-$room-list" window --demo-p
 shot "room-cafe-list-dark" window --demo-page orders --demo-tasks-view notes --demo-notes-style list --demo-rail-look cafe --demo-appearance dark
 shot "room-evening-report" window --demo-page report --demo-rail-look evening
 shot "room-cafe-connections" window --demo-page connections --demo-rail-look cafe
+# (With another app in front you still see which week is picked, and between the calendar's days nothing sticks out.)
+for room in cafe tiles pastry evening; do
+    BEHIND=1 shot "room-$room-report-behind" window --demo-page report --demo-rail-look "$room"
+    BEHIND=1 shot "room-$room-calendar-behind" window --demo-page calendar --demo-rail-look "$room"
+done
+BEHIND=1 shot "room-pastry-report-behind-dark" window --demo-page report --demo-rail-look pastry --demo-appearance dark
 SHOT_WAIT=5 shot "room-popover" screen --demo-page orders --demo-rail-look cafe --demo-look-popover
 shot "room-settings" screen --demo-page today --demo-rail-look pastry --demo-settings look
 SHOT_WAIT=5 shot "room-menu-bar" screen --demo-page today --demo-desk-only --demo-panel-sheet --demo-rail-look cafe
@@ -288,7 +296,8 @@ shot "onboarding-both" screen --demo-page today --demo-onboarding look --demo-ta
 SHOT_WAIT=6 shot "onboarding-room" screen --demo-page today --demo-onboarding look --demo-open-room pastry
 shot "onboarding-dark" screen --demo-page today --demo-onboarding look --demo-appearance dark
 shot "onboarding-ready" screen --demo-page today --demo-onboarding ready
-shot "onboarding-ready-room" screen --demo-page today --demo-onboarding ready --demo-rail-look tiles
+for room in cafe tiles pastry evening; do shot "onboarding-ready-$room" screen --demo-page today --demo-onboarding ready --demo-rail-look "$room"; done
+shot "onboarding-connect-pastry" screen --demo-page today --demo-onboarding connect --demo-rail-look pastry
 # A normal first launch, without sample data: one window, in front, with the setup in it. (Only on GitHub's Macs. On yours
 # it would be your own Listy.)
 if [ "${GITHUB_ACTIONS:-}" = "true" ] && wanted "first-launch"; then

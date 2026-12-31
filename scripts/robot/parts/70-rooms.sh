@@ -66,6 +66,21 @@ try R12 "it's still there when the others have moved up" there "~Group call for 
 for t in "Business Case Analysis" "Quiz 4: Ratio Analysis"; do try R12 "$t is off the rail" gone "~$t" 9; done
 shot room-quick-after
 
+# In a room, Listy draws the switches of the calendar and the report itself.
+start --demo-page calendar --demo-rail-look evening
+sleep 1
+try R13 "the month is picked with a click" hand click --role button "Month"
+sleep 1; shot room-month
+try R13 "the month has the final exam" there "~Final Exam"
+hand tree | grep -E '“(Week|Month)”' | head -4
+try R13 "and the week again" hand click --role button "Week"
+sleep 1
+try R13 "the final exam isn't in this week" gone "~Final Exam" 1
+hand key cmd+5; sleep 1.2
+for week in "School week" "Week ahead"; do try R13 "the report's $week is picked with a click" hand click --role button "$week"; sleep 0.6; done
+shot room-report
+try R13 "Listy keeps running" alive
+
 # In Settings: a room brings its own colors, and yours come back with another rail.
 start --demo-page today --demo-rail-look pastry --demo-settings look
 sleep 1

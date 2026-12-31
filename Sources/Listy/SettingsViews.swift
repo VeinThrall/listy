@@ -263,21 +263,37 @@ struct LookSettings: View {
     }
 
     private var tape: some View {
-        Picker(selection: $store.config.tapeWay) {
-            ForEach(TapeWay.allCases) { w in Text(w.title).tag(w) }
-        } label: { SettingLabel("Tape comes off", "hand.draw") }
-        .pickerStyle(.segmented)
+        SettingSwitch(text: "Tape comes off", symbol: "hand.draw", choices: TapeWay.allCases, picked: $store.config.tapeWay, title: \.title)
     }
 
     /// Only for sticky notes: a rail holds every task anyway.
     private var count: some View {
-        Picker(selection: $store.config.deskNoteCount) {
-            Text("4").tag(4)
-            Text("8").tag(8)
-            Text("12").tag(12)
-            Text("All").tag(0)
-        } label: { SettingLabel("Calendar tasks on the desktop", "number") }
-        .pickerStyle(.segmented)
+        SettingSwitch(text: "Calendar tasks on the desktop", symbol: "number", choices: [4, 8, 12, 0], picked: $store.config.deskNoteCount) {
+            $0 == 0 ? "All" : "\($0)"
+        }
+    }
+}
+
+/// A row with a few things to pick from, side by side.
+private struct SettingSwitch<Choice: Hashable>: View {
+    let text: String
+    let symbol: String
+    let choices: [Choice]
+    @Binding var picked: Choice
+    let title: (Choice) -> String
+    @EnvironmentObject var store: ConfigStore
+
+    var body: some View {
+        if store.config.room == nil {
+            Picker(selection: $picked) {
+                ForEach(choices, id: \.self) { c in Text(title(c)).tag(c) }
+            } label: { SettingLabel(text, symbol) }
+            .pickerStyle(.segmented)
+        } else {
+            LabeledContent {
+                RoomSwitch(name: text, choices: choices, picked: $picked, title: title)
+            } label: { SettingLabel(text, symbol) }
+        }
     }
 }
 

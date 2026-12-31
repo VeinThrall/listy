@@ -8,6 +8,7 @@ struct OnboardingView: View {
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var apple: AppleCalendarService
     @ObservedObject private var peek = Peek.shared
+    @Environment(\.railLook) private var look
 
     enum Step: Int, CaseIterable {
         case connect, look, ready
@@ -192,7 +193,7 @@ struct OnboardingView: View {
     /// One thing to connect, on a ticket: its symbol, its name and one button. Once it's connected, it's ticked.
     private func source<Action: View>(_ symbol: String, _ name: String, _ what: String, seed: Int, done: Bool,
                                       @ViewBuilder action: () -> Action) -> some View {
-        let button = action()
+        let button = action(), style = look.ticket
         return SetupTicket(seed: seed) {
             Image(systemName: symbol)
                 .font(.system(size: 42))
@@ -200,11 +201,11 @@ struct OnboardingView: View {
                 .frame(height: 74)
                 .accessibilityHidden(true)
             VStack(spacing: 3) {
-                Text(name).font(.receipt(16, weight: .bold))
-                Text(what).font(.receipt(10.5)).opacity(0.65)
+                Text(name).font(style.font(16, weight: .bold))
+                Text(what).font(style.font(10.5)).opacity(style.faint(0.65))
             }
             .multilineTextAlignment(.center)
-            DashedRule()
+            TicketRule()
             ZStack {
                 if done { ConnectedTick() } else { button }
             }
@@ -239,7 +240,7 @@ struct OnboardingView: View {
 
     private func lesson(_ words: String) -> some View {
         Text(words)
-            .font(.receipt(12.5, weight: .semibold))
+            .font(look.ticket.font(12.5, weight: .semibold))
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, minHeight: 36, alignment: .top)
@@ -266,6 +267,7 @@ private struct SetupRail<Tickets: View>: View {
 private struct SetupTicket<Words: View>: View {
     let seed: Int
     @ViewBuilder let words: () -> Words
+    @Environment(\.railLook) private var look
 
     var body: some View {
         VStack(spacing: 0) {
@@ -273,7 +275,7 @@ private struct SetupTicket<Words: View>: View {
             VStack(spacing: Space.m) { words() }
                 .padding(EdgeInsets(top: Space.xl, leading: Space.l, bottom: Space.xl, trailing: Space.l))
                 .frame(width: 250)
-                .foregroundStyle(Ink.print)
+                .foregroundStyle(look.ticket.print)
                 .background(TicketPaper(seed: seed))
                 // Paper is white in Dark Mode too, and so are the colors on it.
                 .environment(\.colorScheme, .light)
@@ -286,13 +288,14 @@ private struct SetupTicket<Words: View>: View {
 private struct ConnectedTick: View {
     @State private var drawn = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.railLook) private var look
 
     var body: some View {
         ZStack {
-            HandBox().stroke(Ink.print.opacity(0.7), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+            HandBox().stroke(look.ticket.print.opacity(0.7), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
             HandTick()
                 .trim(from: 0, to: drawn || reduceMotion ? 1 : 0)
-                .stroke(Ink.red, style: StrokeStyle(lineWidth: 3.6, lineCap: .round, lineJoin: .round))
+                .stroke(look.ticket.pen, style: StrokeStyle(lineWidth: 3.6, lineCap: .round, lineJoin: .round))
         }
         .frame(width: 28, height: 28)
         .contentShape(Rectangle())
