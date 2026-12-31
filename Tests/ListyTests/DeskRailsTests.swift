@@ -146,9 +146,9 @@ extension ListyUnitTests {
             #expect(PrinterLayout.caught(hung, on: [laptop]) == hung)
         }
 
-        @Test func testThreeLooksSaveAndLoad() throws {
-            #expect(RailLook.allCases.count == 3)
-            #expect(Set(RailLook.allCases.map(\.title)).count == 3)
+        @Test func testEveryLookSavesAndLoads() throws {
+            #expect(RailLook.allCases == RailLook.bars + RailLook.rooms)
+            #expect(Set(RailLook.allCases.map(\.title)).count == 7)
             for look in RailLook.allCases {
                 var c = Config()
                 c.railLook = look

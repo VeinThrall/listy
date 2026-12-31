@@ -120,27 +120,40 @@ enum Backgrounds {
 
 /// Fills the area behind the calendar with the chosen color, gradient or picture.
 struct DashboardBackground: View {
+    /// The page with the rails is open. (There a room's wall is in focus.)
+    var rail = false
+    /// Another look than the one that's on, while it opens.
+    var look: RailLook?
     @EnvironmentObject var store: ConfigStore
 
     var body: some View {
         let c = store.config
+        let room = look.map { $0.room } ?? c.room
         ZStack {
-            if c.appearance == .black {
-                Color.black
+            if let room {
+                RoomWall(room: room, sharp: rail, black: c.appearance == .black)
             } else {
-                Theme.page
-            }
-            if c.backgroundID == "image", let img = Backgrounds.picture(c.backgroundImageName) {
-                Image(nsImage: img)
-                    .resizable()
-                    .scaledToFill()
-                Color.black.opacity(c.backgroundDim)
-            } else if let p = Backgrounds.preset(c.backgroundID) {
-                Rectangle().fill(p.style)
+                plain(c)
             }
         }
         .clipped()
         .ignoresSafeArea()
+    }
+
+    @ViewBuilder private func plain(_ c: Config) -> some View {
+        if c.appearance == .black {
+            Color.black
+        } else {
+            Theme.page(in: nil)
+        }
+        if c.backgroundID == "image", let img = Backgrounds.picture(c.backgroundImageName) {
+            Image(nsImage: img)
+                .resizable()
+                .scaledToFill()
+            Color.black.opacity(c.backgroundDim)
+        } else if let p = Backgrounds.preset(c.backgroundID) {
+            Rectangle().fill(p.style)
+        }
     }
 }
 
@@ -263,7 +276,7 @@ struct BackgroundPicker: View {
             if on {
                 Image(systemName: "checkmark.circle.fill")
                     .symbolRenderingMode(.palette)
-                    .foregroundStyle(Color.white, Theme.accent)
+                    .foregroundStyle(Theme.onAccent, Theme.accent)
                     .font(.system(size: 13, weight: .semibold))
                     .offset(x: 4, y: 4)
             }

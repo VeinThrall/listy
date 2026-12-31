@@ -59,7 +59,14 @@ Choose what's there in **Settings → Look**, in the Kitchen menu, or by right-c
 
 **Sticky notes.** Drag one to move it. Tick it and it burns. Click it to write; on your own notes the first line is the title, and clicking away saves. Right-click for Done, Start cooking, Hold until, Details and more, and for Due and Color on your own notes.
 
-**The rail.** Drag the bar to move it all, or either end to make it longer or shorter; it clicks as each ticket fits and settles on whole ones. Double-click an end for the full width of the screen, and again to go back. The cord adds rails underneath, up to four. Tick a ticket and it flies onto the spike; at seven papers, a lighter burns the stack. The rail comes in three looks: Kitchen, Chef's board and Chef's whites. The round knobs slide the tickets along when there are more than fit.
+**The rail.** Drag the bar to move it all, or either end to make it longer or shorter; it clicks as each ticket fits and settles on whole ones. Double-click an end for the full width of the screen, and again to go back. The cord adds rails underneath, up to four. Tick a ticket and it flies onto the spike; at seven papers, a lighter burns the stack. The rail comes in three looks (Kitchen, Chef's board and Chef's whites) and four rooms. The round knobs slide the tickets along when there are more than fit.
+
+**A room for your tasks.** Pick one in **Settings → Look**, or with the button at the top of the Tasks page. A room has a wall, a rail, paper, letters and colors of its own; your school's colors and your background come back when you pick another rail. At seven done tasks it starts again.
+
+- **Corner café:** birch, brass and morning light. Done tickets become coffee beans in a jar, and seven make a cup of coffee.
+- **Green kitchen:** green tiles and a steel rail. Done tickets go on the spike.
+- **Pastry case:** every kind of task has its own pastry. Done ones go into a box, and the seventh ties it up.
+- **Evening café:** walnut and lamplight, always dark. Done tickets are stamps on a coffee card.
 
 **The receipt printer.** Type what you did, pick 15m, 30m, 1h, 2h or your own, or an amount, and press Return: that adds a line. Tasks you finish print themselves, with the time you focused on them. PRINT, or the arrow on the printer, adds the totals and closes the day. Pull the paper to rip it off; it starts a new receipt. Drop a receipt on the spike, or right-click it to spike it, burn it, copy it as text or throw it away.
 
@@ -105,7 +112,7 @@ Every 15 minutes (**Settings → General**), when your Mac wakes, and when you p
 | Tab | What's there |
 |---|---|
 | **General** | Sounds, the shortcut and the tab that bring your paper in front, opening at login, the menu bar and the Dock, time zone, how far to look ahead, how often to sync, your term's dates, and the setup again |
-| **Look** | Tickets, sticky notes or both, the rail's look, what's on your desktop, school colors (De La Salle or UP), Light, Dark or Black, and a background |
+| **Look** | Tickets, sticky notes or both, the rail's look or a room for it, what's on your desktop, school colors (De La Salle or UP), Light, Dark or Black, and a background |
 | **Reminders** | Reminders before deadlines, when to start reviewing for exams, and the daily and weekly reports |
 | **Stations** | The groups your tickets are sorted into |
 | **Privacy** | Who's signed in, where your data is kept, what leaves your Mac, and deleting it all (your Exam Prep folder only if you turn that on) |

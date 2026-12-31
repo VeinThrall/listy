@@ -487,11 +487,18 @@ enum SelfTest {
         let tall: [CGFloat] = [480, 875, 2160]
         let most = tall.map { RailStretch.most(on: NSRect(x: 0, y: 0, width: 1440, height: $0)) }
         same("Desktop rail: a taller screen holds more of them, up to four", most, [1, 3, 4])
-        // The chef's looks are exactly as big as the steel rail, so whatever hangs from them hangs in the same place.
+        // The other looks are exactly as big as the steel rail, so whatever hangs from them hangs in the same place.
         let heights: [CGFloat] = RailLook.allCases.map { look in
             NSHostingView(rootView: RailBar().frame(width: 400).environment(\.railLook, look)).fittingSize.height
         }
         check("The rail is just as high in every look", Set(heights).count == 1, "\(heights)")
+        // The rooms came with the app: their pictures, and the letters on their tickets.
+        for room in RailLook.rooms.compactMap({ $0.room }) {
+            let missing = ["wall", "soft", "rail", "clip", "small"].filter { RoomArt.read($0, room.look) == nil }
+            check("\(room.look.title) has its pictures", missing.isEmpty, "\(missing)")
+            let letters = [room.letters.regular, room.letters.strong].filter { RoomArt.lettersReady && NSFont(name: $0, size: 12) != nil }
+            check("\(room.look.title) has its letters", letters.count == 2, "\(letters)")
+        }
         let flame = Flame().path(in: CGRect(x: 0, y: 0, width: 18, height: 34))
         check("The lighter's flame draws", !flame.isEmpty && flame.boundingRect.height > 30)
     }

@@ -68,6 +68,7 @@ struct DeskRailView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .overlay(alignment: .topLeading) { blank }
+        .environment(\.railPlace, .desk)
         .onHover { h in withAnimation(.easeOut(duration: 0.14)) { near = h } }
         // (A whole number, so pulling the rail only redraws it when one more ticket fits.)
         .onGeometryChange(for: Int.self) { proxy in RailStretch.fits(proxy.size.width) } action: { n in fits = n }
@@ -228,16 +229,16 @@ struct DeskRailView: View {
                         .font(.receipt(12, weight: .bold))
                     Text(others ? "The rest is on your notes." : "Nothing cooking.")
                         .font(.hand(15))
-                        .foregroundStyle(Ink.blue)
+                        .foregroundStyle(store.config.railLook.ticket.hand)
                 }
             } else {
                 PaperWhy(why: why).frame(width: 260)
             }
         }
-        .foregroundStyle(Ink.print)
+        .foregroundStyle(store.config.railLook.ticket.print)
         .padding(.horizontal, 22)
         .padding(.vertical, 16)
-        .background(ReceiptPaper(seed: 7))
+        .background(TicketPaper(seed: 7))
         .padding(.top, -9)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.leading, 40)
@@ -422,6 +423,7 @@ struct DeskRailView: View {
         let paper = ticket(g, Shared(store), hung: false)
             .environment(\.onFire, true)
             .environment(\.railLook, store.config.railLook)
+            .environment(\.railPlace, .desk)
         // (Its timer, if it has one, is drawn by a part of the ticket that needs the clock.)
         guard let cook = AppModel.shared.cook else { return AnyView(EmptyView()) }
         return AnyView(paper.environmentObject(cook))
@@ -515,15 +517,16 @@ struct DeskRailView: View {
 struct BlankTicket: View {
     let close: () -> Void
     static let width: CGFloat = 300
+    @Environment(\.railLook) private var look
 
     var body: some View {
         VStack(spacing: 0) {
-            RailClip().zIndex(1)
+            TicketClip(width: Self.width).zIndex(1)
             VStack(alignment: .leading, spacing: 9) {
                 HStack {
                     Text("NEW").font(.receipt(10, weight: .bold))
                         .padding(.horizontal, 3)
-                        .background(HighlighterShape().fill(Color(hex: 0xFFE66B)))
+                        .background(HighlighterShape().fill(look.room == nil ? Color(hex: 0xFFE66B) : Color.clear))
                     Spacer(minLength: 0)
                     Button(action: close) {
                         Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
@@ -534,13 +537,13 @@ struct BlankTicket: View {
                     .padding(.vertical, -6)
                     .instantName("Put it back")
                 }
-                DashedRule()
+                TicketRule()
                 QuickLine(autofocus: true) { _ in close() }
             }
             .padding(EdgeInsets(top: 15, leading: 14, bottom: 18, trailing: 14))
             .frame(width: Self.width, alignment: .leading)
-            .foregroundStyle(Ink.print)
-            .background(ReceiptPaper(seed: 5))
+            .foregroundStyle(look.ticket.print)
+            .background(TicketPaper(seed: 5))
             .padding(.top, -6)
         }
         .shadow(color: Color.black.opacity(0.18), radius: 9, y: 6)

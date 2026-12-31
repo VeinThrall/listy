@@ -228,7 +228,7 @@ private struct MainWindow: View {
     }
 }
 
-/// Your school's colors tint the system controls. `redraw` also draws everything again when you pick the other school.
+/// Your school's colors (or the room's) tint the system controls. `redraw` also draws everything again when they change.
 private struct SchoolColors: ViewModifier {
     var redraw = false
     @EnvironmentObject var store: ConfigStore
@@ -236,15 +236,16 @@ private struct SchoolColors: ViewModifier {
     func body(content: Content) -> some View {
         content
             .tint(Theme.accent)
-            .id(redraw ? store.config.school : nil)
+            .id(redraw ? store.config.colorsID : nil)
     }
 }
 
-/// The paper on the desktop is drawn again when you pick the other school. (Its colors aren't something it watches.)
+/// The paper on the desktop is drawn again when you pick the other school, or a room. (Its colors aren't something it
+/// watches.)
 private struct SchoolPaper: ViewModifier {
     @EnvironmentObject var store: ConfigStore
 
-    func body(content: Content) -> some View { content.id(store.config.school) }
+    func body(content: Content) -> some View { content.id(store.config.colorsID) }
 }
 
 /// The rail's look you picked, for every rail in this window.

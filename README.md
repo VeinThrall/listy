@@ -86,4 +86,5 @@ Press **+** (⌘N) and type it the way you'd say it. Listy picks out the kind, t
 - [The guide](docs/GUIDE.md): every page and setting, your calendars, widgets and Siri, known limits
 - [For the admin](docs/ADMIN.md): inviting testers, updates and building Listy
 - [Sound credits](Support/Sounds/CREDITS.md): every sound is a real recording, edited for Listy
+- [Room credits](Support/Rooms/CREDITS.md): how the rooms were made, and whose letters are on their tickets
 - [Security](SECURITY.md)

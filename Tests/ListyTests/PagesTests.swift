@@ -247,18 +247,27 @@ extension ListyUnitTests {
         }
 
         @Test func testSmallWordsCanBeReadInBothModes() {
-            let before = Theme.school
-            defer { Theme.school = before }
-            for school in SchoolTheme.allCases {
-                Theme.school = school
+            let before = Theme.school, was = Theme.room
+            defer {
+                Theme.school = before
+                Theme.room = was
+            }
+            // The schools' colors, and each room's.
+            let schools: [(name: String, school: SchoolTheme, room: Room?)] = SchoolTheme.allCases.map { ($0.rawValue, $0, nil) }
+            let rooms: [(name: String, school: SchoolTheme, room: Room?)] = RailLook.rooms.map { ($0.title, SchoolTheme.dlsu, $0.room) }
+            for (school, colors, room) in schools + rooms {
+                Theme.school = colors
+                Theme.room = room
                 let words: [(String, Color)] = [("quiet", Theme.quiet), ("late", Theme.late), ("soon", Theme.soon), ("gold", Theme.gold),
                                                 ("ink", Theme.ink), ("second", Theme.second)]
-                for dark in [false, true] {
+                // (In the evening café it's never light.)
+                for dark in room?.night == true ? [true] : [false, true] {
                     for (name, color) in words {
                         #expect(contrast(color, Theme.card, dark: dark) >= 4.5, "\(name) on a card, dark: \(dark), \(school)")
                         #expect(contrast(color, Theme.page, dark: dark) >= 4.5, "\(name) on the page, dark: \(dark), \(school)")
                     }
-                    for (name, fill) in [("accent", Theme.accent), ("late", Theme.lateFill), ("soon", Theme.soonFill)] {
+                    #expect(contrast(Theme.onAccent, Theme.accent, dark: dark) >= 4.5, "words on the accent, dark: \(dark), \(school)")
+                    for (name, fill) in [("late", Theme.lateFill), ("soon", Theme.soonFill)] {
                         #expect(contrast(Color.white, fill, dark: dark) >= 4.5, "white on \(name), dark: \(dark), \(school)")
                     }
                 }

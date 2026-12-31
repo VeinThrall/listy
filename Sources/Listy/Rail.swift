@@ -167,7 +167,11 @@ struct RailView: View {
     @State private var toast: RailToast?
     @State private var moves = RailMoves()
     @State private var aside = SpikeAside()
+    /// How high a room's counter is at the bottom of this window. The rails end there.
+    @State private var counter = RoomWall.counter
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var room: Room? { store.config.room }
 
     var body: some View {
         let cal = store.calendar
@@ -182,11 +186,12 @@ struct RailView: View {
         let view = store.config.tasksView
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: Space.m) {
-                StationBar(list: list, open: kitchen.open + kitchen.anytime, current: current) { station = $0?.id ?? "All" }
+                StationBar(list: list, open: kitchen.open + kitchen.anytime, current: current, room: room) { station = $0?.id ?? "All" }
                 CounterBar(
                     served: completions.servedCount(engine.groups + engine.anytime),
                     held: kitchen.heldCount,
                     missed: kitchen.missed.count,
+                    room: room,
                     openServed: { taskList = .completed },
                     openHeld: { taskList = .held },
                     openMissed: { taskList = .missing }
@@ -197,7 +202,8 @@ struct RailView: View {
             switch view {
             case .rail:
                 // (Room at the bottom to scroll the last rail clear of the spike.)
-                railArea(shown, anytime, current: current, list: list, now: now, cal: cal, fmt: fmt, bottom: SpikeView.size.height + Space.xl)
+                railArea(shown, anytime, current: current, list: list, now: now, cal: cal, fmt: fmt, bottom: clear)
+                    .padding(.bottom, room == nil ? 0 : counter)
             case .notes:
                 notesArea(shown + anytime, current: current, list: list, now: now, cal: cal, horizontal: false)
                     .frame(maxHeight: .infinity, alignment: .top)
@@ -219,7 +225,7 @@ struct RailView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         // (Done tickets find the spike by it.)
         .coordinateSpace(.named(SpikeFlight.page))
-        .background(SpikePage(aside: aside))
+        .background(SpikePage(aside: aside, room: room) { counter = (RoomWall.counter * RoomWall.scale($0)).rounded() })
         .overlay(alignment: .bottomLeading) {
             if let t = toast {
                 UndoSlip(text: t.text, symbol: t.symbol, label: t.label) { undo(t) }
@@ -239,13 +245,7 @@ struct RailView: View {
         }
         .overlay(alignment: .bottomTrailing) {
             // The rail's spike: done tickets go here, and at seven the lighter burns them. (Sticky notes burn by themselves.)
-            if view != .notes {
-            SpikeView(slips: completions.spike, stripe: { Rail.slipStripe($0, engine: engine, list: list) }, onBurned: { completions.burnSpike() },
-                      wait: reduceMotion ? 0 : SpikeFlight.lands)
-                .modifier(StandAside(aside: aside))
-                .padding(.trailing, SpikeFlight.corner.width)
-                .padding(.bottom, SpikeFlight.corner.height)
-            }
+            if view != .notes { doneSpot(list).modifier(StandAside(aside: aside)) }
         }
         .animation(.easeOut(duration: 0.2), value: toast)
         .animation(.easeInOut(duration: SpikeFlight.seconds), value: (shown + anytime).map(\.id))
@@ -255,6 +255,25 @@ struct RailView: View {
                 show(RailToast(kind: .added, key: key, text: title))
             }
         }
+    }
+
+    /// Where done tickets go: the spike, or the room's jar, box or card.
+    @ViewBuilder private func doneSpot(_ list: [StationDef]) -> some View {
+        let wait = reduceMotion ? 0 : SpikeFlight.lands
+        if let room, room.done != .spike {
+            RoomDone(room: room, slips: completions.spike, onEmptied: { completions.burnSpike() }, wait: wait, black: store.config.appearance == .black)
+                .padding(.trailing, RoomDone.trailing)
+        } else {
+            SpikeView(slips: completions.spike, stripe: { Rail.slipStripe($0, engine: engine, list: list) }, onBurned: { completions.burnSpike() }, wait: wait)
+                .padding(.trailing, SpikeFlight.corner.width)
+                .padding(.bottom, SpikeFlight.corner.height)
+        }
+    }
+
+    /// Room under the last rail, to scroll its tickets clear of the spike. (In a room they end at the counter.)
+    private var clear: CGFloat {
+        guard let room else { return SpikeView.size.height + Space.xl }
+        return max(0, (room.done == .spike ? SpikeView.size.height + SpikeFlight.corner.height : room.tall) - counter) + Space.xl
     }
 
     /// Your own tasks (made in Listy), as opposed to ones from somewhere else.
@@ -267,6 +286,7 @@ struct RailView: View {
             EmptyRail(text: others ? Self.fromElsewhere(current?.name) : emptyText(current))
         } else {
             WhyEmpty(why: why, symbol: "checkmark.seal", title: "")
+                .modifier(RoomPlate())
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
@@ -279,7 +299,7 @@ struct RailView: View {
             if shown.isEmpty && anytime.isEmpty {
                 VStack(spacing: 0) {
                     RailBar()
-                        .padding(.top, Space.l)
+                        .padding(.top, Space.l + (room?.above ?? 0))
                     emptyRail(current, others: others)
                 }
             } else {
@@ -292,8 +312,9 @@ struct RailView: View {
                                 VStack(alignment: .leading, spacing: 0) {
                                     RailBar()
                                         .overlay(alignment: .leading) {
-                                            if let label = row.label { RailPlate(text: label).padding(.leading, 52).offset(y: -7) }
+                                            if let label = row.label { RailPlate(text: label).padding(.leading, 52).offset(y: room?.plate ?? -7) }
                                         }
+                                        .padding(.top, room?.above ?? 0)
                                     HStack(alignment: .top, spacing: fit.gap) {
                                         ForEach(Array(row.tickets.enumerated()), id: \.element.id) { i, g in
                                             ticket(g, list: list, now: now, cal: cal, fmt: fmt)
@@ -302,7 +323,7 @@ struct RailView: View {
                                                 // the spike would stay see-through.)
                                                 .onDisappear { aside.point(.ended) }
                                                 .transition(PaperMove(key: g.taskKey, moves: moves, completions: completions,
-                                                                      step: TicketView.width + fit.gap, calm: reduceMotion))
+                                                                      step: TicketView.width + fit.gap, room: room, calm: reduceMotion))
                                                 // (On its way to the spike it passes in front of the ones after it.)
                                                 .zIndex(Double(row.tickets.count - i))
                                         }
@@ -322,7 +343,8 @@ struct RailView: View {
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(KitchenPass().padding(.top, Space.m))
+        // (A room's wall is behind the whole window.)
+        .background { if room == nil { KitchenPass().padding(.top, Space.m) } }
         .padding(.top, Space.s)
     }
 
@@ -443,41 +465,63 @@ struct StationBar: View {
     let list: [StationDef]
     let open: [DeadlineGroup]
     let current: StationDef?
+    var room: Room?
     let pick: (StationDef?) -> Void
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Space.s) {
-                chip(label: "All", count: open.count, on: current == nil, dot: nil) { pick(nil) }
-                // Only stations with something on the rail.
-                ForEach(list) { st in
-                    let n = open.filter { Rail.station($0, list).id == st.id }.count
-                    let on = current?.id == st.id
-                    if n > 0 || on { chip(label: st.name, count: n, on: on, dot: st.ink) { pick(st) } }
-                }
+        if let room {
+            // One piece of glass for all of them, no longer than they are. (When there's no room for it, they scroll inside.)
+            ViewThatFits(in: .horizontal) {
+                chips.padding(3).bar(room, Capsule(), else: AnyShapeStyle(Color.clear))
+                ScrollView(.horizontal, showsIndicators: false) { chips.padding(3) }
+                    .clipShape(Capsule())
+                    .bar(room, Capsule(), else: AnyShapeStyle(Color.clear))
             }
-            .padding(.vertical, Space.xxs)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            ScrollView(.horizontal, showsIndicators: false) { chips.padding(.vertical, Space.xxs) }
+        }
+    }
+
+    private var chips: some View {
+        HStack(spacing: room == nil ? Space.s : 0) {
+            chip(label: "All", count: open.count, on: current == nil, dot: nil) { pick(nil) }
+            // Only stations with something on the rail.
+            ForEach(list) { st in
+                let n = open.filter { Rail.station($0, list).id == st.id }.count
+                let on = current?.id == st.id
+                if n > 0 || on { chip(label: st.name, count: n, on: on, dot: st.ink) { pick(st) } }
+            }
         }
     }
 
     func chip(label: String, count: Int, on: Bool, dot: Color?, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                if let dot { Circle().fill(on ? Color.white : dot).frame(width: 6, height: 6) }
+                if let dot, room == nil { Circle().fill(on ? Theme.onAccent : dot).frame(width: 6, height: 6) }
                 Text(label)
-                Text("\(count)").monospacedDigit().opacity(0.55)
+                Text("\(count)").monospacedDigit().opacity(room == nil ? 0.55 : 0.72)
             }
             .font(.system(size: 12, weight: .medium))
             .padding(.horizontal, Space.m)
             .frame(height: 28)
-            .foregroundStyle(on ? Color.white : Color.primary)
-            .background(on ? Theme.accent : Theme.fill, in: Capsule())
-            .plated(Capsule())
+            .foregroundStyle(on ? Theme.onAccent : Color.primary)
+            .background(on ? Theme.accent : (room == nil ? Theme.fill : Color.clear), in: Capsule())
+            .modifier(OwnPlate(on: room == nil))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(label), \(count)")
         .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// A chip's own plate over a background of yours. (On a room's glass it doesn't need one.)
+private struct OwnPlate: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        if on { content.plated(Capsule()) } else { content }
     }
 }
 
@@ -519,6 +563,7 @@ private struct OnTheStove: View {
     let since: String?
     let stop: () -> Void
     @EnvironmentObject var cook: CookTimer
+    @Environment(\.railLook) private var look
 
     var body: some View {
         if cook.ticketKey == key, cook.started {
@@ -529,19 +574,19 @@ private struct OnTheStove: View {
                 small(cook.running ? "pause.fill" : "play.fill", cook.running ? "Pause" : "Go on") { cook.running ? cook.pause() : cook.start() }
                 small("stop.fill", "Stop the timer") { cook.stop() }
             }
-            .font(.receipt(13, weight: .bold))
-            .foregroundStyle(Ink.soon)
+            .font(look.ticket.font(13, weight: .bold))
+            .foregroundStyle(look.ticket.soon)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Focus timer")
         } else if let since {
             HStack(spacing: Space.xs) {
                 FlickerFlame()
-                Text(since.uppercased()).help("Cooking since \(since)")
+                Text(look.room == nil ? since.uppercased() : "Since " + since).help("Cooking since \(since)")
                 Spacer(minLength: 0)
                 small("xmark", "Stop cooking", action: stop)
             }
-            .font(.receipt(10, weight: .bold))
-            .foregroundStyle(Ink.soon)
+            .font(look.ticket.font(look.room == nil ? 10 : 11, weight: .bold))
+            .foregroundStyle(look.ticket.soon)
         }
     }
 
@@ -625,6 +670,45 @@ struct TicketShape: Shape {
     }
 }
 
+/// The top line of a ticket: its number and station, and how long there's left. (In a room, just the last two, in plain
+/// letters.)
+private struct TicketHead: View {
+    let number: String
+    let station: StationDef
+    let pinned: Bool
+    let countdown: String
+    let ink: Color
+    let style: TicketStyle
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            if style.room == nil {
+                Text(number)
+                    .font(.receipt(10, weight: .semibold))
+                    .foregroundStyle(Ink.print.opacity(0.5))
+                Text(station.name.uppercased())
+                    .font(.receipt(10, weight: .bold))
+                    .padding(.horizontal, 3)
+                    .background(HighlighterShape().fill(station.marker))
+                    .lineLimit(1)
+            } else {
+                Text(station.name).font(style.font(11.5)).lineLimit(1)
+            }
+            Spacer(minLength: Space.xs)
+            if pinned {
+                Image(systemName: "pin.fill")
+                    .font(.system(size: 9, weight: .semibold))
+                    .opacity(0.45)
+                    .instantName("On your sticky board on Today")
+            }
+            Text(style.room == nil ? countdown.uppercased() : countdown)
+                .font(style.font(style.room == nil ? 10.5 : 11.5, weight: .bold))
+                .foregroundStyle(ink)
+                .lineLimit(1)
+        }
+    }
+}
+
 /// One task as a paper ticket on the rail: what it is, when it's due, and three actions.
 struct TicketView: View {
     static let width: CGFloat = 236
@@ -662,6 +746,7 @@ struct TicketView: View {
     /// Writing on the ticket: click it, type, and Save (or click away).
     @State private var writing = false
     @State private var draft = ""
+    @Environment(\.railLook) private var look
 
     var body: some View {
         let undated = group.undated
@@ -670,61 +755,43 @@ struct TicketView: View {
         let seed = PaperTone.seed(group.taskKey)
         let countdown: String = undated ? "Anytime" : Countdown.text(to: due, now: now)
         let stamp: String? = PaperDue.stamp(due: due, undated: undated, now: now)
+        let style = look.ticket
 
         VStack(spacing: 0) {
             // The ball, hook or button that holds the ticket on the rail.
-            RailClip()
+            TicketClip(station: station.id)
                 .opacity(hung ? 1 : 0)
                 .zIndex(1)
 
             VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Text(Rail.number(seed))
-                        .font(.receipt(10, weight: .semibold))
-                        .foregroundStyle(Ink.print.opacity(0.5))
-                    Text(station.name.uppercased())
-                        .font(.receipt(10, weight: .bold))
-                        .padding(.horizontal, 3)
-                        .background(HighlighterShape().fill(station.marker))
-                        .lineLimit(1)
-                    Spacer(minLength: Space.xs)
-                    if onBoard == true {
-                        Image(systemName: "pin.fill")
-                            .font(.system(size: 9, weight: .semibold))
-                            .opacity(0.45)
-                            .instantName("On your sticky board on Today")
-                    }
-                    Text(countdown.uppercased())
-                        .font(.receipt(10.5, weight: .bold))
-                        .foregroundStyle(PaperDue.ink(due: due, undated: undated, now: now))
-                        .lineLimit(1)
-                }
-                DashedRule()
+                TicketHead(number: Rail.number(seed), station: station, pinned: onBoard == true, countdown: countdown,
+                           ink: style.countdown(due: due, undated: undated, now: now), style: style)
+                TicketRule()
 
                 if writing {
                     if onRewrite == nil {
                         // A task from school keeps its title; you're writing your note under it.
                         Text(group.title)
-                            .font(.receipt(13, weight: .semibold))
+                            .font(style.font(13, weight: .semibold))
                             .lineLimit(2)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    NoteTextEditor(text: $draft, ink: Ink.print, bottom: 2,
+                    NoteTextEditor(text: $draft, ink: style.print, bottom: 2,
                                    hint: onRewrite != nil ? "First line is the title" : "Your note on this task",
-                                   font: .receipt(12.5), onSave: finishWriting)
+                                   font: style.font(12.5), onSave: finishWriting)
                         .frame(height: 138)
-                        .background(Ink.print.opacity(0.03), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).stroke(Ink.print.opacity(0.18), lineWidth: 1))
+                        .background(style.print.opacity(0.03), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).stroke(style.print.opacity(0.18), lineWidth: 1))
                 } else {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(group.title)
-                        .font(.receipt(14, weight: .semibold))
+                        .font(style.font(14, weight: .semibold))
                         .multilineTextAlignment(.leading)
                         .lineLimit(4)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(metaLine(group.course, undated ? sourceLabel : dueText, group.repeatRule.map { "↻ " + $0.label }))
-                        .font(.receipt(10.5))
-                        .opacity(0.62)
+                        .font(style.font(10.5))
+                        .opacity(style.faint(0.62))
                         .lineLimit(2)
                 }
                 // (Only on its words: the symbols on the ticket have names of their own.)
@@ -734,10 +801,10 @@ struct TicketView: View {
                 if detailLine != nil || sourceNote != nil {
                     VStack(alignment: .leading, spacing: 3) {
                         if let d = detailLine {
-                            Text(d).font(.receipt(10.5, weight: .medium)).opacity(0.78).lineLimit(2)
+                            Text(d).font(style.font(10.5, weight: .medium)).opacity(style.faint(0.78)).lineLimit(2)
                         }
                         if let n = sourceNote {
-                            Text(n).font(.receipt(10.5)).opacity(0.7).lineLimit(4)
+                            Text(n).font(style.font(10.5)).opacity(style.faint(0.7)).lineLimit(4)
                         }
                     }
                 }
@@ -745,7 +812,7 @@ struct TicketView: View {
                     // Your own note, in blue pen.
                     Text(n)
                         .font(.hand(13.5))
-                        .foregroundStyle(Ink.blue)
+                        .foregroundStyle(style.hand)
                         .multilineTextAlignment(.leading)
                         .lineLimit(5)
                         .rotationEffect(.degrees(-1), anchor: .leading)
@@ -754,13 +821,13 @@ struct TicketView: View {
 
                 if !late, let review = reviewLine(due: due) {
                     Label(review, systemImage: "book")
-                        .font(.receipt(10.5, weight: .medium))
-                        .foregroundStyle(Ink.blue)
+                        .font(style.font(10.5, weight: .medium))
+                        .foregroundStyle(style.hand)
                 }
                 if group.conflict != nil {
                     Label("Dates differ between sources", systemImage: "exclamationmark.triangle")
-                        .font(.receipt(10.5))
-                        .foregroundStyle(Ink.soon)
+                        .font(style.font(10.5))
+                        .foregroundStyle(style.soon)
                 }
                 }
                 }
@@ -773,16 +840,16 @@ struct TicketView: View {
                     // Stamped by hand in the space above the tear-off line, never over the printing.
                     HStack {
                         Spacer(minLength: 0)
-                        RubberStamp(text: stamp, angle: stamp == "LATE" ? -8 : 6)
+                        RubberStamp(text: stamp, color: style.pen, angle: stamp == "LATE" ? -8 : 6)
                             .padding(.trailing, 8)
                     }
                     .padding(.vertical, -2)
                 }
 
-                DashedRule()
+                TicketRule()
 
                 HStack(spacing: Space.s) {
-                    HandCheckButton(ink: Ink.print, tickInk: Ink.red, size: 21, help: "Done", action: {
+                    HandCheckButton(ink: style.print, tickInk: style.pen, size: 21, help: "Done", action: {
                         // Anything being written on it is kept first.
                         finishWriting()
                         onServe()
@@ -791,11 +858,11 @@ struct TicketView: View {
                     Spacer(minLength: 0)
                     if fired == nil {
                         Button(action: onFire) { Image(systemName: "frying.pan") }
-                            .buttonStyle(PrintedIconStyle())
+                            .buttonStyle(PrintedIconStyle(tint: style.print))
                             .instantName("Start cooking")
                     } else {
                         Button(action: onCook) { Image(systemName: "timer") }
-                            .buttonStyle(PrintedIconStyle(tint: Ink.soon))
+                            .buttonStyle(PrintedIconStyle(tint: style.soon))
                             .instantName("Focus timer")
                     }
                     Menu {
@@ -828,8 +895,8 @@ struct TicketView: View {
             }
             .padding(EdgeInsets(top: 15, leading: 14, bottom: 17, trailing: 14))
             .frame(width: Self.width, alignment: .leading)
-            .foregroundStyle(Ink.print)
-            .background(ReceiptPaper(seed: seed))
+            .foregroundStyle(style.print)
+            .background(TicketPaper(seed: seed))
             .contentShape(Rectangle())
             // One click on the ticket (anywhere but its buttons) to write on it.
             .gesture(TapGesture().onEnded { startWriting() }, including: writing ? .subviews : .all)
@@ -908,19 +975,20 @@ struct TicketView: View {
     }
 
     var stepList: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        let style = look.ticket
+        return VStack(alignment: .leading, spacing: 5) {
             ForEach(steps.prefix(6)) { st in
                 Button { onToggleStep(st.id) } label: {
                     HStack(alignment: .center, spacing: 6) {
                         ZStack {
-                            HandBox().stroke(Ink.print.opacity(0.55), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
+                            HandBox().stroke(style.print.opacity(0.55), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
                             if st.done {
-                                HandTick().stroke(Ink.red, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+                                HandTick().stroke(style.pen, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
                             }
                         }
                         .frame(width: 11, height: 11)
                         Text(st.text)
-                            .font(.receipt(11))
+                            .font(style.font(11))
                             .strikethrough(st.done)
                             .opacity(st.done ? 0.5 : 0.9)
                             .multilineTextAlignment(.leading)
@@ -931,7 +999,7 @@ struct TicketView: View {
                 .accessibilityAddTraits(st.done ? .isSelected : [])
             }
             if steps.count > 6 {
-                Text("+\(steps.count - 6) more").font(.receipt(10)).opacity(0.6)
+                Text("+\(steps.count - 6) more").font(style.font(10)).opacity(style.faint(0.6))
             }
         }
     }
@@ -962,6 +1030,7 @@ struct EmptyRail: View {
     let text: String
     var body: some View {
         EmptyState(symbol: "checkmark.seal", title: "Rail’s clear", message: text)
+            .modifier(RoomPlate())
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.bottom, 80)
     }
@@ -972,23 +1041,32 @@ struct CounterBar: View {
     let served: Int
     let held: Int
     let missed: Int
+    var room: Room?
     let openServed: () -> Void
     let openHeld: () -> Void
     let openMissed: () -> Void
 
     var body: some View {
         if served + held + missed > 0 {
-            HStack(spacing: 0) {
-                counter("done", served, "checkmark.circle.fill", Theme.accent, mark: .white, action: openServed)
-                counter("held", held, "pause.circle.fill", Theme.gold, action: openHeld)
-                counter("missed", missed, "exclamationmark.circle.fill", Theme.late, action: openMissed)
+            if let room {
+                counters.frame(height: 34).bar(room, Capsule(), else: AnyShapeStyle(Color.clear)).fixedSize()
+            } else {
+                counters
+                    .frame(height: 28)
+                    .background(Theme.fill, in: Capsule())
+                    .plated(Capsule())
+                    .fixedSize()
             }
-            .padding(.horizontal, Space.xs)
-            .frame(height: 28)
-            .background(Theme.fill, in: Capsule())
-            .plated(Capsule())
-            .fixedSize()
         }
+    }
+
+    private var counters: some View {
+        HStack(spacing: 0) {
+            counter("done", served, "checkmark.circle.fill", room == nil ? Theme.accent : Theme.ink, mark: room == nil ? .white : .adaptive(0xFFFFFF, 0x1A1A1A), action: openServed)
+            counter("held", held, "pause.circle.fill", Theme.gold, action: openHeld)
+            counter("missed", missed, "exclamationmark.circle.fill", Theme.late, action: openMissed)
+        }
+        .padding(.horizontal, Space.xs)
     }
 
     @ViewBuilder

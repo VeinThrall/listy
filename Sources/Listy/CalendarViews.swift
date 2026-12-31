@@ -259,7 +259,7 @@ private struct DayNumber: View {
     var body: some View {
         Text(text)
             .font(.system(size: size, weight: .bold).monospacedDigit())
-            .foregroundStyle(today ? Color.white : (faint ? Theme.quiet : Color.primary))
+            .foregroundStyle(today ? Theme.onAccent : (faint ? Theme.quiet : Color.primary))
             .frame(minWidth: size + 11, minHeight: size + 11)
             .background(today ? Theme.accent : Color.clear, in: Circle())
     }

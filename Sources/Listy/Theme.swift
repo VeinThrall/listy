@@ -84,15 +84,19 @@ extension Color {
 enum Theme {
     /// Set from your settings when the app starts and whenever you change it.
     static var school: SchoolTheme = .dlsu
+    /// The room your tasks hang in, if you've picked one: it brings its own colors (Rooms.swift).
+    static var room: Room?
 
-    /// Buttons, selection, progress: your school's main color.
-    static var accent: Color { .adaptive(school.accentHex) }
-    /// Text and icons in your school's main color.
-    static var ink: Color { .adaptive(school.inkHex) }
+    /// Buttons, selection, progress: your school's main color, or the room's loud one.
+    static var accent: Color { .adaptive(room?.loud ?? school.accentHex) }
+    /// Words and symbols on that color.
+    static var onAccent: Color { room.map { Color.adaptive($0.onLoud) } ?? Color.white }
+    /// Text and icons in your school's main color, or the room's dark one.
+    static var ink: Color { .adaptive(room?.ink ?? school.inkHex) }
     /// A soft wash of the main color, behind selected rows and icons.
-    static var accentSoft: Color { accent.opacity(0.11) }
-    /// Your school's second color: DLSU gold or UP forest green.
-    static var second: Color { .adaptive(school.secondHex) }
+    static var accentSoft: Color { (room == nil ? accent : ink).opacity(0.11) }
+    /// Your school's second color: DLSU gold or UP forest green. (Or the room's.)
+    static var second: Color { .adaptive(room?.second ?? school.secondHex) }
 
     // Status colors, the same for every school, chosen to sit calmly next to green and maroon. Each is dark enough (or in
     // Dark Mode, light enough) for small words on a card, on the page and on a wash of itself: at least 4.5 to 1.
@@ -108,11 +112,12 @@ enum Theme {
     /// Small print. (macOS's own secondary grey is too light for it in Light Mode.)
     static let quiet = Color.adaptive(0x5F6368, 0xA6A8AD)
 
-    // Surfaces: Apple's soft greys, so the school color is the only color that stands out.
+    // Surfaces: Apple's soft greys, so the school color is the only color that stands out. (A room has its own paper tones.)
     /// Behind every page.
-    static let page = Color.adaptive(0xF5F5F7, 0x161618)
+    static var page: Color { page(in: room) }
+    static func page(in room: Room?) -> Color { .adaptive(room?.page ?? (0xF5F5F7, 0x161618)) }
     /// Cards.
-    static let card = Color.adaptive(0xFFFFFF, 0x1E1E21)
+    static var card: Color { .adaptive(room?.card ?? (0xFFFFFF, 0x1E1E21)) }
     /// A very light fill for rows and secondary buttons.
     static let fill = Color.primary.opacity(0.055)
     /// Hairline borders.
@@ -146,7 +151,11 @@ extension Font {
     static func rounded(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
         .system(size: size, weight: weight)
     }
-    static let pageTitle: Font = .system(size: 26, weight: .bold)
+    /// (A room's own letters, if it has any for titles.)
+    static var pageTitle: Font {
+        if let letters = Theme.room?.letters, letters.titles { return letters.font(26, strong: true) }
+        return .system(size: 26, weight: .bold)
+    }
     static let cardTitle: Font = .system(size: 14, weight: .semibold)
 }
 
@@ -158,7 +167,7 @@ struct CardStyle: ViewModifier {
     var padding: CGFloat = Space.l
 
     func body(content: Content) -> some View {
-        let light = store.config.appearance == .light && store.config.backgroundID == "none"
+        let light = store.config.appearance == .light && !store.config.hasBackdrop
         return content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -170,8 +179,10 @@ struct CardStyle: ViewModifier {
 }
 
 extension ConfigStore {
-    /// What cards are made of: plain, near-black in Black mode, or frosted glass over a background of your own.
+    /// What cards are made of: plain, near-black in Black mode, or frosted glass over a background of your own. (Over a
+    /// room's wall, which is soft already, they're only tinted.)
     var cardFill: AnyShapeStyle {
+        if let room = config.room { return AnyShapeStyle(room.cardFill) }
         if config.backgroundID != "none" { return AnyShapeStyle(.regularMaterial) }
         switch config.appearance {
         case .light, .dark: return AnyShapeStyle(Theme.card)
@@ -194,7 +205,7 @@ private struct ButtonPlate<S: Shape>: ViewModifier {
     @EnvironmentObject var store: ConfigStore
 
     func body(content: Content) -> some View {
-        content.background { if store.config.backgroundID != "none" { shape.fill(.regularMaterial) } }
+        content.background { if store.config.hasBackdrop { shape.fill(store.cardFill) } }
     }
 }
 
@@ -202,12 +213,12 @@ private struct ReadablePlate: ViewModifier {
     @EnvironmentObject var store: ConfigStore
 
     func body(content: Content) -> some View {
-        let plain: Bool = store.config.backgroundID == "none"
+        let plain: Bool = !store.config.hasBackdrop
         return content
             .padding(.horizontal, plain ? 0 : Space.m)
             .padding(.vertical, plain ? 0 : Space.s)
             .background {
-                if !plain { RoundedRectangle(cornerRadius: Radius.m, style: .continuous).fill(.regularMaterial) }
+                if !plain { RoundedRectangle(cornerRadius: Radius.m, style: .continuous).fill(store.cardFill) }
             }
     }
 }
@@ -446,7 +457,7 @@ private struct PillFace: View {
         let pressed: Bool = configuration.isPressed
         configuration.label
             .font(.system(size: 13, weight: prominent ? .semibold : .medium))
-            .foregroundStyle(prominent ? Color.white : color)
+            .foregroundStyle(prominent ? (tint == nil ? Theme.onAccent : Color.white) : color)
             .padding(.horizontal, Space.m + 2)
             .frame(minHeight: 30)
             .background(prominent ? color : wash, in: Capsule())
@@ -532,7 +543,7 @@ private struct RoundIconFace: View {
         let on: Bool = (hovering || lit) && enabled
         let pressed: Bool = configuration.isPressed
         configuration.label
-            .foregroundStyle(prominent ? Color.white : color)
+            .foregroundStyle(prominent ? (tint == nil ? Theme.onAccent : Color.white) : color)
             .background(prominent ? color : color.opacity(on ? 0.14 : 0.065), in: Circle())
             .brightness(prominent && on ? 0.06 : 0)
             .scaleEffect(pressed && !reduceMotion ? 0.96 : 1)

@@ -46,6 +46,10 @@ enum Demo {
                     NotificationCenter.default.post(name: .listyDemoMore, object: nil)
                 }
             }
+            // Screenshots of a room opening over the page (`--demo-open-room pastry`, with `--demo-slow` to catch it halfway).
+            if let look = argument("--demo-open-room").flatMap(RailLook.init(rawValue:)), let store = AppModel.shared.store {
+                RoomChange.shared.go(to: look, in: store)
+            }
             // Screenshots of the spike: press Done on the next ticket a few times, like a person would.
             if let n = argument("--demo-serve").flatMap(Int.init), n > 0 {
                 for _ in 0..<min(n, 12) {

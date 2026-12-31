@@ -124,6 +124,24 @@ shot "tasks-both" window --demo-page orders --demo-tasks-view both
 shot "tasks-board" window --demo-page orders --demo-rail-look board
 shot "tasks-whites" window --demo-page orders --demo-rail-look whites
 shot "tasks-whites-dark" window --demo-page orders --demo-rail-look whites --demo-appearance dark
+# The four rooms: the Tasks page, Today and the desktop in each; then in the dark, with seven done, and one opening.
+for room in cafe tiles pastry evening; do
+    shot "room-$room" window --demo-page orders --demo-rail-look "$room" --demo-spike 5
+    shot "room-$room-today" window --demo-page today --demo-rail-look "$room"
+    shot "room-$room-desk" screen --demo-page today --demo-desk --demo-desk-view rail --demo-desk-only --demo-rails 2 --demo-rail-look "$room"
+done
+for room in cafe tiles pastry; do shot "room-$room-dark" window --demo-page orders --demo-rail-look "$room" --demo-spike 5 --demo-appearance dark; done
+for room in cafe pastry evening; do SHOT_WAIT=6.5 shot "room-$room-seven" window --demo-page orders --demo-rail-look "$room" --demo-serve 4; done
+shot "room-evening-black" window --demo-page orders --demo-rail-look evening --demo-appearance black
+shot "room-cafe-calendar" window --demo-page calendar --demo-rail-look cafe
+shot "room-tiles-prep" window --demo-page prep --demo-rail-look tiles
+shot "room-pastry-notes" window --demo-page notes --demo-rail-look pastry
+shot "room-evening-report" window --demo-page report --demo-rail-look evening
+SHOT_WAIT=5 shot "room-popover" screen --demo-page orders --demo-rail-look cafe --demo-look-popover
+shot "room-settings" screen --demo-page today --demo-rail-look pastry --demo-settings look
+SHOT_WAIT=5 shot "room-menu-bar" screen --demo-page today --demo-desk-only --demo-panel-sheet --demo-rail-look cafe
+SHOT_WAIT=5 shot "room-peek" screen --demo-page today --demo-desk --demo-desk-view both --demo-desk-only --demo-rail-look evening --demo-peek
+SHOT_WAIT=6 shot "room-opening" window --demo-page orders --demo-rail-look cafe --demo-open-room pastry --demo-slow 14
 SHOT_WAIT=5 shot "look-question" screen --demo-page orders --demo-look-picker
 SHOT_WAIT=5 shot "look-popover" screen --demo-page orders --demo-look-popover
 SHOT_WAIT=5 shot "courses-ask" window --demo-page today --demo-ask-courses

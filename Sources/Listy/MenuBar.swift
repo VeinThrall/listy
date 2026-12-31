@@ -152,9 +152,9 @@ struct MenuBarPanel: View {
                     // The clips that hold the ticket.
                     .overlay(alignment: .bottom) {
                         HStack {
-                            RailClip()
+                            RailClip(under: 14)
                             Spacer()
-                            RailClip()
+                            RailClip(under: 14)
                         }
                         .padding(.horizontal, 58)
                         .offset(y: 4)
@@ -191,7 +191,7 @@ struct MenuBarPanel: View {
         .environment(\.onPaper, true)
         .padding(EdgeInsets(top: 18, leading: 14, bottom: 19, trailing: 14))
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(ReceiptPaper(seed: 11))
+        .background(TicketPaper(seed: 11))
         // Printed paper is light in Dark Mode too, and so are its buttons.
         .environment(\.colorScheme, .light)
     }

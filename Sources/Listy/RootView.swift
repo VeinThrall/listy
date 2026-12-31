@@ -148,6 +148,9 @@ struct RootView: View {
         return engine.courses.filter { !known.contains($0.name) }
     }
 
+    /// The page with the rails is open. (There the room's wall is in focus.)
+    private var onRail: Bool { page == .orders && store.config.tasksView != .notes }
+
     /// Changes once a day, at midnight in your time zone.
     private var date: Date { store.calendar.startOfDay(for: Date()) }
 
@@ -186,9 +189,10 @@ struct RootView: View {
                 .onChange(of: page) { was, _ in if was == .calendar { day = Date() } }
                 .onChange(of: date) { _, _ in day = Date() }
         }
-        .background(DashboardBackground())
-        // Your school's colors: redraw the window's content when they change (open sheets stay as they are).
-        .id(store.config.school)
+        .background(DashboardBackground(rail: onRail))
+        // Your school's colors, or the room's: redraw the window's content when they change (open sheets stay as they are).
+        .id(store.config.colorsID)
+        .overlay { RoomOpening(rail: onRail) }
         // (What's under the timer isn't there for VoiceOver either.)
         .accessibilityHidden(timerUp)
         .overlay {
@@ -200,9 +204,11 @@ struct RootView: View {
         .frame(minWidth: 900, minHeight: 680)
         .navigationTitle(timerUp ? "" : page.title)
         .navigationSubtitle(timerUp ? "" : underTitle)
-        .preferredColorScheme(store.config.appearance.scheme)
+        .preferredColorScheme(store.config.scheme)
         .toolbar { toolbar }
         .toolbar(timerUp ? .hidden : .visible, for: .windowToolbar)
+        // (A room's wall goes all the way up.)
+        .toolbarBackground(store.config.room == nil ? Visibility.automatic : Visibility.hidden, for: .windowToolbar)
         .background(BareTitleBar(on: timerUp))
         .background(TimerWatch(up: $timerUp))
         .sheet(item: $taskList) { k in
@@ -213,7 +219,7 @@ struct RootView: View {
         }
         .sheet(isPresented: onboardingBinding) {
             OnboardingView()
-                .id(store.config.school)
+                .id(store.config.colorsID)
                 .environmentObject(completions)
                 .environmentObject(store)
                 .environmentObject(engine)
@@ -446,7 +452,7 @@ struct SideRail: View {
         .padding(.vertical, Space.s)
         .frame(width: Self.width)
         .frame(maxHeight: .infinity)
-        .background(store.cardFill, in: tray)
+        .bar(store.config.room, tray, else: store.cardFill)
         .overlay(tray.strokeBorder(Theme.hairline, lineWidth: 0.75))
         // The mark slides to the page you go to.
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: page)
@@ -477,7 +483,7 @@ struct SideRail: View {
     }
 }
 
-/// A symbol on the rail: white on your school's color for the page you're on.
+/// A symbol on the rail: white on your school's color for the page you're on. (In a room, in the room's colors.)
 private struct SideSymbol: View {
     let symbol: String
     var on = false
@@ -485,7 +491,7 @@ private struct SideSymbol: View {
     var body: some View {
         Image(systemName: symbol)
             .font(.system(size: 17, weight: on ? .semibold : .medium))
-            .foregroundStyle(on ? Color.white : Color.primary.opacity(0.78))
+            .foregroundStyle(on ? Theme.onAccent : (Theme.room == nil ? Color.primary.opacity(0.78) : Theme.ink))
             .frame(width: 40, height: 40)
     }
 }

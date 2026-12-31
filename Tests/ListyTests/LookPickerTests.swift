@@ -60,7 +60,7 @@ extension ListyUnitTests {
             let systems = TasksView.allCases.map { $0.short }
             let looks = RailLook.allCases.map { $0.title }
             #expect(systems == ["Rail", "Sticky notes", "Both"])
-            #expect(looks == ["Kitchen", "Chef's board", "Chef's whites"])
+            #expect(looks == ["Kitchen", "Chef's board", "Chef's whites", "Corner café", "Green kitchen", "Pastry case", "Evening café"])
         }
 
         // MARK: The rail's look

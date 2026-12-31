@@ -29,7 +29,7 @@ struct SettingsView: View {
             PrivacySettings().tabItem { Label("Privacy", systemImage: "lock.shield") }.tag("privacy")
         }
         .frame(width: 640, height: 620)
-        .preferredColorScheme(store.config.appearance.scheme)
+        .preferredColorScheme(store.config.scheme)
         .onDisappear { Task { await engine.refresh() } }
     }
 }
@@ -243,12 +243,22 @@ struct LookSettings: View {
             }
             Section("Picking up a sticky note") { tape }
             Section("Colors") {
-                LabeledContent { SchoolPicker() } label: { SettingLabel("School", "building.columns") }
-                LabeledContent { AppearancePicker() } label: { SettingLabel("Appearance", "circle.lefthalf.filled") }
-                LabeledContent { BackgroundPicker() } label: { SettingLabel("Background", "photo") }
+                if let room = store.config.room {
+                    // (The school's colors and your background come back with another rail.)
+                    SettingLabel(room.look.title + (room.night ? " has its own wall and colors, and it's always evening there" : " has its own wall and colors"), "paintpalette")
+                    if !room.night { appearance }
+                } else {
+                    LabeledContent { SchoolPicker() } label: { SettingLabel("School", "building.columns") }
+                    appearance
+                    LabeledContent { BackgroundPicker() } label: { SettingLabel("Background", "photo") }
+                }
             }
         }
         .formStyle(.grouped)
+    }
+
+    private var appearance: some View {
+        LabeledContent { AppearancePicker() } label: { SettingLabel("Appearance", "circle.lefthalf.filled") }
     }
 
     private var tape: some View {

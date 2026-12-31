@@ -9,6 +9,7 @@ For invited testers. You need the invite you were sent; invites for 1.2.0 alpha 
 - **Notices you can answer:** Done, In an hour, or Start timer, right on the reminder.
 - **Opens when you log in,** with your paper up and no window. The Dock icon is only there while a window is open. Both can be changed in Settings.
 - **Three looks for the rail:** Kitchen, Chef's board and Chef's whites.
+- **Four rooms to hang your tasks in:** Corner café, Green kitchen, Pastry case and Evening café. Each has its own wall, paper, letters and colors, and something else for your done tickets: coffee beans in a jar, a pastry box, or stamps on a coffee card.
 - **Up to four rails on the desktop,** one under the other. Pull the cord for another one, or an end to make them longer.
 - **Done tickets fly onto the spike, and done notes burn.**
 - **Fewer words, more symbols:** a slim side bar, a new Today, shorter settings and setup. Point at a symbol in the side bar, in the menu bar or on a task's card, and its name is there at once.

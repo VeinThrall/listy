@@ -636,9 +636,9 @@ struct PeekBar: View {
         RailBar(inset: 0)
             .overlay(alignment: .bottom) {
                 HStack {
-                    RailClip()
+                    RailClip(under: 22)
                     Spacer()
-                    RailClip()
+                    RailClip(under: 22)
                 }
                 .padding(.horizontal, 96)
                 .offset(y: 4)
@@ -659,7 +659,7 @@ struct PeekBar: View {
         }
         .padding(EdgeInsets(top: 24, leading: 20, bottom: 24, trailing: 20))
         .frame(width: BarLayout.ticket, alignment: .topLeading)
-        .background(ReceiptPaper(seed: 23))
+        .background(TicketPaper(seed: 23))
         .padding(.top, -4)
         // Printed paper is light in Dark Mode too.
         .environment(\.colorScheme, .light)

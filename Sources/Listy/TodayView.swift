@@ -174,7 +174,7 @@ struct TodayView: View {
                     .padding(.horizontal, Space.l)
                     .padding(.top, Space.m)
                     .padding(.bottom, Space.l)
-                    .background(ReceiptPaper(seed: 21))
+                    .background(TicketPaper(seed: 21))
                     .environment(\.colorScheme, .light)
                 lists(plan)
                 TodayBoard(selection: $selection)
@@ -468,7 +468,7 @@ private struct FrontPaper<Words: View>: View {
                 .padding(EdgeInsets(top: 18, leading: 18, bottom: 20, trailing: 18))
                 .frame(maxWidth: .infinity, minHeight: 150, alignment: .topLeading)
                 .foregroundStyle(Ink.print)
-                .background(ReceiptPaper(seed: seed))
+                .background(TicketPaper(seed: seed))
                 .padding(.top, -6)
         }
         .environment(\.colorScheme, .light)
@@ -616,7 +616,7 @@ private struct DayTicket: View {
                 .padding(EdgeInsets(top: 14, leading: 6, bottom: 14, trailing: 6))
                 .frame(maxWidth: .infinity)
                 .foregroundStyle(Ink.print)
-                .background(ReceiptPaper(seed: 40 + Int(day.date.timeIntervalSince1970 / 86_400) % 60))
+                .background(TicketPaper(seed: 40 + Int(day.date.timeIntervalSince1970 / 86_400) % 60))
                 .padding(.top, -6)
             }
             .environment(\.colorScheme, .light)

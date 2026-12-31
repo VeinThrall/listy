@@ -274,7 +274,7 @@ struct RailGrip: View {
     }
 }
 
-/// A knob on the rail: turned steel with a knurled rim, polished copper, or a cloth-covered button.
+/// A knob on the rail: turned steel with a knurled rim, polished copper or brass, or a cloth-covered button.
 struct RailKnob: View {
     let symbol: String
     let help: String
@@ -283,26 +283,29 @@ struct RailKnob: View {
     @Environment(\.railLook) private var look
 
     private var face: [Color] {
-        switch look {
-        case .kitchen: return [Color(hex: 0xFFFFFF), Color(hex: 0xD3D9DE), Color(hex: 0x929AA2)]
-        case .board: return [Color(hex: 0xFFEBDB), Color(hex: 0xE5A273), Color(hex: 0xA65B30)]
-        case .whites: return [Color(hex: 0xFFFFFF), Color(hex: 0xF7F8F9), Color(hex: 0xD9DDE1)]
+        switch look.parts {
+        case .steel: return [Color(hex: 0xFFFFFF), Color(hex: 0xD3D9DE), Color(hex: 0x929AA2)]
+        case .copper: return [Color(hex: 0xFFEBDB), Color(hex: 0xE5A273), Color(hex: 0xA65B30)]
+        case .cloth: return [Color(hex: 0xFFFFFF), Color(hex: 0xF7F8F9), Color(hex: 0xD9DDE1)]
+        case .brass: return [Color(hex: 0xFFF8E0), Color(hex: 0xE4C478), Color(hex: 0xA07C33)]
         }
     }
 
     private var ink: Color {
-        switch look {
-        case .kitchen: return Color(hex: 0x2B3137)
-        case .board: return ChefTone.engraved
-        case .whites: return Theme.accent
+        switch look.parts {
+        case .steel: return Color(hex: 0x2B3137)
+        case .copper: return ChefTone.engraved
+        case .cloth: return Theme.accent
+        case .brass: return ChefTone.etched
         }
     }
 
     private var rim: AnyShapeStyle {
-        switch look {
-        case .kitchen: return AnyShapeStyle(SteelTone.across(SteelTone.round))
-        case .board: return AnyShapeStyle(SteelTone.across(ChefSpikeRod.copper))
-        case .whites: return AnyShapeStyle(Theme.accent)
+        switch look.parts {
+        case .steel: return AnyShapeStyle(SteelTone.across(SteelTone.round))
+        case .copper: return AnyShapeStyle(SteelTone.across(ChefSpikeRod.copper))
+        case .cloth: return AnyShapeStyle(Theme.accent)
+        case .brass: return AnyShapeStyle(SteelTone.across(ChefTone.brassRound))
         }
     }
 
@@ -336,24 +339,33 @@ struct RailKnob: View {
     }
 }
 
-/// A small name plate on the rail ("No due date"): steel, copper, or a name tag sewn on.
+/// A small name plate on the rail ("No due date"): steel, copper, a name tag sewn on, or a room's paper label.
 struct RailPlate: View {
     let text: String
     @Environment(\.railLook) private var look
 
+    /// A paper label, in every room but the kitchen.
+    private var paper: Bool { look.room.map { $0.done != .spike } ?? false }
+
     private var ink: Color {
-        switch look {
-        case .kitchen: return Color(hex: 0x3A4047)
-        case .board: return ChefTone.engraved
-        case .whites: return Theme.accent
+        if paper, let room = look.room { return Color(hex: room.print) }
+        switch look.parts {
+        case .steel: return Color(hex: 0x3A4047)
+        case .copper: return ChefTone.engraved
+        case .cloth: return Theme.accent
+        case .brass: return ChefTone.etched
         }
     }
 
     @ViewBuilder private func pin(_ turn: Double) -> some View {
-        switch look {
-        case .kitchen: Screw(size: 4, turn: turn)
-        case .board: CopperBolt(size: 4)
-        case .whites: Circle().fill(Theme.accent.opacity(0.7)).frame(width: 2.4, height: 2.4)
+        if paper {
+            EmptyView()
+        } else {
+            switch look.parts {
+            case .steel, .brass: Screw(size: 4, turn: turn)
+            case .copper: CopperBolt(size: 4)
+            case .cloth: Circle().fill(Theme.accent.opacity(0.7)).frame(width: 2.4, height: 2.4)
+            }
         }
     }
 
@@ -361,25 +373,37 @@ struct RailPlate: View {
         let shape = RoundedRectangle(cornerRadius: 3, style: .continuous)
         HStack(spacing: 6) {
             pin(12)
-            Text(text.uppercased())
-                .font(.system(size: 9, weight: .heavy))
-                .tracking(1)
-                .foregroundStyle(ink)
-                .shadow(color: Color.white.opacity(0.6), radius: 0, y: 0.7)
+            if paper, let room = look.room {
+                Text(text)
+                    .font(room.letters.font(11, strong: true))
+                    .foregroundStyle(ink)
+            } else {
+                Text(text.uppercased())
+                    .font(.system(size: 9, weight: .heavy))
+                    .tracking(1)
+                    .foregroundStyle(ink)
+                    .shadow(color: Color.white.opacity(0.6), radius: 0, y: 0.7)
+            }
             pin(57)
         }
-        .padding(.horizontal, 5)
+        .padding(.horizontal, paper ? 9 : 5)
         .frame(height: 20)
         .background {
             ZStack {
-                switch look {
-                case .kitchen:
-                    shape.fill(LinearGradient(colors: [Color(hex: 0xF4F6F8), Color(hex: 0xB4BBC1)], startPoint: .top, endPoint: .bottom))
-                    BrushedOverlay(strength: 0.6)
-                case .board:
-                    shape.fill(LinearGradient(colors: [Color(hex: 0xFFDFC4), Color(hex: 0xD88E5E)], startPoint: .top, endPoint: .bottom))
-                case .whites:
-                    shape.fill(SteelTone.down(ChefTone.cotton))
+                if paper, let room = look.room {
+                    shape.fill(Color(hex: room.paper.0))
+                } else {
+                    switch look.parts {
+                    case .steel:
+                        shape.fill(LinearGradient(colors: [Color(hex: 0xF4F6F8), Color(hex: 0xB4BBC1)], startPoint: .top, endPoint: .bottom))
+                        BrushedOverlay(strength: 0.6)
+                    case .copper:
+                        shape.fill(LinearGradient(colors: [Color(hex: 0xFFDFC4), Color(hex: 0xD88E5E)], startPoint: .top, endPoint: .bottom))
+                    case .cloth:
+                        shape.fill(SteelTone.down(ChefTone.cotton))
+                    case .brass:
+                        shape.fill(SteelTone.down(ChefTone.brass))
+                    }
                 }
             }
             .clipShape(shape)

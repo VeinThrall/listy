@@ -255,7 +255,7 @@ private struct SetupTicket<Words: View>: View {
                 .padding(EdgeInsets(top: Space.xl, leading: Space.l, bottom: Space.xl, trailing: Space.l))
                 .frame(width: 250)
                 .foregroundStyle(Ink.print)
-                .background(ReceiptPaper(seed: seed))
+                .background(TicketPaper(seed: seed))
                 // Paper is white in Dark Mode too, and so are the colors on it.
                 .environment(\.colorScheme, .light)
                 .padding(.top, -6)

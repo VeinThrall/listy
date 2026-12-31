@@ -20,6 +20,13 @@ cp Support/PrivacyInfo.xcprivacy "$APP/Contents/Resources/PrivacyInfo.xcprivacy"
 # The app's sounds (made by scripts/make-sounds.py), and who recorded them.
 mkdir -p "$APP/Contents/Resources/Sounds"
 cp Support/Sounds/*.caf Support/Sounds/CREDITS.md "$APP/Contents/Resources/Sounds/"
+# The rooms you can hang your tasks in: their pictures, and their letters with the licences of those.
+mkdir -p "$APP/Contents/Resources/Rooms"
+cp Support/Rooms/CREDITS.md "$APP/Contents/Resources/Rooms/"
+for room in Support/Rooms/*/; do
+    mkdir "$APP/Contents/Resources/Rooms/$(basename "$room")"
+    cp "$room"*.* "$APP/Contents/Resources/Rooms/$(basename "$room")/"
+done
 # The guide (made from docs/GUIDE.md by scripts/make-guide.py).
 cp Support/Guide.html "$APP/Contents/Resources/Guide.html"
 printf 'APPL????' > "$APP/Contents/PkgInfo"

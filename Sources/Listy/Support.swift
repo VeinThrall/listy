@@ -263,6 +263,8 @@ final class ConfigStore: ObservableObject {
     private func apply() {
         Storage.current = config.dataLocation
         Theme.school = config.school
+        if Theme.room?.look != config.room?.look { RoomArt.keepOnly(config.room?.look) }
+        Theme.room = config.room
         Sounds.enabled = config.soundEffects
         Sounds.volume = Float(config.soundVolume)
         Countdown.calendar = calendar

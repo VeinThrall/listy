@@ -118,7 +118,7 @@ struct QuickLine: View {
         return Button(action: add) {
             Image(systemName: "plus")
                 .font(.system(size: size * 0.85, weight: .bold))
-                .foregroundStyle(ready ? Color.white : Ink.print.opacity(0.55))
+                .foregroundStyle(ready ? Theme.onAccent : Ink.print.opacity(0.55))
                 .frame(width: side, height: side)
                 .background(fill, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
                 .contentShape(Rectangle())
