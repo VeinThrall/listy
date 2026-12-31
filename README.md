@@ -51,6 +51,14 @@ Your tasks can sit on your Mac's desktop too, behind your windows. Choose what's
 
 **The receipt printer** keeps a receipt of your day: type what you did, pick how long it took or what it cost, and press **Return** to add the line. Tasks you finish print themselves. **PRINT** adds the totals and closes the day. Pull the paper to rip it off, then keep it, spike it or burn it.
 
+**Two kinds of notes.** One note for each task, or every task on one lined list. Pick it in **Settings → Look**, or right-click a note.
+
+![The Tasks page with one note for each task, and with every task on one lined list](docs/notes.jpg)
+
+**Four rooms.** Corner café, Green kitchen, Pastry case and Evening café: each has its own wall, rail, paper, letters and colors.
+
+![The Tasks page in all four rooms](docs/rooms.jpg)
+
 ## Adding a task
 
 Press **+** (⌘N) and type it the way you'd say it. Listy picks out the kind, the day, the time and the course.

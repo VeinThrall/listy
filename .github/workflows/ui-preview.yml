@@ -143,7 +143,9 @@ jobs:
           mkdir -p build && tar -C build -xzf Listy.tgz
           if [ -f before/Listy.tgz ]; then tar -C before -xzf before/Listy.tgz; fi
       - name: Measure
-        run: ./scripts/speed.sh "build/Listy.app" "${{ matrix.part }}" ${{ inputs.against && '"before/Listy.app"' || '' }}
+        env:
+          PART: ${{ matrix.part }}
+        run: ./scripts/speed.sh "build/Listy.app" "$PART" ${{ inputs.against && '"before/Listy.app"' || '' }}
 
   screens:
     needs: build
