@@ -82,13 +82,15 @@ spots() { # spots NAME SECONDS WAIT args…: which parts of Listy the time goes 
         sleep "$wait"
         sample "$PID" "$seconds" 1 -mayDie -file "$OUT/$name.txt" >/dev/null 2>&1
     else
-        # From its very first line: it waits there until sample is looking.
+        # From its very first line: `sample` waits for it to open, and it waits there until that's looking.
         rm -f "$GO"
+        sample Listy "$((seconds + 5))" 1 -wait -mayDie -file "$OUT/$name.txt" >/dev/null 2>&1 &
+        local looking=$!
+        sleep 3
         begin "$APP" --demo-hold "$@"
-        sample "$PID" "$seconds" 1 -mayDie -file "$OUT/$name.txt" > "$OUT/$name.log" 2>&1 &
-        for _ in $(seq 1 30); do grep -q "Sampling" "$OUT/$name.log" && break; sleep 0.1; done
+        sleep 5
         touch "$GO"
-        wait
+        wait "$looking"
         rm -f "$GO"
     fi
     echo "=== $name"
@@ -136,6 +138,8 @@ case "$PART" in
         spots "finish-cafe" 14 10 --demo-year --demo-speed finish --demo-speed-times 5 --demo-rail-look cafe
         spots "minute-cafe" 10 10 --demo-year --demo-speed minute --demo-speed-on orders --demo-speed-times 20 --demo-rail-look cafe
         spots "resize-cafe" 16 10 --demo-year --demo-speed resize --demo-speed-on orders --demo-speed-times 9 --demo-rail-look cafe
+        spots "scroll-orders" 14 10 --demo-year --demo-speed scroll --demo-speed-on orders --demo-speed-times 9
+        spots "scroll-cafe" 14 10 --demo-year --demo-speed scroll --demo-speed-on orders --demo-speed-times 9 --demo-rail-look cafe
         spots "desk" 24 10 --demo-page today --demo-year --demo-desk --demo-desk-view both --demo-printer --demo-desk-only --demo-speed desk
         ;;
     tries)
