@@ -312,8 +312,7 @@ struct CookView: View {
     var body: some View {
         let cal = store.calendar
         let open = Rail.tickets(groups: engine.groups, completions: completions, config: store.config, cal: cal)
-        let today = cal.startOfDay(for: Date())
-        let cookedToday = completions.cookedMinutes(from: today, to: today.addingTimeInterval(86_400))
+        let cookedToday = completions.cookedMinutes(on: Date(), cal: cal)
 
         VStack(spacing: 0) {
             HStack {

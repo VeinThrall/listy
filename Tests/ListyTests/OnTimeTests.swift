@@ -206,5 +206,29 @@ extension ListyUnitTests {
                 #expect(cal.component(.day, from: p.due) == day, "\(text)")
             }
         }
+
+        // MARK: Days that aren't 24 hours
+
+        /// The night the clocks go forward, a day has 23 hours. An all-day task that's over then is over.
+        @Test func testANoteGoesOnWhenItsDayIsOver() throws {
+            let york = calendar(try #require(TimeZone(identifier: "America/New_York")))
+            func day(_ d: Int) throws -> DeadlineGroup {
+                var e = SourceEntry(id: "manual:a@\(d)", source: .manual, title: "Log", start: try #require(york.date(from: DateComponents(year: 2027, month: 3, day: d))))
+                e.allDay = true
+                return DeadlineGroup(entries: [e])
+            }
+            let night = try #require(york.date(from: DateComponents(year: 2027, month: 3, day: 15, hour: 0, minute: 30)))
+            #expect(TaskNotes.next([try day(14), try day(15)], now: night, cal: york)?.id == "manual:a@15")
+        }
+
+        /// The night the clocks go back, a day has 25 hours, and what you focused in the last one is today's too.
+        @Test func testALongDayCountsItsLastHour() throws {
+            try withListy { _, done, _ in
+                let york = calendar(try #require(TimeZone(identifier: "America/New_York")))
+                func at(_ d: Int, _ h: Int) throws -> Date { try #require(york.date(from: DateComponents(year: 2027, month: 11, day: d, hour: h, minute: 30))) }
+                for (d, h, m) in [(6, 23, 1), (7, 9, 20), (7, 23, 30), (8, 0, 5)] { done.logCooked(key: nil, minutes: m, at: try at(d, h)) }
+                #expect(done.cookedMinutes(on: try at(7, 23), cal: york) == 50)
+            }
+        }
     }
 }

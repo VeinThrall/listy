@@ -347,6 +347,12 @@ final class CompletionStore: ObservableObject {
         extras.cooked.filter { $0.day >= from && $0.day < to }.reduce(0) { $0 + $1.minutes }
     }
 
+    /// All of that day. (When the clocks change it isn't 24 hours long.)
+    func cookedMinutes(on day: Date, cal: Calendar) -> Int {
+        guard let whole = cal.dateInterval(of: .day, for: day) else { return 0 }
+        return cookedMinutes(from: whole.start, to: whole.end)
+    }
+
     private func saveExtras(notify: Bool = false) {
         Storage.save(extras, to: "tickets.json")
         if notify { onChange?() }
