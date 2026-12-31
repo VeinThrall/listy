@@ -211,6 +211,14 @@ struct RailView: View {
                     if !mine.isEmpty {
                         notesArea(mine, current: current, list: list, now: now, cal: cal, horizontal: true)
                             .frame(height: 214)
+                            // (It ends where the spike begins, and what's left of it fades out there.)
+                            .mask {
+                                HStack(spacing: 0) {
+                                    Rectangle()
+                                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: Space.m)
+                                }
+                            }
+                            .padding(.trailing, Space.page + RailRows.spike)
                     }
                 }
                 .padding(.bottom, 64)
