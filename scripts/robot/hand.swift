@@ -317,8 +317,8 @@ func shown(_ name: String) -> Node {
     return n
 }
 func press(_ n: Node) {
-    // (A menu keeps the app busy until it closes: that takes a real click.)
-    if n.role == "AXMenuButton" || n.role == "AXPopUpButton" {
+    // (A menu keeps the app busy until it closes: that takes a real click. HAND_POINTS: everything's clicked, the way a person does it.)
+    if n.role == "AXMenuButton" || n.role == "AXPopUpButton" || ProcessInfo.processInfo.environment["HAND_POINTS"] != nil {
         click(CGPoint(x: n.frame.midX, y: n.frame.midY))
         return
     }
@@ -372,7 +372,7 @@ case "voice":
 case "press":
     let n = one(name)
     guard n.enabled else { fail("it's greyed out: \(name)") }
-    press(n.role == "AXMenuButton" || n.role == "AXPopUpButton" ? shown(name) : n)
+    press(n.role == "AXMenuButton" || n.role == "AXPopUpButton" || ProcessInfo.processInfo.environment["HAND_POINTS"] != nil ? shown(name) : n)
 case "show":
     // (A long page is only filled in as it's scrolled.)
     for _ in 0..<12 where matches(name).count < nth {
@@ -401,6 +401,24 @@ case "right":
     click(spot(shown(name), 2), .right)
 case "hover":
     move(spot(shown(name), 2))
+case "sweep":
+    // Over everything in the front window that can be clicked, one after the other. (Each one's name goes into a file, if there is one.)
+    let all = everything()
+    guard let w = all.first(where: { $0.role == "AXWindow" && $0.frame.height > 300 && !$0.names.contains("Listy tab") }) else { fail("no window") }
+    var seen: [CGRect] = []
+    for n in all where ["AXButton", "AXMenuButton", "AXPopUpButton", "AXCheckBox", "AXRadioButton", "AXLink"].contains(n.role) {
+        let f = n.frame, p = CGPoint(x: f.midX, y: f.midY)
+        guard f.width > 4, f.height > 4, w.frame.insetBy(dx: 4, dy: 4).contains(p), !seen.contains(f) else { continue }
+        seen.append(f)
+        if !name.isEmpty, let h = FileHandle(forWritingAtPath: name) {
+            h.seekToEndOfFile()
+            h.write(Data("AT \(n.names.first?.prefix(70) ?? "?")\n".utf8))
+            try? h.close()
+        }
+        move(p)
+        rest(0.18)
+    }
+    print(seen.count)
 case "clickat", "rightat", "hoverat":
     guard let x = number(1), let y = number(2) else { fail("where?") }
     let p = CGPoint(x: x, y: y)

@@ -137,6 +137,7 @@ struct ListyApp: App {
         }
 
         DemoSpeed.start(k, wrap: wrap)
+        DemoWaits.start()
 
         DemoSpeed.mark("parts made")
         // Siri, Shortcuts, the notices, the menu bar and your paper reach the app through this.
