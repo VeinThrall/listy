@@ -487,10 +487,17 @@ private struct SideSymbol: View {
     var on = false
 
     var body: some View {
-        Image(systemName: symbol)
-            .font(.system(size: 17, weight: on ? .semibold : .medium))
-            .foregroundStyle(on ? Theme.onAccent : (Theme.room == nil ? Color.primary.opacity(0.78) : Theme.ink))
-            .frame(width: 40, height: 40)
+        // (Two of them, and one fades over the other. A single one that gets bolder is redrawn on the way by a part of macOS that
+        // the whole window has to wait for: a tenth of a second every time you went to another page.)
+        ZStack {
+            drawn(.medium, Theme.room == nil ? Color.primary.opacity(0.78) : Theme.ink).opacity(on ? 0 : 1)
+            drawn(.semibold, Theme.onAccent).opacity(on ? 1 : 0).accessibilityHidden(true)
+        }
+        .frame(width: 40, height: 40)
+    }
+
+    private func drawn(_ weight: Font.Weight, _ color: Color) -> some View {
+        Image(systemName: symbol).font(.system(size: 17, weight: weight)).foregroundStyle(color)
     }
 }
 

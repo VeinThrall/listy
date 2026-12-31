@@ -127,7 +127,8 @@ struct TodayBoard: View {
                     .allowsHitTesting(false)
                 }
                 ForEach(shown) { note($0) }
-                if let d = draft { note(d) }
+                // (In a loop, so that the next new note is one of its own. Otherwise it takes over what was going on on the last.)
+                ForEach(draft.map { [$0] } ?? []) { note($0) }
             }
             .coordinateSpace(.named(BoardNoteView.space))
             .onGeometryChange(for: CGSize.self) { $0.size } action: { board.size = $0 }

@@ -200,6 +200,8 @@ private struct ClickAway: NSViewRepresentable {
         /// Whether the click that's going on began somewhere else. (One that began in the words may end anywhere: you're
         /// picking some of them.)
         private var away = false
+        /// What to do about it: for the note as it was then. (The click may put another one in its place.)
+        private var leave: @MainActor () -> Void = {}
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
@@ -222,10 +224,11 @@ private struct ClickAway: NSViewRepresentable {
         private func saw(_ event: NSEvent) {
             if event.type == .leftMouseDown {
                 away = event.window === window && !convert(bounds, to: nil).insetBy(dx: -4, dy: -4).contains(event.locationInWindow)
+                leave = action
             } else if away {
                 away = false
                 // (What was clicked has its click first.)
-                runAfter(0.05) { [weak self] in self?.action() }
+                runAfter(0.05) { [weak self, leave] in if self != nil { leave() } }
             }
         }
     }
