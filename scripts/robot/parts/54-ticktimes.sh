@@ -9,9 +9,9 @@ pair() {
     local one two; one="$(box "Group call for FDNMANP")"; two="$(box "Email Ms. Reyes")"
     hand clickat $one; sleep "$2"; hand clickat $two "$3"
     sleep 2.4
+    echo "---- $1 $2"; tail -n +2 "$EVENTS" | grep -v "Email is at" | tail -40
     try L7 "$1, $2 s, held for $3 s: both are gone" is "$(hand count --in "$r" "Group call for FDNMANP")$(hand count --in "$r" "Email Ms. Reyes")" 00
 }
 for look in kitchen cafe; do
-    for d in 0.35 0.40 0.45 0.50 0.55 0.60 0.65 0.70 0.80 0.90; do pair "$look" "$d" 0.06; done
-    for d in 0.10 0.20 0.30; do pair "$look" "$d" 0.6; done
+    for d in 0.35 0.40 0.45 0.50 0.55 0.60 0.40 0.45 0.50 0.55 0.60 0.40 0.45 0.50 0.55 0.60; do pair "$look" "$d" 0.06; done
 done

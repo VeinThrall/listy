@@ -356,7 +356,12 @@ struct DeskRailView: View {
         return ticket(g, shared)
             .environment(\.tickLine, TickLine(key: key, crossed: false, list: places))
             .allowsHitTesting(!gone && !places.closing && !rising)
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { spots.frames[key] = $0 }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                spots.frames[key] = $0
+                if g.title.hasPrefix("Email") { Demo.at("Email is at \($0)") }
+            }
+            .onAppear { if g.title.hasPrefix("Email") { Demo.at("Email appears") } }
+            .onDisappear { if g.title.hasPrefix("Email") { Demo.at("Email goes") } }
             // (The ticket itself: the line it hangs in is as tall as the window until its tickets are there.)
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY.rounded() } action: { y in ends(key, on: row, at: y) }
             .opacity(gone ? 0 : 1)
@@ -426,6 +431,7 @@ struct DeskRailView: View {
         // (With the title it has now: you may have just changed it.)
         let g = TaskFind.latest(g, in: engine.groups + engine.anytime)
         let key = g.taskKey
+        Demo.at("serve \(g.title) leaving \(leaving.contains(key)) done \(completions.isDone(g))")
         guard !leaving.contains(key), !completions.isDone(g) else { return }
         guard !reduceMotion, let from = spot(of: key),
               TicketTrip.fly(key, flying(g), from: from, arrived: { landed(g, cal: cal) }) else {
@@ -439,6 +445,8 @@ struct DeskRailView: View {
 
     private func landed(_ g: DeadlineGroup, cal: Calendar) {
         let key = g.taskKey
+        Demo.at("landed \(g.title)")
+        defer { Demo.at("landed, all told") }
         places.leaveFree(g, among: places.hung(DeskWindows.railGroups(kitchen: kitchen, config: store.config)))
         if !completions.isDone(g) { completions.toggle(g, cal: cal, spike: true) }
         // (It's a moment before the rail knows it's done. Until then the ticket would be back on it.)
