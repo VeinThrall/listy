@@ -118,6 +118,13 @@ struct EventDraft: Identifiable {
     var end: Date
     var allDay: Bool
     var notes: String
+
+    /// What the event went by before you changed it. What you did with it goes along to its new time: of one that repeats,
+    /// nothing else tells which date it was.
+    var wasCalled: String? {
+        guard target == .apple, let externalID, let originalStart else { return nil }
+        return AppleCalendarService.entryID(externalID, originalStart)
+    }
 }
 
 enum AppError: LocalizedError {

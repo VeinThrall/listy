@@ -91,14 +91,40 @@ extension ListyUnitTests {
         @Test func testATaskFarOffSaysWhenItsOnYourList() {
             let now = at(2026, 12, 31, 15)
             var t = ManualTask(due: at(2027, 3, 16, 9))
-            #expect(NewTask.later(t, daysAhead: 30, cal: cal, now: now) == "On your list from Feb 14, 2027")
+            #expect(NewTask.later(t, daysAhead: 30, cal: cal, now: now) == "On your list from Feb 15, 2027")
             #expect(NewTask.later(t, daysAhead: 90, cal: cal, now: now) == nil, "you look further ahead than that")
-            t.due = at(2027, 1, 30, 9)
+            t.due = at(2027, 1, 29, 9)
             #expect(NewTask.later(t, daysAhead: 30, cal: cal, now: now) == nil, "it's there today")
-            t.due = at(2027, 1, 31, 9)
+            t.due = at(2027, 1, 30, 9)
             #expect(NewTask.later(t, daysAhead: 30, cal: cal, now: now) == "On your list from Jan 1, 2027")
             t.noDueDate = true
             #expect(NewTask.later(t, daysAhead: 30, cal: cal, now: now) == nil)
+        }
+
+        /// What it says is the first day the list really has it, for a day's task, one at a time, and one at midnight.
+        @Test func testItsOnTheListFromTheDayItSays() throws {
+            try withFolder {
+                var c = Config()
+                let made = at(2026, 12, 31, 15), done = CompletionStore(demo: true)
+                for (hour, allDay) in [(9, false), (0, false), (23, false), (0, true)] {
+                    for days in [7, 30] {
+                        c.daysAhead = days
+                        for ahead in (days - 2)...(days + 3) {
+                            var t = ManualTask(due: cal.date(byAdding: .day, value: ahead, to: at(2026, 12, 31, hour))!)
+                            t.title = "Reflection"
+                            t.allDay = allDay
+                            let g = DeadlineGroup(entries: [t.entry(stations: Stations.list(c), at: t.due, id: t.id)])
+                            // The first day it's there, looking at noon on each (and right now).
+                            let first = (0...5).first { n in
+                                let when = n == 0 ? made : cal.date(byAdding: .day, value: n, to: at(2026, 12, 31, 12))!
+                                return !Rail.tickets(groups: [g], completions: done, config: c, cal: cal, now: when).isEmpty
+                            }
+                            let said = NewTask.later(t, daysAhead: days, cal: cal, now: made)
+                            #expect(said == first.flatMap { $0 == 0 ? nil : "On your list from Jan \($0), 2027" }, "\(ahead) days ahead of \(days), at \(hour)")
+                        }
+                    }
+                }
+            }
         }
     }
 }
