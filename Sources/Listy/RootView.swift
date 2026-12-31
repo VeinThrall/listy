@@ -723,14 +723,21 @@ struct TaskRow: View {
     let open: () -> Void
     @EnvironmentObject var completions: CompletionStore
     @EnvironmentObject var store: ConfigStore
+    @Environment(\.tickLine) private var line
 
     var body: some View {
         let cal = store.calendar
-        let done: Bool = completions.isDone(group)
+        let crossed: Bool = line?.crossed == true
+        let done: Bool = completions.isDone(group) || crossed
         HStack(spacing: Space.xs) {
             CheckButton(done: done) {
+                if crossed {
+                    line?.takeBack()
+                    return
+                }
                 if let onDone, !done { onDone() } else { completions.toggle(group, cal: cal) }
             }
+            .onHover { line?.point($0) }
             Button(action: open) {
                 HStack(spacing: Space.m) {
                     VStack(alignment: .leading, spacing: Space.xxs) {

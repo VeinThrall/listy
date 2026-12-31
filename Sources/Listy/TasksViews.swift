@@ -33,7 +33,8 @@ struct StickyWall: View {
     let stations: [StationDef]
     let now: Date
     let cal: Calendar
-    let onDone: (DeadlineGroup) -> Void
+    /// Everything that has burned, together.
+    let onDone: ([DeadlineGroup]) -> Void
     let onOpen: (DeadlineGroup) -> Void
     let onFire: (DeadlineGroup) -> Void
     let onHold: (DeadlineGroup) -> Void
@@ -42,6 +43,7 @@ struct StickyWall: View {
     @EnvironmentObject var completions: CompletionStore
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var store: ConfigStore
+    @StateObject private var ticks = TickedLines()
 
     var body: some View {
         if horizontal {
@@ -69,14 +71,18 @@ struct StickyWall: View {
 
     func card(_ g: DeadlineGroup) -> some View {
         let mine = DeskPick.mine(g, engine)
+        let ticks = self.ticks, onDone = self.onDone
         return StickyTaskCard(group: g, station: Rail.station(g, stations), tilt: BoardLayout.tilts[PaperTone.seed(g.taskKey) % BoardLayout.tilts.count],
                               way: store.config.tapeWay, fired: completions.fired[g.taskKey] != nil, note: mine != nil ? mine?.note : completions.note(g),
                               now: now, cal: cal,
-                              onDone: { onDone(g) }, onOpen: { onOpen(g) }, onFire: { onFire(g) },
+                              // (Its place stays empty until you've stopped ticking, then the others move up.)
+                              onDone: { ticks.tick(g, quietly: true, done: onDone) }, onOpen: { onOpen(g) }, onFire: { onFire(g) },
                               onHold: { onHold(g) }, onVoid: { onVoid(g) },
                               startText: mine.map { BoardText.join(title: $0.title, note: $0.note) } ?? (completions.note(g) ?? ""),
                               writeHint: mine != nil ? "First line is the title" : "Your note on this task",
                               onWrite: { text in write(text, on: g) })
+            .environment(\.tickLine, TickLine(key: g.taskKey, crossed: false, list: ticks))
+            .allowsHitTesting(!ticks.closing && !ticks.has(g.taskKey))
             // (By the time it's gone there's nothing left of it to see.)
             .transition(.opacity)
     }

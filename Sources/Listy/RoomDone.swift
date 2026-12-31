@@ -196,8 +196,9 @@ struct RoomDone: View {
         let fresh = ids.filter { !landed.contains($0) }
         landed.formIntersection(ids)
         for (i, id) in fresh.enumerated() {
-            let at = wait + 0.02 + Double(i) * 0.16
             let bean = room.done == .jar && !reduceMotion
+            // (You can tick several together. A bean drops once the one before is in.)
+            let at = wait + 0.02 + Double(i) * (bean ? 0.26 : 0.16)
             if bean { runAfter(at) { fall() } }
             runAfter(at + (bean ? 0.24 : 0)) { land(id) }
         }

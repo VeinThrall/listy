@@ -53,14 +53,14 @@ start --demo-page orders --demo-tasks-view notes --demo-notes-style list
 shot tasks-list
 try 42 "the list has every task" there "~Midterm Exam"
 try 46 "a line is ticked" hand press --by "~Business Case Analysis" --role button "Done"
-sleep 1.5; shot tasks-list-ticked
+sleep 3; shot tasks-list-ticked
 try 46 "with Undo" there "Undo"
 try 47 "Undo" hand press "Undo"
 sleep 0.8
 try 47 "the line is back" there "~Business Case Analysis"
 
 # Taken back while the line is still fading out, it can be ticked again.
-quick() { hand press --by "~$1" --role button "Done"; for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do hand press "Undo" 2>/dev/null && return 0; sleep 0.05; done; return 1; }
+quick() { hand press --by "~$1" --role button "Done"; for _ in $(seq 1 40); do hand press "Undo" 2>/dev/null && return 0; sleep 0.05; done; return 1; }
 try 47 "ticked and taken back at once" quick "Data Privacy Notice form"
 sleep 1
 try 47 "it's still there" there "~Data Privacy Notice form"

@@ -476,6 +476,13 @@ final class Peek: ObservableObject {
         return true
     }
 
+    /// Where the bar is on the screen, without the air around it.
+    var paper: NSRect? {
+        guard let f = bar?.frame else { return nil }
+        let seen = BarLayout.seen
+        return NSRect(x: f.midX - seen.width / 2, y: f.maxY - seen.height, width: seen.width, height: seen.height)
+    }
+
     private func pick(_ way: Int) {
         guard let store, let kitchen else { return }
         let rows = Self.rows(line.text, kitchen: kitchen, store: store)
@@ -614,9 +621,12 @@ struct PeekBar: View {
     @ObservedObject var line: PeekLine
     @EnvironmentObject var kitchen: Kitchen
     @EnvironmentObject var store: ConfigStore
+    @EnvironmentObject var engine: SyncEngine
+    @EnvironmentObject var completions: CompletionStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.railLook) private var look
     @State private var here = false
+    @StateObject private var ticks = TickedLines()
 
     var body: some View {
         let rows = Peek.rows(line.text, kitchen: kitchen, store: store)
@@ -653,11 +663,17 @@ struct PeekBar: View {
     private func list(_ rows: [DeadlineGroup]) -> some View {
         VStack(spacing: 1) {
             ForEach(rows) { g in
-                PeekRow(group: g, picked: line.picked == g.taskKey).transition(.opacity)
+                PeekRow(group: g, picked: line.picked == g.taskKey) { ticks.tick(g) { done($0) } }
+                    .tickable(g, ticks)
+                    .transition(.opacity)
             }
         }
         // (The boxes line up with the plus above them.)
         .padding(.horizontal, -4)
+    }
+
+    private func done(_ ticked: [DeadlineGroup]) {
+        AppModel.shared.finish(TaskFind.still(ticked, engine: engine, completions: completions), list: Peek.shared.paper)
     }
 }
 
@@ -688,6 +704,7 @@ private struct PeekRow: View {
     let group: DeadlineGroup
     /// Picked with the arrow keys.
     let picked: Bool
+    let onDone: () -> Void
     @EnvironmentObject var store: ConfigStore
     @State private var hovering = false
     @Environment(\.railLook) private var look
@@ -696,7 +713,7 @@ private struct PeekRow: View {
     var body: some View {
         let shade: Double = picked ? 0.1 : (hovering ? 0.05 : 0)
         HStack(spacing: 2) {
-            HandCheckButton(ink: style.print, tickInk: style.pen, size: 17, help: "Done") { AppModel.shared.finish(group) }
+            HandCheckButton(ink: style.print, tickInk: style.pen, size: 17, help: "Done", action: onDone)
             Button { TaskCard.shared.open(group.taskKey) } label: { words }
                 .buttonStyle(.plain)
                 .help(group.title)
@@ -717,6 +734,7 @@ private struct PeekRow: View {
                 Text(group.title)
                     .font(style.font(13, weight: .semibold))
                     .lineLimit(1)
+                    .crossedWhenTicked()
                 HStack(spacing: 6) {
                     if style.room == nil {
                         Text(station.name.uppercased())

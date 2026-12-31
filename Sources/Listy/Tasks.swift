@@ -628,6 +628,7 @@ struct TaskListSheet: View {
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var completions: CompletionStore
     @Environment(\.dismiss) private var dismiss
+    @StateObject private var ticks = TickedLines()
     let kind: TaskListKind
 
     var body: some View {
@@ -659,6 +660,7 @@ struct TaskListSheet: View {
         .padding(Space.xl)
         // As tall as what's in it, up to a point (then it scrolls).
         .frame(width: 540, height: min(600, 118 + CGFloat(max(3, n)) * 62))
+        .onDisappear { ticks.goNow() }
     }
 
     var parked: [DeadlineGroup] { Self.parked(groups: engine.groups, anytime: engine.anytime, completions: completions) }
@@ -716,16 +718,26 @@ struct TaskListSheet: View {
                          message: kind == .pending ? "" : "Nice work.")
             }
             ForEach(items) { g in
-                TaskListRow(symbol: kind == .missing ? "exclamationmark.circle.fill" : "circle", tint: kind == .missing ? Theme.late : Theme.quiet,
-                            title: g.title, metaTint: kind == .missing ? Theme.late : nil,
+                let crossed = ticks.has(g.taskKey)
+                TaskListRow(symbol: crossed ? "checkmark.circle.fill" : (kind == .missing ? "exclamationmark.circle.fill" : "circle"),
+                            tint: crossed ? Theme.ink : (kind == .missing ? Theme.late : Theme.quiet),
+                            title: g.title, struck: crossed, metaTint: kind == .missing ? Theme.late : nil,
                             meta: metaLine(g.course, "Due " + fmt.string(g.start, g.allDay ? "EEE MMM d" : "EEE MMM d, h:mm a"))) {
-                    IconButton(symbol: "checkmark", name: "Done", prominent: true, size: 28) {
-                        // (The next one moves up under your pointer, and a second click isn't meant for it.)
+                    IconButton(symbol: crossed ? "arrow.uturn.backward" : "checkmark", name: crossed ? "Bring it back" : "Done", prominent: !crossed, size: 28) {
+                        // (Both are in the same spot: the second half of a double click isn't meant for either.)
                         guard !Self.isSecondClickNow else { return }
-                        completions.toggle(g, cal: cal, spike: store.config.hasRail)
+                        if crossed { ticks.uncross(g.taskKey) } else { ticks.tick(g) { done($0) } }
                     }
+                    .onHover { ticks.point(at: g.taskKey, $0) }
                 }
+                .tickable(g, ticks)
             }
+        }
+    }
+
+    private func done(_ ticked: [DeadlineGroup]) {
+        for g in TaskFind.still(ticked, engine: engine, completions: completions) {
+            completions.toggle(g, cal: store.calendar, spike: store.config.hasRail)
         }
     }
 

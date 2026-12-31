@@ -210,7 +210,7 @@ struct DeskListView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Ticked a moment ago: crossed out, and on their way off the list.
-    @State private var crossed: [String: DeadlineGroup] = [:]
+    @StateObject private var ticks = TickedLines()
     /// Writing a new task on the last line.
     @State private var writing = false
     @State private var text = ""
@@ -261,8 +261,6 @@ struct DeskListView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: shown.map(\.id))
             .onChange(of: height, initial: true) { _, h in fit(h) }
-            // (What's done stays crossed out until it's off the list.)
-            .onChange(of: shown.map(\.taskKey)) { _, keys in crossed = crossed.filter { keys.contains($0.key) || !completions.isDone($0.value) } }
             .onAppear { if DeskWindows.writeOnList { write() } }
             .onReceive(NotificationCenter.default.publisher(for: .listyNewLine)) { _ in write() }
             // Click anywhere else and what you wrote is kept, like putting the pen down.
@@ -292,8 +290,9 @@ struct DeskListView: View {
             .ridesOnSheet()
             if shown.isEmpty { nothing }
             ForEach(shown) { g in
-                ListLine(group: g, now: now, cal: cal, cooking: completions.fired[g.taskKey] != nil, crossed: crossed[g.taskKey] != nil,
+                ListLine(group: g, now: now, cal: cal, cooking: completions.fired[g.taskKey] != nil, crossed: ticks.has(g.taskKey),
                          onTick: { tick(g) }, onOpen: { open(g) })
+                    .tickable(g, ticks)
                     .contextMenu {
                         ListLineMenu(group: g, onTick: { tick(g) }, onOpen: { open(g) })
                         Divider()
@@ -368,41 +367,38 @@ struct DeskListView: View {
     // MARK: Clicks
 
     private func tap(_ p: CGPoint, _ shown: [DeadlineGroup], more: Int, height: CGFloat) {
+        // (Pressed on a box while the lines were moving up: it isn't meant for what's there now.)
+        guard !ticks.closing else { return }
         if let i = ListLayout.picked(at: p.y, top: ListLayout.heading, count: shown.count) { return open(shown[i]) }
         guard p.y >= height - ListLayout.line - ListLayout.end else { return }
         if more > 0, !writing, p.x > ListLayout.width * 0.62 { AppModel.shared.show(.orders) } else { write() }
     }
 
     private func open(_ g: DeadlineGroup) {
-        guard crossed[g.taskKey] == nil else { return }
+        guard !ticks.has(g.taskKey) else { return }
         AppModel.shared.showTask(g.taskKey)
     }
 
-    /// Done: a line goes through it, and then it's off the list.
+    /// Done: a line goes through it, and when you've stopped ticking it's off the list.
     private func tick(_ g: DeadlineGroup) {
-        guard crossed[g.taskKey] == nil else { return }
+        guard !ticks.has(g.taskKey) else { return }
         if DeskPick.isMine(g), let mine = DeskPick.mine(g, engine), TaskNotes.isBlank(mine) { return engine.deleteManual(id: mine.id) }
-        crossed[g.taskKey] = g
-        runAfter(0.5) { done(g.taskKey) }
+        ticks.tick(g) { done($0) }
     }
 
-    private func done(_ key: String) {
-        guard let ticked = crossed[key] else { return }
-        // (With the title it has now: it may have just been changed.)
-        let g = TaskFind.latest(ticked, in: engine.groups + engine.anytime)
-        guard !completions.isDone(g) else { return }
-        completions.toggle(g, cal: store.calendar, spike: false)
+    private func done(_ ticked: [DeadlineGroup]) {
+        let all = TaskFind.still(ticked, engine: engine, completions: completions)
+        guard !all.isEmpty else { return }
+        for g in all { completions.toggle(g, cal: store.calendar, spike: false) }
         if engine.demo { Demo.log("desk list ticked") }
-        DeskUndo.shared.offer(g.title, list: (window.window as? NotePanel)?.paper) { [completions] in
-            // (Taken back before the list had closed up: it isn't crossed out any more, or it couldn't be ticked again.)
-            crossed[key] = nil
-            completions.undo(g.taskKey)
+        DeskUndo.shared.offer(UndoSlip.done(all), list: (window.window as? NotePanel)?.paper) { [completions] in
+            for g in all { completions.undo(g.taskKey) }
         }
     }
 
     /// Listy is closing, or the list goes: what's crossed out is done, and what you wrote is kept.
     private func leave() {
-        for key in Array(crossed.keys) { done(key) }
+        ticks.goNow()
         keep()
         carrier.stop()
     }
@@ -515,11 +511,19 @@ struct ListWall: View {
     let now: Date
     let cal: Calendar
     var strip = false
-    let onDone: (DeadlineGroup) -> Void
+    /// Everything you've ticked, together.
+    let onDone: ([DeadlineGroup]) -> Void
     let onOpen: (DeadlineGroup) -> Void
     let say: (RailToast) -> Void
+    /// (For all the sheets: when a line goes, the first one of the next sheet comes over to this one.)
+    @StateObject private var ticks = TickedLines()
 
     var body: some View {
+        // (You went to another page: what's crossed out is done.)
+        lines.onDisappear { ticks.goNow() }
+    }
+
+    @ViewBuilder private var lines: some View {
         if strip {
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: Space.l) { sheets(of: 3) }
@@ -540,7 +544,7 @@ struct ListWall: View {
 
     private func sheets(of size: Int) -> some View {
         ForEach(Array(ListLayout.sheets(groups, of: size).enumerated()), id: \.offset) { i, list in
-            ListSheet(groups: list, index: i, now: now, cal: cal, onDone: onDone, onOpen: onOpen, say: say)
+            ListSheet(groups: list, index: i, now: now, cal: cal, ticks: ticks, onDone: onDone, onOpen: onOpen, say: say)
                 .frame(width: strip ? 268 : nil)
         }
     }
@@ -552,20 +556,21 @@ private struct ListSheet: View {
     let index: Int
     let now: Date
     let cal: Calendar
-    let onDone: (DeadlineGroup) -> Void
+    @ObservedObject var ticks: TickedLines
+    let onDone: ([DeadlineGroup]) -> Void
     let onOpen: (DeadlineGroup) -> Void
     let say: (RailToast) -> Void
     @EnvironmentObject var completions: CompletionStore
     @EnvironmentObject var store: ConfigStore
-    @State private var crossed: [String: DeadlineGroup] = [:]
 
     var body: some View {
         VStack(spacing: 0) {
             ForEach(groups) { g in
-                ListLine(group: g, now: now, cal: cal, cooking: completions.fired[g.taskKey] != nil, crossed: crossed[g.taskKey] != nil,
-                         onTick: { tick(g) }, onOpen: { onOpen(g) })
-                    .onTapGesture { if crossed[g.taskKey] == nil { onOpen(g) } }
-                    .contextMenu { ListLineMenu(group: g, onTick: { tick(g) }, onOpen: { onOpen(g) }, say: say) }
+                ListLine(group: g, now: now, cal: cal, cooking: completions.fired[g.taskKey] != nil, crossed: ticks.has(g.taskKey),
+                         onTick: { ticks.tick(g, done: onDone) }, onOpen: { onOpen(g) })
+                    .onTapGesture { if !ticks.has(g.taskKey) { onOpen(g) } }
+                    .contextMenu { ListLineMenu(group: g, onTick: { ticks.tick(g, done: onDone) }, onOpen: { onOpen(g) }, say: say) }
+                    .tickable(g, ticks)
                     .transition(.opacity)
             }
         }
@@ -574,29 +579,6 @@ private struct ListSheet: View {
         .background(PostItPaper(color: store.config.listPaper))
         .overlay(alignment: .top) { NoteTape(seed: DeskListView.seed + index * 13) }
         .rotationEffect(.degrees(index % 2 == 0 ? -0.5 : 0.4))
-        .onChange(of: groups.map(\.taskKey)) { _, keys in crossed = crossed.filter { keys.contains($0.key) || !completions.isDone($0.value) } }
-        // (Taken back before the list had closed up: it isn't crossed out any more, or it couldn't be ticked again.)
-        .onReceive(NotificationCenter.default.publisher(for: .listyTaskUnfinished)) { note in
-            if let key = note.userInfo?["key"] as? String { crossed[key] = nil }
-        }
-        // (You went to another page, or Listy is closing: what's crossed out is done.)
-        .onDisappear(perform: finish)
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in finish() }
-    }
-
-    private func tick(_ g: DeadlineGroup) {
-        guard crossed[g.taskKey] == nil else { return }
-        crossed[g.taskKey] = g
-        runAfter(0.5) { done(g.taskKey) }
-    }
-
-    private func done(_ key: String) {
-        guard let g = crossed[key], !completions.isDone(g) else { return }
-        onDone(g)
-    }
-
-    private func finish() {
-        for key in Array(crossed.keys) { done(key) }
     }
 }
 
