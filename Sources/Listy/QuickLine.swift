@@ -39,6 +39,14 @@ enum NewTask {
         return t
     }
 
+    /// A new note's title that says when it's due, read like a typed line: "Essay outline FDNECON jan 8 5pm". Nil when it
+    /// says nothing about that: then the title stays as you wrote it, and there's no due date.
+    nonisolated static func dated(_ title: String, now: Date, cal: Calendar, stations: [StationDef], courses: [String]) -> ManualTask? {
+        let split = QuickAdd.splitUndated(title)
+        guard split.undated || QuickAdd.parse(split.text, now: now, cal: cal, stations: stations, courses: courses).saysWhen else { return nil }
+        return task(title, now: now, cal: cal, stations: stations, courses: courses)
+    }
+
     /// When it's due, in a few words: "Today, 3:00 PM", "Fri Dec 25, 11:59 PM", "Anytime".
     nonisolated static func when(_ t: ManualTask, cal: Calendar, now: Date = Date()) -> String {
         guard !t.isUndated else { return "Anytime" }
@@ -87,6 +95,9 @@ struct QuickLine: View {
     @State private var own = ""
     /// What was just added, for a few seconds.
     @State private var added: ManualTask?
+    /// Those seconds are over: it's no longer seen. (Its room stays, or everything under the line would jump up just as you're
+    /// about to click something.)
+    @State private var faded = false
     @FocusState private var focused: Bool
 
     private var text: Binding<String> { words ?? $own }
@@ -105,12 +116,17 @@ struct QuickLine: View {
             if let task {
                 meaning(task).transition(.opacity)
             } else if let added {
-                confirmation(added).transition(.opacity)
+                confirmation(added)
+                    .opacity(faded ? 0 : 1)
+                    .allowsHitTesting(!faded)
+                    .accessibilityHidden(faded)
+                    .transition(.opacity)
             }
         }
         .foregroundStyle(Ink.print)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: task == nil)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: added?.id)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: faded)
         // Paper is light in Dark Mode too, and so is what's printed on it.
         .environment(\.colorScheme, .light)
         .onAppear {
@@ -203,9 +219,10 @@ struct QuickLine: View {
         Sounds.play(.serve)
         text.wrappedValue = ""
         added = t
+        faded = false
         // The keyboard stays here, for the next one.
         runAfter(0.03) { focused = true }
-        runAfter(6) { if added?.id == t.id { added = nil } }
+        runAfter(6) { if added?.id == t.id { faded = true } }
         onAdded(t.title)
     }
 

@@ -128,38 +128,68 @@ final class AppModel {
     /// Done, with a slip by the pointer to take it back.
     func finish(_ g: DeadlineGroup) {
         guard let completions, let store, !completions.isDone(g) else { return }
-        let key = g.taskKey
+        let key = g.taskKey, back = noteBack(g)
         // (The timer on it stops first, so its minutes print on the receipt.)
         if let cook, cook.ticketKey == key { cook.putAway() }
         completions.toggle(g, cal: store.calendar, spike: hasRail)
-        DeskUndo.shared.offer(g.title) { [weak completions] in completions?.undo(key) }
+        DeskUndo.shared.offer(g.title) { [weak completions] in
+            back()
+            completions?.undo(key)
+        }
+    }
+
+    /// Puts its sticky note on the desktop back where it is now. (One you never moved has no place of its own: another one
+    /// moves up into it.)
+    private func noteBack(_ g: DeadlineGroup) -> @MainActor () -> Void {
+        guard let place = DeskWindows.place(ofNote: g.taskKey) else { return {} }
+        return { DeskPlaces.shared.set("note:" + g.taskKey, place) }
     }
 
     /// Out of the way until tomorrow morning.
     func putOff(_ g: DeadlineGroup) {
-        guard let completions, let store, let morning = Rail.holdOptions(for: g, cal: store.calendar).first?.date else { return }
-        completions.hold(g, until: morning)
-        offerBack(g, .tomorrow)
+        guard let store, let morning = Rail.holdOptions(for: g, cal: store.calendar).first?.date else { return }
+        let back = noteBack(g)
+        completions?.hold(g, until: morning)
+        offerBack(g, g.title, TaskTool.tomorrow.symbol, TaskTool.tomorrow.name, back)
+    }
+
+    /// Out of the way until a morning you pick.
+    func hold(_ g: DeadlineGroup, until date: Date) {
+        guard let store else { return }
+        let back = noteBack(g)
+        completions?.hold(g, until: date)
+        offerBack(g, UndoSlip.words(g.title, "Until " + Fmt(tz: store.timeZone).string(date, "EEE MMM d")), "pause", "On hold", back)
     }
 
     /// Off your list. (It's from your calendar, so it isn't deleted.)
     func notForMe(_ g: DeadlineGroup) {
+        let back = noteBack(g)
         completions?.void(g)
-        offerBack(g, .notForMe)
+        offerBack(g, g.title, TaskTool.notForMe.symbol, TaskTool.notForMe.name, back)
     }
 
-    private func offerBack(_ g: DeadlineGroup, _ tool: TaskTool) {
+    private func offerBack(_ g: DeadlineGroup, _ words: String, _ symbol: String, _ label: String, _ back: @escaping @MainActor () -> Void) {
         let key = g.taskKey
-        DeskUndo.shared.offer(g.title, symbol: tool.symbol, label: tool.name) { [weak completions] in completions?.release(key) }
+        DeskUndo.shared.offer(words, symbol: symbol, label: label) { [weak completions] in
+            back()
+            completions?.release(key)
+        }
     }
 
-    /// Deletes a task of your own, with all its dates if it repeats.
-    func delete(_ g: DeadlineGroup) {
+    /// Deletes a task of your own, with all its dates if it repeats. A slip offers it back for a few seconds. (`quietly`: its
+    /// paper has made the sound already.)
+    func delete(_ g: DeadlineGroup, quietly: Bool = false) {
         guard let engine, let t = engine.manualTask(for: g) else { return }
         if let cook, cook.ticketKey == g.taskKey { cook.putAway() }
+        let back = noteBack(g)
         engine.deleteManual(id: t.id)
-        Sounds.play(.crumple)
-        DeskUndo.shared.offer(t.title, symbol: TaskTool.trash.symbol, label: "Deleted") { [weak engine] in engine?.saveManual(t) }
+        if !quietly { Sounds.play(.crumple) }
+        // (A new note nobody wrote on is nothing to bring back.)
+        guard !TaskNotes.isBlank(t) else { return }
+        DeskUndo.shared.offer(t.title, symbol: TaskTool.trash.symbol, label: "Deleted") { [weak engine] in
+            back()
+            engine?.saveManual(t)
+        }
     }
 
     // MARK: From the menus and the Dock

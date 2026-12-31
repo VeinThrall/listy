@@ -44,6 +44,47 @@ extension ListyUnitTests {
             #expect(parse("Thesis 5 jan 2028 3pm").due == at(2028, 1, 5, 15))
         }
 
+        // MARK: A new note
+
+        private func written(_ text: String, on t: ManualTask? = nil) -> ManualTask? {
+            var blank = ManualTask.blank(cal: cal, now: now)
+            blank.title = "New note"
+            blank.noDueDate = true
+            blank.kind = "To-do"
+            return TaskNotes.written(text, on: t ?? blank, now: now, cal: cal, stations: StationDef.defaults, courses: ["FDNACCT"])
+        }
+
+        @Test func testANewNoteUnderstandsWhenItsDue() throws {
+            let essay = try #require(written("Essay outline FDNACCT jan 8 5pm\nThree sources"))
+            #expect(essay.title == "Essay outline")
+            #expect(essay.note == "Three sources")
+            #expect(essay.course == "FDNACCT")
+            #expect(essay.due == at(2027, 1, 8, 17))
+            #expect(!essay.isUndated)
+            let gym = try #require(written("Gym every friday 9am"))
+            #expect(gym.repeatRule == .weekly)
+            #expect(!gym.isUndated)
+        }
+
+        /// Words that say nothing about when stay just as they were written, and so does the task: no due date.
+        @Test func testANoteWithoutADayStaysAsItsWritten() throws {
+            let note = try #require(written("print the NSTP101 waiver"))
+            #expect(note.title == "print the NSTP101 waiver")
+            #expect(note.course == nil)
+            #expect(note.isUndated)
+            #expect(note.kind == "To-do")
+            #expect(written("  \n ") == nil)
+        }
+
+        /// Only a new note is read. One you change keeps its day, whatever its new words are.
+        @Test func testAnOldNoteKeepsItsDayWhenItsWordsChange() throws {
+            var old = ManualTask(due: at(2026, 12, 20, 18))
+            old.title = "Call the org"
+            let changed = try #require(written("Call the org about friday", on: old))
+            #expect(changed.title == "Call the org about friday")
+            #expect(changed.due == at(2026, 12, 20, 18))
+        }
+
         /// Sunday at 9 AM is over on Sunday at 1 PM.
         @Test func testTodaysNameWithATimeThatsPastIsNextWeek() {
             #expect(parse("Run sunday 9am").due == at(2026, 12, 20, 9))

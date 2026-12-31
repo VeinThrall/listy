@@ -9,14 +9,18 @@ struct SpikeView: View {
     let slips: [SpikeSlip]
     /// The highlighter color of a slip's station.
     let stripe: (SpikeSlip) -> Color
-    /// Called once the flames are out, so the store can clear the spike.
-    let onBurned: () -> Void
+    /// Called once the flames are out with what burned, so the store can take it off the spike.
+    let onBurned: (Set<String>) -> Void
     /// How long a done ticket takes to get here: its slip comes down the rod then.
     var wait: Double = 0
 
     @State private var landed: Set<String> = []
     @State private var ready = false
     @State private var burning = false
+    /// The slips that are burning. One that's done meanwhile isn't in the fire: it comes down once that's out.
+    @State private var fire: Set<String> = []
+    /// Goes up when a fire is out, so the lighter comes back if the spike is full again by then.
+    @State private var fires = 0
     @State private var lighterIn = false
     @State private var lit = false
     @State private var burn: CGFloat = 0
@@ -42,7 +46,7 @@ struct SpikeView: View {
     private var tipY: CGFloat { Self.tipY }
 
     var body: some View {
-        let shown: [SpikeSlip] = Array(slips.suffix(CompletionStore.spikeHolds))
+        let shown: [SpikeSlip] = Array((burning ? slips.filter { fire.contains($0.id) } : slips).suffix(CompletionStore.spikeHolds))
         let full: Bool = slips.count >= CompletionStore.spikeHolds
         ZStack(alignment: .topLeading) {
             ZStack(alignment: .topLeading) {
@@ -71,14 +75,14 @@ struct SpikeView: View {
             landed = Set(slips.map(\.id))
             ready = true
         }
-        .onChange(of: slips.map(\.id)) { _, ids in
-            guard ready else { return }
+        .onChange(of: burning ? nil : slips.map(\.id)) { _, ids in
+            guard ready, let ids else { return }
             dropNew(ids)
         }
         // The burn follows the data: whenever the spike is full (when the page opens, after a Done here,
         // or after Dones on Today, the desktop, Siri or the widget), the lighter comes. It never reads an
         // old copy of the list.
-        .task(id: full) {
+        .task(id: full ? fires : -1) {
             guard full else { return }
             try? await Task.sleep(nanoseconds: 700_000_000)
             // (Undo took one off meanwhile, so it isn't full any more.)
@@ -237,7 +241,8 @@ struct SpikeView: View {
     func startBurn() {
         guard !burning, !slips.isEmpty else { return }
         burning = true
-        landed = Set(slips.map(\.id))
+        fire = Set(slips.map(\.id))
+        landed = fire
         // The spike on the desktop and the one on the Tasks page burn together: one set of sounds.
         let loud = SpikeView.lastBurn.map { Date().timeIntervalSince($0) > 5 } ?? true
         SpikeView.lastBurn = Date()
@@ -256,10 +261,12 @@ struct SpikeView: View {
             withAnimation(slide.delay(0.25)) { lighterIn = false }
         }
         runAfter(4.1) {
-            onBurned()
+            onBurned(fire)
             burning = false
             burn = 0
             landed = []
+            fire = []
+            fires += 1
         }
     }
 }

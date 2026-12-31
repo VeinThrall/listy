@@ -53,7 +53,8 @@ struct OnboardingView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             bottom
         }
-        .frame(width: 700, height: 580)
+        // (As tall as the page with the most to pick from: both kinds of paper, and all of their looks.)
+        .frame(width: 700, height: 624)
         .environment(\.railLook, store.config.railLook)
         .interactiveDismissDisabled()
         .onAppear {

@@ -259,6 +259,7 @@ final class ConfigStore: ObservableObject {
     private func apply() {
         Storage.current = config.dataLocation
         Theme.school = config.school
+        config.appearance.wear()
         Sounds.enabled = config.soundEffects
         Sounds.volume = Float(config.soundVolume)
         Countdown.calendar = calendar

@@ -48,8 +48,7 @@ struct StickyWall: View {
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: Space.l) { cards }
                 .padding(.leading, Space.page)
-                // (So the last one can be scrolled clear of the rail's spike.)
-                .padding(.trailing, Space.page + RailRows.spike)
+                .padding(.trailing, Space.m)
                 .padding(.vertical, Space.m)
             }
         } else {
@@ -84,12 +83,8 @@ struct StickyWall: View {
 
     /// What you wrote on a note: your own task's title and note, or your note on a task from school.
     func write(_ text: String, on g: DeadlineGroup) {
-        if var t = DeskPick.mine(g, engine) {
-            let words = BoardText.words(text)
-            guard !words.title.isEmpty else { return }
-            t.title = words.title
-            t.note = words.note
-            engine.saveManual(t)
+        if let t = DeskPick.mine(g, engine) {
+            if let new = TaskNotes.written(text, on: t, engine: engine, store: store) { engine.saveManual(new) }
         } else if !DeskPick.isMine(g) {
             let n = text.trimmingCharacters(in: .whitespacesAndNewlines)
             completions.setNote(g, n.isEmpty ? nil : n)

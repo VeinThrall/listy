@@ -131,6 +131,17 @@ extension ListyUnitTests {
             }
         }
 
+        /// A week with more than fits on the paper says how many more there are.
+        @Test func testAReportSaysHowManyMore() throws {
+            try withFolder {
+                let monday = Report.window(.monday, cal: cal, now: Date()).start
+                let many = (0..<20).map { task("t\($0)", "Task \($0)", monday.addingTimeInterval(Double($0) * 3600 + 100_000)) }
+                let week = Report.weekly(.monday, groups: many, completions: CompletionStore(demo: true), config: Config(), cal: cal)
+                #expect(week.list.count == 8 && week.rest.count == 12)
+                #expect((week.list + week.rest).map(\.id) == many.map(\.id))
+            }
+        }
+
         /// Siri says the date with the day: "Friday" can be weeks away.
         @Test func testWhatsNextSaysTheDate() {
             let fmt = Fmt(tz: tz)

@@ -37,13 +37,25 @@ try 21 "Due… again" pick "Print NSTP waiver" "Due…"
 sleep 1
 try 21 "it can go without one" hand press "No due date"
 sleep 0.8
+try 21 "Due… once more" pick "Print NSTP waiver" "Due…"
+sleep 1; hand key up; sleep 0.4; board
+try 21 "a day that's picked is kept by just clicking away" there "~Feb "
 try 20 "Take off the board" pick "Print NSTP waiver" "Take off the board"
 try 20 "it's off the board" gone "Task note: Print NSTP waiver"
 hand key cmd+2; sleep 1
 try 20 "and still on your list" there "~Print NSTP waiver"
 hand key cmd+1; sleep 1; hand show "Sticky notes"; sleep 0.4
 try 20 "Delete" pick "Return the lab keys" "Delete"
-try 20 "it's gone" gone "~Return the lab keys"
+try 20 "it's off the board" gone "Task note: Return the lab keys"
+try 20 "Undo" hand press --in "Listy: Undo" --role button "~Undo"
+try 20 "it's back" there "Task note: Return the lab keys"
+try 20 "Delete, for good" pick "Return the lab keys" "Delete"
+sleep 1
+try 20 "another new note" hand press "New note (it's a task too)"
+sleep 0.8; hand type "Essay outline jan 8 5pm"; sleep 0.4; board
+try 20 "that says when it's due: the day is taken out of its title" there "Task note: Essay outline"
+shot board-said
+try 20 "it's gone" gone "~Return the lab keys" 9
 
 try 22 "a note is ticked" hand press --by "Task note: Email Ms. Reyes" --role button "Done"
 sleep 3.5

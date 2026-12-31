@@ -408,7 +408,8 @@ case "menuhas":
         }
         for k in kids { show(k, depth + 1) }
     }
-    show(v as! AXUIElement, 0)
+    // (Not the Apple menu, unless it's asked for: on GitHub's Macs macOS never comes back from filling in its Recent Items.)
+    for k in (look(v as! AXUIElement, 0)?.1 ?? []) where name == "Apple" || look(k, 1)?.0.names.contains("Apple") != true { show(k, 1) }
 case "choose":
     // In a menu that's open: it's clicked where it is, or picked with the keyboard when it can't be found.
     for (i, step) in args.dropFirst().enumerated() {
@@ -432,6 +433,9 @@ case "choose":
             rest(0.4)
         }
     }
+case "front":
+    // Which app is in front.
+    print(NSWorkspace.shared.frontmostApplication?.localizedName ?? "")
 case "status":
     guard let n = everything().first(where: { $0.role == "AXMenuBarItem" && $0.sub == "AXMenuExtra" }) else { fail("nothing in the menu bar") }
     click(CGPoint(x: n.frame.midX, y: n.frame.midY))

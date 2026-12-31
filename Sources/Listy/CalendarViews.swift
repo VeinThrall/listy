@@ -241,17 +241,27 @@ struct MonthGrid: View {
                 }
             }
             .readable()
-            ScrollView {
-                LazyVGrid(columns: Self.columns, spacing: Space.xs) {
-                    ForEach(days, id: \.self) { day in cell(day) }
+            GeometryReader { room in
+                let tall = Self.row(in: room.size.height, weeks: days.count / 7)
+                ScrollView {
+                    LazyVGrid(columns: Self.columns, spacing: Space.xs) {
+                        ForEach(days, id: \.self) { day in cell(day, tall: tall) }
+                    }
+                    .padding(.bottom, Space.s)
                 }
-                .padding(.bottom, Space.s)
+                .scrollIndicators(.never)
             }
-            .scrollIndicators(.never)
         }
     }
 
-    private func cell(_ day: Date) -> some View {
+    /// How tall a week is: a little less in a month that has six of them, so its last one isn't cut off.
+    static func row(in room: CGFloat, weeks: Int) -> CGFloat {
+        guard weeks > 0 else { return 104 }
+        let each = (room - Space.s - Space.xs * CGFloat(weeks - 1)) / CGFloat(weeks)
+        return min(104, max(76, each.rounded(.down)))
+    }
+
+    private func cell(_ day: Date, tall: CGFloat) -> some View {
         let inMonth: Bool = cal.component(.month, from: day) == month
         let today: Bool = cal.isDateInToday(day)
         let items = groups.filter { $0.occurs(on: day, cal: cal) }
@@ -276,7 +286,7 @@ struct MonthGrid: View {
             Spacer(minLength: 0)
         }
         .padding(Space.xs + 2)
-        .frame(maxWidth: .infinity, minHeight: 104, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: tall, alignment: .topLeading)
         .card(padding: 0)
         .opacity(inMonth ? 1 : 0.62)
     }

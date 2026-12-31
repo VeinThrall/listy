@@ -211,6 +211,14 @@ struct RailView: View {
                     if !mine.isEmpty {
                         notesArea(mine, current: current, list: list, now: now, cal: cal, horizontal: true)
                             .frame(height: 214)
+                            // (It ends where the spike begins, and what's left of it fades out there.)
+                            .mask {
+                                HStack(spacing: 0) {
+                                    Rectangle()
+                                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: Space.m)
+                                }
+                            }
+                            .padding(.trailing, Space.page + RailRows.spike)
                     }
                 }
                 .padding(.bottom, 64)
@@ -240,7 +248,7 @@ struct RailView: View {
         .overlay(alignment: .bottomTrailing) {
             // The rail's spike: done tickets go here, and at seven the lighter burns them. (Sticky notes burn by themselves.)
             if view != .notes {
-            SpikeView(slips: completions.spike, stripe: { Rail.slipStripe($0, engine: engine, list: list) }, onBurned: { completions.burnSpike() },
+            SpikeView(slips: completions.spike, stripe: { Rail.slipStripe($0, engine: engine, list: list) }, onBurned: { completions.burnSpike($0) },
                       wait: reduceMotion ? 0 : SpikeFlight.lands)
                 .modifier(StandAside(aside: aside))
                 .padding(.trailing, SpikeFlight.corner.width)
