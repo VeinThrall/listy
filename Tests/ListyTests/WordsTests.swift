@@ -147,6 +147,36 @@ extension ListyUnitTests {
             #expect(NewTaskSheet.filled(form, from: blank, before: none).title == "", "the line is empty again")
         }
 
+        /// "Give it a due date" offers tonight. The day a task without one has inside is when it was made, and that's over.
+        @Test func testATaskWithoutADateIsOfferedTonight() {
+            let tonight = ManualTask.blank(cal: cal, now: now).due
+            var old = ManualTask(due: at(2026, 11, 2, 0, 31))
+            old.noDueDate = true
+            let given = NewTaskSheet.dated(old, opened: old, cal: cal, now: now)
+            #expect(!given.isUndated)
+            #expect(given.due == tonight)
+            // One that had a date gets that one back.
+            let dated = ManualTask(due: at(2026, 12, 20, 9))
+            var off = dated
+            off.noDueDate = true
+            #expect(NewTaskSheet.dated(off, opened: dated, cal: cal, now: now).due == dated.due)
+        }
+
+        /// The slip after the New task form says when it's due, and for one that's far off from when it's on your list.
+        @Test func testTheSlipSaysWhereTheNewTaskIs() {
+            var exam = ManualTask(due: at(2027, 4, 14, 9))
+            exam.title = "Algebra exam"
+            let far = SaysAdded.words(exam, daysAhead: 30, cal: cal, now: now)
+            #expect(far.hasPrefix("Algebra exam. Wed Apr 14, 2027, 9:00"))
+            #expect(far.contains("On your list from Mar 16"))
+            exam.due = at(2026, 12, 20, 9)
+            #expect(!SaysAdded.words(exam, daysAhead: 30, cal: cal, now: now).contains("On your list"))
+            exam.noDueDate = true
+            #expect(SaysAdded.words(exam, daysAhead: 30, cal: cal, now: now) == "Algebra exam. Anytime")
+            #expect(CookTimer.words(1) == "1 minute")
+            #expect(CookTimer.words(50) == "50 minutes")
+        }
+
         // MARK: An exam
 
         @Test func testAnExampleIsNoExam() {

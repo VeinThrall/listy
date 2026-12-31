@@ -1,18 +1,18 @@
 # The calendar.
 start --demo-page calendar
 shot calendar-week
-first="$(hand names "~ – " | head -1)"
+first="$(hand names "~ – " --role heading | head -1)"
 try 56 "the week has today's task" there "~Reflection Journal: Week 10"
 try 57 "Forward" hand press "Forward"
 sleep 0.6
-try 57 "another week shows" test "$first" != "$(hand names "~ – " | head -1)"
+try 57 "another week shows" test "$first" != "$(hand names "~ – " --role heading | head -1)"
 try 57 "Today comes up" hand press --role button "Today"
 sleep 0.6
-try 57 "and goes back" is "$(hand names "~ – " | head -1)" "$first"
+try 57 "and goes back" is "$(hand names "~ – " --role heading | head -1)" "$first"
 hand key cmd+right; sleep 0.6
-try 57 "⌘→ too" test "$first" != "$(hand names "~ – " | head -1)"
+try 57 "⌘→ too" test "$first" != "$(hand names "~ – " --role heading | head -1)"
 hand key cmd+left; sleep 0.6
-try 57 "and ⌘←" is "$(hand names "~ – " | head -1)" "$first"
+try 57 "and ⌘←" is "$(hand names "~ – " --role heading | head -1)" "$first"
 try 56 "the month" hand press "Month"
 sleep 1; shot calendar-month
 try 56 "has the final exam" there "~Final Exam"
@@ -26,6 +26,9 @@ try 60 "opens its details" there "Close"
 try 61 "it's finished there" hand press --role button "Done"
 sleep 0.8; hand press "Close"; sleep 0.8
 try 61 "and crossed out in the calendar" has "$(hand value "~Midterm Exam")" "Done"
-try 59 "the filter" hand press "Sources on the calendar|Sources"
+try 59 "the filter" hand press "Sources on the calendar"
 sleep 0.8; hand tree | grep MenuItem; shot calendar-filter
-hand key esc
+hand key esc; sleep 0.5
+only() { hand press "Sources on the calendar" && sleep 0.8 && hand choose "$1" && sleep 0.8; }
+try 59 "your own tasks are hidden" only "~Your"
+shot calendar-filtered

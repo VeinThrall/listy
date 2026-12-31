@@ -5,7 +5,7 @@ try 26 "⌘N opens the New task window" hand key cmd+n
 try 26 "its line is there" there "$field"
 hand type "FDNECON quiz monday 3pm every week"; sleep 0.8
 shot newtask
-try 26 "More opens" hand press "More"
+try 26 "More opens" hand press "More" --role disclosuretriangle
 sleep 0.8; shot newtask-more
 tree="$(hand tree)"
 try 26 "the course is picked out" has "$tree" "FDNECON"
@@ -13,24 +13,32 @@ try 26 "the repeat is picked out" has "$tree" "week"
 try 29 "Title, course, repeat, all day and note are there" has "$tree" "All day"
 try 26 "Add" hand press --role button "Add"
 sleep 1.2
-try 26 "it's on the rail" there "~quiz"
-hand names "~FDNECON" | head -5
-try 28 "and says it repeats" there "~↻"
+hand names "~due Mon"; shot newtask-added
+try 26 "it's on the rail, on Monday at 3" there "~due Mon Jan 4, 3:00 PM"
 
 hand key cmd+n; sleep 1; hand type "Call the dorm office"; sleep 0.5
 try 27 "a task without a day" hand press --role button "Add"
 sleep 1.2
-try 27 "it hangs under No due date" there "~Call the dorm office"
+try 27 "it hangs under No due date" there "~Call the dorm office, no due date"
 shot newtask-anytime
 hand key cmd+n; sleep 1; hand type "Read chapter 7 friday 6pm"; sleep 0.5
 try 27 "No due date can be picked" hand press "No due date"
 sleep 0.4
-try 27 "and it says so" there "No due date"
+try 27 "and the date goes" gone "Due" 3 --role datetimearea
+shot newtask-nodate
 hand key esc; sleep 0.8
+try 26 "Esc closes the window" gone "$field"
 try 26 "Esc closes it without adding" gone "~Read chapter 7"
 
 # Details of your own task.
-details() { hand press --by "~$1" --role menubutton "More" && sleep 0.7 && hand press --role menuitem "Details" && sleep 1; }
+details() { menu "$1" "Details" && there "Close"; }
+try 28 "a repeating task's details" details "due Mon Jan 4, 3:00 PM"
+try 28 "say how often" there "~week"
+shot details-repeat
+hand press "Close"; sleep 0.8
+try 28 "the first one is ticked" hand press --by "~due Mon Jan 4, 3:00 PM" --role button "Done"
+sleep 2.5
+try 28 "and the next one takes its place" there "~due Mon Jan 11, 3:00 PM"
 try 30 "a task's details open" details "Email Ms. Reyes"
 shot details-mine
 try 33 "a step is typed" hand click "Add a step"
@@ -63,5 +71,6 @@ try 37 "Delete, in the details" details "Buy index cards"
 hand press --role button "Delete"; sleep 1
 hand press "Close" 2>/dev/null; sleep 0.8
 try 37 "it's gone from the rail" gone "~Buy index cards"
+shot after-delete
 hand key cmd+1; sleep 1.2
 try 37 "and from Today" gone "~Buy index cards" 2

@@ -575,6 +575,10 @@ private struct ListSheet: View {
         .overlay(alignment: .top) { NoteTape(seed: DeskListView.seed + index * 13) }
         .rotationEffect(.degrees(index % 2 == 0 ? -0.5 : 0.4))
         .onChange(of: groups.map(\.taskKey)) { _, keys in crossed = crossed.filter { keys.contains($0.key) || !completions.isDone($0.value) } }
+        // (Taken back before the list had closed up: it isn't crossed out any more, or it couldn't be ticked again.)
+        .onReceive(NotificationCenter.default.publisher(for: .listyTaskUnfinished)) { note in
+            if let key = note.userInfo?["key"] as? String { crossed[key] = nil }
+        }
         // (You went to another page, or Listy is closing: what's crossed out is done.)
         .onDisappear(perform: finish)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in finish() }
