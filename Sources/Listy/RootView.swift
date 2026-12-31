@@ -90,10 +90,8 @@ struct TaskEdit: Identifiable {
 struct RootView: View {
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var store: ConfigStore
-    @EnvironmentObject var google: GoogleAuth
     @EnvironmentObject var apple: AppleCalendarService
     @EnvironmentObject var completions: CompletionStore
-    @EnvironmentObject var school: SchoolCalendar
     @EnvironmentObject var kitchen: Kitchen
     @Environment(\.openWindow) private var openWindow
     @AppStorage("page") private var page: Page = .today
@@ -166,12 +164,11 @@ struct RootView: View {
 
     /// One quiet line under the page's name, and only when it says something.
     var underTitle: String {
-        if engine.syncing { return "Syncing…" }
         guard page == .orders else { return "" }
         let hanging = kitchen.open.count + kitchen.anytime.count
         if hanging == 0 {
             // (No orders is only good news when they could be read.)
-            let why = EmptyReason.now(engine: engine, store: store, school: school)
+            let why = EmptyReason.now(engine: engine, store: store)
             if why != .clear { return why.title }
         }
         let cooking = (kitchen.open + kitchen.anytime).filter { completions.fired[$0.taskKey] != nil }.count
@@ -179,21 +176,11 @@ struct RootView: View {
         return cooking > 0 ? orders + " · \(cooking) cooking" : orders
     }
 
-    /// The sheet for AnimoSpace's calendar link. (During setup, the setup sheet shows it instead.)
-    var linkBinding: Binding<Bool> {
-        Binding(
-            get: { school.showingLink && store.config.onboardingDone },
-            set: { school.showingLink = $0 }
-        )
-    }
-
     var body: some View {
         HStack(spacing: 0) {
             SideRail(page: $page)
-            // Every page goes in here, so what belongs above all of them has one place.
             detail
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .safeAreaInset(edge: .top, spacing: 0) { SignInsNote() }
                 // The calendar opens on today again once you've left it, and on a new day. (A day you click on Today is set
                 // together with the page, so it stays.)
                 .onChange(of: page) { was, _ in if was == .calendar { day = Date() } }
@@ -223,7 +210,6 @@ struct RootView: View {
                 .environmentObject(engine)
                 .environmentObject(store)
                 .environmentObject(completions)
-                .environmentObject(school)
         }
         .sheet(isPresented: onboardingBinding) {
             OnboardingView()
@@ -231,9 +217,7 @@ struct RootView: View {
                 .environmentObject(completions)
                 .environmentObject(store)
                 .environmentObject(engine)
-                .environmentObject(google)
                 .environmentObject(apple)
-                .environmentObject(school)
         }
         .sheet(isPresented: $askDesk, onDismiss: { checkNewCourses() }) {
             DeskChooserSheet { askDesk = false }
@@ -246,9 +230,6 @@ struct RootView: View {
                 .environmentObject(store)
         }
         .onChange(of: engine.courses) { _, _ in checkNewCourses() }
-        .sheet(isPresented: linkBinding) {
-            SchoolLinkSheet().environmentObject(school)
-        }
         .sheet(item: $taskEdit) { e in
             NewTaskSheet(task: e.task, isNew: e.isNew)
                 .environmentObject(engine)
@@ -332,7 +313,7 @@ struct RootView: View {
                 CoursesMenu()
             }
             if page == .calendar {
-                SourceFilter(shown: $shown)
+                SourceFilter(shown: $shown, there: Set(engine.groups.flatMap(\.sources)))
                 if engine.newDraft() != nil {
                     Button { draft = engine.newDraft() } label: { Label("New event", systemImage: "calendar.badge.plus") }
                         .instantName("New calendar event")
@@ -589,19 +570,18 @@ enum ConnectionState: Equatable {
     case trouble(String)
     /// Nothing's connected yet.
     case nothing
-    case fine(Int)
+    case fine
 
-    static func of(linkMissing: Bool, failing: Bool, connected: Int) -> ConnectionState {
-        if linkMissing { return .trouble("connect AnimoSpace") }
+    static func of(failing: Bool, connected: Bool) -> ConnectionState {
         if failing { return .trouble("something needs a look") }
-        return connected == 0 ? .nothing : .fine(connected)
+        return connected ? .fine : .nothing
     }
 
     var words: String {
         switch self {
         case .trouble(let what): return what
-        case .nothing: return "connect your school"
-        case .fine(let n): return "\(n) connected"
+        case .nothing: return "connect your calendars"
+        case .fine: return "connected"
         }
     }
 }
@@ -613,7 +593,6 @@ private struct ConnectionButton: View {
     let marker: Namespace.ID
     let action: () -> Void
     @EnvironmentObject var engine: SyncEngine
-    @EnvironmentObject var school: SchoolCalendar
     @EnvironmentObject var apple: AppleCalendarService
     @EnvironmentObject var store: ConfigStore
 
@@ -652,12 +631,7 @@ private struct ConnectionButton: View {
     }
 
     private var state: ConnectionState {
-        let c = store.config
-        var n = 0
-        if c.canvasEnabled && school.isReady { n += 1 }
-        if c.appleEnabled && apple.hasAccess { n += 1 }
-        if c.gmailEnabled || c.classroomEnabled || c.googleCalendarEnabled { n += 1 }
-        return ConnectionState.of(linkMissing: EmptyReason.needsLink(store, school), failing: engine.status.values.contains { $0.isError }, connected: n)
+        ConnectionState.of(failing: engine.status.values.contains { $0.isError }, connected: store.config.appleEnabled && apple.hasAccess)
     }
 }
 
@@ -700,9 +674,12 @@ private struct WhoButton: View {
 
 struct SourceFilter: View {
     @Binding var shown: Set<SourceKind>
+    /// Where the tasks you have now came from. (Some may still be from AnimoSpace or Google, from before.)
+    let there: Set<SourceKind>
+
     var body: some View {
         Menu {
-            ForEach(SourceKind.allCases) { s in
+            ForEach(SourceKind.allCases.filter { $0 == .apple || $0 == .manual || there.contains($0) }) { s in
                 Toggle(s.label, isOn: Binding(
                     get: { shown.contains(s) },
                     set: { on in if on { shown.insert(s) } else { shown.remove(s) } }
@@ -731,9 +708,6 @@ struct SourceStatusSection: View {
                         .lineLimit(1)
                 }
                 .help(st?.text ?? "Not set up")
-            }
-            if let m = engine.lastMessage {
-                Text(m).font(.caption).foregroundStyle(Theme.gold)
             }
         }
     }

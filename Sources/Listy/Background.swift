@@ -863,7 +863,7 @@ struct BackgroundSettingsSection: View {
 }
 
 /// The app used to be called Animo Deadlines. If that copy is still in Applications next to Listy, offer once to move
-/// it to the Trash, so there's only one app with your deadlines. Your tasks, notes and sign-ins are shared and kept.
+/// it to the Trash, so there's only one app with your deadlines. Your tasks and notes are shared and kept.
 @MainActor
 enum OldAppCleanup {
     static let skipKey = "skipOldAppCleanup"
@@ -883,7 +883,7 @@ enum OldAppCleanup {
             guard !old.isEmpty else { return }
             let alert = NSAlert()
             alert.messageText = "Animo Deadlines is now Listy"
-            alert.informativeText = "The old Animo Deadlines app is still in your Applications folder. Move it to the Trash? Your tasks, sticky notes and sign-ins are kept: Listy already uses them."
+            alert.informativeText = "The old Animo Deadlines app is still in your Applications folder. Move it to the Trash? Your tasks and sticky notes are kept: Listy already uses them."
             alert.addButton(withTitle: "Move to Trash")
             alert.addButton(withTitle: "Keep It")
             NSApp.activate()

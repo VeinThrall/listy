@@ -134,7 +134,7 @@ final class AccessGate: ObservableObject {
                 }
                 return p.message
             }
-            // (Not a password: it only opens this release, and only for this tester. Your sign-ins are in the Keychain.)
+            // (Not a password: it only opens this release, and only for this tester.)
             defaults.set(AccessCodes.find(in: text), forKey: testerKey)
             evaluate()
             if !isOpen { Task { await refresh() } }

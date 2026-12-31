@@ -321,8 +321,7 @@ extension ListyUnitTests {
                 try? fm.removeItem(at: dir)
             }
             let store = ConfigStore(demo: true, initial: { var c = Config(); c.soundEffects = false; return c }())
-            let engine = SyncEngine(config: store, google: GoogleAuth(config: store), apple: AppleCalendarService(),
-                                    school: SchoolCalendar(store: store, demo: true), demo: true)
+            let engine = SyncEngine(config: store, apple: AppleCalendarService(), demo: true)
             let none = NewTask.add("  ", engine: engine, store: store, now: now)
             #expect(none == nil)
             #expect(engine.manualTasks.isEmpty)

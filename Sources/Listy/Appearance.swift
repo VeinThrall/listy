@@ -66,11 +66,7 @@ enum Backgrounds {
         (solids + gradients).first { $0.id == id }
     }
 
-    static var folder: URL {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSHomeDirectory())
-        return base.appendingPathComponent("Listy", isDirectory: true)
-    }
+    static var folder: URL { Storage.applicationSupport }
 
     static func imageURL(_ name: String) -> URL { folder.appendingPathComponent(name) }
 

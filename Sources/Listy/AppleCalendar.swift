@@ -3,16 +3,6 @@ import EventKit
 import AppKit
 import Combine
 
-/// Where Listy's copies are changed: your Mac's calendars. (Tests have one that isn't real.)
-protocol EventBox {
-    func save(_ event: EKEvent, span: EKSpan, commit: Bool) throws
-    func remove(_ event: EKEvent, span: EKSpan, commit: Bool) throws
-    func commit() throws
-    func reset()
-}
-
-extension EKEventStore: EventBox {}
-
 /// Apple Calendar through EventKit. Includes every account added to macOS Calendar (iCloud, Exchange, subscriptions).
 @MainActor
 final class AppleCalendarService: ObservableObject {
@@ -20,6 +10,17 @@ final class AppleCalendarService: ObservableObject {
     @Published private(set) var status: EKAuthorizationStatus = EKEventStore.authorizationStatus(for: .event)
 
     var hasAccess: Bool { status == .fullAccess }
+
+    /// You said no, or whoever manages this Mac did. (Anything else that isn't a yes: macOS hasn't asked yet, or asks once more
+    /// after an update.)
+    var isDenied: Bool { status == .denied || status == .restricted }
+
+    /// Whether to let macOS ask as soon as Listy opens: your calendars were on, and macOS has no answer (after an update). After
+    /// a no it never asks by itself.
+    nonisolated static func asksAtOnce(on: Bool, status: EKAuthorizationStatus) -> Bool { on && status == .notDetermined }
+
+    /// What Listy says when it could read your calendars, and macOS now wants to hear it again.
+    nonisolated static let askAgain = "macOS asks once more whether Listy may read your calendars. It does that after some updates."
 
     private var returns: AnyCancellable?
 
@@ -98,7 +99,7 @@ final class AppleCalendarService: ObservableObject {
             let marker = CanvasCopy.appleMarker(in: ev.notes)
             e.mirrorKey = marker
             if marker != nil { e.canvasURL = ev.url }
-            e.writable = writable && (evCal?.allowsContentModifications ?? false) && marker == nil
+            e.writable = writable && (evCal?.allowsContentModifications ?? false)
             if evCal?.type == .birthday {
                 e.kind = "Birthday"
             } else if Stations.saysExam(e.title) {
@@ -147,54 +148,6 @@ final class AppleCalendarService: ObservableObject {
     func delete(id: String, near date: Date) throws {
         guard let ev = findEvent(id: id, near: date) else { throw AppError.other("That event no longer exists.") }
         try store.remove(ev, span: .thisEvent, commit: true)
-    }
-
-    /// Keeps copies of Canvas deadlines in one calendar. Only events carrying this app's marker are changed or removed.
-    func mirror(items: [SourceEntry], calendarID: String, from: Date, to: Date) -> String? {
-        guard hasAccess, let cal = store.calendar(withIdentifier: calendarID), cal.allowsContentModifications else {
-            return "The Apple calendar chosen for Canvas copies is missing or read-only."
-        }
-        let existing = store.events(matching: store.predicateForEvents(withStart: from.addingTimeInterval(-CanvasCopy.reach), end: to,
-                                                                       calendars: [cal]))
-        return mirror(items: items, over: existing, in: cal, of: store)
-    }
-
-    func mirror(items: [SourceEntry], over existing: [EKEvent], in cal: EKCalendar?, of box: EventBox) -> String? {
-        var found: [(key: String, copy: EKEvent)] = []
-        for ev in existing {
-            if let key = CanvasCopy.appleMarker(in: ev.notes) { found.append((key: key, copy: ev)) }
-        }
-        let (byKey, twice) = CanvasCopy.sorted(found)
-        var seen = Set<String>()
-        do {
-            for ev in twice { try box.remove(ev, span: .thisEvent, commit: false) }
-            for item in items {
-                let key = CanvasCopy.key(item)
-                seen.insert(key)
-                let title = CanvasCopy.title(item)
-                let start = onTheMac(item.start, allDay: item.allDay)
-                let end = item.allDay ? start : start.addingTimeInterval(15 * 60)
-                if let ex = byKey[key], ex.title == title, ex.startDate == start, ex.isAllDay == item.allDay { continue }
-                let ev = byKey[key] ?? EKEvent(eventStore: store)
-                ev.calendar = cal
-                ev.title = title
-                ev.isAllDay = item.allDay
-                ev.startDate = start
-                ev.endDate = end
-                ev.url = item.canvasURL
-                ev.notes = CanvasCopy.appleNotes(key)
-                try box.save(ev, span: .thisEvent, commit: false)
-            }
-            let now = Date()
-            for (k, ev) in byKey where !seen.contains(k) && (ev.startDate ?? .distantPast) > now {
-                try box.remove(ev, span: .thisEvent, commit: false)
-            }
-            try box.commit()
-            return nil
-        } catch {
-            box.reset()
-            return "Couldn't update Canvas copies in Apple Calendar: \(error.localizedDescription)"
-        }
     }
 
     static func openPrivacySettings() {

@@ -59,7 +59,7 @@ extension TasksView {
         switch self {
         case .rail: return "Every task is a ticket. Done ones go on the spike."
         case .notes: return "Every task is a sticky note. Done ones burn."
-        case .both: return "School tasks are tickets, your own are sticky notes."
+        case .both: return "Your calendars are tickets, your own tasks are sticky notes."
         }
     }
 }

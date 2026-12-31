@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 
 /// `--demo`: the app with sample classes and tasks, for previews and the release checks.
-/// It reads no accounts and keeps everything in a throwaway folder and a separate settings file.
+/// It reads no calendars and keeps everything in a throwaway folder and a separate settings file.
 enum Demo {
     static var isOn: Bool { CommandLine.arguments.contains("--demo") }
 
@@ -124,7 +124,6 @@ enum Demo {
     static var config: Config {
         var c = Config()
         c.onboardingDone = !CommandLine.arguments.contains("--demo-onboarding")
-        c.canvasEnabled = true
         c.appleEnabled = true
         c.overviewRange = .week
         c.notesOnDesktop = CommandLine.arguments.contains("--demo-notes")
@@ -147,21 +146,13 @@ enum Demo {
     }
 
     static func entry(_ id: String, _ title: String, _ course: String, _ kind: String, _ start: Date,
-                      source: SourceKind = .canvas, allDay: Bool = false, link: String? = nil, note: String? = nil) -> SourceEntry {
-        var e = SourceEntry(id: "demo:\(id)", source: source, title: title, start: start)
+                      allDay: Bool = false, note: String? = nil) -> SourceEntry {
+        var e = SourceEntry(id: "demo:\(id)", source: .apple, title: title, start: start)
         e.course = course
         e.kind = kind
         e.allDay = allDay
-        e.detail = source == .canvas ? "AnimoSpace" : source.label
-        if source == .gmail {
-            e.sent = Date().addingTimeInterval(-3 * 86_400)
-            if link != nil { e.detail = "Canvas notification" }
-        }
+        e.detail = "School calendar"
         e.note = note
-        if let link {
-            e.canvasURL = URL(string: "https://dlsu.instructure.com/courses/1/" + link)
-            e.webURL = e.canvasURL
-        }
         return e
     }
 
@@ -199,38 +190,24 @@ enum Demo {
     static func dated(cal: Calendar) -> [SourceEntry] {
         [
             entry("1", "Reflection Journal: Week 10", "FDNECON", "Assignment", at(0, hour: 23, minute: 59, cal: cal)),
-            entry("2", "Business Case Analysis", "FDNBUSM", "Assignment", at(1, hour: 23, minute: 59, cal: cal), link: "assignments/11"),
-            entry("3", "Quiz 4: Ratio Analysis", "FDNACCT", "Quiz", at(2, hour: 15, cal: cal), link: "assignments/44",
+            entry("2", "Business Case Analysis", "FDNBUSM", "Assignment", at(1, hour: 23, minute: 59, cal: cal)),
+            entry("3", "Quiz 4: Ratio Analysis", "FDNACCT", "Quiz", at(2, hour: 15, cal: cal),
                   note: "Coverage: Chapters 5 and 6, including the ratio analysis exercises from Week 9.\nBring a calculator.\n"
                       + "[Week 9 class, ratio analysis] (https://dlsu.zoom.us/rec/share/demo)\n"
                       + "[Solving liquidity ratios, step by step] (https://www.youtube.com/watch?v=demo)"),
-            entry("3b", "Quiz 4: Ratio Analysis", "FDNACCT", "Quiz", at(2, hour: 15, cal: cal), source: .gmail, link: "assignments/44"),
-            entry("4", "Data Privacy Notice form", "NSTP101", "Deadline", at(3, hour: 17, cal: cal), source: .gmail),
+            entry("4", "Data Privacy Notice form", "NSTP101", "Deadline", at(3, hour: 17, cal: cal)),
             entry("5", "Group case presentation", "FDNMANP", "Assignment", at(4, hour: 10, cal: cal)),
             entry("6", "Discussion: Market structures", "FDNECON", "Discussion", at(5, hour: 23, minute: 59, cal: cal)),
-            entry("7", "Midterm Exam", "FDNMANP", "Exam", at(6, hour: 9, cal: cal), link: "assignments/45",
+            entry("7", "Midterm Exam", "FDNMANP", "Exam", at(6, hour: 9, cal: cal),
                   note: "It covers Modules 1 to 4: planning, organizing, leading and controlling.\nIt is a 60-item multiple choice exam."),
             entry("8", "Peer evaluation form", "FDNECON", "Assignment", at(-1, hour: 21, cal: cal)),
             entry("9", "Final Exam", "FDNACCT", "Exam", at(20, hour: 8, cal: cal)),
-            entry("10", "Org general assembly", "", "Event", at(1, hour: 16, cal: cal), source: .apple),
-            entry("11", "Rizal Day", "", "Holiday", at(8, hour: 0, cal: cal), source: .apple, allDay: true)
+            entry("10", "Org general assembly", "", "Event", at(1, hour: 16, cal: cal)),
+            entry("11", "Rizal Day", "", "Holiday", at(8, hour: 0, cal: cal), allDay: true)
         ].map { e in
             var e = e
             if e.course == "" { e.course = nil }
             return e
         }
-    }
-
-    static func undated(now: Date) -> [SourceEntry] {
-        func u(_ id: String, _ title: String, _ course: String, _ kind: String, _ source: SourceKind = .classroom) -> SourceEntry {
-            var e = entry(id, title, course, kind, now, source: source)
-            e.undated = true
-            return e
-        }
-        return [
-            u("u1", "Reading: Chapter 7, Market Structures", "FDNECON", "Assignment"),
-            u("u2", "Practice quiz: Journal entries", "FDNACCT", "Quiz"),
-            u("u3", "Career talk reflection (optional)", "NSTP101", "Assignment", .gmail)
-        ]
     }
 }

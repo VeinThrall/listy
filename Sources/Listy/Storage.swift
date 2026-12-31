@@ -3,7 +3,7 @@ import AppKit
 import Combine
 
 /// Where your own data is kept. It never leaves your Mac except through your own iCloud Drive, if you choose it.
-/// Nothing is ever sent to GitHub, Anthropic, or any server other than the school and Google services you connect.
+/// Nothing is ever sent to GitHub, Anthropic, or any other server.
 enum DataLocation: String, Codable, CaseIterable, Identifiable {
     case thisMac, iCloud
 
@@ -42,14 +42,23 @@ enum Storage {
     /// Demo mode keeps everything in a throwaway folder.
     static var demoFolder: URL?
 
+    /// Whether this is the Listy app itself. Only that opens your own folders and Keychain: anything else that runs this code,
+    /// like the unit tests, gets a folder that's thrown away, whatever it forgets to set.
+    static let isTheApp = Bundle.main.bundlePath.hasSuffix(".app") && (Bundle.main.bundleIdentifier ?? "").hasPrefix("local.listy.app")
+    /// Stands in for your home folder everywhere else.
+    static let pretendHome = FileManager.default.temporaryDirectory
+        .appendingPathComponent("listy-home-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)
+    private static var home: URL { isTheApp ? URL(fileURLWithPath: NSHomeDirectory()) : pretendHome }
+
     static var applicationSupport: URL {
+        guard isTheApp else { return home.appendingPathComponent("Library/Application Support/Listy", isDirectory: true) }
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
         return base.appendingPathComponent("Listy", isDirectory: true)
     }
 
     /// Where macOS keeps iCloud Drive. (The tests use another folder.)
-    static var drivePlace = URL(fileURLWithPath: NSHomeDirectory())
+    static var drivePlace = home
         .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
 
     /// Your iCloud Drive folder, when iCloud Drive is turned on for this Mac.
@@ -81,6 +90,7 @@ enum Storage {
         if current == .iCloud, let drive = iCloudDrive {
             return drive.appendingPathComponent("Listy/Prep packs", isDirectory: true)
         }
+        guard isTheApp else { return home.appendingPathComponent("Documents/Listy Prep", isDirectory: true) }
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents")
         return docs.appendingPathComponent("Listy Prep", isDirectory: true)
@@ -88,7 +98,7 @@ enum Storage {
 
     static func url(_ file: String) -> URL { place(of: file, in: current).appendingPathComponent(file) }
 
-    /// The folder a file is in. What was read from your school and mail stays on this Mac, also when your own tasks and notes
+    /// The folder a file is in. What was read from your calendars stays on this Mac, also when your own tasks and notes
     /// are in iCloud Drive: each Mac reads it for itself.
     private static func place(of file: String, in location: DataLocation) -> URL {
         folder(for: file == SourceCache.file ? .thisMac : location)
@@ -158,7 +168,7 @@ enum Storage {
     }
 
     private static func note(_ t: Trouble?, _ file: String) {
-        // (What was read from school and mail is only read again.)
+        // (What was read from your calendars is only read again.)
         guard file != SourceCache.file, troubles[file] != t else { return }
         troubles[file] = t
         tellTrouble()
@@ -243,7 +253,7 @@ enum Storage {
         }
     }
 
-    /// Takes your data files to the other location (what was read from your school and mail stays on this Mac). When there's
+    /// Takes your data files to the other location (what was read from your calendars stays on this Mac). When there's
     /// one there already, the newer one is used and the other is kept beside it. A copy stays in iCloud Drive: your other
     /// Macs may be using it.
     static func move(from old: DataLocation, to new: DataLocation) throws {

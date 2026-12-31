@@ -75,13 +75,6 @@ extension ListyUnitTests {
             #expect(Recordings.found(in: "http://dlsu.zoom.us/rec/share/abc").isEmpty, "never over plain http")
         }
 
-        @Test func testKeywords() {
-            let k = PrepBuilder.keywords("Quiz 4: Ratio Analysis")
-            #expect(k.contains("quiz 4"))
-            #expect(k.contains("ratio"))
-            #expect(!k.contains("the"))
-        }
-
         @Test func testCoverage() {
             #expect(PrepBuilder.coverage(in: "Quiz 4 opens Friday. It covers Chapters 5 and 6. Good luck!") == ["It covers Chapters 5 and 6."])
             #expect(PrepBuilder.coverage(in: "The recording of the Chapter 5 class is up.").isEmpty)
@@ -91,26 +84,11 @@ extension ListyUnitTests {
         @Test func testPrepPackFromSampleClasses() throws {
             let dated = Demo.dated(cal: cal)
             let quiz = try #require(Grouper.group(dated, cal: cal).first { $0.title.hasPrefix("Quiz 4") })
-            let p = PrepBuilder.build(group: quiz, mail: dated.filter { $0.source == .gmail }, headsUpDays: 3, cal: cal)
-            #expect(p.news.count == 1, "the email about it, and not the one about NSTP")
+            let p = PrepBuilder.build(group: quiz, headsUpDays: 3, cal: cal)
             #expect(p.recordings.count == 2)
             #expect(p.coverage.contains { $0.contains("Chapters 5 and 6") })
             let sheet = PrepBuilder.sheet(p, fmt: Fmt(tz: tz))
             #expect(sheet.hasPrefix("# Quiz 4: Ratio Analysis"))
-        }
-
-        /// A deadline that an email is about isn't when the email came.
-        @Test func testNewsSaysWhenTheEmailCame() {
-            var quiz = SourceEntry(id: "q", source: .canvas, title: "Quiz 4", start: at(2026, 12, 18))
-            quiz.course = "FDNACCT"
-            var mail = SourceEntry(id: "gmail:1", source: .gmail, title: "Quiz 4 reminders", start: at(2026, 12, 18))
-            mail.course = "FDNACCT"
-            mail.sent = at(2026, 12, 10)
-            var older = mail
-            older.id = "gmail:2"
-            older.sent = nil
-            let news = PrepBuilder.build(group: DeadlineGroup(entries: [quiz]), mail: [older, mail], headsUpDays: 3, cal: cal).news
-            #expect(news.map(\.posted) == [at(2026, 12, 10), nil], "one from before Listy kept that has no date")
         }
 
         /// AnimoSpace writes a link as "[its name] (its address)". Only the name is shown, and it still counts as a recording.
@@ -120,7 +98,7 @@ extension ListyUnitTests {
             #expect(Rail.plain("Bring [two] (or three) pens") == "Bring [two] (or three) pens")
             var quiz = SourceEntry(id: "q", source: .canvas, title: "Quiz 4", start: at(2026, 12, 18))
             quiz.note = words
-            let p = PrepBuilder.build(group: DeadlineGroup(entries: [quiz]), mail: [], headsUpDays: 3, cal: cal)
+            let p = PrepBuilder.build(group: DeadlineGroup(entries: [quiz]), headsUpDays: 3, cal: cal)
             #expect(p.coverage == ["Coverage: Chapters 5 and 6 only."])
             #expect(p.recordings.map(\.title) == ["Week 9 class"])
         }
@@ -132,13 +110,6 @@ extension ListyUnitTests {
             #expect(keys.contains(CardFrames.keys[3]))
         }
 
-        /// A task with no course isn't about every email that has none either.
-        @Test func testNewsWithoutACourseIsntAboutEverything() {
-            let quiz = SourceEntry(id: "q", source: .canvas, title: "Quiz 4", start: at(2026, 12, 18))
-            let fee = SourceEntry(id: "gmail:1", source: .gmail, title: "Org fee", start: at(2026, 12, 17))
-            #expect(PrepBuilder.build(group: DeadlineGroup(entries: [quiz]), mail: [fee], headsUpDays: 3, cal: cal).news.isEmpty)
-        }
-
         /// The files earlier versions downloaded stay, and the sheet names them.
         @Test func testThePrepSheetIsSavedBesideWhatsThere() throws {
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent("listy-prep-\(UUID().uuidString)", isDirectory: true)
@@ -146,7 +117,7 @@ extension ListyUnitTests {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             try Data("reviewer".utf8).write(to: dir.appendingPathComponent("Reviewer.pdf"))
             let quiz = SourceEntry(id: "q", source: .canvas, title: "Quiz 4", start: at(2026, 12, 18))
-            let p = PrepBuilder.build(group: DeadlineGroup(entries: [quiz]), mail: [], headsUpDays: 3, cal: cal)
+            let p = PrepBuilder.build(group: DeadlineGroup(entries: [quiz]), headsUpDays: 3, cal: cal)
             for _ in 0..<2 { try PrepSaver.write(p, to: dir, fmt: Fmt(tz: tz)) }
             let sheet = try String(contentsOf: dir.appendingPathComponent(PrepSaver.sheetName), encoding: .utf8)
             #expect(sheet.contains("- Reviewer.pdf"))
@@ -262,7 +233,7 @@ extension ListyUnitTests {
             #expect(LegacyMigration.oldBundleID == "local.animodeadlines.app")
         }
 
-        @Test func testEverySignInIsMoved() {
+        @Test func testEveryOldSignInHasItsName() {
             #expect(Set(SecretKey.allCases.map(\.rawValue)) == ["canvasToken", "canvasFeedURL", "googleClientSecret", "googleRefreshToken", "googleICSURL", "canvasSession", "accessCode"])
             #expect(Keychain.service == "Listy")
         }

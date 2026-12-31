@@ -66,12 +66,10 @@ Sources/Listy/
   Printer, Receipt                              the receipt printer
   Paper, Carry, Tape, Crumple, Burn, Flight     how paper looks and moves
   Steel, Spike, Lighter                         the rail, the spike and the lighter
-  SyncEngine, SchoolCalendar, CanvasFeed,
-  Google*, Gmail,
-  Classroom, AppleCalendar, ICS                 reading your accounts
+  SyncEngine, SyncSupport, AppleCalendar        reading your Mac's calendars
   Kitchen, Tasks, ManualTasks, Stations,
   QuickAdd, Prep, Cook                          tasks, stations, quick add, exam packs, the timer
-  Storage, Vault, Migration                     where your data and sign-ins are kept
+  Storage, Vault, Migration                     where your data is kept, and clearing old sign-ins
   Access                                        the lock: pasting an invite
   Demo, SelfTest                                sample data and the built-in checks
 Sources/ListyAccess/     reads invites and the update notice, and checks their signatures (listy-admin uses it too)

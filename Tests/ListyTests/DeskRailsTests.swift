@@ -177,8 +177,7 @@ extension ListyUnitTests {
             c.soundEffects = false
             c.deskChoice = .rail
             let store = ConfigStore(demo: true, initial: c)
-            let school = SchoolCalendar(store: store, demo: true)
-            let engine = SyncEngine(config: store, google: GoogleAuth(config: store), apple: AppleCalendarService(), school: school, demo: true)
+            let engine = SyncEngine(config: store, apple: AppleCalendarService(), demo: true)
             let done = CompletionStore(demo: true)
             engine.loadDemoBoard(["Essay", "Lab report", "Quiz", "Poster", "Debate", "Case study", "Sketch", "Survey", "Song"].enumerated().map { i, title in
                 var t = ManualTask(due: Date().addingTimeInterval(Double(i + 1) * 86_400))
@@ -194,7 +193,7 @@ extension ListyUnitTests {
             let ref = WindowRef()
             ref.window = w
             let host = DeskHosting(rootView: DeskRailView(window: ref)
-                .environmentObject(store).environmentObject(school).environmentObject(engine)
+                .environmentObject(store).environmentObject(engine)
                 .environmentObject(done).environmentObject(kitchen).environmentObject(CookTimer()))
             w.contentView = host
             defer { w.contentView = nil }

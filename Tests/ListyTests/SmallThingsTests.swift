@@ -158,8 +158,8 @@ extension ListyUnitTests {
 
         /// With one station picked, an empty rail speaks for that station only.
         @Test func testAnEmptyRailForOneStation() {
-            #expect(RailView.fromSchool(nil) == "Nothing from school. The rest is on your notes.")
-            #expect(RailView.fromSchool("Quiz") == "No quiz tickets from school. The rest is on your notes.")
+            #expect(RailView.fromElsewhere(nil) == "Nothing from your calendars. The rest is on your notes.")
+            #expect(RailView.fromElsewhere("Quiz") == "No quiz tickets from your calendars. The rest is on your notes.")
         }
 
         /// A school task that you'd also added yourself is a school task: its words aren't yours to change.

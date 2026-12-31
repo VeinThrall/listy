@@ -7,9 +7,7 @@ import Combine
 @MainActor
 struct Parts {
     let store: ConfigStore
-    let google: GoogleAuth
     let apple: AppleCalendarService
-    let school: SchoolCalendar
     let engine: SyncEngine
     let completions: CompletionStore
     let cook: CookTimer
@@ -25,9 +23,7 @@ struct Parts {
         view
             .modifier(RailLookHere())
             .environmentObject(store)
-            .environmentObject(google)
             .environmentObject(apple)
-            .environmentObject(school)
             .environmentObject(engine)
             .environmentObject(completions)
             .environmentObject(cook)
@@ -60,13 +56,11 @@ struct ListyApp: App {
         let demo = Demo.isOn
         self.demo = demo
         if demo { Storage.demoFolder = Demo.prepareFolder() } else { LegacyMigration.run() }
-        if !demo { OldSchoolSignIn.forgetPages() }
+        if !demo { OldSignIns.clear() }
 
         let s = demo ? ConfigStore(demo: true, initial: Demo.config) : ConfigStore()
-        let g = GoogleAuth(config: s)
         let a = AppleCalendarService()
-        let sc = SchoolCalendar(store: s, demo: demo)
-        let e = SyncEngine(config: s, google: g, apple: a, school: sc, demo: demo)
+        let e = SyncEngine(config: s, apple: a, demo: demo)
         let done = CompletionStore(demo: demo)
         e.completions = done
         done.onChange = { [weak e] in e?.publish() }
@@ -81,7 +75,7 @@ struct ListyApp: App {
         if demo {
             let cal = s.calendar
             let now = Date()
-            e.loadDemo(dated: Demo.dated(cal: cal), undated: Demo.undated(now: now))
+            e.loadDemo(dated: Demo.dated(cal: cal), undated: [])
             e.loadDemoBoard(Demo.board(cal: cal, now: now))
             done.loadDemoSpike(Demo.spike(now: now))
             // A couple of tasks already served this week, so the counts look lived-in.
@@ -107,7 +101,7 @@ struct ListyApp: App {
         let rs = ReceiptStore(demo: demo)
         if demo && CommandLine.arguments.contains("--demo-receipt") { rs.demoFill() }
 
-        let parts = Parts(store: s, google: g, apple: a, school: sc, engine: e, completions: done, cook: ck,
+        let parts = Parts(store: s, apple: a, engine: e, completions: done, cook: ck,
                           kitchen: k, notes: n, saver: sv, receipts: rs, gate: gt)
         self.parts = parts
 
@@ -165,10 +159,10 @@ struct ListyApp: App {
             .dropFirst()
             .compactMap { $0 }
             .debounce(for: .seconds(2), scheduler: RunLoop.main)
-            .sink { [weak k, weak e] _ in
+            .sink { [weak k] _ in
                 Task { @MainActor in
-                    guard let k, let e else { return }
-                    AutoPrep.run(exams: k.exams, saver: sv, store: s, mail: e.mail)
+                    guard let k else { return }
+                    AutoPrep.run(exams: k.exams, saver: sv, store: s)
                 }
             }
     }

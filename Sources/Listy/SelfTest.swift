@@ -61,12 +61,8 @@ enum SelfTest {
     static func run() -> Int32 {
         let info = ProcessInfo.processInfo
         print("Listy self-test · macOS \(info.operatingSystemVersionString)")
-        courseCodes()
         grouping()
         tasksAndDates()
-        canvasFeed()
-        gmail()
-        classroom()
         quickAdd()
         repeats()
         stations()
@@ -75,6 +71,7 @@ enum SelfTest {
         helpers()
         settings()
         undatedWork()
+        fromBefore()
         recordings()
         examPrep()
         stickyNotes()
@@ -91,14 +88,6 @@ enum SelfTest {
     }
 
     // MARK: - Sections
-
-    private static func courseCodes() {
-        same("Course code from a Canvas course name", CourseCode.fromCanvas("[1261_FDNBUSM_C08B] - BUSINESS MATHEMATICS"), "FDNBUSM")
-        same("Course code with digits", CourseCode.fromCanvas("1261_NSTP101_C08B"), "NSTP101")
-        same("No course code in plain text", CourseCode.fromCanvas("Business Mathematics"), nil)
-        same("Course code guessed from a Classroom name", CourseCode.guess("FDNACCT C08B - Accounting"), "FDNACCT")
-        same("Classroom name without a code is kept short", CourseCode.guess("art club"), "art club")
-    }
 
     private static func grouping() {
         let a = entry("canvas:1", .canvas, "Business Case Analysis", at(2026, 12, 18, 23, 59), course: "FDNBUSM")
@@ -146,74 +135,6 @@ enum SelfTest {
         check("A two-day event shows on its first day", rg.occurs(on: at(2026, 12, 14), cal: cal))
         check("A two-day event shows on its second day", rg.occurs(on: at(2026, 12, 15), cal: cal))
         check("A two-day event doesn't show on the day after", !rg.occurs(on: at(2026, 12, 16), cal: cal))
-    }
-
-    static let feed: String = [
-        "BEGIN:VCALENDAR",
-        "BEGIN:VEVENT", "UID:event-assignment-2720805", "DTSTART:20261218T155900Z",
-        "SUMMARY:Business Case Analysis [1261_FDNBUSM_C08B]",
-        "URL:https://dlsu.instructure.com/calendar?include_contexts=course_267912&month=12#assignment_2720805", "END:VEVENT",
-        "BEGIN:VEVENT", "UID:event-calendar-event-99", "DTSTART;VALUE=DATE:20261221",
-        "SUMMARY:Final exam\\, room 401 [1261_FDNACCT_C08B]", "DESCRIPTION:Bring a calculator\\nand two pens", "END:VEVENT",
-        "BEGIN:VEVENT", "UID:event-assignment-3", "DTSTART;TZID=Asia/Manila:20261216T090000",
-        "SUMMARY:Discussion: Data priva", " cy [1261_NSTP101_C08B]", "END:VEVENT",
-        "BEGIN:VEVENT", "UID:event-assignment-old", "DTSTART:20250101T000000Z", "SUMMARY:Last year [1261_FDNACCT_C08B]", "END:VEVENT",
-        "END:VCALENDAR"
-    ].joined(separator: "\r\n")
-
-    private static func canvasFeed() {
-        let evs = ICS.parse(feed, defaultTZ: tz)
-        same("Calendar feed: every event is read", evs.count, 4)
-        same("Calendar feed: UTC times shown in Manila time", stamp(evs.first?.start), "2026-12-18 23:59")
-        check("Calendar feed: all-day events recognised", evs.count > 1 && evs[1].allDay)
-        same("Calendar feed: escaped commas restored", evs.count > 1 ? evs[1].summary : "", "Final exam, room 401 [1261_FDNACCT_C08B]")
-        same("Calendar feed: line breaks restored", evs.count > 1 ? evs[1].description : nil, "Bring a calculator\nand two pens")
-        same("Calendar feed: folded lines joined", evs.count > 2 ? evs[2].summary : "", "Discussion: Data privacy [1261_NSTP101_C08B]")
-        same("Calendar feed: named time zones read", stamp(evs.count > 2 ? evs[2].start : nil), "2026-12-16 09:00")
-
-        let e = CanvasFeed.entries(feed, tz: tz, from: at(2026, 12, 1), to: at(2027, 1, 31))
-        same("Canvas feed: items outside the window are left out", e.count, 3)
-        if e.count == 3 {
-            same("Canvas feed: title without the course tag", e[0].title, "Business Case Analysis")
-            same("Canvas feed: course code", e[0].course, "FDNBUSM")
-            same("Canvas feed: assignments recognised", e[0].kind, "Assignment")
-            same("Canvas feed: link goes to the assignment page", e[0].canvasURL?.absoluteString, "https://dlsu.instructure.com/courses/267912/assignments/2720805")
-            same("Canvas feed: exams recognised", e[1].kind, "Exam")
-            same("Canvas feed: graded discussions recognised", e[2].kind, "Discussion")
-        }
-        var turnedIn = entry("canvas:2720805", .canvas, "Business Case Analysis", at(2026, 12, 18, 23, 59), course: "FDNBUSM")
-        turnedIn.canvasURL = URL(string: "https://dlsu.instructure.com/courses/267912/assignments/2720805")
-        turnedIn.done = true
-        check("Canvas feed: work that was turned in stays done", CanvasFeed.merged(e, with: [turnedIn], since: at(2026, 9, 1), tz: tz, now: at(2026, 12, 13)).first?.done == true)
-        let link = "https://dlsu.instructure.com/feeds/calendars/user_abc.ics"
-        same("Canvas link: webcal is read as https", SchoolCalendar.link(typed: " webcal://dlsu.instructure.com/feeds/calendars/user_abc.ics\n"), link)
-        check("Canvas link: another page of AnimoSpace isn't one", SchoolCalendar.link(typed: "https://dlsu.instructure.com/calendar") == nil)
-        same("Canvas link: the school it's from", SchoolCalendar.school(of: link), "https://dlsu.instructure.com")
-    }
-
-    private static func gmail() {
-        same("Gmail: Canvas subject cleaned", GmailParser.cleanTitle("Assignment Created - Business Case Analysis , [1261_FDNBUSM_C08B] - BUSINESS MATHEMATICS"), "Business Case Analysis")
-        same("Gmail: Re and Fwd removed", GmailParser.cleanTitle("Re: Fwd: Org fee"), "Org fee")
-        let sent = at(2026, 12, 5, 10)
-        same("Gmail: \"has changed to: Dec 9 at 1pm\"", stamp(GmailParser.canvasDue(in: "has changed to:\n\n  Dec 9 at 1pm\n\nClick here", sent: sent, tz: tz)?.date), "2026-12-09 13:00")
-        same("Gmail: \"due: Dec 10 at 11:59pm\"", stamp(GmailParser.canvasDue(in: "due: Dec 10 at 11:59pm", sent: sent, tz: tz)?.date), "2026-12-10 23:59")
-        same("Gmail: a January date in December means next year", stamp(GmailParser.canvasDue(in: "due: Jan 6", sent: sent, tz: tz)?.date), "2027-01-06 00:00")
-        check("Gmail: no date, nothing found", GmailParser.canvasDue(in: "no dates here", sent: sent, tz: tz) == nil)
-        same("Gmail: exams recognised", GmailParser.kind(for: "FINAL EXAM schedule", fallback: "Deadline"), "Exam")
-        same("Gmail: quizzes recognised", GmailParser.kind(for: "Quiz Reminder: 4", fallback: "Deadline"), "Quiz")
-        same("Gmail: AnimoSpace link found", GmailParser.canvasLink(in: "Click: https://dlsu.instructure.com/courses/268067/assignments/2599306\n")?.absoluteString,
-             "https://dlsu.instructure.com/courses/268067/assignments/2599306")
-        same("Gmail: sender name", GmailParser.displayName("\"Registrar\" <registrar@dlsu.edu.ph>"), "Registrar")
-        let typed = GmailParser.detectDate(subject: "Org fee deadline: December 18, 2026 at 5:00 PM", body: "", sent: sent, tz: tz)
-        check("Gmail: dates written in words are found", typed != nil && typed?.allDay == false)
-    }
-
-    private static func classroom() {
-        let timed = ClassroomClient.dueDate(ClassroomClient.DateParts(year: 2026, month: 12, day: 18), ClassroomClient.TimeParts(hours: 15, minutes: 59), tz: tz)
-        same("Classroom: UTC due times shown in Manila time", stamp(timed?.date), "2026-12-18 23:59")
-        let allDay = ClassroomClient.dueDate(ClassroomClient.DateParts(year: 2026, month: 12, day: 18), nil, tz: tz)
-        check("Classroom: no time means all day", allDay?.allDay == true)
-        check("Classroom: missing year is skipped", ClassroomClient.dueDate(ClassroomClient.DateParts(year: nil, month: 12, day: 18), nil, tz: tz) == nil)
     }
 
     private static func quickAdd() {
@@ -335,19 +256,15 @@ enum SelfTest {
         check("Only https links open", safeLink(URL(string: "https://dlsu.instructure.com")) != nil)
         check("http links don't open", safeLink(URL(string: "http://example.com")) == nil)
         check("file links don't open", safeLink(URL(string: "file:///etc/passwd")) == nil)
-        same("Google sign-in check value matches the standard (RFC 7636)",
-             PKCE.challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
-        check("Google sign-in secret is long enough", PKCE.verifier().count >= 43)
         let d = Data([0xfb, 0xff, 0x3e, 0x00, 0x10])
         same("Web-safe base64 round trip", Data(base64URL: d.base64URL), d)
-        same("Form fields are encoded", FormEncoding.encode(["a": "x y&z"]), "a=x%20y%26z")
         same("Dates shown in Manila time", Fmt(tz: tz).string(at(2026, 12, 18, 23, 59), "EEE MMM d, HH:mm"), "Fri Dec 18, 23:59")
     }
 
     private static func settings() {
-        let old = Data("{\"timeZoneID\":\"Asia/Manila\",\"canvasEnabled\":true}".utf8)
+        let old = Data("{\"timeZoneID\":\"Asia/Manila\",\"canvasEnabled\":true,\"googleEmail\":null,\"gmailMax\":40,\"appleEnabled\":true}".utf8)
         let c = try? JSONDecoder().decode(Config.self, from: old)
-        check("Settings from an older version still load", c?.canvasEnabled == true)
+        check("Settings from an older version still load", c?.appleEnabled == true)
         same("New settings fall back to their defaults", c?.cookMinutes, 50)
         same("Default stations are filled in", c?.stations.count, StationDef.defaults.count)
         if let c, let data = try? JSONEncoder().encode(c), let again = try? JSONDecoder().decode(Config.self, from: data) {
@@ -381,6 +298,17 @@ enum SelfTest {
         same("…and keeps both places", SyncEngine.anytimeGroups([dup1, dup2]).first?.entries.count, 2)
     }
 
+    /// Listy doesn't connect to AnimoSpace or Google any more. What it had read stays, to look at and to tick.
+    private static func fromBefore() {
+        var old = entry("canvas:1", .canvas, "Essay", at(2026, 12, 18, 23, 59))
+        old.writable = true
+        let over = entry("gmail:1", .gmail, "Org fee", at(2026, 11, 1))
+        let kept = SyncEngine.stillKept([old, over], since: at(2026, 12, 1))
+        same("Tasks from AnimoSpace and Google stay on the list", kept.map(\.id), ["canvas:1"])
+        check("…and can't be changed at the source", kept.first?.writable == false)
+        check("Only AnimoSpace and Google are from before", SourceKind.allCases.filter(SyncEngine.isRetired) == [.canvas, .classroom, .google, .gmail])
+    }
+
     private static func recordings() {
         let text = "Watch [Week 9 class] (https://dlsu.zoom.us/rec/share/abc) first.\nThen https://youtu.be/xyz. The rules are at https://dlsu.edu.ph/news."
         same("Recordings are found in a task's instructions", Recordings.found(in: text).map(\.url.absoluteString), ["https://dlsu.zoom.us/rec/share/abc", "https://youtu.be/xyz"])
@@ -394,7 +322,6 @@ enum SelfTest {
 
     private static func examPrep() {
         let now = Date()
-        same("Exam words: quiz number kept together", PrepBuilder.keywords("Quiz 4: Ratio Analysis"), ["quiz", "quiz 4", "ratio", "analysis"])
         check("A coverage line is found", PrepBuilder.coverage(in: "Hello\nCoverage: Chapters 5 and 6\nBring a pen").first == "Coverage: Chapters 5 and 6")
         same("Coverage is found inside a longer paragraph", PrepBuilder.coverage(in: "Quiz 4 opens Friday. It covers Chapters 5 and 6. Good luck!"),
              ["It covers Chapters 5 and 6."])
@@ -405,18 +332,13 @@ enum SelfTest {
         quiz.course = "FDNACCT"
         quiz.kind = "Quiz"
         quiz.note = "Coverage: Chapters 5 and 6.\n[Week 9 class] (https://dlsu.zoom.us/rec/share/abc)"
-        var email = SourceEntry(id: "gmail:q", source: .gmail, title: "Quiz 4 reminders", start: now)
-        email.course = "FDNACCT"
-        var unrelated = SourceEntry(id: "gmail:x", source: .gmail, title: "Org fee", start: now)
-        unrelated.course = "NSTP101"
-        let p = PrepBuilder.build(group: DeadlineGroup(entries: [quiz]), mail: [unrelated, email], headsUpDays: 3, cal: cal)
-        same("Prep pack finds the emails about it", p.news.map(\.title), ["Quiz 4 reminders"])
+        let p = PrepBuilder.build(group: DeadlineGroup(entries: [quiz]), headsUpDays: 3, cal: cal)
         check("Prep pack finds what's covered", p.coverage.contains { $0.contains("Chapters 5 and 6") })
         same("Prep pack gathers recordings", p.recordings.map(\.title), ["Week 9 class"])
         check("Prep pack says when to start reviewing", p.reviewFrom != nil)
         let sheet = PrepBuilder.sheet(p, fmt: Fmt(tz: tz), savedFiles: ["Quiz 4 Reviewer.pdf"])
-        check("Prep sheet has the title, coverage, news, recordings and files",
-              sheet.contains("# Quiz 4: Ratio Analysis") && sheet.contains("What's covered") && sheet.contains("## News")
+        check("Prep sheet has the title, coverage, recordings and files",
+              sheet.contains("# Quiz 4: Ratio Analysis") && sheet.contains("What's covered")
               && sheet.contains("## Recordings") && sheet.contains("Quiz 4 Reviewer.pdf"))
         let soon = DeadlineGroup(entries: [quiz])
         let later = DeadlineGroup(entries: [SourceEntry(id: "l", source: .canvas, title: "Final Exam", start: now.addingTimeInterval(20 * 86_400))])
@@ -426,7 +348,7 @@ enum SelfTest {
         var other = quiz
         other = SourceEntry(id: "o", source: .canvas, title: "Midterm Exam", start: now.addingTimeInterval(6 * 86_400))
         other.course = "NSTP101"
-        let empty = PrepBuilder.build(group: DeadlineGroup(entries: [other]), mail: [], headsUpDays: 3, cal: cal)
+        let empty = PrepBuilder.build(group: DeadlineGroup(entries: [other]), headsUpDays: 3, cal: cal)
         check("A course with nothing gathered gives an empty pack", !empty.hasMaterials)
     }
 
@@ -464,16 +386,15 @@ enum SelfTest {
     /// put together from the sources, and the checks before each release compare the two.)
     private static let pictures = """
         arrow.clockwise arrow.counterclockwise arrow.down.circle arrow.down.circle.fill arrow.down.to.line arrow.forward.circle
-        arrow.left.and.right arrow.left.arrow.right arrow.right arrow.triangle.2.circlepath arrow.up.right arrow.uturn.backward
-        bell.badge bell.fill bell.slash book building.columns calendar calendar.badge.clock calendar.badge.plus chart.bar.xaxis
+        arrow.left.and.right arrow.right arrow.up.right arrow.uturn.backward bell.badge bell.fill bell.slash book building.columns calendar calendar.badge.clock calendar.badge.plus chart.bar.xaxis
         chart.pie checklist checkmark checkmark.circle checkmark.circle.fill checkmark.seal checkmark.square.fill chevron.down
         chevron.left chevron.right chevron.up circle.dashed circle.fill circle.grid.3x3.fill circle.lefthalf.filled circle.slash
-        clock clock.arrow.circlepath cup.and.saucer cursorarrow doc.on.doc dock.rectangle envelope envelope.fill
+        clock clock.arrow.circlepath cup.and.saucer cursorarrow doc.on.doc dock.rectangle envelope
         exclamationmark.arrow.circlepath exclamationmark.circle.fill exclamationmark.triangle
         externaldrive.badge.exclamationmark eye eye.slash flame flame.fill folder frying.pan frying.pan.fill gearshape
         graduationcap graduationcap.fill hand.draw hand.thumbsup icloud.slash infinity info.circle key.fill line.3.horizontal
         line.3.horizontal.decrease.circle line.3.horizontal.decrease.circle.fill link list.bullet.rectangle list.clipboard
-        lock.fill lock.shield lock.slash macwindow magnifyingglass menubar.dock.rectangle menubar.rectangle minus moon
+        lock.fill lock.shield macwindow magnifyingglass menubar.dock.rectangle menubar.rectangle minus moon
         moon.stars moon.zzz note.text note.text.badge.plus paintbrush paintpalette pause pause.circle pause.circle.fill
         pause.fill pencil person.crop.circle person.crop.circle.fill photo.on.rectangle.angled pin.fill pin.slash play.circle
         play.fill play.rectangle plus plus.circle plus.square.on.square power printer rectangle.split.1x2 rectangle.stack
@@ -521,7 +442,6 @@ enum SelfTest {
         same("Tasks page starts as the rail and asks once", "\(Config().tasksView.rawValue) \(Config().tasksViewAsked)", "rail false")
         let cached = try? JSONDecoder().decode(SourceCache.self, from: JSONEncoder().encode(SourceCache(dated: [a1], undated: [], saved: Date())))
         check("The launch cache reads back what it saved", cached?.dated.first?.course == "FDNACCT")
-        check("A source that fails keeps showing its last tasks", SyncEngine.failureNote("Offline.", keeping: [a1]).contains("Showing the 1"))
         let oldConfig = try? JSONDecoder().decode(Config.self, from: Data("{}".utf8))
         check("Settings from before task notes still load", oldConfig?.taskNotesOnDesktop == true)
         if let screen = (NSScreen.screens.first ?? NSScreen.main)?.visibleFrame {
@@ -800,16 +720,13 @@ enum SelfTest {
         same("The beta badge reads BETA 1", ReleaseBadge(release: "1.2.0-beta.1").label, "BETA 1")
         // The whole invite message can be pasted, not just the code.
         same("Pasting the whole invite finds the code", AccessCodes.find(in: "Hi Juan!\n\nYour invite:\n" + text + "\n\nSee you!"), text)
-        // Sign-ins are kept together in one Keychain item (a pretend Keychain here).
-        let items = KeychainStore.memory(["canvasFeedURL": "link", "googleRefreshToken": "token"])
-        let vault = SecretVault(service: Keychain.service, items: items)
-        check("Sign-ins kept separately by earlier builds are brought together", vault.get("canvasFeedURL") == "link" && vault.get("googleRefreshToken") == "token"
-              && !items.exists(Keychain.service, "canvasFeedURL") && items.exists(Keychain.service, SecretVault.account))
-        vault.set(nil, for: "canvasFeedURL")
-        check("Signing out removes one and keeps the rest", vault.get("canvasFeedURL") == nil
-              && SecretVault(service: Keychain.service, items: items).get("googleRefreshToken") == "token")
-        vault.erase()
-        check("Delete everything deletes every sign-in", vault.get("googleRefreshToken") == nil && !items.exists(Keychain.service, SecretVault.account))
+        // What earlier versions kept in the Keychain (a pretend one here).
+        let items = KeychainStore.memory(["sign-ins": "all", "canvasFeedURL": "link", "googleRefreshToken": "token", "accessCode": "code"])
+        OldSignIns.forget(in: items)
+        check("Old AnimoSpace and Google sign-ins are deleted", !["sign-ins", "canvasFeedURL", "googleRefreshToken"].contains { items.exists(Keychain.service, $0) })
+        check("An earlier tester code stays", items.exists(Keychain.service, "accessCode"))
+        OldSignIns.forget(in: items, codeToo: true)
+        check("Delete everything deletes that too", !items.exists(Keychain.service, "accessCode"))
         let info = Bundle.main.infoDictionary ?? [:]
         if let rel = info["ListyRelease"] as? String {
             check("This build names its release (\(rel))", !rel.isEmpty)

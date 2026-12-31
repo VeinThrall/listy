@@ -43,7 +43,6 @@ enum CalDays {
 struct CalendarPane: View {
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var engine: SyncEngine
-    @EnvironmentObject var school: SchoolCalendar
     let groups: [DeadlineGroup]
     @Binding var selection: DeadlineGroup?
     /// The week or month around this day is showing.
@@ -53,10 +52,13 @@ struct CalendarPane: View {
     var body: some View {
         let cal = store.calendar
         let fmt = Fmt(tz: store.timeZone)
+        let bare = CalDays.areBare(days(cal), groups, cal: cal)
         VStack(alignment: .leading, spacing: Space.l) {
             top(cal: cal, fmt: fmt)
+            // (With nothing on these days, the middle of the page says it.)
+            if !bare, !engine.demo, let why = engine.problem { TroubleStrip(why: why) }
             grid(cal: cal, fmt: fmt)
-                .overlay { if CalDays.areBare(days(cal), groups, cal: cal) { nothing } }
+                .overlay { if bare { nothing } }
         }
         .padding(Space.page)
     }
@@ -80,7 +82,7 @@ struct CalendarPane: View {
 
     /// In the middle of days with nothing on them: that it's coming, what's in the way, or that it's a quiet week.
     @ViewBuilder private var nothing: some View {
-        let why = EmptyReason.now(engine: engine, store: store, school: school)
+        let why = EmptyReason.now(engine: engine, store: store)
         if why == .reading {
             WaitingLine(text: "Reading your calendars…").card(padding: Space.m).fixedSize()
         } else if why != .clear || mode == .week {

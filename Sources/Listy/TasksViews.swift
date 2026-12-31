@@ -213,7 +213,7 @@ struct CourseToggles: View {
     var body: some View {
         let list = only ?? engine.courses
         if list.isEmpty {
-            Text("No courses yet. They show up here after Listy reads AnimoSpace.")
+            Text("No courses yet. They show up here when your calendar names one.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
         } else {

@@ -1,12 +1,11 @@
 import SwiftUI
 import AppKit
 
-/// The first time Listy opens: connect your school, pick a look, and two things to know. Nothing here is required: the
+/// The first time Listy opens: connect your calendars, pick a look, and two things to know. Nothing here is required: the
 /// arrow always goes on, ✕ skips the rest, and all of it can be changed later.
 struct OnboardingView: View {
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var engine: SyncEngine
-    @EnvironmentObject var school: SchoolCalendar
     @EnvironmentObject var apple: AppleCalendarService
     @ObservedObject private var peek = Peek.shared
 
@@ -57,10 +56,6 @@ struct OnboardingView: View {
         .frame(width: 700, height: 580)
         .environment(\.railLook, store.config.railLook)
         .interactiveDismissDisabled()
-        // (Its own sheet for the calendar link: the main window can't open a second sheet while this one is up.)
-        .sheet(isPresented: $school.showingLink) {
-            SchoolLinkSheet().environmentObject(school)
-        }
         .onAppear {
             if let shot = Demo.argument("--demo-onboarding").flatMap(Step.shot) { step = shot }
         }
@@ -145,20 +140,14 @@ struct OnboardingView: View {
 
     // MARK: Connect
 
-    private var schoolReady: Bool { store.config.canvasEnabled && school.isReady }
-    private var calendarsReady: Bool { apple.hasAccess && store.config.appleEnabled }
-    private var connected: Bool { schoolReady || calendarsReady }
+    private var connected: Bool { apple.hasAccess && store.config.appleEnabled }
 
     private var connect: some View {
         VStack(spacing: Space.xl) {
             SetupRail {
-                source("graduationcap.fill", "AnimoSpace", "Assignments, quizzes, exams", seed: 4, done: schoolReady) {
-                    Button("Connect") { school.showingLink = true }
-                        .buttonStyle(PillButtonStyle(prominent: true))
-                }
-                source("calendar", "Calendars", "iCloud, Google, Outlook", seed: 23, done: calendarsReady) { allow }
+                source("calendar", "Calendars", "iCloud, Google, Outlook", seed: 23, done: connected) { allow }
             }
-            Label("Listy only reads these. Everything stays on this Mac.", systemImage: "lock.shield")
+            Label("Listy only reads them. Everything stays on this Mac.", systemImage: "lock.shield")
                 .font(.callout)
                 .foregroundStyle(Theme.quiet)
                 .fixedSize(horizontal: false, vertical: true)
@@ -166,7 +155,7 @@ struct OnboardingView: View {
     }
 
     @ViewBuilder private var allow: some View {
-        if apple.status == .denied || apple.status == .restricted {
+        if apple.isDenied {
             Button("Open System Settings") { AppleCalendarService.openPrivacySettings() }
                 .buttonStyle(PillButtonStyle())
                 .help("Turn on Listy under Privacy & Security, Calendars")
@@ -177,7 +166,7 @@ struct OnboardingView: View {
                     if apple.hasAccess { store.config.appleEnabled = true }
                 }
             }
-            .buttonStyle(PillButtonStyle(prominent: schoolReady))
+            .buttonStyle(PillButtonStyle(prominent: true))
         }
     }
 

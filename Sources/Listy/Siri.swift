@@ -149,7 +149,7 @@ final class AppModel {
         offerBack(g, .tomorrow)
     }
 
-    /// Off your list. (It's your school's task, so it can't be deleted.)
+    /// Off your list. (It's from your calendar, so it isn't deleted.)
     func notForMe(_ g: DeadlineGroup) {
         completions?.void(g)
         offerBack(g, .notForMe)
@@ -201,6 +201,11 @@ final class AppModel {
     func refresh() {
         guard let engine else { return }
         Task { await engine.refresh() }
+    }
+
+    func allowCalendars() {
+        guard let engine else { return }
+        Task { await engine.allowCalendars() }
     }
 
     /// Burns what's on the spike. (The lighter needs a spike to come to: the one on the desktop, or the Tasks page's.)
@@ -270,12 +275,11 @@ struct NextUpIntent: AppIntent {
             let tail: String = missed > 0 ? ", and \(missed) missed." : "."
             message = "Next up: \(name), \(when). You have \(open.count) \(tickets) on the rail\(tail)"
         } else {
-            switch EmptyReason.now(engine: engine, store: store, school: engine.school) {
+            switch EmptyReason.now(engine: engine, store: store) {
             case .clear:
                 let missed = Rail.missed(groups: engine.groups, completions: completions, cal: cal, now: now).count
                 message = missed > 0 ? "Nothing else is due, but you missed \(missed)." : "Nothing else is due. The kitchen's clear."
             case .reading: message = "Listy is still reading your tasks. Ask again in a moment."
-            case .noLink: message = "AnimoSpace isn't connected, so Listy can't see your school tasks. Open Listy to connect it."
             case .trouble: message = "Nothing's on the rail, but Listy couldn't read all your tasks. Open it to see why."
             }
         }

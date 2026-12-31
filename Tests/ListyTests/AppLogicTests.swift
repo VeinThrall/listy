@@ -36,21 +36,6 @@ extension ListyUnitTests {
             return e
         }
 
-        // MARK: Course codes
-
-        @Test func testCourseCodeFromCanvas() {
-            #expect(CourseCode.fromCanvas("[1261_FDNBUSM_C08B] - BUSINESS MATHEMATICS AND FINANCE") == "FDNBUSM")
-            #expect(CourseCode.fromCanvas("1261_NSTP101_C08B") == "NSTP101")
-            #expect(CourseCode.fromCanvas("Business Mathematics") == nil)
-            #expect(CourseCode.fromCanvas(nil) == nil)
-        }
-
-        @Test func testCourseCodeGuess() {
-            #expect(CourseCode.guess("FDNACCT C08B - Accounting") == "FDNACCT")
-            #expect(CourseCode.guess("") == nil)
-            #expect(CourseCode.guess("art club") == "art club")
-        }
-
         // MARK: Grouping duplicates
 
         @Test func testSameDeadlineFromTwoSourcesIsOneGroup() {
@@ -226,201 +211,7 @@ extension ListyUnitTests {
             #expect(Rail.missed(groups: days, completions: CompletionStore(demo: true), cal: cal, now: now).count == 21, "three weeks back")
         }
 
-        // MARK: AnimoSpace's calendar link
-
-        /// The calendar feed doesn't say what's turned in. What was known stays.
-        @Test func testTurnedInWorkStaysTurnedIn() {
-            func merged(_ feed: [SourceEntry], _ last: [SourceEntry]?) -> [SourceEntry] {
-                CanvasFeed.merged(feed, with: last, since: at(2026, 9, 1), tz: tz, now: at(2026, 12, 20))
-            }
-            var essay = entry("canvas:assignment:1", .canvas, "Essay", at(2026, 12, 21, 23, 59), course: "FDNECON")
-            essay.canvasURL = URL(string: "https://dlsu.instructure.com/courses/1/assignments/1")
-            essay.done = true
-            var quiz = entry("canvas:quiz:2", .canvas, "Quiz 2", at(2026, 12, 22, 15), course: "FDNACCT", kind: "Quiz")
-            quiz.done = true
-            var fromFeed = entry("canvas:ics:a1", .canvas, "Essay (new name)", essay.start, course: "FDNECON")
-            fromFeed.canvasURL = essay.canvasURL
-            let quizFeed = entry("canvas:ics:q2", .canvas, "Quiz 2", quiz.start, course: "FDNACCT", kind: "Quiz")
-            let other = entry("canvas:ics:q3", .canvas, "Quiz 3", quiz.start, course: "FDNACCT", kind: "Quiz")
-            let read = merged([fromFeed, quizFeed, other], [essay, quiz])
-            #expect(read.map(\.done) == [true, true, false])
-            essay.note = "Excused"
-            #expect(merged([fromFeed, quizFeed], [essay, quiz]).map(\.note) == ["Excused", "Submitted"])
-            #expect(merged([other], nil) == [other])
-            // Two with one name, due together: only the one you turned in is done, whatever its link looks like once it's graded.
-            var first = entry("canvas:ics:a3", .canvas, "Reflection", essay.start, course: "FDNECON"), second = entry("canvas:ics:a4", .canvas, "Reflection", essay.start, course: "FDNECON")
-            first.canvasURL = essay.canvasURL
-            second.canvasURL = URL(string: "https://dlsu.instructure.com/courses/1/assignments/12")
-            var graded = entry("canvas:assignment:1", .canvas, "Reflection", essay.start, course: "FDNECON")
-            graded.canvasURL = URL(string: "https://dlsu.instructure.com/courses/1/assignments/1/submissions/7")
-            graded.done = true
-            #expect(merged([second, first], [graded]).map(\.done) == [false, true])
-            // A quiz has another link in the feed than on its own page.
-            var online = quiz, inFeed = quizFeed
-            online.canvasURL = URL(string: "https://dlsu.instructure.com/courses/1/quizzes/2")
-            inFeed.canvasURL = URL(string: "https://dlsu.instructure.com/courses/1/assignments/9")
-            #expect(merged([inFeed], [online]).map(\.done) == [true])
-        }
-
-        /// A quiz has one page in the link and another on its own. Your ticks, notes and steps are kept by its page, so it keeps
-        /// the one it had, and that stays so.
-        @Test func testATaskKeepsItsPage() {
-            var quiz = entry("canvas:quiz:2", .canvas, "Quiz 2", at(2026, 12, 22, 15), course: "FDNACCT", kind: "Quiz")
-            quiz.canvasURL = URL(string: "https://dlsu.instructure.com/courses/1/quizzes/2")
-            var inFeed = entry("canvas:ics:event-assignment-9", .canvas, "Quiz 2", quiz.start, course: "1261_FDNACCT")
-            inFeed.canvasURL = URL(string: "https://dlsu.instructure.com/courses/1/assignments/9")
-            func merged(_ last: [SourceEntry]) -> [SourceEntry] {
-                CanvasFeed.merged([inFeed], with: last, since: at(2026, 9, 1), tz: tz, now: at(2026, 12, 20))
-            }
-            #expect(merged([quiz]).map(\.canvasURL) == [inFeed.canvasURL], "another course's, as far as anyone can tell")
-            inFeed.course = "FDNACCT"
-            let first = merged([quiz])
-            #expect(first.map(\.canvasURL) == [quiz.canvasURL])
-            #expect(first.map(\.kind) == ["Quiz"])
-            #expect(DeadlineGroup(entries: first).taskKey == DeadlineGroup(entries: [quiz]).taskKey)
-            // The teacher moves it to another day: it's still the same one.
-            inFeed.start = at(2026, 12, 23, 15)
-            let moved = merged(first)
-            #expect(moved.map(\.canvasURL) == [quiz.canvasURL])
-            #expect(moved.map(\.start) == [inFeed.start])
-        }
-
-        /// 11:59 PM is a whole day in the link. A quiz you turned in is still found, and never the other one that day.
-        @Test func testDueAtMidnightIsTheSameTask() {
-            var quiz = entry("canvas:quiz:2", .canvas, "Quiz 2", at(2026, 12, 22, 23, 59), course: "FDNACCT", kind: "Quiz")
-            quiz.done = true
-            var inFeed = entry("canvas:ics:a9", .canvas, "Quiz 2", at(2026, 12, 22), course: "FDNACCT")
-            inFeed.allDay = true
-            func done(_ feed: [SourceEntry], _ last: [SourceEntry]) -> [Bool] {
-                CanvasFeed.merged(feed, with: last, since: at(2026, 9, 1), tz: tz, now: at(2026, 12, 20)).map(\.done)
-            }
-            #expect(done([inFeed], [quiz]) == [true])
-            let morning = entry("canvas:ics:a8", .canvas, "Quiz 2", at(2026, 12, 22, 9), course: "FDNACCT")
-            #expect(done([morning], [quiz]) == [false], "another time that day")
-            var other = inFeed
-            other.start = at(2026, 12, 23)
-            #expect(done([other], [quiz]) == [false], "another day")
-        }
-
-        @Test func testWhatTheFeedCallsItsItems() {
-            func event(_ uid: String, _ title: String, _ start: String, _ end: String? = nil) -> String {
-                "BEGIN:VEVENT\nUID:\(uid)\nDTSTART;VALUE=DATE:\(start)\n" + (end.map { "DTEND;VALUE=DATE:\($0)\n" } ?? "") + "SUMMARY:\(title)\nEND:VEVENT\n"
-            }
-            let text = "BEGIN:VCALENDAR\n" + event("a", "Essay", "20261218") + event("", "Talk", "20261219") + event("", "Walk", "20261220")
-                + event("b", "Class", "20261221") + event("b", "Class", "20261222") + event("c", "Break", "20261120", "20270106")
-                + event("d", "Worked example", "20261223") + event("e", "Final exam", "20261224") + "END:VCALENDAR\n"
-            let e = CanvasFeed.entries(text, tz: tz, from: at(2026, 12, 1), to: at(2027, 1, 31))
-            #expect(Set(e.map(\.id)).count == 8, "each is its own, and the break that's still on is there")
-            #expect(e.first?.id == "canvas:ics:a", "no date, so it can move")
-            #expect(e.filter { $0.kind == "Exam" }.map(\.title) == ["Final exam"])
-        }
-
-        /// The link goes 30 days back. What's older stays in the term's counts; what the teacher took away goes.
-        @Test func testWorkFromBeforeTheLinksReachStays() {
-            let now = at(2026, 12, 20)
-            let october = entry("canvas:1", .canvas, "Essay", at(2026, 10, 5)), lastYear = entry("canvas:2", .canvas, "Essay", at(2025, 10, 5))
-            let gone = entry("canvas:3", .canvas, "Cancelled quiz", at(2026, 12, 15)), next = entry("canvas:ics:4", .canvas, "Paper", at(2026, 12, 22))
-            #expect(CanvasFeed.merged([next], with: [october, lastYear, gone], since: at(2026, 9, 1), tz: tz, now: now).map(\.id) == ["canvas:ics:4", "canvas:1"])
-        }
-
-        /// A web page isn't an empty calendar, and a reminder's words aren't the event's.
-        @Test func testOnlyACalendarIsACalendar() throws {
-            #expect(throws: (any Error).self) { try ICS.calendar("<!doctype html><title>Log in</title>") }
-            let feed = """
-            BEGIN:VCALENDAR
-            BEGIN:VEVENT
-            UID:1
-            SUMMARY:Essay
-            DESCRIPTION:Two pages
-            DTSTART:20261218T120000Z
-            BEGIN:VALARM
-            DESCRIPTION:Reminder
-            SUMMARY:Alarm
-            END:VALARM
-            END:VEVENT
-            END:VCALENDAR
-            """
-            let found = ICS.parse(try ICS.calendar(feed), defaultTZ: tz)
-            #expect(found.map(\.summary) == ["Essay"])
-            #expect(found.first?.description == "Two pages")
-        }
-
-        /// A reminder that's never closed doesn't take its event along.
-        @Test func testAnAlarmWithoutAnEnd() {
-            let feed = """
-            BEGIN:VCALENDAR
-            BEGIN:VEVENT
-            SUMMARY:Essay
-            DTSTART:20261218T150000Z
-            BEGIN:VALARM
-            DESCRIPTION:Reminder
-            END:VEVENT
-            BEGIN:VEVENT
-            SUMMARY:Quiz
-            DTSTART:20261219T150000Z
-            END:VEVENT
-            END:VCALENDAR
-            """
-            #expect(ICS.parse(feed, defaultTZ: tz).map(\.summary) == ["Essay", "Quiz"])
-        }
-
-        /// A class that hides its classwork is left out. No internet, or too many requests, is never "nothing due".
-        @Test func testWhatClassroomHides() {
-            #expect(ClassroomClient.isHidden(HTTPError(status: 403, body: "")))
-            #expect(ClassroomClient.isHidden(HTTPError(status: 404, body: "")))
-            #expect(!ClassroomClient.isHidden(HTTPError(status: 429, body: "")))
-            #expect(!ClassroomClient.isHidden(HTTPError(status: 503, body: "")))
-            #expect(!ClassroomClient.isHidden(URLError(.notConnectedToInternet)))
-        }
-
-        // MARK: Dates in emails
-
-        @Test func testDatesInEmails() {
-            func found(_ subject: String, _ body: String = "", sent: Date? = nil) -> FoundDate? {
-                GmailParser.detectDate(subject: subject, body: body, sent: sent ?? at(2026, 12, 16, 10), tz: tz)
-            }
-            // The hour it says is the hour where you are, wherever the Mac is.
-            #expect(found("Exam on December 28, 2026 at 9:00 AM") == FoundDate(date: at(2026, 12, 28, 9), allDay: false))
-            #expect(found("Exam on December 28, 2026") == FoundDate(date: at(2026, 12, 28), allDay: true))
-            // Without a year it's the next one.
-            #expect(GmailParser.nextYear(at(2030, 1, 8, 17), sent: at(2026, 12, 16), cal: cal) == at(2027, 1, 8, 17))
-            #expect(GmailParser.nextYear(at(2030, 12, 16, 9), sent: at(2026, 12, 16, 10), cal: cal) == at(2026, 12, 16, 9))
-            #expect(found("Essay due January 8 at 5:00 PM")?.date == at(2027, 1, 8, 17))
-            // (macOS takes "due January 8" for the time from now until then.)
-            for said in ["due January 8, 2027 at 5:00 PM", "due on January 8 at 5:00 PM", "due by January 8 at 5:00 PM",
-                         "open until January 8 at 5:00 PM", "Submit before January 8 at 5:00 PM", "Submit by January 8 at 5:00 PM",
-                         "Deadline: January 8 at 5:00 PM"] {
-                #expect(found("Essay", said) == FoundDate(date: at(2027, 1, 8, 17), allDay: false), "\(said)")
-            }
-            #expect(found("Essay due January 8") == FoundDate(date: at(2027, 1, 8), allDay: true))
-            #expect(found("Essay until January 8, 2027") == FoundDate(date: at(2027, 1, 8), allDay: true))
-            // From one hour to another it's when it starts.
-            #expect(found("Exam on January 8 from 2:00 PM to 3:00 PM")?.date == at(2027, 1, 8, 14))
-            // Counted from today they'd be another day at every sync.
-            #expect(found("Quiz Friday 5:00 PM") == nil)
-            #expect(found("Submit until 5:00 PM") == nil)
-            let old = Date().addingTimeInterval(-13 * 86_400)
-            let next = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: old))!
-            #expect(found("Quiz tomorrow at 9:00 AM", sent: old)?.date == cal.date(bySettingHour: 9, minute: 0, second: 0, of: next))
-            // When another email was sent is no deadline.
-            #expect(found("Quiz coverage", "Noted po\n\nOn Wed, Dec 16, 2026 at 9:12 AM Maria Santos <\nmaria@example.com> wrote:\n> hi") == nil)
-            #expect(found("Quiz coverage", "Deadline: December 28, 2026\nOn Wed, Dec 16, 2026 at 9:12 AM Maria wrote:\n> hi")?.date == at(2026, 12, 28))
-            #expect(found("Fwd: Quiz", "From: Maria\nDate: Wed, Dec 16, 2026 at 9:12 AM\nSubject: Quiz\n\nSee you") == nil)
-            #expect(found("Org night", "Date: January 8, 2027\nVenue: Gym")?.date == at(2027, 1, 8))
-        }
-
-        /// A deadline that's over is late, and not gone: macOS doesn't see "due December 1" any more once that's past.
-        @Test func testDeadlinesThatAreOver() {
-            let sent = at(2025, 11, 20, 10)
-            for said in ["The essay is due December 1, 2025 at 5:00 PM.", "due on December 1, 2025 at 5:00 PM", "Submit by December 1, 2025 at 5:00 PM",
-                         "Due by December 1, 2025 at 5:00 PM", "Open until December 1, 2025 at 5:00 PM", "Submit before December 1, 2025 at 5:00 PM",
-                         "No later than December 1, 2025 at 5:00 PM", "Deadline: December 1, 2025 at 5:00 PM"] {
-                let found = GmailParser.detectDate(subject: "Essay", body: said, sent: sent, tz: tz)
-                #expect(found == FoundDate(date: at(2025, 12, 1, 17), allDay: false), "\(said)")
-            }
-            #expect(GmailParser.detectDate(subject: "Essay due December 1", body: "", sent: sent, tz: tz) == FoundDate(date: at(2025, 12, 1), allDay: true))
-            #expect(GmailParser.detectDate(subject: "Submit until 5:00 PM", body: "", sent: sent, tz: tz) == nil)
-        }
+        // MARK: Your Mac's calendars
 
         /// A date read in the Mac's time zone, for someone with another one in Listy.
         @Test func testADateMeansYourTimeZone() {
@@ -432,28 +223,14 @@ extension ListyUnitTests {
             #expect(AppleCalendarService.sameClock(at(2026, 12, 28, 12), from: tz, in: la) == noon)
         }
 
-        /// Nothing that someone sends can keep Listy busy for minutes.
-        @Test func testEndlessEmailsAreReadQuickly() {
-            func mail(_ subject: String, _ html: String) -> GmailMessage? {
-                let part: [String: Any] = ["mimeType": "text/html", "headers": [["name": "Subject", "value": subject]],
-                                           "body": ["data": Data(html.utf8).base64EncodedString()]]
-                let json: [String: Any] = ["id": "1", "threadId": "1", "payload": part]
-                return (try? JSONSerialization.data(withJSONObject: json)).flatMap { try? JSONDecoder().decode(GmailMessage.self, from: $0) }
-            }
-            let start = Date()
-            for m in [mail("Quiz", String(repeating: "<", count: 300_000)), mail("Quiz" + String(repeating: " ", count: 20_000) + "x", "hi")] {
-                #expect(m != nil)
-                if let m { _ = GmailParser.parse(m, account: nil, from: .distantPast, to: .distantFuture, tz: tz) }
-            }
-            #expect(Date().timeIntervalSince(start) < 5)
-        }
-
         /// A repeating event that has gone isn't its first date.
         @Test func testARepeatingEventIsTheDateYouPicked() {
             #expect(!AppleCalendarService.isTheOne(repeats: true, picked: Date()))
             #expect(AppleCalendarService.isTheOne(repeats: false, picked: Date()))
             #expect(AppleCalendarService.isTheOne(repeats: true, picked: nil))
         }
+
+        // MARK: Alike
 
         @Test func testSimilarityIgnoresFillerWords() {
             #expect(Grouper.similarity("Reminder: the Reflection Paper", "Reflection paper") == 1.0)
@@ -495,99 +272,6 @@ extension ListyUnitTests {
             #expect(g.occurs(on: at(2026, 12, 14), cal: cal))
             #expect(g.occurs(on: at(2026, 12, 15), cal: cal))
             #expect(!g.occurs(on: at(2026, 12, 16), cal: cal), "the end day is exclusive")
-        }
-
-        // MARK: Canvas calendar feed
-
-        let feed = """
-        BEGIN:VCALENDAR\r
-        BEGIN:VEVENT\r
-        UID:event-assignment-2720805\r
-        DTSTART:20261218T155900Z\r
-        SUMMARY:Business Case Analysis [1261_FDNBUSM_C08B]\r
-        URL:https://dlsu.instructure.com/calendar?include_contexts=course_267912&month=12#assignment_2720805\r
-        END:VEVENT\r
-        BEGIN:VEVENT\r
-        UID:event-calendar-event-99\r
-        DTSTART;VALUE=DATE:20261221\r
-        SUMMARY:Final exam\\, room 401 [1261_FDNACCT_C08B]\r
-        DESCRIPTION:Bring a calculator\\nand two pens\r
-        END:VEVENT\r
-        BEGIN:VEVENT\r
-        UID:event-assignment-3\r
-        DTSTART;TZID=Asia/Manila:20261216T090000\r
-        SUMMARY:Discussion: Data priva\r
-         cy [1261_NSTP101_C08B]\r
-        END:VEVENT\r
-        BEGIN:VEVENT\r
-        UID:event-assignment-old\r
-        DTSTART:20250101T000000Z\r
-        SUMMARY:Last year [1261_FDNACCT_C08B]\r
-        END:VEVENT\r
-        END:VCALENDAR\r
-        """
-
-        @Test func testICSParsing() {
-            let evs = ICS.parse(feed, defaultTZ: tz)
-            #expect(evs.count == 4)
-            #expect(day(evs[0].start!) == "2026-12-18 23:59", "UTC turned into Manila time")
-            #expect(evs[1].allDay)
-            #expect(evs[1].summary == "Final exam, room 401 [1261_FDNACCT_C08B]", "escaped comma")
-            #expect(evs[1].description == "Bring a calculator\nand two pens")
-            #expect(evs[2].summary == "Discussion: Data privacy [1261_NSTP101_C08B]", "folded line joined")
-            #expect(day(evs[2].start!) == "2026-12-16 09:00")
-        }
-
-        @Test func testCanvasFeedEntries() {
-            let e = CanvasFeed.entries(feed, tz: tz, from: at(2026, 12, 1), to: at(2027, 1, 31))
-            #expect(e.count == 3, "last year's item is outside the window")
-            #expect(e[0].title == "Business Case Analysis")
-            #expect(e[0].course == "FDNBUSM")
-            #expect(e[0].kind == "Assignment")
-            #expect(e[0].canvasURL?.absoluteString == "https://dlsu.instructure.com/courses/267912/assignments/2720805")
-            #expect(e[1].kind == "Exam")
-            #expect(e[1].note == "Bring a calculator\nand two pens", "Exam Prep looks in it for what's covered")
-            #expect(e[2].kind == "Discussion")
-        }
-
-        // MARK: Gmail
-
-        @Test func testGmailTitleCleanup() {
-            #expect(GmailParser.cleanTitle("Assignment Created - Business Case Analysis , [1261_FDNBUSM_C08B] - BUSINESS MATHEMATICS") == "Business Case Analysis")
-            #expect(GmailParser.cleanTitle("Re: Fwd: Org fee") == "Org fee")
-            #expect(GmailParser.cleanTitle("[DEADLINE] Last Day!!") == "[DEADLINE] Last Day!!")
-        }
-
-        @Test func testGmailCanvasDueDates() {
-            let sent = at(2026, 12, 5, 10)
-            let a = GmailParser.canvasDue(in: "has changed to:\n\n  Dec 9 at 1pm\n\nClick here", sent: sent, tz: tz)
-            #expect(day(a!.date) == "2026-12-09 13:00")
-            #expect(!a!.allDay)
-            let b = GmailParser.canvasDue(in: "due: Dec 10 at 11:59pm", sent: sent, tz: tz)
-            #expect(day(b!.date) == "2026-12-10 23:59")
-            let c = GmailParser.canvasDue(in: "due: Jan 6", sent: sent, tz: tz)
-            #expect(day(c!.date) == "2027-01-06 00:00", "a January date in December means next year")
-            #expect(c!.allDay)
-            #expect(GmailParser.canvasDue(in: "no dates here", sent: sent, tz: tz) == nil)
-        }
-
-        @Test func testGmailKindsAndLinks() {
-            #expect(GmailParser.kind(for: "FINAL EXAM schedule", fallback: "Deadline") == "Exam")
-            #expect(GmailParser.kind(for: "Quiz Reminder: 4", fallback: "Deadline") == "Quiz")
-            #expect(GmailParser.kind(for: "Org fee", fallback: "Deadline") == "Deadline")
-            #expect(GmailParser.canvasLink(in: "Click: https://dlsu.instructure.com/courses/268067/assignments/2599306\n")?.absoluteString == "https://dlsu.instructure.com/courses/268067/assignments/2599306")
-            #expect(GmailParser.displayName("\"Registrar\" <registrar@dlsu.edu.ph>") == "Registrar")
-        }
-
-        // MARK: Classroom
-
-        @Test func testClassroomDueDates() {
-            let timed = ClassroomClient.dueDate(ClassroomClient.DateParts(year: 2026, month: 12, day: 18), ClassroomClient.TimeParts(hours: 15, minutes: 59), tz: tz)
-            #expect(day(timed!.date) == "2026-12-18 23:59", "Classroom times are UTC")
-            let allDay = ClassroomClient.dueDate(ClassroomClient.DateParts(year: 2026, month: 12, day: 18), nil, tz: tz)
-            #expect(allDay!.allDay)
-            #expect(day(allDay!.date) == "2026-12-18 00:00")
-            #expect(ClassroomClient.dueDate(ClassroomClient.DateParts(year: nil, month: 12, day: 18), nil, tz: tz) == nil)
         }
 
         // MARK: Stations
@@ -677,28 +361,18 @@ extension ListyUnitTests {
             #expect(safeLink(nil) == nil)
         }
 
-        @Test func testPKCEMatchesTheStandardExample() {
-            // RFC 7636, appendix B.
-            #expect(PKCE.challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
-            #expect(PKCE.verifier().count >= 43)
-        }
-
         @Test func testBase64URLRoundTrip() {
             let d = Data([0xfb, 0xff, 0x3e, 0x00, 0x10])
             #expect(!(d.base64URL.contains("+") || d.base64URL.contains("/") || d.base64URL.contains("=")))
             #expect(Data(base64URL: d.base64URL) == d)
         }
 
-        @Test func testFormEncoding() {
-            #expect(FormEncoding.encode(["a": "x y&z"]) == "a=x%20y%26z")
-        }
-
         // MARK: Settings and reminders
 
         @Test func testOldSettingsStillLoad() throws {
-            let old = #"{"timeZoneID":"Asia/Manila","canvasEnabled":true}"#.data(using: .utf8)!
+            let old = #"{"timeZoneID":"Asia/Manila","appleEnabled":true}"#.data(using: .utf8)!
             let c = try JSONDecoder().decode(Config.self, from: old)
-            #expect(c.canvasEnabled)
+            #expect(c.appleEnabled)
             #expect(c.cookMinutes == 50, "settings added later fall back to their defaults")
             #expect(c.stations.count == StationDef.defaults.count)
             let again = try JSONDecoder().decode(Config.self, from: JSONEncoder().encode(c))

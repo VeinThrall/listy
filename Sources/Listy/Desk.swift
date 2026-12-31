@@ -33,7 +33,7 @@ enum DeskChoice: String, CaseIterable, Identifiable {
         case .off: return "Keep your desktop clear."
         case .notes: return "Every task is a sticky note you can move around."
         case .rail: return "Every task is an order ticket hanging on a rail."
-        case .both: return "School tasks on the rail, your own tasks as sticky notes."
+        case .both: return "Your calendars on the rail, your own tasks as sticky notes."
         }
     }
 

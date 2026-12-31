@@ -1,5 +1,4 @@
 import Foundation
-import Network
 
 // MARK: - Courses
 
@@ -11,7 +10,7 @@ struct CourseInfo: Identifiable, Hashable {
 
     var id: String { name }
 
-    /// "AnimoSpace", "AnimoSpace · Gmail"…
+    /// "Apple Calendar", "AnimoSpace · Apple Calendar"…
     var from: String { sources.map(\.label).joined(separator: " · ") }
 
     /// Every course named in these entries (your own tasks aren't counted), A to Z.
@@ -41,7 +40,7 @@ struct CourseInfo: Identifiable, Hashable {
 
 // MARK: - The last update, kept on this Mac
 
-/// What the sources sent last time, so Listy shows your tasks the moment it opens (and while offline) instead of
+/// What the sources sent last time, so Listy shows your tasks the moment it opens instead of
 /// an empty rail. Always on this Mac, also when your own tasks and notes are in iCloud Drive.
 struct SourceCache: Codable {
     var dated: [SourceEntry]
@@ -64,8 +63,6 @@ enum EmptyReason: Equatable {
     case clear
     /// It hasn't all been read yet.
     case reading
-    /// AnimoSpace's calendar link isn't there yet.
-    case noLink
     /// Something couldn't be read, and what it said.
     case trouble(String)
 
@@ -73,7 +70,6 @@ enum EmptyReason: Equatable {
         switch self {
         case .clear: return "All clear"
         case .reading: return "Reading your tasks…"
-        case .noLink: return "AnimoSpace isn't connected"
         case .trouble: return "Couldn't read all your tasks"
         }
     }
@@ -81,69 +77,29 @@ enum EmptyReason: Equatable {
     var detail: String {
         switch self {
         case .clear, .reading: return ""
-        case .noLink: return "Paste its calendar link to see your school tasks."
         case .trouble(let why): return why
         }
     }
 
     /// `anySource`: whether there's anything to read. (With only tasks of your own, nothing can go wrong.)
-    static func of(anySource: Bool, linkMissing: Bool, everRead: Bool, problem: String?) -> EmptyReason {
+    static func of(anySource: Bool, everRead: Bool, problem: String?) -> EmptyReason {
         guard anySource else { return .clear }
-        if linkMissing { return .noLink }
         if let problem { return .trouble(problem) }
         return everRead ? .clear : .reading
     }
 
-    @MainActor static func now(engine: SyncEngine, store: ConfigStore, school: SchoolCalendar) -> EmptyReason {
+    @MainActor static func now(engine: SyncEngine, store: ConfigStore) -> EmptyReason {
         // (Sample data is always all there.)
         guard !engine.demo else { return .clear }
         // (Your own tasks count too, also with nothing connected.)
         if let why = StorageTrouble.shared.tasks { return .trouble(why) }
-        let c = store.config
-        if c.canvasEnabled, school.isMissing, SignIns.shared.state == .refused {
-            return .trouble("Listy can't read your sign-ins. Try again, then press Always Allow.")
-        }
-        return of(anySource: c.readsAnything, linkMissing: needsLink(store, school),
-                  everRead: engine.lastSync != nil, problem: engine.problem)
-    }
-
-    /// You still have to paste AnimoSpace's calendar link. (After Deny, when macOS asked about your sign-ins, it may well be there.)
-    @MainActor static func needsLink(_ store: ConfigStore, _ school: SchoolCalendar) -> Bool {
-        store.config.canvasEnabled && school.isMissing && SignIns.shared.state != .refused
+        return of(anySource: store.config.readsAnything, everRead: engine.lastSync != nil, problem: engine.problem)
     }
 }
 
 extension Config {
     /// Whether any source is on.
-    var readsAnything: Bool { canvasEnabled || classroomEnabled || gmailEnabled || googleCalendarEnabled || appleEnabled }
-}
-
-// MARK: - Internet coming back
-
-/// Tells Listy when the internet comes back after being off, so it can sync right away.
-@MainActor
-final class Connectivity {
-    static let shared = Connectivity()
-
-    var onReturn: (() -> Void)?
-    private let monitor = NWPathMonitor()
-    private var offline = false
-    private var started = false
-
-    func start() {
-        guard !started else { return }
-        started = true
-        monitor.pathUpdateHandler = { [weak self] path in
-            let online = path.status == .satisfied
-            Task { @MainActor in self?.update(online: online) }
-        }
-        monitor.start(queue: DispatchQueue(label: "local.listy.network"))
-    }
-
-    private func update(online: Bool) {
-        if online && offline { onReturn?() }
-        offline = !online
-    }
+    var readsAnything: Bool { appleEnabled }
 }
 
 // MARK: - How the Tasks page looks
@@ -168,7 +124,7 @@ enum TasksView: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .rail: return "Every task is an order ticket on the kitchen rail."
         case .notes: return "Every task is a sticky note on a board."
-        case .both: return "School tasks on the rail, your own tasks as sticky notes."
+        case .both: return "Your calendars on the rail, your own tasks as sticky notes."
         }
     }
 

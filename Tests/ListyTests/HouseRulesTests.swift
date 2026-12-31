@@ -62,7 +62,7 @@ extension ListyUnitTests {
             #expect(project.contains("- target: ListyAccess"))
         }
 
-        /// The shared one keeps copies of replies on disk: your courses, your mail. HTTP.session doesn't.
+        /// The shared one keeps copies of replies on disk. HTTP.session doesn't.
         @Test func testEveryRequestUsesTheSessionThatKeepsNothing() {
             #expect(files(with: "URLSession.shared").isEmpty)
             #expect(files(with: "URLSession(configuration") == ["Support.swift"])

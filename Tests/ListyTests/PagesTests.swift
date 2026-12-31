@@ -89,10 +89,9 @@ extension ListyUnitTests {
         }
 
         @Test func testConnectionsSayWhatNeedsYouFirst() {
-            #expect(ConnectionState.of(linkMissing: true, failing: true, connected: 2) == .trouble("connect AnimoSpace"))
-            #expect(ConnectionState.of(linkMissing: false, failing: true, connected: 2) == .trouble("something needs a look"))
-            #expect(ConnectionState.of(linkMissing: false, failing: false, connected: 0) == .nothing)
-            #expect(ConnectionState.of(linkMissing: false, failing: false, connected: 2) == .fine(2))
+            #expect(ConnectionState.of(failing: true, connected: true) == .trouble("something needs a look"))
+            #expect(ConnectionState.of(failing: false, connected: false) == .nothing)
+            #expect(ConnectionState.of(failing: false, connected: true) == .fine)
         }
 
         // MARK: Today
@@ -116,11 +115,11 @@ extension ListyUnitTests {
 
         @Test func testWhatTheFrontTicketSays() {
             let g = task("next", at(22, 18))
-            #expect(TodayFirst.of(g, nothingSetUp: true, syncing: true, everRead: false, problem: "Offline") == .task(g), "a task always wins")
-            #expect(TodayFirst.of(nil, nothingSetUp: true, syncing: false, everRead: true, problem: nil) == .setUp)
-            #expect(TodayFirst.of(nil, nothingSetUp: false, syncing: true, everRead: false, problem: nil) == .reading)
-            #expect(TodayFirst.of(nil, nothingSetUp: false, syncing: true, everRead: true, problem: "Offline") == .trouble("Offline"))
-            #expect(TodayFirst.of(nil, nothingSetUp: false, syncing: true, everRead: true, problem: nil) == .clear)
+            #expect(TodayFirst.of(g, nothingSetUp: true, waiting: true, everRead: false, problem: "Offline") == .task(g), "a task always wins")
+            #expect(TodayFirst.of(nil, nothingSetUp: true, waiting: false, everRead: true, problem: nil) == .setUp)
+            #expect(TodayFirst.of(nil, nothingSetUp: false, waiting: true, everRead: false, problem: nil) == .reading)
+            #expect(TodayFirst.of(nil, nothingSetUp: false, waiting: true, everRead: true, problem: "Offline") == .trouble("Offline"))
+            #expect(TodayFirst.of(nil, nothingSetUp: false, waiting: true, everRead: true, problem: nil) == .clear)
         }
 
         @Test func testTheWeekAheadIsSevenDaysFromToday() {
@@ -205,8 +204,8 @@ extension ListyUnitTests {
         @Test func testOnlyWhatYouCanFixHasAButton() {
             #expect(EmptyFix.name(.clear) == nil)
             #expect(EmptyFix.name(.reading) == nil)
-            #expect(EmptyFix.name(.noLink) == "Connect")
             #expect(EmptyFix.name(.trouble("Offline")) == "Try again")
+            #expect(EmptyFix.name(.trouble(AppleCalendarService.askAgain)) == "Allow", "reading again wouldn't help")
         }
 
         @Test func testAWeekWithNothingOnItIsBare() {

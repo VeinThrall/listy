@@ -6,7 +6,7 @@ import SwiftUI
 extension DeadlineGroup {
     var isTask: Bool { lead.isTask }
 
-    /// Stable across refreshes: the AnimoSpace link when there is one, else the leading source's id.
+    /// Stable across refreshes: the task's link on AnimoSpace when it came from there, else the leading source's id.
     var taskKey: String {
         if let u = entries.compactMap({ $0.canvasURL }).first { return "url:" + u.absoluteString }
         return lead.id
@@ -91,7 +91,7 @@ struct CompletedTask: Codable, Identifiable, Hashable {
     var undated: Bool?
 }
 
-/// Ticks are stored in Application Support/Listy/completed.json. Nothing is sent to Canvas, Classroom or any calendar.
+/// Ticks are stored in Application Support/Listy/completed.json. Nothing is sent to any calendar.
 @MainActor
 final class CompletionStore: ObservableObject {
     @Published private(set) var items: [String: CompletedTask] = [:]
@@ -342,7 +342,7 @@ final class CompletionStore: ObservableObject {
         extras.spike = slips + extras.spike
     }
 
-    /// Done because the source says so (turned in on Classroom, or on AnimoSpace when Listy could still see that).
+    /// Done because the source says so (turned in, when Listy could still see that).
     func isAutoDone(_ g: DeadlineGroup) -> Bool { g.done && items[g.taskKey] == nil }
 
     /// Done or not done. `spike: false` is for a ticket that burned away on the board or desktop: it's done,
@@ -546,7 +546,6 @@ struct TaskListSheet: View {
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var completions: CompletionStore
-    @EnvironmentObject var school: SchoolCalendar
     @Environment(\.dismiss) private var dismiss
     let kind: TaskListKind
 
@@ -638,13 +637,10 @@ struct TaskListSheet: View {
         case .pending, .missing:
             let items = kind == .pending ? o.pending : Rail.missed(groups: engine.groups, completions: completions, cal: cal)
             if items.isEmpty {
-                WhyEmpty(why: EmptyReason.now(engine: engine, store: store, school: school),
+                WhyEmpty(why: EmptyReason.now(engine: engine, store: store),
                          symbol: kind == .pending ? "tray" : "hand.thumbsup",
                          title: kind == .pending ? "Nothing to do" : "Nothing missed",
-                         message: kind == .pending ? "" : "Nice work.") { fix($0) }
-            }
-            if kind == .missing, !items.isEmpty, store.config.canvasEnabled {
-                HelpText("AnimoSpace's calendar doesn't say what you've turned in. Tick what's done.")
+                         message: kind == .pending ? "" : "Nice work.")
             }
             ForEach(items) { g in
                 TaskListRow(symbol: kind == .missing ? "exclamationmark.circle.fill" : "circle", tint: kind == .missing ? Theme.late : Theme.quiet,
@@ -667,16 +663,6 @@ struct TaskListSheet: View {
     @MainActor static var isSecondClickNow: Bool {
         let click = NSApp.currentEvent
         return isSecondClick(click?.type, count: click?.type == .leftMouseUp ? click?.clickCount ?? 1 : 1)
-    }
-
-    /// (The calendar link is pasted in a sheet too, and the window has one at a time: this one goes first.)
-    private func fix(_ why: EmptyReason) {
-        guard why == .noLink else {
-            EmptyFix.run(why)
-            return
-        }
-        dismiss()
-        runAfter(0.35) { EmptyFix.run(why) }
     }
 
     var title: String {

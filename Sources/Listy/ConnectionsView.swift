@@ -1,8 +1,7 @@
 import SwiftUI
 import EventKit
 
-/// One page to connect everything. Each source is one row: its symbol, how it's doing, and one button. The rest of what you
-/// can change about it is behind the sliders.
+/// Your calendars: how they're doing, and one button. The rest of what you can change is behind the sliders.
 struct ConnectionsView: View {
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var engine: SyncEngine
@@ -11,22 +10,15 @@ struct ConnectionsView: View {
 
     /// Listy only reads, unless you let it add events.
     private var promise: String {
-        let writes = store.config.appleWriteEnabled || store.config.googleWriteEnabled
-        return writes ? "Listy reads these, and adds events when you ask it to. Everything stays on this Mac."
-                      : "Listy only reads these. Everything stays on this Mac."
+        store.config.appleWriteEnabled ? "Listy reads them, and adds events when you ask it to. Everything stays on this Mac."
+                                       : "Listy only reads them. Everything stays on this Mac."
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.l) {
-                VStack(spacing: 0) {
-                    SchoolRow()
-                    line
-                    CalendarsRow()
-                    line
-                    GoogleRow()
-                }
-                .card(padding: 0)
+                CalendarsRow()
+                    .card(padding: 0)
                 Label(promise, systemImage: "lock.shield")
                     .font(.callout)
                     .foregroundStyle(Theme.quiet)
@@ -45,9 +37,6 @@ struct ConnectionsView: View {
             Task { await engine.refresh() }
         }
     }
-
-    /// (It starts where the names do.)
-    private var line: some View { Divider().padding(.leading, Space.l + 36 + Space.m) }
 }
 
 // MARK: - A row
@@ -60,18 +49,7 @@ private struct SourceMood {
 
     static func on(_ name: String) -> SourceMood { SourceMood(symbol: "checkmark.circle.fill", name: name, color: Theme.accent) }
     static func off(_ name: String) -> SourceMood { SourceMood(symbol: "circle.dashed", name: name, color: Theme.quiet) }
-    static func checking() -> SourceMood { SourceMood(symbol: "arrow.triangle.2.circlepath", name: "Checking", color: Theme.quiet) }
     static func trouble(_ name: String) -> SourceMood { SourceMood(symbol: "exclamationmark.circle.fill", name: name, color: Theme.late) }
-}
-
-private extension SourceStatus {
-    /// What went wrong the last time it was read, if anything did.
-    var trouble: String? {
-        switch self {
-        case .warning(let s), .error(let s): return s
-        case .off, .ok: return nil
-        }
-    }
 }
 
 /// A source as one row: what it is, how it's doing, the one thing to do next, and the sliders for its options.
@@ -79,8 +57,7 @@ private struct ConnectionRow<Action: View, Options: View>: View {
     let symbol: String
     let title: String
     let state: SourceMood
-    /// What's going on right now, and what went wrong.
-    var note: String? = nil
+    /// What went wrong.
     var problem: String? = nil
     @Binding var open: Bool
     @ViewBuilder let action: () -> Action
@@ -111,8 +88,9 @@ private struct ConnectionRow<Action: View, Options: View>: View {
                     withAnimation(.easeOut(duration: 0.18)) { open.toggle() }
                 }
             }
-            if let note { line(note, Theme.quiet) }
-            if let problem { line(problem, Theme.gold) }
+            if let problem {
+                Text(problem).font(.callout).foregroundStyle(Theme.gold).fixedSize(horizontal: false, vertical: true)
+            }
             if open {
                 options()
                     .font(.callout)
@@ -121,13 +99,6 @@ private struct ConnectionRow<Action: View, Options: View>: View {
             }
         }
         .padding(Space.l)
-    }
-
-    private func line(_ text: String, _ color: Color) -> some View {
-        Text(text)
-            .font(.callout)
-            .foregroundStyle(color)
-            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -155,82 +126,6 @@ private struct OptionSwitch: View {
     }
 }
 
-// MARK: - AnimoSpace
-
-struct SchoolRow: View {
-    @EnvironmentObject var store: ConfigStore
-    @EnvironmentObject var school: SchoolCalendar
-    @EnvironmentObject var engine: SyncEngine
-    @ObservedObject private var signIns = SignIns.shared
-    @State private var open = false
-    @State private var result: String?
-    @State private var testing = false
-
-    var body: some View {
-        ConnectionRow(symbol: "graduationcap.fill", title: "AnimoSpace", state: state, problem: problem, open: $open, action: { button }) {
-            options
-        }
-    }
-
-    private var state: SourceMood {
-        if !store.config.canvasEnabled { return .off("Off") }
-        switch school.state {
-        case .checking: return .checking()
-        // (After Deny the link may well be there.)
-        case .missing: return signIns.state == .refused ? .trouble("Couldn't be read") : .off("Not connected")
-        case .ready: return engine.status[.canvas]?.isError ?? false ? .trouble("Couldn't be read") : .on("Calendar link")
-        }
-    }
-
-    /// (With no link there's nothing wrong: the button says what to do.)
-    private var problem: String? {
-        guard store.config.canvasEnabled, school.isReady else { return nil }
-        return engine.status[.canvas]?.trouble
-    }
-
-    @ViewBuilder private var button: some View {
-        switch school.state {
-        case .checking: EmptyView()
-        case .missing: Button("Connect") { school.showingLink = true }.buttonStyle(PillButtonStyle(prominent: true))
-        case .ready: Button("Disconnect", action: disconnect).buttonStyle(PillButtonStyle())
-        }
-    }
-
-    private func disconnect() {
-        result = nil
-        Task {
-            await school.forget()
-            engine.forgetSchool()
-        }
-    }
-
-    private var options: some View {
-        VStack(alignment: .leading, spacing: Space.m) {
-            OptionSwitch(title: "Show AnimoSpace work", symbol: "eye", on: $store.config.canvasEnabled)
-            HelpText("Brings what has a due date, up to a year ahead. It can't see what you've turned in, so tick tasks when they're done.")
-            if school.isReady {
-                HStack(spacing: Space.s) {
-                    Button("Use another link") { school.showingLink = true }
-                        .buttonStyle(PillButtonStyle())
-                    Button(testing ? "Testing…" : "Test connection", action: test)
-                        .buttonStyle(PillButtonStyle())
-                        .disabled(testing)
-                    if let result { HelpText(result) }
-                }
-                HelpText("A new course doesn't show? Copy the link again.")
-            }
-        }
-    }
-
-    private func test() {
-        testing = true
-        Task {
-            result = await engine.testCanvas()
-            testing = false
-        }
-    }
-}
-
 // MARK: - Calendars
 
 struct CalendarsRow: View {
@@ -240,12 +135,12 @@ struct CalendarsRow: View {
     @State private var open = false
 
     var body: some View {
-        ConnectionRow(symbol: "calendar", title: "Calendars", state: state, open: $open, action: { button }) {
+        ConnectionRow(symbol: "calendar", title: "Calendars", state: state, problem: engine.status[.apple]?.trouble, open: $open, action: { button }) {
             options
         }
     }
 
-    private var denied: Bool { apple.status == .denied || apple.status == .restricted }
+    private var denied: Bool { apple.isDenied }
 
     private var state: SourceMood {
         if denied { return .trouble("Not allowed") }
@@ -284,7 +179,6 @@ struct CalendarsRow: View {
             if apple.hasAccess && store.config.appleEnabled {
                 chips(cals)
                 OptionSwitch(title: "Let Listy add and edit events", symbol: "square.and.pencil", on: $store.config.appleWriteEnabled)
-                if store.config.appleWriteEnabled { copies(cals) }
             }
             Button { addAccount() } label: { Label("Add Google or Outlook", systemImage: "plus") }
                 .buttonStyle(PillButtonStyle())
@@ -312,25 +206,6 @@ struct CalendarsRow: View {
                     }
                 }
             }
-        }
-    }
-
-    /// Copies of school deadlines in a calendar of yours, so they're on your phone too.
-    private func copies(_ cals: [EKCalendar]) -> some View {
-        VStack(alignment: .leading, spacing: Space.xs) {
-            Picker(selection: Binding(get: { store.config.appleMirrorCalendarID }, set: { new in
-                let old = store.config.appleMirrorCalendarID
-                guard new != old else { return }
-                store.config.appleMirrorCalendarID = new
-                Task { await engine.leaveCopies(in: old, of: .apple) }
-            })) {
-                Text("Don't copy").tag(String?.none)
-                ForEach(cals.filter { $0.allowsContentModifications }, id: \.calendarIdentifier) { c in
-                    Text(c.title).tag(Optional(c.calendarIdentifier))
-                }
-            } label: { SettingLabel("Copy school deadlines into", "doc.on.doc") }
-            .fixedSize()
-            HelpText("Listy only ever changes or removes its own copies.")
         }
     }
 
@@ -421,239 +296,5 @@ struct FlowLayout: Layout {
             x += size.width + spacing
             row = max(row, size.height)
         }
-    }
-}
-
-// MARK: - Gmail, Classroom and Google Calendar
-
-/// Everything Google, in one place. It needs a key of your own (free), so all of it is optional.
-struct GoogleRow: View {
-    @EnvironmentObject var store: ConfigStore
-    @EnvironmentObject var google: GoogleAuth
-    @EnvironmentObject var engine: SyncEngine
-    @ObservedObject private var signIns = SignIns.shared
-    @State private var open = false
-    @State private var steps = false
-    @State private var search = false
-    @State private var secret = ""
-    @State private var icsURL = ""
-    @State private var message: String?
-
-    var body: some View {
-        ConnectionRow(symbol: "envelope.fill", title: "Gmail & Classroom", state: state, note: message, problem: problem, open: $open,
-                      action: { button }) {
-            options
-        }
-        .task(id: signIns.ready) {
-            await signIns.open()
-            guard signIns.ready else { return }
-            // (What you typed while they couldn't be read yet is kept now.)
-            if secret.isEmpty { secret = Keychain.get(.googleClientSecret) ?? "" } else { Keychain.set(secret.trimmed, for: .googleClientSecret) }
-            if icsURL.isEmpty { icsURL = Keychain.get(.googleICSURL) ?? "" } else { Keychain.set(icsURL.trimmed, for: .googleICSURL) }
-            if showsCalendars && engine.googleCalendars.isEmpty { await engine.loadGoogleCalendars() }
-        }
-        .onChange(of: secret) { _, v in if signIns.ready { Keychain.set(v.trimmed, for: .googleClientSecret) } }
-        .onChange(of: icsURL) { _, v in if signIns.ready { Keychain.set(v.trimmed, for: .googleICSURL) } }
-    }
-
-    // MARK: How it's doing
-
-    private var wanted: Bool { store.config.gmailEnabled || store.config.classroomEnabled || store.config.googleCalendarEnabled }
-    /// Google Calendar through your account, not its secret address.
-    private var direct: Bool { store.config.googleCalendarEnabled && !store.config.googleICSFallback }
-    private var needsAccount: Bool { store.config.gmailEnabled || store.config.classroomEnabled || direct }
-    private var hasKey: Bool { !store.config.googleClientID.trimmed.isEmpty && !secret.trimmed.isEmpty }
-    private var showsCalendars: Bool { google.isConnected && direct }
-
-    private var state: SourceMood {
-        if !wanted { return .off("Optional") }
-        if !needsAccount { return .on("Calendar address") }
-        if google.needsReconnect { return .trouble("Reconnect") }
-        return google.isConnected ? .on(google.email ?? "Connected") : .off("Not connected")
-    }
-
-    private var problem: String? {
-        guard wanted, message == nil else { return nil }
-        if google.needsReconnect { return "Your choices need different Google permissions. Reconnect to apply them." }
-        guard google.isConnected || !needsAccount else { return nil }
-        let kinds: [SourceKind] = [.gmail, .classroom, .google]
-        return kinds.compactMap { engine.status[$0]?.trouble }.first
-    }
-
-    @ViewBuilder private var button: some View {
-        if google.isConnected && !google.needsReconnect {
-            Button("Disconnect", action: disconnect).buttonStyle(PillButtonStyle())
-        } else if google.busy {
-            Button("Cancel") { google.cancelConnect() }.buttonStyle(PillButtonStyle())
-        } else if needsAccount && hasKey {
-            Button(google.isConnected ? "Reconnect" : "Connect", action: connect)
-                .buttonStyle(PillButtonStyle(prominent: true))
-        } else if !open {
-            Button("Set up") { withAnimation(.easeOut(duration: 0.18)) { open = true } }.buttonStyle(PillButtonStyle())
-        }
-    }
-
-    private func connect() {
-        message = "Finish signing in with your browser…"
-        Task {
-            await signIns.openToKeep()
-            if signIns.ready { Keychain.set(secret.trimmed, for: .googleClientSecret) }
-            do {
-                try await google.connect()
-                message = nil
-                if direct { await engine.loadGoogleCalendars() }
-                await engine.refresh()
-            } catch is CancellationError {
-                message = nil
-            } catch {
-                message = error.localizedDescription
-            }
-        }
-    }
-
-    private func disconnect() {
-        message = nil
-        Task {
-            await google.disconnect()
-            engine.forgetGoogle()
-        }
-    }
-
-    // MARK: Its options
-
-    private var options: some View {
-        VStack(alignment: .leading, spacing: Space.l) {
-            sources
-            if needsAccount && (!google.isConnected || google.needsReconnect) { key }
-            if google.needsReconnect {
-                // (The row's own button says Reconnect then.)
-                Button("Disconnect", action: disconnect).buttonStyle(PillButtonStyle())
-            }
-            if store.config.gmailEnabled { gmail }
-            if store.config.googleCalendarEnabled { calendar }
-        }
-    }
-
-    private var sources: some View {
-        VStack(alignment: .leading, spacing: Space.m) {
-            OptionSwitch(title: "Gmail deadlines", symbol: "envelope", detail: "Emails are only read.", on: $store.config.gmailEnabled)
-            OptionSwitch(title: "Google Classroom classwork", symbol: "studentdesk", detail: "Only read: your active classes, with what you've turned in.",
-                         on: $store.config.classroomEnabled)
-            OptionSwitch(title: "Google Calendar", symbol: "calendar",
-                         detail: "Not needed if your Google account is in System Settings → Internet Accounts.", on: $store.config.googleCalendarEnabled)
-        }
-    }
-
-    /// The key Google asks every app for.
-    private var key: some View {
-        VStack(alignment: .leading, spacing: Space.s) {
-            DisclosureGroup("Make your free Google key (about 10 minutes)", isExpanded: $steps) {
-                VStack(alignment: .leading, spacing: Space.s) {
-                    Instructions(items: [
-                        "Open Google Cloud Console and create a project, like “Listy”.",
-                        "In APIs & Services → Library, turn on the Gmail, Google Classroom and Google Calendar APIs (whichever you use).",
-                        "In Google Auth Platform → Branding, enter an app name and your email.",
-                        "In Audience, choose External and add your Google address as a test user.",
-                        "In Clients, click Create client and choose Desktop app.",
-                        "Copy the Client ID and Client secret into the boxes below."
-                    ])
-                    Link("Open Google Cloud Console", destination: URL(string: "https://console.cloud.google.com/apis/credentials")!)
-                }
-                .padding(.top, Space.s)
-            }
-            HStack(spacing: Space.s) {
-                TextField("Client ID", text: $store.config.googleClientID).textFieldStyle(.roundedBorder)
-                SecureField("Client secret", text: $secret).textFieldStyle(.roundedBorder)
-            }
-        }
-    }
-
-    private var gmail: some View {
-        DisclosureGroup("Which emails", isExpanded: $search) {
-            VStack(alignment: .leading, spacing: Space.s) {
-                TextField("Gmail search", text: $store.config.gmailQuery, axis: .vertical)
-                    .textFieldStyle(.roundedBorder)
-                    .lineLimit(2...4)
-                    .help("Written the way you'd search in Gmail")
-                Stepper("Up to \(store.config.gmailMax) emails", value: $store.config.gmailMax, in: 10...100, step: 10)
-                    .fixedSize()
-            }
-            .padding(.top, Space.s)
-        }
-    }
-
-    private var calendar: some View {
-        VStack(alignment: .leading, spacing: Space.m) {
-            if direct {
-                if showsCalendars { chips }
-                OptionSwitch(title: "Two-way sync", symbol: "arrow.left.arrow.right", detail: "Lets Listy create, edit and delete events.",
-                             on: $store.config.googleWriteEnabled)
-                if showsCalendars && store.config.googleWriteEnabled && google.canWrite { copies }
-            }
-            OptionSwitch(title: "My school blocks Listy", symbol: "lock.slash", detail: "Read Google Calendar from its secret iCal address instead.",
-                         on: $store.config.googleICSFallback)
-            if store.config.googleICSFallback {
-                SecureField("Secret address in iCal format", text: $icsURL).textFieldStyle(.roundedBorder)
-                HelpText("Google Calendar on the web → Settings → pick your calendar → Integrate calendar → Secret address in iCal format. This is read-only and doesn't expand repeating events. Gmail still needs the key.")
-            }
-        }
-    }
-
-    @ViewBuilder private var chips: some View {
-        if engine.googleCalendars.isEmpty {
-            Button { Task { await engine.loadGoogleCalendars() } } label: { Label("Load my calendars", systemImage: "arrow.clockwise") }
-                .buttonStyle(PillButtonStyle())
-        } else {
-            VStack(alignment: .leading, spacing: Space.xs) {
-                FlowChips(items: engine.googleCalendars) { c in
-                    CalendarChip(name: c.name, color: Theme.accent, on: store.config.googleCalendarIDs.contains(c.id)) { toggle(c.id) }
-                }
-                HelpText("None ticked shows your main calendar.")
-            }
-        }
-    }
-
-    private var copies: some View {
-        VStack(alignment: .leading, spacing: Space.xs) {
-            Picker(selection: Binding(get: { store.config.googleMirrorCalendarID }, set: { new in
-                let old = store.config.googleMirrorCalendarID
-                guard new != old else { return }
-                store.config.googleMirrorCalendarID = new
-                Task { await engine.leaveCopies(in: old, of: .google) }
-            })) {
-                Text("Don't copy").tag(String?.none)
-                ForEach(engine.googleCalendars.filter { $0.isWritable }) { c in Text(c.name).tag(Optional(c.id)) }
-            } label: { SettingLabel("Copy school deadlines into", "doc.on.doc") }
-            .fixedSize()
-            HelpText("Best in a calendar of its own, such as “Listy”. Only events this app created (tagged in the event) are ever updated or removed.")
-        }
-    }
-
-    private func toggle(_ id: String) {
-        if let i = store.config.googleCalendarIDs.firstIndex(of: id) {
-            store.config.googleCalendarIDs.remove(at: i)
-        } else {
-            store.config.googleCalendarIDs.append(id)
-        }
-    }
-}
-
-/// Numbered steps.
-struct Instructions: View {
-    let items: [String]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ForEach(Array(items.enumerated()), id: \.offset) { i, item in
-                HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-                    Image(systemName: "\(i + 1).circle.fill").foregroundStyle(Theme.ink)
-                    Text(item).fixedSize(horizontal: false, vertical: true)
-                }
-                .accessibilityElement(children: .combine)
-            }
-        }
-        .padding(Space.m)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.fill, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
     }
 }
