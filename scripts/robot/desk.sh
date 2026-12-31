@@ -25,7 +25,8 @@ moved() { local a; read -r -a a <<< "$1"; echo "$((a[0] + $2)) $((a[1] + $3))"; 
 pick() {
     local x="$1" y="$2"; shift 2
     hand rightat "$x" "$y"; sleep 0.8
-    for item in "$@"; do hand choose "$item" || { hand key esc esc; return 1; }; sleep 0.7; done
+    hand choose "$@" || { hand key esc esc; return 1; }
+    sleep 0.6
 }
 # middle WINDOW NAME: the middle of something in that window.
 middle() { local f; read -r -a f <<< "$(hand find --in "$1" "$2")"; [ "${#f[@]}" -eq 4 ] && echo "$((f[0] + f[2] / 2)) $((f[1] + f[3] / 2))"; }

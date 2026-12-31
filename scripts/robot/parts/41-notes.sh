@@ -77,11 +77,8 @@ try 83 "a new note left empty" m "New note"
 sleep 1; bare
 try 83 "goes away again" is "$(papers "Listy note:")" "$((have + 1))"
 c="Listy note: Group call for FDNMANP"
-hand key esc; hand rightat 900 1000; hand key esc
-read -r -a p <<< "$(middle "$c" "Group call for FDNMANP")"; hand rightat "${p[0]}" "${p[1]}"; sleep 0.8
-hand choose "Hold until"; sleep 0.8; hand tree | grep MenuItem | tail -12; shot notes-hold
-hand key down return 2>/dev/null; sleep 0.8; hand key esc
-try 83 "Hold until: it's put aside" away "$c"
+try 83 "Hold until, the first day in it" on "$c" "Group call for FDNMANP" "Hold until" "~ · "
+try 83 "it's put aside" away "$c"
 try 83 "Delete" m "Delete"
 try 83 "it's gone" away "$w"
 j="$(hand windows | grep -o "Listy note: Reflection.*")"
