@@ -207,20 +207,14 @@ struct TodayBoard: View {
     func commit() {
         guard let id = editing else { return }
         editing = nil
-        let words = BoardText.words(text)
-        if var d = draft, d.id == id {
+        if let d = draft, d.id == id {
             draft = nil
-            guard !words.title.isEmpty else { return }
-            d.title = words.title
-            d.note = words.note
-            engine.saveManual(d)
+            if let new = TaskNotes.written(text, on: d, engine: engine, store: store) { engine.saveManual(new) }
             return
         }
-        guard var t = engine.manualTask(id: id), !words.title.isEmpty else { return }
-        guard t.title != words.title || (t.note ?? "") != (words.note ?? "") else { return }
-        t.title = words.title
-        t.note = words.note
-        engine.saveManual(t)
+        guard let t = engine.manualTask(id: id), let new = TaskNotes.written(text, on: t, engine: engine, store: store) else { return }
+        guard t.title != new.title || (t.note ?? "") != (new.note ?? "") else { return }
+        engine.saveManual(new)
     }
 
     func setDue(_ t: ManualTask, _ date: Date?) {
@@ -262,7 +256,9 @@ struct TodayBoard: View {
         withAnimation(.easeIn(duration: Crumpled.seconds)) { _ = crumpling.insert(t.id) }
         runAfter(Crumpled.seconds + 0.02) {
             crumpling.remove(t.id)
-            engine.deleteManual(id: t.id)
+            if draft?.id == t.id { draft = nil }
+            guard let now = engine.manualTask(id: t.id) else { return }
+            AppModel.shared.delete(TaskNotes.group(for: now, engine: engine, completions: completions, config: store.config), quietly: true)
         }
     }
 }
@@ -399,7 +395,7 @@ struct BoardNoteView: View {
         Button { onDone() } label: { Label("Done", systemImage: "checkmark") }
         Button { onEdit() } label: { Label("Edit", systemImage: "pencil") }
         Button {
-            dueDraft = task.isUndated ? Date().addingTimeInterval(3600) : task.due
+            dueDraft = task.isUndated ? ManualTask.blank(cal: Countdown.calendar).due : task.due
             pickingDue = true
         } label: { Label("Due…", systemImage: "calendar") }
         Menu {

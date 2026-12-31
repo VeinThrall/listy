@@ -81,6 +81,8 @@ try 83 "Hold until, the first day in it" on "$c" "Group call for FDNMANP" "Hold 
 try 83 "it's put aside" away "$c"
 try 83 "Delete" m "Delete"
 try 83 "it's gone" away "$w"
+try 83 "Undo" hand press --in "Listy: Undo" --role button "~Undo"
+try 83 "it's back" up "$w"
 j="$(hand windows | grep -o "Listy note: Reflection.*")"
 try 83 "Not for me, on a calendar task" on "$j" "~Reflection Journal" "Not for me"
 try 83 "it's gone" away "$j"

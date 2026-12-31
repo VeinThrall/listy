@@ -39,6 +39,14 @@ enum NewTask {
         return t
     }
 
+    /// A new note's title that says when it's due, read like a typed line: "Essay outline FDNECON jan 8 5pm". Nil when it
+    /// says nothing about that: then the title stays as you wrote it, and there's no due date.
+    nonisolated static func dated(_ title: String, now: Date, cal: Calendar, stations: [StationDef], courses: [String]) -> ManualTask? {
+        let split = QuickAdd.splitUndated(title)
+        guard split.undated || QuickAdd.parse(split.text, now: now, cal: cal, stations: stations, courses: courses).saysWhen else { return nil }
+        return task(title, now: now, cal: cal, stations: stations, courses: courses)
+    }
+
     /// When it's due, in a few words: "Today, 3:00 PM", "Fri Dec 25, 11:59 PM", "Anytime".
     nonisolated static func when(_ t: ManualTask, cal: Calendar, now: Date = Date()) -> String {
         guard !t.isUndated else { return "Anytime" }

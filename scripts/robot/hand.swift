@@ -432,6 +432,9 @@ case "choose":
             rest(0.4)
         }
     }
+case "front":
+    // Which app is in front.
+    print(NSWorkspace.shared.frontmostApplication?.localizedName ?? "")
 case "status":
     guard let n = everything().first(where: { $0.role == "AXMenuBarItem" && $0.sub == "AXMenuExtra" }) else { fail("nothing in the menu bar") }
     click(CGPoint(x: n.frame.midX, y: n.frame.midY))

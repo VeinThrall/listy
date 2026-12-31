@@ -155,13 +155,20 @@ final class AppModel {
         DeskUndo.shared.offer(g.title, symbol: tool.symbol, label: tool.name) { [weak completions] in completions?.release(key) }
     }
 
-    /// Deletes a task of your own, with all its dates if it repeats.
-    func delete(_ g: DeadlineGroup) {
+    /// Deletes a task of your own, with all its dates if it repeats. A slip offers it back for a few seconds. (`quietly`: its
+    /// paper has made the sound already.)
+    func delete(_ g: DeadlineGroup, quietly: Bool = false) {
         guard let engine, let t = engine.manualTask(for: g) else { return }
         if let cook, cook.ticketKey == g.taskKey { cook.putAway() }
+        let spot = "note:" + g.taskKey, place = DeskPlaces.shared.spot(spot)
         engine.deleteManual(id: t.id)
-        Sounds.play(.crumple)
-        DeskUndo.shared.offer(t.title, symbol: TaskTool.trash.symbol, label: "Deleted") { [weak engine] in engine?.saveManual(t) }
+        if !quietly { Sounds.play(.crumple) }
+        // (A new note nobody wrote on is nothing to bring back.)
+        guard !TaskNotes.isBlank(t) else { return }
+        DeskUndo.shared.offer(t.title, symbol: TaskTool.trash.symbol, label: "Deleted") { [weak engine] in
+            if let place { DeskPlaces.shared.set(spot, place) }
+            engine?.saveManual(t)
+        }
     }
 
     // MARK: From the menus and the Dock

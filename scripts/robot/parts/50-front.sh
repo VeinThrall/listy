@@ -6,8 +6,8 @@ try 104 "the keys bring everything in front" event "peek up"
 try 104 "the quick bar is there" there "Quick bar"
 hand type "midterm"; sleep 0.8; shot peek-search
 try 105 "part of a name finds the task" there "~Midterm Exam"
-hand key return; sleep 1.5; shot card
-try 105 "Return opens its card" event "task card open"
+hand key down; sleep 0.4; hand key return; sleep 1.5; shot card
+try 105 "the down arrow and Return open its card" event "task card open"
 try 108 "its buttons are there" there "Start the focus timer"
 hand tree | grep -iE 'button' | head -30
 hand key esc; sleep 1

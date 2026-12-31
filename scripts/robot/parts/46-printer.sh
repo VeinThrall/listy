@@ -9,7 +9,10 @@ try 99 "prints" event "receipt line printed"
 sleep 0.8
 hand click "$f"; hand type "Coffee"; hand click "amount"; hand type "85.50"; hand key return; sleep 1
 try 99 "a line with an amount is on the paper" there "~Coffee"
-hand click "$f"; hand type "Nap"; hand press --in "$p" "Another length"; sleep 0.4
+# (No click: the cursor is back in the words.)
+hand type "Nap"; sleep 0.4
+try 99 "the next words go in the words again" there "Nap"
+hand press --in "$p" "Another length"; sleep 0.4
 hand click "1h 30m"; hand type "banana"; hand key return; sleep 0.6
 try 99 "a time that can't be read stays there" is "$(events "receipt line printed")" 2
 hand key cmd+a; hand type "1h 15m"; hand key return; sleep 0.8

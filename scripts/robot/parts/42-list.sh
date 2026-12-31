@@ -46,6 +46,9 @@ try 87 "it's marked" there "Cooking"
 try 87 "Delete" row "Sharpen pencils" "Delete"
 sleep 0.8
 try 87 "it's gone" is "$(hand count --in "$l" "Sharpen pencils")" 0
+try 87 "Undo" hand press --in "Listy: Undo" --role button "~Undo"
+sleep 0.8
+try 87 "it's back" hand find --in "$l" "Sharpen pencils"
 try 88 "“more” opens the Tasks page" hand click --in "$l" "~ more"
 sleep 1.5
 try 88 "and there it is" there "Tasks"
