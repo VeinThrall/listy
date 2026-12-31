@@ -102,10 +102,10 @@ struct Easel {
         on.fillPath()
     }
 
-    /// Draws something with the shadow it throws.
-    func casting(_ opacity: CGFloat, radius: CGFloat, x: CGFloat = 0, y: CGFloat, _ draw: () -> Void) {
+    /// Draws something with the shadow it throws, or the light.
+    func casting(_ opacity: CGFloat, radius: CGFloat, x: CGFloat = 0, y: CGFloat, color: UInt32 = 0, _ draw: () -> Void) {
         apart {
-            on.setShadow(offset: CGSize(width: x * scale, height: -y * scale), blur: radius * 2 * scale, color: Self.color(0, opacity))
+            on.setShadow(offset: CGSize(width: x * scale, height: -y * scale), blur: radius * 2 * scale, color: Self.color(color, opacity))
             on.beginTransparencyLayer(auxiliaryInfo: nil)
             draw()
             on.endTransparencyLayer()

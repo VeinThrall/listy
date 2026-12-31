@@ -55,9 +55,7 @@ struct SpikeView: View {
             ZStack(alignment: .topLeading) {
                 ZStack(alignment: .topLeading) {
                     rod
-                    ForEach(Array(shown.enumerated()), id: \.element.id) { i, slip in
-                        slipView(slip, index: i, depth: shown.count - 1 - i)
-                    }
+                    pile(shown)
                     rodThrough(top: shown.lastIndex { landed.contains($0.id) })
                 }
                 .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
@@ -202,13 +200,31 @@ struct SpikeView: View {
     // MARK: Slips
 
     /// Where slip `i`'s hole sits on the rod (0 = the oldest, at the bottom).
-    static func restY(_ i: Int) -> CGFloat { baseY - 60 - CGFloat(i) * 8 }
+    static func restY(_ i: Int) -> CGFloat { baseY - 60 - CGFloat(i) * step }
+    /// How much further up each slip sits than the one below it.
+    static let step: CGFloat = 8
     private func restY(_ i: Int) -> CGFloat { Self.restY(i) }
+
+    /// The slips, one above the other. They burn as one pile: the fire goes up through all of them at the same height.
+    private func pile(_ shown: [SpikeSlip]) -> some View {
+        let more = CGFloat(max(0, shown.count - 1))
+        let side: CGFloat = rodX - Self.slip.width / 2
+        let top: CGFloat = restY(shown.count - 1) - Self.holeY
+        let paper = EdgeInsets(top: top, leading: side, bottom: Self.size.height - top - Self.slip.height - more * Self.step,
+                               trailing: Self.size.width - side - Self.slip.width)
+        return ZStack(alignment: .topLeading) {
+            ForEach(Array(shown.enumerated()), id: \.element.id) { i, slip in
+                slipView(slip, index: i, depth: shown.count - 1 - i)
+            }
+        }
+        .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
+        // (A higher pile takes longer. The lighter is on the right, so that side catches first.)
+        .modifier(BurnAway(progress: min(1, (held ?? burn) * 1.6 / (1 + 0.08 * more)), seed: PaperTone.seed(shown.first?.id ?? ""), slant: 0.55,
+                           sheets: max(1, shown.count), around: paper))
+    }
 
     func slipView(_ slip: SpikeSlip, index i: Int, depth: Int) -> some View {
         let isDown: Bool = landed.contains(slip.id)
-        // Each slip catches a moment after the one below it.
-        let local: CGFloat = max(0, min(1, (held ?? burn) * 1.6 - CGFloat(i) * 0.08))
         let holeY: CGFloat = isDown ? restY(i) : tipY - 70
         // A slip pivots on the rod, so it's placed by its hole.
         let centerY: CGFloat = holeY + Self.slip.height / 2 - Self.holeY
@@ -218,8 +234,6 @@ struct SpikeView: View {
             .frame(width: Self.slip.width, height: Self.slip.height)
             // Older slips sit lower in the stack and look a little worn.
             .overlay(ReceiptShape(seed: PaperTone.seed(slip.id), tooth: 3).fill(Color.black.opacity(shade)))
-            // The lighter is on the right, so that side catches first.
-            .modifier(BurnAway(progress: local, embers: i == 0, seed: PaperTone.seed(slip.id), slant: 0.55))
             .shadow(color: Color.black.opacity(0.16), radius: 1.6, y: 1.2)
             .rotationEffect(.degrees(slip.angle * 0.8), anchor: pivot)
             .position(x: rodX, y: centerY)
@@ -254,7 +268,7 @@ struct SpikeView: View {
         }
         runAfter(0.85) {
             if loud { Sounds.play(.burn) }
-            withAnimation(.easeIn(duration: 2.4)) { burn = 1 }
+            withAnimation(.fire(2.4)) { burn = 1 }
         }
         runAfter(3.4) {
             withAnimation(.easeOut(duration: 0.2)) { lit = false }

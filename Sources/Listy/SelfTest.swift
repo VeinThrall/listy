@@ -592,8 +592,7 @@ enum SelfTest {
               && abs(RevealShape(progress: 0.25, across: false).path(in: line).boundingRect.maxY - 5) < 0.01
               && RevealShape(progress: 1).path(in: line).boundingRect.contains(line.insetBy(dx: -40, dy: -40)))
         check("Burning: a done note is gone in about two seconds", NoteFire.all >= NoteFire.catches + NoteFire.seconds && NoteFire.all < 2.5)
-        let flame = FlameSprite(width: 10, height: 20)
-        check("Burning: the flames draw", flame.width == 10 && !Flame().path(in: CGRect(x: 0, y: 0, width: 10, height: 20)).isEmpty)
+        check("Burning: the flames draw", FirePicture.flames.allSatisfy { FirePicture.flame($0, 2) != nil } && FirePicture.smokePuff != nil)
     }
 
     /// School colors, settings for sounds and colors, and the newer sticky note options.
