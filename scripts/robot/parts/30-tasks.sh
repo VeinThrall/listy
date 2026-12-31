@@ -7,13 +7,12 @@ done
 try 44 "a ticket is ticked" hand press --by "~Business Case Analysis" --role button "Done"
 sleep 2; shot tasks-spiked
 try 44 "Undo is offered" there "Undo"
-try 44 "4 on the spike" there "~4 of 7 done tickets"
+try 44 "one more on the spike" there "~5 of 7 done tickets"
 try 47 "Undo" hand press "Undo"
 try 47 "the ticket is back" there "~Business Case Analysis"
 
 try 48 "a click on a ticket" hand click "~Data Privacy Notice form"
 sleep 0.8; hand type "Ask at the front desk"; sleep 0.3
-hand click "~Reflection Journal: Week 10" 0 -200 2>/dev/null
 hand key cmd+1; sleep 0.8; hand key cmd+2; sleep 1.2
 try 48 "what was written is kept" there "~Ask at the front desk"
 
@@ -25,16 +24,17 @@ sleep 1; shot timer-from-ticket
 try 49 "and it's on that task" there "~Ticket: Quiz 4"
 hand key esc; sleep 0.8
 
-menu() { hand press --by "~$1" --role menubutton "More" && sleep 0.7 && hand press --role menuitem "$2"; }
-try 50 "Pin to Today's board" menu "Email Ms. Reyes" "~board"
-sleep 0.5
+try 50 "a task is pinned to Today's board, or taken off" menu "Email Ms. Reyes" "~board"
+hand key cmd+1; sleep 1.2
+try 50 "and Today shows it" gone "Task note: Email Ms. Reyes" 3
+hand key cmd+2; sleep 1.2
 
 # The stations above the rail.
-hand tree | grep -iE 'exam|quiz|assignment' | head -20
-try 51 "a station is picked" hand press --role button "~Quiz,"
+try 51 "a station is picked" hand press --role button "~Quiz, "
 sleep 0.8; shot tasks-station
 try 51 "only its tasks show" gone "~Group case presentation" 3
-hand press --role button "~Quiz,"; sleep 0.5
+try 51 "and all of them again" hand press --role button "~All, "
+try 51 "they're back" there "~Group case presentation"
 
 start --demo-page orders --demo-tasks-view notes
 shot tasks-notes
@@ -68,4 +68,7 @@ done
 
 try 55 "the picture button" hand press "How your tasks look"
 sleep 1; shot look-picker
-for look in "Rail" "Notes" "Both"; do hand names "$look" | head -2; done
+hand tree | grep -iE 'rail|note|both|list|each' | head -20
+try 55 "sticky notes" hand press --role button "Sticky notes"
+sleep 1; hand key esc; sleep 0.8; shot look-picked
+try 55 "the page changes at once" gone "~Order spike"

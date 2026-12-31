@@ -371,6 +371,7 @@ struct CookView: View {
                     Text(CookTimer.clock(cook.isIdle ? cook.total : cook.left))
                         .font(.system(size: 84, weight: .light, design: .rounded).monospacedDigit())
                         .accessibilityLabel("Time left")
+                        .accessibilityValue(CookTimer.clock(cook.isIdle ? cook.total : cook.left))
                     if let stateLine {
                         Text(stateLine)
                             .font(.system(size: 14, weight: .semibold))
