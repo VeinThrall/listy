@@ -663,9 +663,9 @@ enum NameSide: CaseIterable {
 
 extension View {
     /// Says what a symbol does the moment you point at it, on a small dark label that no edge cuts off, and to VoiceOver.
-    /// Use it instead of `.help` and `.accessibilityLabel` (with `.help` too, two labels would come up). `steady` is for a control
-    /// you may press the moment you get there: nothing is put behind it just then.
-    func instantName(_ name: String, keys: String? = nil, side: NameSide = .below, wait: Double = 0.1, steady: Bool = false) -> some View {
+    /// Use it instead of `.help` and `.accessibilityLabel` (with `.help` too, two labels would come up). `steady: false` is lighter,
+    /// for what a page has dozens of.
+    func instantName(_ name: String, keys: String? = nil, side: NameSide = .below, wait: Double = 0.1, steady: Bool = true) -> some View {
         modifier(InstantName(words: NameTag.Words(name: name, keys: keys), side: side, wait: wait, steady: steady))
     }
 }
@@ -863,8 +863,7 @@ private struct InstantName: ViewModifier {
     /// What tells where it is stays behind it. When your Mac is busy for a moment, your pointer's arrival, the press and letting
     /// go come through all at once, and a click is lost when something is put behind the control in the middle of that.
     let steady: Bool
-    /// Where the control is, for as long as you point at it. (A page can have a hundred of these: there's nothing behind the
-    /// others.)
+    /// Where the control is. (When it isn't steady, only for as long as you point at it.)
     @State private var spot: ScreenSpot?
 
     /// `--demo-point "Calendar"`: that name comes up by itself, for a picture of it.

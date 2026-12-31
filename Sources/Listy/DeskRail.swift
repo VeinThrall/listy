@@ -427,9 +427,11 @@ struct DeskRailView: View {
         let g = TaskFind.latest(g, in: engine.groups + engine.anytime)
         let key = g.taskKey
         guard !leaving.contains(key), !completions.isDone(g) else { return }
-        guard !reduceMotion, let from = spot(of: key),
-              TicketTrip.fly(key, flying(g), from: from, arrived: { landed(g, cal: cal) }) else {
-            landed(g, cal: cal)
+        let from = spot(of: key)
+        // (Where its box is. The Undo slip comes up there, not over the next box your pointer is on its way to.)
+        let box = from.map { NSPoint(x: $0.minX + 24, y: $0.minY + 33) }
+        guard !reduceMotion, let from, TicketTrip.fly(key, flying(g), from: from, arrived: { landed(g, cal: cal, box: box) }) else {
+            landed(g, cal: cal, box: box)
             return
         }
         Sounds.play(.peel)
@@ -437,14 +439,14 @@ struct DeskRailView: View {
         leaving.insert(key)
     }
 
-    private func landed(_ g: DeadlineGroup, cal: Calendar) {
+    private func landed(_ g: DeadlineGroup, cal: Calendar, box: NSPoint?) {
         let key = g.taskKey
         places.leaveFree(g, among: places.hung(DeskWindows.railGroups(kitchen: kitchen, config: store.config)))
         if !completions.isDone(g) { completions.toggle(g, cal: cal, spike: true) }
         // (It's a moment before the rail knows it's done. Until then the ticket would be back on it.)
         runAfter(0.4) { leaving.remove(key) }
         if engine.demo { Demo.log("desk ticket spiked") }
-        DeskUndo.shared.offer(g.title) { [completions] in
+        DeskUndo.shared.offer(g.title, at: box) { [completions] in
             leaving.remove(key)
             completions.undo(key)
         }
@@ -674,12 +676,9 @@ enum TicketTrip {
         carrier.fly(window: p, to: to, seconds: seconds, arc: trip.arc) {
             SpikeAim.shared.set(false)
             runAfter(0.08) {
-                // (You may be ticking the next one just then.)
-                whenLetGo {
-                    carrier.stop()
-                    p.orderOut(nil)
-                    flying.removeValue(forKey: key)?.arrived()
-                }
+                carrier.stop()
+                p.orderOut(nil)
+                flying.removeValue(forKey: key)?.arrived()
             }
         }
         return true

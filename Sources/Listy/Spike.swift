@@ -403,17 +403,6 @@ func runAfter(_ seconds: Double, _ work: @escaping @MainActor () -> Void) {
     }
 }
 
-/// Does this once no mouse button is down, or after a second at most. (A list that's drawn again while you're pressing the
-/// next box on it can lose that click.)
-@MainActor
-func whenLetGo(within seconds: Double = 1, pressed: @escaping @MainActor () -> Bool = { NSEvent.pressedMouseButtons != 0 },
-               _ work: @escaping @MainActor () -> Void) {
-    guard seconds > 0, pressed() else { return work() }
-    // (And a moment after it's up, so that click has come through.)
-    runAfter(0.05) { pressed() ? whenLetGo(within: seconds - 0.05, pressed: pressed, work)
-        : runAfter(0.05) { whenLetGo(within: seconds - 0.1, pressed: pressed, work) } }
-}
-
 /// What the rail hangs in front of: a clean steel shelf (in Dark Mode, heat lamps glow over it), a warm wall behind the
 /// chef's board, or a white one. (A room has a whole wall of its own: here there's only its color.)
 struct KitchenPass: View {
