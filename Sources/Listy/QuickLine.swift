@@ -95,6 +95,9 @@ struct QuickLine: View {
     @State private var own = ""
     /// What was just added, for a few seconds.
     @State private var added: ManualTask?
+    /// Those seconds are over: it's no longer seen. (Its room stays, or everything under the line would jump up just as you're
+    /// about to click something.)
+    @State private var faded = false
     @FocusState private var focused: Bool
 
     private var text: Binding<String> { words ?? $own }
@@ -113,12 +116,17 @@ struct QuickLine: View {
             if let task {
                 meaning(task).transition(.opacity)
             } else if let added {
-                confirmation(added).transition(.opacity)
+                confirmation(added)
+                    .opacity(faded ? 0 : 1)
+                    .allowsHitTesting(!faded)
+                    .accessibilityHidden(faded)
+                    .transition(.opacity)
             }
         }
         .foregroundStyle(Ink.print)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: task == nil)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: added?.id)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: faded)
         // Paper is light in Dark Mode too, and so is what's printed on it.
         .environment(\.colorScheme, .light)
         .onAppear {
@@ -211,9 +219,10 @@ struct QuickLine: View {
         Sounds.play(.serve)
         text.wrappedValue = ""
         added = t
+        faded = false
         // The keyboard stays here, for the next one.
         runAfter(0.03) { focused = true }
-        runAfter(6) { if added?.id == t.id { added = nil } }
+        runAfter(6) { if added?.id == t.id { faded = true } }
         onAdded(t.title)
     }
 

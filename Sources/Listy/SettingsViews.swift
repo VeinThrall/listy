@@ -96,6 +96,8 @@ struct GeneralSettings: View {
         }
         .formStyle(.grouped)
         .environment(\.timeZone, store.timeZone)
+        // (The window would open with the keyboard in the term's month, and any number you typed would change it.)
+        .onAppear { runAfter(0.15) { OwnWindows.shared.settings?.makeFirstResponder(nil) } }
         .onChange(of: store.config.refreshMinutes) { _, _ in engine.scheduleTimer() }
         .onChange(of: store.config.daysBack) { _, _ in Task { await engine.refresh() } }
         .onChange(of: store.config.daysAhead) { _, _ in Task { await engine.refresh() } }
@@ -230,8 +232,20 @@ private struct TimeSection: View {
 /// How your tasks look and what sits on your Mac's desktop, then Listy's colors.
 struct LookSettings: View {
     @EnvironmentObject var store: ConfigStore
+    /// You've just picked a school. Everything is drawn again in its colors, and this page comes back to where you were.
+    private static var picked = false
 
     var body: some View {
+        ScrollViewReader { page in
+            form.onAppear {
+                guard Self.picked else { return }
+                Self.picked = false
+                runAfter(0.02) { page.scrollTo("school", anchor: .center) }
+            }
+        }
+    }
+
+    private var form: some View {
         Form {
             Section {
                 LookPicker().padding(.vertical, Space.s)
@@ -242,7 +256,8 @@ struct LookSettings: View {
             }
             Section("Picking up a sticky note") { tape }
             Section("Colors") {
-                LabeledContent { SchoolPicker() } label: { SettingLabel("School", "building.columns") }
+                LabeledContent { SchoolPicker { Self.picked = true } } label: { SettingLabel("School", "building.columns") }
+                    .id("school")
                 LabeledContent { AppearancePicker() } label: { SettingLabel("Appearance", "circle.lefthalf.filled") }
                 LabeledContent { BackgroundPicker() } label: { SettingLabel("Background", "photo") }
             }
@@ -543,6 +558,8 @@ struct PrivacySettings: View {
 
 /// Your school's colors: shown as swatches, picked with one click.
 struct SchoolPicker: View {
+    /// Just before the colors change.
+    var onPick: () -> Void = {}
     @EnvironmentObject var store: ConfigStore
 
     var body: some View {
@@ -554,6 +571,7 @@ struct SchoolPicker: View {
     private func chip(_ t: SchoolTheme) -> some View {
         let on = store.config.school == t
         return Button {
+            if !on { onPick() }
             store.config.school = t
             Sounds.play(.toggleOn)
         } label: {

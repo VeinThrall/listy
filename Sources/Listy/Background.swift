@@ -27,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         Sounds.preload()
         if !Demo.isOn { HTTP.forgetOldReplies() }
         let config = AppModel.shared.store?.config ?? Config.stored()
+        config.appearance.wear()
         // Opened by macOS, when you logged in or for a button on a notice: your paper and the menu bar are enough.
         let byNotice = notification.userInfo?[NSApplication.launchUserNotificationUserInfoKey] != nil
         let quiet = QuietStart.isDue(byMacOS: BackgroundMode.openedAtLogin || byNotice, menuBar: config.keepInMenuBar)
