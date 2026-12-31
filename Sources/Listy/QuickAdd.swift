@@ -163,6 +163,14 @@ enum QuickAdd {
             return false
         }
 
+        /// "Tom" is a friend when the line says which day further on ("Call Tom friday"), and tomorrow when it doesn't.
+        func isAName(_ i: Int) -> Bool {
+            low[i] == "tom" && low.indices.contains { j in
+                j > i && (days[low[j]] != nil || ["today", "tonight", "tdy", "tomorrow", "tmr", "tmrw"].contains(low[j])
+                    || (months[low[j]] != nil && [w(j - 1), w(j + 1)].contains { $0.flatMap(ordinal) != nil }))
+            }
+        }
+
         var i = 0
         while i < raw.count {
             defer { i += 1 }
@@ -191,7 +199,7 @@ enum QuickAdd {
                 if t == "tonight" { tonight = true }
                 take(i); continue
             }
-            if ["tomorrow", "tmr", "tmrw", "tom"].contains(t) { setDate(addDays(1)); explicitDay = true; take(i); continue }
+            if ["tomorrow", "tmr", "tmrw", "tom"].contains(t), !isAName(i) { setDate(addDays(1)); explicitDay = true; take(i); continue }
             if t == "next" && n1 == "week" {
                 nextWeek = true
                 if date == nil { setDate(addDays(7)) }

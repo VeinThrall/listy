@@ -193,5 +193,18 @@ extension ListyUnitTests {
             #expect(due("Quiz feb 29", at(2028, 3, 1)).title == "Quiz feb 29", "there's none for years")
             #expect(due("Quiz feb 30", at(2027, 11, 3)).title == "Quiz feb 30")
         }
+
+        /// "Tom" is short for tomorrow, but not when the line says another day.
+        @Test func testTomIsAlsoAFriend() {
+            func read(_ text: String) -> QuickParse {
+                QuickAdd.parse(text, now: at(2027, 1, 6, 13), cal: cal, stations: StationDef.defaults, courses: [])
+            }
+            for (text, title, day) in [("Call Tom friday", "Call Tom", 8), ("Email Tom about the lab jan 15", "Email Tom about the lab", 15),
+                                       ("quiz tom", "Quiz", 7), ("quiz tom 3pm", "Quiz", 7)] {
+                let p = read(text)
+                #expect(p.title == title)
+                #expect(cal.component(.day, from: p.due) == day, "\(text)")
+            }
+        }
     }
 }
