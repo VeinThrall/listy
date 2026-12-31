@@ -16,9 +16,13 @@ on:
         description: "Run the unit tests too"
         type: boolean
         default: true
+      from:
+        description: "Only take pictures, of the app that an earlier run built today (that run's number)"
+        default: ""
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   # (On a Mac of its own, next to the pictures: neither waits for the other.)
@@ -40,22 +44,17 @@ jobs:
           exit $code
 
   build:
+    if: ${{ !inputs.from }}
     # Intel Macs: the Apple silicon kind isn't available to this project, so a push would wait for one forever.
-    # (macos-15-intel works too, when GitHub has one free.)
+    # (macos-15-intel works too, when GitHub has one free.) It takes 5 to 8 minutes; much longer means the Mac dropped out.
     runs-on: ${{ inputs.mac || 'macos-26-intel' }}
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: No data files, sign-ins or keys in the repository
         run: ./scripts/check-private.sh
       - name: Build the app
-        run: |
-          # (If it takes much longer than the usual eight minutes: what the compiler is busy with.)
-          ( sleep 660; ps -Ao etime,time,rss,comm | grep -i swift-frontend; for p in $(pgrep swift-frontend); do sample "$p" 3 -file "/tmp/busy-$p.txt" >/dev/null 2>&1; sed -n '/Call graph/,/Total number/p' "/tmp/busy-$p.txt" | cut -c1-220 | head -70; done ) &
-          watch=$!
-          code=0; ./scripts/build-app.sh || code=$?
-          pkill -P $watch || true; kill $watch 2>/dev/null || true
-          exit $code
+        run: ./scripts/build-app.sh
       - name: Nothing of Listy Admin is in the app
         run: ./scripts/check-separate.sh build/Listy.app
       - name: Self-test
@@ -72,6 +71,7 @@ jobs:
   # The same app on three Macs, each taking a third of the pictures.
   preview:
     needs: build
+    if: ${{ !cancelled() && (inputs.from || needs.build.result == 'success') }}
     strategy:
       fail-fast: false
       matrix:
@@ -83,6 +83,8 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: Listy to look at
+          run-id: ${{ inputs.from || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Unpack it
         run: mkdir -p build && tar -C build -xzf Listy.tgz
       - name: Screenshots of every page (demo data)
@@ -105,6 +107,7 @@ jobs:
       - name: Open the screens with paper on them and report any crash
         run: |
           set +e
+          ./scripts/usual-mac.sh
           APP="build/Listy.app"
           bad=0
           for args in \
