@@ -1,7 +1,7 @@
 #!/bin/bash
 # How light Listy is on this Mac, with sample data only: opening it, every page, scrolling, typing, finishing tasks, and what it
 # uses while nobody touches it. (GitHub's Macs are several times slower than yours: compare numbers with each other.)
-#   ./scripts/speed.sh "build/Listy.app" window|desk|cooking|burn|spots|more|waits|finish|pieces|tries|glide|closing ["before/Listy.app"]
+#   ./scripts/speed.sh "build/Listy.app" window|desk|cooking|burn|spots|more|waits|finish|pieces|tries|glide|closing|lighter ["before/Listy.app"]
 # With an earlier app as well the two take turns on the same Mac, so what's different is Listy and not the Mac.
 set -uo pipefail
 APP="${1:?app}"; PART="${2:-window}"; BEFORE="${3:-}"
@@ -190,6 +190,19 @@ case "$PART" in
         tour now "$APP" "a year, café" "finish" --demo-page orders --demo-year --demo-rail-look cafe --demo-speed-times 3 --demo-speed-line
         for t in nothing spike toast bars close fly drop shiver pass still flight hover nothing; do
             tour now "$APP" "without $t" "finish" --demo-page orders --demo-year --demo-speed-times 3 --demo-speed-line --demo-try "$t"
+        done
+        ;;
+    lighter)
+        # Finishing a task, with one thing made lighter each time.
+        for t in beats beats,calm beats,rodgroup beats,calm,rodgroup beats,group beats,whole beats,group,whole beats,quiet \
+                 beats,calm,rodgroup,group,whole beats,calm,rodgroup,group,whole,quiet,sixty beats,close beats,spike beats; do
+            tour now "$APP" "a year, $t" "finish" --demo-page orders --demo-year --demo-speed-times 5 --demo-speed-line --demo-try "$t"
+        done
+        for t in beats beats,calm,rodgroup,group,whole; do
+            tour now "$APP" "few, $t" "finish" --demo-page orders --demo-speed-times 4 --demo-speed-line --demo-try "$t"
+        done
+        for t in nothing group whole group,whole nothing; do
+            tour now "$APP" "a year, $t" "scroll" --demo-page orders --demo-speed-on orders --demo-year --demo-speed-times 3 --demo-try "$t"
         done
         ;;
     closing)

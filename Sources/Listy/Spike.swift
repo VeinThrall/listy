@@ -45,8 +45,8 @@ struct SpikeView: View {
     static let tipY: CGFloat = 12
     /// A slip coming down the rod, the rod shivering, and the lighter sliding in. They end when nobody could see them move
     /// any more: a fifth of a point is left then.
-    static let drop: Animation = .spring(response: 0.42, dampingFraction: 0.62).over(after: 0.8)
-    static let shivers: Animation = .interpolatingSpring(stiffness: 900, damping: 9).over(after: 0.8)
+    static let drop: Animation = Animation.spring(response: 0.42, dampingFraction: 0.62).over(after: 0.8).tried()
+    static let shivers: Animation = Animation.interpolatingSpring(stiffness: 900, damping: 9).over(after: 0.8).tried()
     static let slide: Animation = .spring(response: 0.6, dampingFraction: 0.82).over(after: 1)
     private var onFire: Bool { burning || held != nil }
     private var rodX: CGFloat { Self.rodX }
@@ -62,8 +62,10 @@ struct SpikeView: View {
                     rod
                     pile(shown)
                     rodThrough(top: shown.lastIndex { landed.contains($0.id) })
+                        .transaction(value: shown.lastIndex { landed.contains($0.id) }) { if DemoSpeed.tries.contains("calm") { $0.animation = nil } }
                 }
                 .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
+                .modifier(TriedAsOne(name: "rodgroup"))
                 .rotationEffect(.degrees(shiver), anchor: UnitPoint(x: rodX / Self.size.width, y: baseY / Self.size.height))
                 base
                 countTag
@@ -74,6 +76,7 @@ struct SpikeView: View {
             burnButton
         }
         .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
+        .transaction(value: slips.map(\.id)) { if DemoSpeed.tries.contains("calm") { $0.animation = nil } }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Order spike, \(slips.count) of \(CompletionStore.spikeHolds) done tickets")
         .onAppear {
@@ -245,7 +248,8 @@ struct SpikeView: View {
         return SpikeSlipFace(slip: slip, stripe: stripe(slip), stamped: depth == 0)
             .frame(width: Self.slip.width, height: Self.slip.height)
             // Older slips sit lower in the stack and look a little worn.
-            .overlay(ReceiptShape(seed: PaperTone.seed(slip.id), tooth: 3).fill(Color.black.opacity(shade)))
+            .overlay(ReceiptShape(seed: PaperTone.seed(slip.id), tooth: 3).fill(Color.black.opacity(shade))
+                .transaction(value: shade) { if DemoSpeed.tries.contains("shade") { $0.animation = nil } })
             .shadow(color: Color.black.opacity(0.16), radius: 1.6, y: 1.2)
             .rotationEffect(.degrees(slip.angle * 0.8), anchor: pivot)
             .position(x: rodX, y: centerY)

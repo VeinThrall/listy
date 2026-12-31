@@ -449,10 +449,26 @@ struct HeightNoted: ViewModifier {
     }
 }
 
+extension Animation {
+    /// For measuring only: the same motion in sixty steps a second, however fast the screen is.
+    func tried() -> Animation { DemoSpeed.tries.contains("sixty") ? Animation(InSteps(of: self, perSecond: 60)) : self }
+}
+
+/// For measuring only: something that's one piece for macOS when `--demo-try` names it.
+struct TriedAsOne: ViewModifier {
+    let name: String
+
+    func body(content: Content) -> some View {
+        if DemoSpeed.tries.contains(name) { content.compositingGroup() } else { content }
+    }
+}
+
 /// For measuring only: whether a ticket that moves is lighter as one piece.
 struct AsOne: ViewModifier {
     func body(content: Content) -> some View {
-        if DemoSpeed.tries.contains("group") {
+        if DemoSpeed.tries.contains("group"), DemoSpeed.tries.contains("whole") {
+            content.compositingGroup().geometryGroup()
+        } else if DemoSpeed.tries.contains("group") {
             content.geometryGroup()
         } else if DemoSpeed.tries.contains("whole") {
             content.compositingGroup()

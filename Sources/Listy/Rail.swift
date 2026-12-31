@@ -261,7 +261,8 @@ struct RailView: View {
         }
         .animation(.easeOut(duration: 0.2), value: toast)
         .background { if DemoSpeed.tries.contains("beats") { Color.clear.modifier(MoveBeats(part: places.closing ? 1 : 0)) } }
-        .animation(DemoSpeed.tries.contains(places.closing ? "close" : "fly") ? nil : .easeInOut(duration: SpikeFlight.seconds), value: hung.map { places.isFree($0.taskKey) ? "free " + $0.id : $0.id })
+        .animation(DemoSpeed.tries.contains(places.closing ? "close" : "fly") ? nil : Animation.easeInOut(duration: SpikeFlight.seconds).tried(), value: hung.map { places.isFree($0.taskKey) ? "free " + $0.id : $0.id })
+        .allowsHitTesting(!(places.closing && DemoSpeed.tries.contains("quiet")))
         // (Another station's tickets, or another style: nothing's left to keep free.)
         .onChange(of: station) { places.goNow() }
         .onChange(of: view) { places.goNow() }
