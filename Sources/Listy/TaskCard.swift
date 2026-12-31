@@ -644,16 +644,10 @@ struct TaskCardView: View {
         }
     }
 
-    /// Where it stands, and what the school's side says about it.
+    /// Where it stands, and what your calendar says about it.
     @ViewBuilder private func said(_ g: DeadlineGroup, _ fmt: Fmt, closed: Bool) -> some View {
         if let s = Standing.of(g, completions: completions, fmt: fmt) {
             Label(s.text, systemImage: s.symbol).font(style.font(10.5, weight: .semibold)).foregroundStyle(style.hand)
-        }
-        if let dates = Standing.dates(g, fmt: fmt) {
-            Label(dates, systemImage: "exclamationmark.triangle")
-                .font(style.font(10.5, weight: .medium))
-                .foregroundStyle(style.soon)
-                .help("Its dates don't agree")
         }
         if let from = SourceWords.detail(g) {
             Text(from).font(style.font(10.5, weight: .medium)).opacity(0.75).lineLimit(2)

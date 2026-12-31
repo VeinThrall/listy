@@ -131,23 +131,6 @@ extension ListyUnitTests {
             #expect(bent.minX < flat.minX - 20, "held at the top and leaning clockwise, the bottom swings left")
         }
 
-        @Test func testADesignedNoteBendsTheSameWay() {
-            let r = CGRect(x: 0, y: 0, width: 240, height: 200)
-            for corner in [0, 6, 28, 400] as [CGFloat] {
-                let flat = NoteOutline(corner: corner).path(in: r).boundingRect
-                #expect(abs(flat.width - 240) < 0.5 && abs(flat.height - 200) < 0.5)
-                let sheet = CGSize(width: 268, height: 228)
-                let bend = PaperBend(size: sheet, grip: CGPoint(x: 134, y: 14), lean: 0.02, curl: 0)
-                let bent = NoteOutline(corner: corner, bend: bend, origin: CGPoint(x: 14, y: 14)).path(in: r).boundingRect
-                #expect(abs(bent.width - 240) < 1 && abs(bent.height - 200) < 1, "hardly bent, it hardly changes")
-            }
-            // Ruled lines bend with the paper under them.
-            let bend = PaperBend(size: CGSize(width: 268, height: 228), grip: CGPoint(x: 134, y: 14), lean: 8, curl: 10)
-            let straight = PaperPattern(pattern: .lines).path(in: r).boundingRect
-            let curved = PaperPattern(pattern: .lines, bend: bend, origin: CGPoint(x: 14, y: 14)).path(in: r).boundingRect
-            #expect(curved.minX < straight.minX - 5)
-        }
-
         // MARK: Printing
 
         @Test func testThePaperFeedsInTimeWithTheRecording() {

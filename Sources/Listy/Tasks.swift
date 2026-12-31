@@ -6,11 +6,8 @@ import SwiftUI
 extension DeadlineGroup {
     var isTask: Bool { entries[0].isTask }
 
-    /// Stable across refreshes: the task's link on AnimoSpace when it came from there, else the leading source's id.
-    var taskKey: String {
-        if let u = first({ $0.canvasURL }) { return "url:" + u.absoluteString }
-        return id
-    }
+    /// Stable across refreshes: the leading source's id.
+    var taskKey: String { entries[0].id }
 
     /// All-day items are due at the end of their day. One of several days ("Final exams, Dec 14 to 18") is due on its first,
     /// and once that's over, on its last.
@@ -214,25 +211,6 @@ final class CompletionStore: ObservableObject {
         onChange?()
     }
 
-    /// Another email about a task can be the one its ticket goes by from now on: it stays done, on hold or started. (Called
-    /// while the tickets are put together, so nobody's told.)
-    func adopt(_ groups: [DeadlineGroup]) {
-        func isUsed(_ key: String) -> Bool {
-            items[key] != nil || fired[key] != nil || extras.steps[key] != nil || extras.notes[key] != nil
-                || extras.held[key] != nil || extras.voided[key] != nil
-        }
-        let mail = groups.filter { $0.entries.count > 1 && $0.lead.source == .gmail && !isUsed($0.taskKey) }
-        guard !mail.isEmpty else { return }
-        let keys = Set(groups.map(\.taskKey))
-        let moves = mail.compactMap { g in
-            g.entries.first { $0.source == .gmail && !keys.contains($0.id) && isUsed($0.id) }.map { (from: $0.id, to: g.taskKey) }
-        }
-        guard !moves.isEmpty else { return }
-        catchUp()
-        for m in moves { move(m.from, m.to) }
-        saveMoved()
-    }
-
     private func move(_ old: String, _ new: String) {
         if var t = items.removeValue(forKey: old), items[new] == nil {
             t.id = new
@@ -326,12 +304,8 @@ final class CompletionStore: ObservableObject {
         UserDefaults.standard.set(fired.mapValues { $0.timeIntervalSince1970 }, forKey: firedKey)
     }
 
-    /// Everything on the spike: your own serves plus tasks the source marks as turned in.
-    func servedCount(_ groups: [DeadlineGroup]) -> Int {
-        items.count + groups.filter { $0.isTask && isAutoDone($0) }.count
-    }
 
-    func isDone(_ g: DeadlineGroup) -> Bool { g.done || items[g.taskKey] != nil }
+    func isDone(_ g: DeadlineGroup) -> Bool { items[g.taskKey] != nil }
 
     /// Done by its key, for a task that isn't on the rail right now (a sticky-board note due later than the rail shows).
     func isDone(key: String) -> Bool { items[key] != nil }
@@ -342,14 +316,11 @@ final class CompletionStore: ObservableObject {
         extras.spike = slips + extras.spike
     }
 
-    /// Done because the source says so (turned in, when Listy could still see that).
-    func isAutoDone(_ g: DeadlineGroup) -> Bool { g.done && items[g.taskKey] == nil }
-
     /// Done or not done. `spike: false` is for a ticket that burned away on the board or desktop: it's done,
     /// but it doesn't go on the spike.
     func toggle(_ g: DeadlineGroup, cal: Calendar, spike: Bool = true) {
         let key = g.taskKey
-        if items[key] == nil, !g.done { finishing?(key) }
+        if items[key] == nil { finishing?(key) }
         // (What you see is what changes: a task already done on another Mac stays done.)
         let undoing = items[key] != nil
         catchUp()
@@ -357,7 +328,7 @@ final class CompletionStore: ObservableObject {
             items.removeValue(forKey: key)
             Sounds.play(.undo)
             NotificationCenter.default.post(name: .listyTaskUnfinished, object: nil, userInfo: ["key": key])
-        } else if !g.done, items[key] == nil {
+        } else if items[key] == nil {
             items[key] = CompletedTask(id: key, title: g.title, course: g.course, due: g.start, completedAt: Date(), undated: g.undated ? true : nil)
             if fired.removeValue(forKey: key) != nil { saveFired() }
             if spike {
@@ -487,8 +458,6 @@ enum Overview {
 
 struct CheckButton: View {
     let done: Bool
-    /// Its source says it's done, so it can't be unticked here.
-    let locked: Bool
     let action: () -> Void
 
     var body: some View {
@@ -500,8 +469,7 @@ struct CheckButton: View {
                 .contentTransition(.symbolEffect(.replace))
         }
         .buttonStyle(RowStyle(radius: 14))
-        .disabled(locked)
-        .instantName(locked ? "Turned in" : (done ? "Not done after all" : "Done"))
+        .instantName(done ? "Not done after all" : "Done")
         .accessibilityValue(done ? "Done" : "Not done")
     }
 }
@@ -580,8 +548,6 @@ struct TaskListSheet: View {
         .frame(width: 540, height: min(600, 118 + CGFloat(max(3, n)) * 62))
     }
 
-    /// The done tasks a source reported by itself.
-    var auto: [DeadlineGroup] { (engine.groups + engine.anytime).filter { $0.isTask && completions.isAutoDone($0) } }
     var parked: [DeadlineGroup] { Self.parked(groups: engine.groups, anytime: engine.anytime, completions: completions) }
 
     /// What you've put aside, with or without a due date. (Kitchen counts it here too, so the number and the list agree.)
@@ -596,7 +562,7 @@ struct TaskListSheet: View {
 
     func count(_ o: OverviewResult, _ cal: Calendar) -> Int {
         switch kind {
-        case .completed: return completions.history.count + auto.count
+        case .completed: return completions.history.count
         case .held: return parked.count
         case .pending: return o.pending.count
         case .missing: return Rail.missed(groups: engine.groups, completions: completions, cal: cal).count
@@ -607,19 +573,13 @@ struct TaskListSheet: View {
     func rows(o: OverviewResult, cal: Calendar, fmt: Fmt) -> some View {
         switch kind {
         case .completed:
-            if completions.history.isEmpty && auto.isEmpty {
+            if completions.history.isEmpty {
                 EmptyState(symbol: "checkmark.circle", title: "Nothing done yet", message: "Tick a task when you finish it.")
             }
             ForEach(completions.history) { t in
                 TaskListRow(symbol: "checkmark.circle.fill", tint: Theme.ink, title: t.title, struck: true,
                             meta: metaLine(t.course, t.undated == true ? "No due date" : "Due " + fmt.string(t.due, "MMM d"), "Done " + fmt.string(t.completedAt, "MMM d, h:mm a"))) {
                     IconButton(symbol: "arrow.uturn.backward", name: "Bring it back", size: 28) { completions.undo(t.id) }
-                }
-            }
-            ForEach(auto) { g in
-                TaskListRow(symbol: "checkmark.circle.fill", tint: Theme.ink, title: g.title, struck: true,
-                            meta: metaLine(g.course, dueWords(g, fmt, "MMM d"), "Turned in on " + g.lead.source.shortLabel)) {
-                    EmptyView()
                 }
             }
         case .held:

@@ -227,13 +227,11 @@ enum StationColor {
 
     private static let names: [UInt32: String] = [
         // Notes.
-        0xFFF1B8: "Yellow", 0xF9DCE1: "Pink", 0xDCE8F7: "Blue", 0xDCEFD9: "Green", 0xE7E1F7: "Lilac", 0xFBE1CC: "Orange",
-        0xFAF8F3: "White", 0xD5EEE6: "Mint", 0x2C3038: "Charcoal", 0x1F3A2E: "Pine", 0x00703C: "La Salle green", 0x7B1113: "UP maroon",
+        PostIt.canary: "Yellow", PostIt.pink: "Pink", PostIt.blue: "Blue", PostIt.green: "Green", PostIt.orange: "Orange", PostIt.lilac: "Lilac",
         // Tickets.
         0xF6DDE0: "Pink", 0xF7E1CF: "Peach", 0xF8EDCF: "Cream", 0xDDEEDF: "Green", 0xD7ECE7: "Mint", 0xDDE7F4: "Blue", 0xE9E5F2: "Lilac",
         0xF1E0EC: "Rose", 0xE8E4DC: "Sand", 0xD5D9DE: "Silver", 0x3A4750: "Slate",
-        // Ink.
-        0x2A2722: "Black", 0x5B5346: "Brown", 0x1F3A5F: "Navy", 0xFFFFFF: "White"
+        0xFAF8F3: "White", 0xFFFFFF: "White"
     ]
 }
 

@@ -103,7 +103,8 @@ enum ManualTaskFile {
 
     static func load() -> [ManualTask] { Storage.load([ManualTask].self, from: name) ?? [] }
 
-    static func save(_ list: [ManualTask]) { Storage.save(list, to: name) }
+    @discardableResult
+    static func save(_ list: [ManualTask]) -> Bool { Storage.save(list, to: name) }
 }
 
 // MARK: - The New task form

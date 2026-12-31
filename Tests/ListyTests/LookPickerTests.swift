@@ -183,8 +183,6 @@ extension ListyUnitTests {
             c.appleEnabled = true
             c.appleWriteEnabled = true
             c.appleCalendarIDs = ["b"]
-            c.hiddenCourses = ["NSTP101"]
-            c.knownCourses = ["NSTP101"]
             c.school = .up
             c.paper = .notes
             var want = Config()

@@ -163,7 +163,7 @@ struct PrepPackView: View {
             VStack(alignment: .leading, spacing: Space.xxs) {
                 heading("Recordings", "play.rectangle", pack.recordings.count).padding(.bottom, Space.xs)
                 ForEach(pack.recordings) { r in
-                    PrepRow(symbol: "play.circle", title: r.title, detail: r.kind, link: safeLink(r.url), open: "Watch")
+                    PrepRow(symbol: "play.circle", title: r.title, detail: r.source, link: safeLink(r.url), open: "Watch")
                 }
             }
             .card()
@@ -208,7 +208,7 @@ private struct PrepRow: View {
             Image(systemName: symbol).foregroundStyle(Theme.ink).frame(width: 20).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.callout).lineLimit(1).truncationMode(.middle)
-                if let detail { Text(detail).font(.caption).foregroundStyle(Theme.quiet).lineLimit(1) }
+                if let detail { Text(detail).font(.caption).foregroundStyle(Theme.quiet).lineLimit(1).truncationMode(.middle) }
             }
             Spacer(minLength: Space.s)
             if goes { Image(systemName: "arrow.up.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.quiet).accessibilityHidden(true) }

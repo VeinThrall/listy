@@ -235,11 +235,10 @@ struct LookSettings: View {
         Form {
             Section {
                 LookPicker().padding(.vertical, Space.s)
-                if store.config.taskNotesOnDesktop && store.config.deskView == .notes { count }
+                if store.config.taskNotesOnDesktop && store.config.deskView == .notes && store.config.notesStyle == .each { count }
             }
             Section("Also on the desktop") {
                 Toggle(isOn: $store.config.deskPrinter) { SettingLabel("Receipt printer", "printer") }
-                MyNotesSwitch()
             }
             Section("Picking up a sticky note") { tape }
             Section("Colors") {
@@ -397,7 +396,6 @@ struct PrivacySettings: View {
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var completions: CompletionStore
-    @EnvironmentObject var notes: NotesStore
     @State private var problem: String?
     @State private var confirmDelete = false
     @State private var deleteDownloads = false
@@ -486,13 +484,10 @@ struct PrivacySettings: View {
                     return
                 }
                 do {
-                    // (With the last words you typed on a note.)
-                    notes.save()
                     try Storage.move(from: old, to: new)
                     store.config.dataLocation = new
                     problem = nil
                     completions.reload()
-                    notes.reload()
                     AppModel.shared.receipts?.reload()
                     engine.reloadManual()
                 } catch {
@@ -517,23 +512,20 @@ struct PrivacySettings: View {
         }
         DeskPlaces.shared.forget()
         completions.reload()
-        notes.notes = StickyNote.starters
         AppModel.shared.receipts?.reload()
         engine.reloadManual()
         engine.forgetEverything()
         guard !Demo.isOn else { return }
-        OldSignIns.forget(in: Keychain.items, codeToo: true)
+        if !OldSignIns.forget(in: Keychain.items, codeToo: true) { problem = OldSignIns.stillThere }
         Task { await engine.refresh() }
     }
 
-    /// The same settings with nothing connected, and no names of your courses or calendars.
+    /// The same settings with nothing connected, and no names of your calendars.
     static func withoutSources(_ old: Config) -> Config {
         var c = old
         c.appleEnabled = false
         c.appleWriteEnabled = false
         c.appleCalendarIDs = []
-        c.hiddenCourses = []
-        c.knownCourses = []
         return c
     }
 }

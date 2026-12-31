@@ -18,12 +18,11 @@ extension ListyUnitTests {
         }
 
         func task(_ id: String, _ title: String, _ start: Date, allDay: Bool = false, end: Date? = nil, kind: String = "Assignment",
-                  done: Bool = false, undated: Bool = false, station: String? = nil) -> DeadlineGroup {
+                  undated: Bool = false, station: String? = nil) -> DeadlineGroup {
             var e = SourceEntry(id: id, source: .manual, title: title, start: start)
             e.allDay = allDay
             e.end = end
             e.kind = kind
-            e.done = done
             e.undated = undated
             e.station = station
             return DeadlineGroup(entries: [e])
@@ -75,7 +74,7 @@ extension ListyUnitTests {
         /// An event from Friday evening to Sunday noon is on Saturday too, and says when it ends.
         @Test func testAnEventOfSeveralDays() {
             let camp = task("c", "Org camp", at(2026, 12, 18, 17), end: at(2026, 12, 20, 12), kind: "Event")
-            var entry = SourceEntry(id: "google:1", source: .google, title: "Org camp", start: camp.start)
+            var entry = SourceEntry(id: "apple:1", source: .apple, title: "Org camp", start: camp.start)
             entry.kind = "Event"
             entry.end = camp.end
             let g = DeadlineGroup(entries: [entry])
@@ -129,17 +128,6 @@ extension ListyUnitTests {
                 #expect(week.tiles.first { $0.label == "Done" }?.value == "2")
                 #expect(week.tiles.first { $0.label == "On time" }?.value == "100%")
                 #expect(week.notes.contains { $0.label == "Best day" && $0.text.hasSuffix("you finished 2 tickets.") })
-            }
-        }
-
-        /// Turned in at school there's no telling on which day, and it's never one that hasn't come yet.
-        @Test func testTheBestDayIsOneYouTickedSomething() throws {
-            try withFolder {
-                let done = CompletionStore(demo: true)
-                let friday = task("a", "Essay", at(2026, 12, 25, 15), done: true)
-                let week = Report.weekly(.sunday, groups: [friday], completions: done, config: Config(), cal: cal, now: at(2026, 12, 22, 9))
-                #expect(week.tiles.first { $0.label == "Done" }?.value == "1")
-                #expect(!week.notes.contains { $0.label == "Best day" })
             }
         }
 

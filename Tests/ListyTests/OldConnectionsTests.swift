@@ -4,7 +4,7 @@ import Testing
 @testable import Listy
 
 extension ListyUnitTests {
-    /// Listy doesn't connect to AnimoSpace or Google any more: the sign-ins it kept go, and the tasks it had read stay.
+    /// Listy doesn't connect to AnimoSpace or Google any more: the sign-ins it kept go, and so do the tasks it had read.
     /// A pretend Keychain and throwaway folders here, never yours.
     @MainActor
     struct OldConnectionsTests {
@@ -38,6 +38,32 @@ extension ListyUnitTests {
             #expect(!old.keys.contains { items.exists(Keychain.service, $0) })
         }
 
+        /// macOS can refuse to delete one. Then "Delete all my data" says so instead of looking finished.
+        @Test func testOneThatWontGoIsSaid() {
+            let items = KeychainStore.memory(old)
+            #expect(OldSignIns.forget(in: items))
+            #expect(OldSignIns.forget(in: items), "nothing there is fine")
+            let stuck = KeychainStore(exists: items.exists, read: items.read, delete: { _, name in name != "canvasFeedURL" })
+            #expect(!OldSignIns.forget(in: stuck))
+        }
+
+        /// The real Keychain, with an item another program made (Listy had another name at first, so to macOS its old items
+        /// aren't its own). Only on GitHub's Macs: on yours the tests stay out of your Keychain.
+        @Test(.enabled(if: ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true"), .timeLimit(.minutes(1)))
+        func testAnItemFromAnotherAppCanBeDeleted() throws {
+            let service = "ListyTest-\(UUID().uuidString)", store = KeychainStore.system
+            let add = Process()
+            add.executableURL = URL(fileURLWithPath: "/usr/bin/security")
+            add.arguments = ["add-generic-password", "-s", service, "-a", "sample", "-w", "sample"]
+            try add.run()
+            add.waitUntilExit()
+            try #require(add.terminationStatus == 0)
+            #expect(store.exists(service, "sample"))
+            #expect(store.delete(service, "sample"))
+            #expect(!store.exists(service, "sample"))
+            #expect(store.delete(service, "sample"), "gone is gone")
+        }
+
         /// Something else's items are never touched.
         @Test func testOnlyListysOwnItemsGo() {
             let items = KeychainStore.memory(old, service: "Someone else")
@@ -61,7 +87,7 @@ extension ListyUnitTests {
             for word in ["canvas", "gmail", "google", "classroom"] { #expect(!after.lowercased().contains(word), "\(word) isn't kept") }
         }
 
-        // MARK: The tasks that were there
+        // MARK: The tasks that were read
 
         func entry(_ source: SourceKind, daysAway: Double) -> SourceEntry {
             var e = SourceEntry(id: "\(source):1", source: source, title: "Work from \(source)", start: Date().addingTimeInterval(daysAway * 86_400))
@@ -69,42 +95,11 @@ extension ListyUnitTests {
             return e
         }
 
-        @Test func testTasksFromBeforeStayUntilTheyreLongOver() {
-            #expect(SourceKind.allCases.filter(SyncEngine.isRetired) == [.canvas, .classroom, .google, .gmail])
-            let kept = SyncEngine.stillKept([entry(.canvas, daysAway: 3), entry(.google, daysAway: -2), entry(.gmail, daysAway: -40)],
-                                            since: Date().addingTimeInterval(-14 * 86_400))
-            #expect(kept.map(\.source) == [.canvas, .google])
-            #expect(!kept.contains { $0.writable }, "there's nothing to save a change to")
-        }
-
-        @Test func testATickOnATaskFromBeforeStays() throws {
-            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("listy-before-\(UUID().uuidString)")
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let before = Storage.demoFolder
-            Storage.demoFolder = dir
-            defer {
-                Storage.demoFolder = before
-                try? FileManager.default.removeItem(at: dir)
-            }
-            var c = Config()
-            c.soundEffects = false
-            let settings = ConfigStore(demo: true, initial: c)
-            defer { Sounds.enabled = true }
-            let engine = SyncEngine(config: settings, apple: AppleCalendarService(), demo: true), done = CompletionStore(demo: true)
-            engine.completions = done
-            let essay = entry(.canvas, daysAway: 3)
-            engine.loadDemo(dated: [essay], undated: [])
-            done.toggle(engine.groups[0], cal: settings.calendar, spike: false)
-            engine.loadDemo(dated: SyncEngine.stillKept([essay], since: Date()), undated: [])
-            #expect(engine.groups.count == 1)
-            #expect(engine.groups.allSatisfy { done.isDone($0) })
-        }
-
         /// After an update macOS can ask again whether Listy may read your calendars. What was on them stays meanwhile.
         @Test func testYourCalendarsStayWhileMacOSAsksAgain() {
-            let read = [entry(.apple, daysAway: 3), entry(.canvas, daysAway: 3), entry(.apple, daysAway: -40)]
+            let read = [entry(.apple, daysAway: 3), entry(.manual, daysAway: 3), entry(.apple, daysAway: -40)]
             let kept = SyncEngine.lastRead(read, since: Date().addingTimeInterval(-14 * 86_400))
-            #expect(kept.map(\.source) == [.apple], "the others are kept on their own")
+            #expect(kept.map(\.source) == [.apple], "your own tasks are kept on their own")
             #expect(kept.count == 1)
             #expect(!kept.contains { $0.writable })
         }
@@ -121,7 +116,7 @@ extension ListyUnitTests {
         @Test func testDeletingEverythingTakesThemAway() {
             let settings = ConfigStore(demo: true, initial: Config())
             let engine = SyncEngine(config: settings, apple: AppleCalendarService(), demo: true)
-            engine.loadDemo(dated: SourceKind.allCases.map { entry($0, daysAway: 2) }, undated: [entry(.classroom, daysAway: 0)])
+            engine.loadDemo(dated: SourceKind.allCases.map { entry($0, daysAway: 2) })
             #expect(!engine.groups.isEmpty)
             engine.forgetEverything()
             #expect(engine.groups.isEmpty)

@@ -42,11 +42,11 @@ extension ListyUnitTests {
             #expect(Set(all.map { $0.title }).count == all.count)
             #expect(Set(all.map { $0.short }).count == all.count)
             #expect(Set(all.map { $0.symbol }).count == all.count)
-            #expect(all.map { $0.keys } == ["⌘1", "⌘2", "⌘3", "⌘4", "⌘5", "⌘6", "⌘7"])
+            #expect(all.map { $0.keys } == ["⌘1", "⌘2", "⌘3", "⌘4", "⌘5", "⌘6"])
         }
 
         @Test func testTheEverydayPagesAreCommandOneToSix() {
-            #expect(Page.everyday.map { $0.number } == [1, 2, 3, 4, 5, 6])
+            #expect(Page.everyday.map { $0.number } == [1, 2, 3, 4, 5])
             #expect(!Page.everyday.contains(.connections))
         }
 
@@ -187,7 +187,7 @@ extension ListyUnitTests {
         }
 
         @Test func testEveryColorOfferedHasItsOwnName() {
-            for set in [NoteStyle.papers, StationDef.swatches, NoteStyle.inks] {
+            for set in [PostIt.all, StationDef.swatches] {
                 #expect(Set(set.map { StationColor.name($0) }).count == set.count)
             }
             #expect(StationColor.name(0xFF0000) == "Red")
@@ -220,7 +220,7 @@ extension ListyUnitTests {
         @Test func testYourOwnCopyOfASchoolTaskCanBeChanged() {
             let mine = task("manual:essay", at(24, 9), title: "Essay")
             #expect(DetailSheet.sourceCards(mine).isEmpty, "it's all on the sheet already")
-            var school = SourceEntry(id: "canvas:essay", source: .canvas, title: "Essay", start: at(24, 9))
+            var school = SourceEntry(id: "apple:essay", source: .apple, title: "Essay", start: at(24, 9))
             school.kind = "Assignment"
             let both = DeadlineGroup(entries: [school] + mine.entries)
             #expect(DetailSheet.sourceCards(both) == both.entries, "yours is there too, with its own Edit and Delete")

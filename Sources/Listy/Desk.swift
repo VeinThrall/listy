@@ -5,6 +5,7 @@ import QuartzCore
 
 // Your tasks on your Mac's desktop (the "home screen"), behind your other windows:
 // - Sticky notes: each task is a sticky note you can drag anywhere. Done burns it.
+//   Or one lined note lists them all (ListNote.swift).
 // - Rail: a rail with every task as a ticket. Done sends the ticket flying onto the spike.
 // - Rail + notes: school tasks on the rail, your own tasks as sticky notes.
 // Everything is interactive: drag (it lifts, peels and sticks), double-click to write on it, Done, right-click for more.
@@ -91,12 +92,18 @@ enum DeskPick {
     /// Sticky notes: your own tasks, plus the next few from school (all of them if you like). With the rail too,
     /// only your own tasks (school tasks are on the rail).
     static func notes(_ all: [DeadlineGroup], config: Config) -> [DeadlineGroup] {
-        guard config.taskNotesOnDesktop, config.deskView != .rail else { return [] }
+        guard config.taskNotesOnDesktop, config.deskView != .rail, config.notesStyle == .each else { return [] }
         let mine = all.filter { isMine($0) }
         if config.deskView == .both { return mine }
         let school = all.filter { !isMine($0) }
         let limit = config.deskNoteCount <= 0 ? school.count : min(config.deskNoteCount, school.count)
         return Array(school.prefix(limit)) + mine
+    }
+
+    /// The same tasks as one list: all of them, or with the rail too only your own.
+    static func list(_ all: [DeadlineGroup], config: Config) -> [DeadlineGroup] {
+        guard config.hasDeskList else { return [] }
+        return config.deskView == .both ? all.filter { isMine($0) } : all
     }
 
     /// The rail: every task, or school tasks only when your own are sticky notes beside it.
@@ -365,12 +372,16 @@ final class DeskWindows {
     static let railHeight: CGFloat = RailStretch.one
     /// A note made from the menu bar or another note: it opens ready to type in.
     static var editOnOpen: Set<String> = []
+    /// The same for the list: it opens with its last line ready to write a new task on.
+    static var writeOnList = false
     /// The first note, for demo screenshots of Done.
     static var firstNoteKey: String?
     /// The spike's window, where receipts from the printer can be dropped.
     static weak var spikeWindow: NSWindow?
 
     private var notes: [String: NotePanel] = [:]
+    /// The one lined note, in place of those.
+    private var list: NotePanel?
     private var rail: NotePanel?
     private var spike: NotePanel?
     /// The notes that were there when Listy opened are up; any after that are new, so they're taped up as you watch.
@@ -414,6 +425,8 @@ final class DeskWindows {
         screens = nil
         for (_, p) in notes { throwAway(p) }
         notes = [:]
+        throwAway(list)
+        list = nil
         throwAway(rail)
         rail = nil
         throwAway(spike)
@@ -444,8 +457,19 @@ final class DeskWindows {
             }
             p.setFrame(Self.noteWindowFrame(NSRect(origin: to, size: Self.noteWindow)), display: true)
         }
+        if let l = list { rescue(list: l) }
         if let r = rail { rescue(rail: r) }
         if let sp = spike { rescue(spike: sp) }
+    }
+
+    private func rescue(list l: NotePanel) {
+        let own = DeskPlaces.shared.spot(DeskListView.place)
+        let seen = Self.isOnScreen(list: Self.spot(ofList: l.frame))
+        switch away.step(DeskListView.place, home: own.map(Self.isOnScreen(list:)), seen: seen) {
+        case .stay: break
+        case .borrow: l.setFrame(Self.listFrame(freeListSpot(ignoring: l)), display: true)
+        case .home: l.setFrame(Self.listFrame(own ?? freeListSpot(ignoring: l)), display: true)
+        }
     }
 
     private func rescue(rail r: NotePanel) {
@@ -513,6 +537,13 @@ final class DeskWindows {
         }
         settled = settled || !wanted.isEmpty || !on
 
+        if cfg.hasDeskList {
+            if list == nil { openList() }
+        } else if let l = list {
+            throwAway(l)
+            list = nil
+        }
+
         let wantRail = on && cfg.deskView != .notes
         if wantRail {
             if rail == nil { openRail() }
@@ -554,6 +585,23 @@ final class DeskWindows {
         let jx = CGFloat((index * 37) % 31) - 15
         let jy = CGFloat((index * 53) % 23) - 11
         return NSPoint(x: s.maxX + 18 - margin - (col + 1) * w + jx - pile * 24, y: s.maxY + 10 - margin - (row + 1) * h + jy - pile * 20)
+    }
+
+    /// The list's window, from where its paper's top left corner is, and back. (Its window has room for the longest list; the
+    /// paper hangs from the top of it.)
+    static func listFrame(_ spot: DeskSpot) -> NSRect {
+        let size = NSSize(width: ListLayout.width + noteRoom.width * 2, height: ListLayout.tallest + noteRoom.height * 2)
+        return NSRect(x: CGFloat(spot.x) - noteRoom.width, y: CGFloat(spot.y) + noteRoom.height - size.height, width: size.width, height: size.height)
+    }
+
+    static func spot(ofList window: NSRect) -> DeskSpot {
+        DeskSpot(x: Double(window.minX + noteRoom.width), y: Double(window.maxY - noteRoom.height))
+    }
+
+    /// Whether enough of the list would be on one of your screens there.
+    static func isOnScreen(list spot: DeskSpot) -> Bool {
+        let size = NSSize(width: ListLayout.width, height: ListLayout.height(0))
+        return onScreen(DeskSpot(x: spot.x, y: spot.y - Double(size.height)), size: size) != nil
     }
 
     /// Where the rail goes the first time: along the bottom, as many whole tickets as sit comfortably (three to five).
@@ -640,7 +688,7 @@ final class DeskWindows {
         p.hidesOnDeactivate = false
         p.isReleasedWhenClosed = false
         p.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
-        p.level = NoteWindows.desktopLevel
+        p.level = DeskLevel.paper
         p.title = title
         return p
     }
@@ -674,6 +722,35 @@ final class DeskWindows {
         p.contentView = DeskHosting(rootView: wrap(AnyView(DeskNoteView(key: g.taskKey, window: ref, fresh: fresh))))
         p.orderFrontRegardless()
         notes[g.taskKey] = p
+    }
+
+    /// The first spot (top right first) where the list doesn't cover other paper or sit under a widget.
+    private func freeListSpot(ignoring skip: NSWindow? = nil) -> DeskSpot {
+        let taken = NotePanel.taken(except: skip), widgets = DeskWidgets.frames(), on = Self.screen
+        let size = NSSize(width: ListLayout.width, height: ListLayout.height(ListLayout.most / 2))
+        let spots = (0..<40).map { i -> DeskSpot in
+            let o = Self.noteOrigin(index: i)
+            return DeskSpot(x: Double(o.x + Self.noteInset.width - (ListLayout.width - Self.notePaper.width)),
+                            y: Double(o.y + Self.noteInset.height + Self.notePaper.height))
+        }
+        return spots.first { s in
+            let paper = NSRect(x: CGFloat(s.x), y: CGFloat(s.y) - size.height, width: size.width, height: size.height)
+            return paper.minY >= on.minY && paper.minX >= on.minX && !NotePanel.covers(paper, taken) && !DeskWidgets.covered(paper, by: widgets)
+        } ?? spots[0]
+    }
+
+    private func openList() {
+        let saved = DeskPlaces.shared.spot(DeskListView.place), home = saved.map(Self.isOnScreen(list:))
+        away.opens(DeskListView.place, home: home)
+        let spot = home == true ? saved : nil
+        let p = panel(Self.listFrame(spot ?? freeListSpot()), title: "Listy list")
+        p.room = NSEdgeInsets(top: Self.noteRoom.height, left: Self.noteRoom.width, bottom: Self.noteRoom.height, right: Self.noteRoom.width)
+        let ref = WindowRef()
+        ref.window = p
+        p.handle = ref
+        p.contentView = DeskHosting(rootView: wrap(AnyView(DeskListView(window: ref))))
+        p.orderFrontRegardless()
+        list = p
     }
 
     private func openRail() {
@@ -1291,6 +1368,12 @@ enum DeskActions {
             return
         }
         if !store.config.taskNotesOnDesktop { store.config.deskChoice = .notes }
+        if store.config.notesStyle == .list {
+            // (It may not be up yet. Then it looks for this when it is.)
+            DeskWindows.writeOnList = true
+            NotificationCenter.default.post(name: .listyNewLine, object: nil)
+            return
+        }
         var spot: DeskSpot?
         if let w = near {
             let beside = DeskWindows.spot(ofNoteWindow: w.frame)
@@ -1318,7 +1401,6 @@ extension Notification.Name {
     static let listyDemoWrite = Notification.Name("listyDemoWrite")
     /// Demo screenshots and checks: the first desktop note is picked up and carried around.
     static let listyDemoCarry = Notification.Name("listyDemoCarry")
-    static let listyDemoCarryDesigned = Notification.Name("listyDemoCarryDesigned")
     /// Demo screenshots and checks: the desktop rail is pulled out to both edges of the screen.
     static let listyDemoStretch = Notification.Name("listyDemoStretch")
 }

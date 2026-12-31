@@ -234,11 +234,10 @@ enum Report {
                 notes: notes)
         }
 
-        // What you finished this week, whenever it's due, like the day's. (Turned in at school there's no telling when: that
-        // goes by its due date.)
+        // What you finished this week, whenever it's due, like the day's.
         let served = (groups.filter { $0.isTask } + anytime).filter { g in
             guard !completions.isVoided(g), completions.isDone(g) else { return false }
-            guard let at = completions.items[g.taskKey]?.completedAt ?? (g.undated ? nil : g.start) else { return false }
+            guard let at = completions.items[g.taskKey]?.completedAt else { return false }
             return at >= w.start && at < w.end
         }
         let missed = inWeek.filter { !completions.isDone($0) && !completions.isHeld($0, now: now) && $0.due(cal: cal, now: now) < now }

@@ -12,7 +12,6 @@ final class AppModel {
     weak var completions: CompletionStore?
     weak var store: ConfigStore?
     weak var cook: CookTimer?
-    weak var notes: NotesStore?
     weak var receipts: ReceiptStore?
     weak var gate: AccessGate?
     /// Opens (or brings back) the main window, and Settings. Set by a view that can open windows.
@@ -77,12 +76,6 @@ final class AppModel {
     func showPrep(_ key: String?) {
         if let key { (Demo.isOn ? Demo.defaults : UserDefaults.standard).set(key, forKey: "prepSelection") }
         show(.prep)
-    }
-
-    /// Opens Sticky Notes with one note picked, ready to customize.
-    func showNote(_ id: String) {
-        notes?.selected = id
-        show(.notes)
     }
 
     // MARK: One task, from wherever you are

@@ -19,7 +19,7 @@ extension ListyUnitTests {
         let size = CGSize(width: CardPlace.width, height: 320)
 
         func school(_ id: String, _ title: String = "Quiz") -> SourceEntry {
-            SourceEntry(id: id, source: .canvas, title: title, start: now.addingTimeInterval(86_400))
+            SourceEntry(id: id, source: .apple, title: title, start: now.addingTimeInterval(86_400))
         }
 
         // MARK: Where it comes up
@@ -182,7 +182,6 @@ extension ListyUnitTests {
 
         @Test func testTheSymbolsFitTheTask() {
             #expect(TaskTool.row(.init(isTask: false)).isEmpty, "an event has nothing to finish")
-            #expect(TaskTool.row(.init(turnedIn: true)).isEmpty)
             #expect(TaskTool.row(.init(done: true)) == [.undone])
             #expect(TaskTool.row(.init()) == [.done, .timer, .tomorrow, .start, .notForMe])
             #expect(TaskTool.row(.init(held: true, started: true, yours: true)) == [.done, .timer, .back, .stop, .trash])

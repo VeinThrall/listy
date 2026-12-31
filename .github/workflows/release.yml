@@ -38,8 +38,8 @@ on:
       attempt:
         description: "Filled in by the workflow itself when GitHub had no Mac free and it asks again (leave as 1)"
         default: "1"
+  # (A push to main publishes nothing.)
   push:
-    branches: [main]
     tags: ["v*"]
 
 # Only the job that makes the release may write to the repository (see its own permissions below).

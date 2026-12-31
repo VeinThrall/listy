@@ -71,7 +71,6 @@ enum SelfTest {
         helpers()
         settings()
         undatedWork()
-        fromBefore()
         recordings()
         examPrep()
         stickyNotes()
@@ -89,45 +88,35 @@ enum SelfTest {
     // MARK: - Sections
 
     private static func grouping() {
-        let a = entry("canvas:1", .canvas, "Business Case Analysis", at(2026, 12, 18, 23, 59), course: "FDNBUSM")
-        let b = entry("gmail:1", .gmail, "Business Case Analysis", at(2026, 12, 18, 23, 59), course: "FDNBUSM")
+        let a = entry("apple:1", .apple, "Business Case Analysis", at(2026, 12, 18, 23, 59), course: "FDNBUSM")
+        let b = entry("manual:1", .manual, "Business Case Analysis", at(2026, 12, 18, 23, 59), course: "FDNBUSM")
         let g = Grouper.group([b, a], cal: cal)
-        same("Same deadline from Canvas and Gmail is one ticket", g.count, 1)
-        same("Canvas leads a grouped ticket", g.first?.lead.source, .canvas)
-        same("Both sources are kept", g.first?.sources ?? [], [.canvas, .gmail])
+        same("The same deadline in a calendar and typed in is one ticket", g.count, 1)
+        same("The calendar leads a grouped ticket", g.first?.lead.source, .apple)
+        same("Both sources are kept", g.first?.sources ?? [], [.apple, .manual])
 
-        let c = entry("canvas:2", .canvas, "Reflection paper", at(2026, 12, 18, 23, 59), course: "FDNECON")
-        let d = entry("canvas:3", .canvas, "Reflection paper", at(2026, 12, 18, 23, 59), course: "NSTP101")
+        let c = entry("apple:2", .apple, "Reflection paper", at(2026, 12, 18, 23, 59), course: "FDNECON")
+        let d = entry("apple:3", .apple, "Reflection paper", at(2026, 12, 18, 23, 59), course: "NSTP101")
         same("Same title in different courses stays separate", Grouper.group([c, d], cal: cal).count, 2)
 
-        let e = entry("canvas:4", .canvas, "Quiz 4", at(2026, 12, 18, 15), course: "FDNACCT", kind: "Quiz")
-        let f = entry("canvas:5", .canvas, "Quiz 4", at(2026, 12, 19, 15), course: "FDNACCT", kind: "Quiz")
+        let e = entry("apple:4", .apple, "Quiz 4", at(2026, 12, 18, 15), course: "FDNACCT", kind: "Quiz")
+        let f = entry("apple:5", .apple, "Quiz 4", at(2026, 12, 19, 15), course: "FDNACCT", kind: "Quiz")
         same("Same title on different days stays separate", Grouper.group([e, f], cal: cal).count, 2)
 
-        var h = entry("canvas:6", .canvas, "Unit 4.7.7 Adjustments", at(2026, 12, 9, 13))
-        var i = entry("gmail:9", .gmail, "Due date changed", at(2026, 12, 10, 13))
-        h.canvasURL = URL(string: "https://dlsu.instructure.com/courses/1/assignments/2")
-        i.canvasURL = h.canvasURL
-        let hi = Grouper.group([h, i], cal: cal)
-        same("Same AnimoSpace link groups even with different titles", hi.count, 1)
-        check("Sources that disagree on the date are flagged", hi.first?.conflict != nil)
         same("Filler words are ignored when comparing titles", Grouper.similarity("Reminder: the Reflection Paper", "Reflection paper"), 1.0)
-        let later = entry("x", .canvas, "Later", at(2026, 12, 20))
-        let sooner = entry("y", .canvas, "Sooner", at(2026, 12, 15))
+        let later = entry("x", .apple, "Later", at(2026, 12, 20))
+        let sooner = entry("y", .apple, "Sooner", at(2026, 12, 15))
         same("Tickets are sorted by date", Grouper.group([later, sooner], cal: cal).map(\.title), ["Sooner", "Later"])
     }
 
     private static func tasksAndDates() {
-        check("Events are not tasks", !DeadlineGroup(entries: [entry("1", .google, "Org meeting", Date(), kind: "Event")]).isTask)
-        check("Holidays are not tasks", !DeadlineGroup(entries: [entry("1", .google, "Rizal Day", Date(), kind: "Holiday")]).isTask)
-        check("Assignments are tasks", DeadlineGroup(entries: [entry("1", .canvas, "Essay", Date())]).isTask)
-        var allDay = entry("1", .classroom, "Essay", at(2026, 12, 18))
+        check("Events are not tasks", !DeadlineGroup(entries: [entry("1", .apple, "Org meeting", Date(), kind: "Event")]).isTask)
+        check("Holidays are not tasks", !DeadlineGroup(entries: [entry("1", .apple, "Rizal Day", Date(), kind: "Holiday")]).isTask)
+        check("Assignments are tasks", DeadlineGroup(entries: [entry("1", .apple, "Essay", Date())]).isTask)
+        var allDay = entry("1", .apple, "Essay", at(2026, 12, 18))
         allDay.allDay = true
         same("All-day tasks are due at the end of their day", stamp(DeadlineGroup(entries: [allDay]).due(cal: cal)), "2026-12-19 00:00")
-        var linked = entry("gmail:5", .gmail, "Essay", Date())
-        linked.canvasURL = URL(string: "https://dlsu.instructure.com/courses/1/assignments/2")
-        same("A ticket's key is its AnimoSpace link", DeadlineGroup(entries: [linked]).taskKey, "url:https://dlsu.instructure.com/courses/1/assignments/2")
-        var retreat = entry("1", .google, "Retreat", at(2026, 12, 14), kind: "Event")
+        var retreat = entry("1", .apple, "Retreat", at(2026, 12, 14), kind: "Event")
         retreat.allDay = true
         retreat.end = at(2026, 12, 16)
         let rg = DeadlineGroup(entries: [retreat])
@@ -196,9 +185,9 @@ enum SelfTest {
 
     private static func stations() {
         let list = StationDef.defaults
-        let exam = DeadlineGroup(entries: [entry("1", .canvas, "Midterm review", Date())])
+        let exam = DeadlineGroup(entries: [entry("1", .apple, "Midterm review", Date())])
         same("Stations: midterm goes to Exam", Stations.station(for: exam, in: list).id, "exam")
-        let quiz = DeadlineGroup(entries: [entry("2", .canvas, "Ratio analysis", Date(), kind: "Quiz")])
+        let quiz = DeadlineGroup(entries: [entry("2", .apple, "Ratio analysis", Date(), kind: "Quiz")])
         same("Stations: quizzes go to Quiz", Stations.station(for: quiz, in: list).id, "quiz")
         let other = DeadlineGroup(entries: [entry("3", .manual, "Buy groceries", Date(), kind: "Errand")])
         same("Stations: anything else goes to Other", Stations.station(for: other, in: list).id, "other")
@@ -289,23 +278,6 @@ enum SelfTest {
         let split = QuickAdd.splitUndated("Read chapter 4, no due date")
         check("Quick add understands \"no due date\"", split.undated && split.text == "Read chapter 4", "got \(split)")
         check("Quick add leaves dated tasks alone", !QuickAdd.splitUndated("Essay fri 3pm").undated)
-        var dup1 = SourceEntry(id: "a", source: .canvas, title: "Same", start: Date()); dup1.undated = true
-        dup1.canvasURL = URL(string: "https://dlsu.instructure.com/courses/1/assignments/9")
-        var dup2 = dup1; dup2 = SourceEntry(id: "b", source: .gmail, title: "Same", start: Date()); dup2.undated = true
-        dup2.canvasURL = dup1.canvasURL
-        same("The same undated item from two places is listed once", SyncEngine.anytimeGroups([dup1, dup2]).count, 1)
-        same("…and keeps both places", SyncEngine.anytimeGroups([dup1, dup2]).first?.entries.count, 2)
-    }
-
-    /// Listy doesn't connect to AnimoSpace or Google any more. What it had read stays, to look at and to tick.
-    private static func fromBefore() {
-        var old = entry("canvas:1", .canvas, "Essay", at(2026, 12, 18, 23, 59))
-        old.writable = true
-        let over = entry("gmail:1", .gmail, "Org fee", at(2026, 11, 1))
-        let kept = SyncEngine.stillKept([old, over], since: at(2026, 12, 1))
-        same("Tasks from AnimoSpace and Google stay on the list", kept.map(\.id), ["canvas:1"])
-        check("…and can't be changed at the source", kept.first?.writable == false)
-        check("Only AnimoSpace and Google are from before", SourceKind.allCases.filter(SyncEngine.isRetired) == [.canvas, .classroom, .google, .gmail])
     }
 
     private static func recordings() {
@@ -315,7 +287,6 @@ enum SelfTest {
         same("Zoom recordings recognised", Recordings.kind(of: URL(string: "https://dlsu.zoom.us/rec/share/abc")!), "Zoom recording")
         same("Microsoft Stream recordings recognised", Recordings.kind(of: URL(string: "https://dlsu-my.sharepoint.com/:v:/g/personal/x")!), "Microsoft Stream")
         same("YouTube recognised", Recordings.kind(of: URL(string: "https://youtu.be/abc")!), "YouTube")
-        same("AnimoSpace media recognised", Recordings.kind(of: URL(string: "https://dlsu.instructure.com/media_objects/m-1")!), "AnimoSpace media")
         check("Ordinary pages aren't recordings", Recordings.kind(of: URL(string: "https://dlsu.edu.ph/news")!) == nil)
     }
 
@@ -327,7 +298,7 @@ enum SelfTest {
         check("Recording notices aren't coverage", PrepBuilder.coverage(in: "The recording of the Chapter 5 class is up.").isEmpty)
         same("The same coverage twice is listed once", PrepBuilder.dedupe(["Coverage: Chapters 5 and 6.", "Coverage: Chapters 5 and 6, plus Week 9 exercises.", "Bring a calculator"]),
              ["Coverage: Chapters 5 and 6, plus Week 9 exercises.", "Bring a calculator"])
-        var quiz = SourceEntry(id: "q", source: .canvas, title: "Quiz 4: Ratio Analysis", start: now.addingTimeInterval(2 * 86_400))
+        var quiz = SourceEntry(id: "q", source: .apple, title: "Quiz 4: Ratio Analysis", start: now.addingTimeInterval(2 * 86_400))
         quiz.course = "FDNACCT"
         quiz.kind = "Quiz"
         quiz.note = "Coverage: Chapters 5 and 6.\n[Week 9 class] (https://dlsu.zoom.us/rec/share/abc)"
@@ -340,31 +311,22 @@ enum SelfTest {
               sheet.contains("# Quiz 4: Ratio Analysis") && sheet.contains("What's covered")
               && sheet.contains("## Recordings") && sheet.contains("Quiz 4 Reviewer.pdf"))
         let soon = DeadlineGroup(entries: [quiz])
-        let later = DeadlineGroup(entries: [SourceEntry(id: "l", source: .canvas, title: "Final Exam", start: now.addingTimeInterval(20 * 86_400))])
-        let past = DeadlineGroup(entries: [SourceEntry(id: "p", source: .canvas, title: "Quiz 3", start: now.addingTimeInterval(-86_400))])
+        let later = DeadlineGroup(entries: [SourceEntry(id: "l", source: .apple, title: "Final Exam", start: now.addingTimeInterval(20 * 86_400))])
+        let past = DeadlineGroup(entries: [SourceEntry(id: "p", source: .apple, title: "Quiz 3", start: now.addingTimeInterval(-86_400))])
         same("Packs get ready on their own only inside the review window", AutoPrep.due([soon, later, past], headsUpDays: 3, cal: cal, now: now).map(\.id), ["q"])
         check("New installs get packs ready on their own", Config().autoPrep)
         var other = quiz
-        other = SourceEntry(id: "o", source: .canvas, title: "Midterm Exam", start: now.addingTimeInterval(6 * 86_400))
+        other = SourceEntry(id: "o", source: .apple, title: "Midterm Exam", start: now.addingTimeInterval(6 * 86_400))
         other.course = "NSTP101"
         let empty = PrepBuilder.build(group: DeadlineGroup(entries: [other]), headsUpDays: 3, cal: cal)
         check("A course with nothing gathered gives an empty pack", !empty.hasMaterials)
     }
 
     private static func stickyNotes() {
-        let old = Data("{\"id\":\"n1\",\"content\":\"exams\",\"style\":{\"paper\":16777215}}".utf8)
-        let n = try? JSONDecoder().decode(StickyNote.self, from: old)
-        check("Notes saved by older versions still load", n?.content == .exams && n?.style.paper == 0xFFFFFF && n?.style.font == .rounded)
-        check("Notes you start with: none on the desktop", !StickyNote.starters.contains(where: \.onDesktop))
-        let starters = StickyNote.starters
-        if let data = try? JSONEncoder().encode(starters), let back = try? JSONDecoder().decode([StickyNote].self, from: data) {
-            check("Notes save and load unchanged", back == starters)
-        } else {
-            check("Notes save and load unchanged", false, "couldn't encode")
-        }
-        check("Dark paper gets light ink", NoteStyle(paper: 0x2B2D42).ink == .white)
-        let f = NoteFrame(NSRect(x: 10, y: 20, width: 250, height: 230))
-        check("A note remembers where it was", f.rect == NSRect(x: 10, y: 20, width: 250, height: 230))
+        let old = Data("[{\"id\":\"n1\",\"content\":\"upNext\",\"onDesktop\":true},{\"id\":\"n2\",\"content\":\"text\",\"text\":\"Milk\\nand eggs\"}]".utf8)
+        let words = OldNotes.tasks(in: old, cal: Calendar.current)
+        same("Notes from earlier versions: what you wrote is a task, the rest goes", words?.map { "\($0.title), \($0.note ?? "")" } ?? [], ["Milk, and eggs"])
+        check("Notes from earlier versions: a file that can't be read is left alone", OldNotes.tasks(in: Data("[{ half".utf8), cal: Calendar.current) == nil)
     }
 
     private static func storage() {
@@ -384,22 +346,21 @@ enum SelfTest {
     /// Every picture named anywhere in the app, so one this Mac doesn't have can't show up as a blank space. (The list is
     /// put together from the sources, and the checks before each release compare the two.)
     private static let pictures = """
-        arrow.clockwise arrow.counterclockwise arrow.down.circle arrow.down.circle.fill arrow.down.to.line arrow.forward.circle
-        arrow.left.and.right arrow.right arrow.up.right arrow.uturn.backward bell.badge bell.fill bell.slash book building.columns calendar calendar.badge.clock calendar.badge.plus chart.bar.xaxis
-        chart.pie checklist checkmark checkmark.circle checkmark.circle.fill checkmark.seal checkmark.square.fill chevron.down
-        chevron.left chevron.right chevron.up circle.dashed circle.fill circle.grid.3x3.fill circle.lefthalf.filled circle.slash
-        clock clock.arrow.circlepath cup.and.saucer cursorarrow doc.on.doc dock.rectangle envelope
+        arrow.clockwise arrow.counterclockwise arrow.down.circle arrow.down.circle.fill arrow.down.to.line arrow.left.and.right
+        arrow.right arrow.up.right arrow.uturn.backward bell.badge bell.fill bell.slash book building.columns calendar
+        calendar.badge.clock calendar.badge.plus chart.bar.xaxis checklist checkmark checkmark.circle checkmark.circle.fill
+        checkmark.seal checkmark.square.fill chevron.down chevron.left chevron.right chevron.up circle.dashed
+        circle.lefthalf.filled circle.slash clock clock.arrow.circlepath cup.and.saucer cursorarrow doc.on.doc dock.rectangle
         exclamationmark.arrow.circlepath exclamationmark.circle.fill exclamationmark.triangle
-        externaldrive.badge.exclamationmark eye eye.slash flame flame.fill folder frying.pan frying.pan.fill gearshape
-        graduationcap graduationcap.fill hand.draw hand.thumbsup icloud.slash infinity info.circle key.fill line.3.horizontal
-        line.3.horizontal.decrease.circle line.3.horizontal.decrease.circle.fill link list.bullet.rectangle list.clipboard
-        lock.fill lock.shield macwindow magnifyingglass menubar.dock.rectangle menubar.rectangle minus moon
-        moon.stars moon.zzz note.text note.text.badge.plus paintbrush paintpalette pause pause.circle pause.circle.fill
-        pause.fill pencil person.crop.circle person.crop.circle.fill photo.on.rectangle.angled pin.fill pin.slash play.circle
-        play.fill play.rectangle plus plus.circle plus.square.on.square power printer rectangle.split.1x2 rectangle.stack
-        rectangle.stack.badge.minus rectangle.stack.badge.plus repeat scissors scope sidebar.right slider.horizontal.3
-        speaker.slash speaker.wave.2 square.and.pencil square.stack.3d.up square.stack.3d.up.fill squareshape.split.3x3
-        stop.fill studentdesk sun.max tag text.aligncenter text.alignleft ticket timer trash tray wifi xmark xmark.circle
+        externaldrive.badge.exclamationmark eye.slash flame flame.fill folder frying.pan frying.pan.fill gearshape graduationcap
+        graduationcap.fill hand.draw hand.thumbsup icloud.slash infinity info.circle key.fill line.3.horizontal.decrease.circle
+        link list.bullet.rectangle list.bullet.rectangle.portrait list.clipboard lock.fill lock.shield macwindow magnifyingglass
+        menubar.dock.rectangle menubar.rectangle minus moon moon.stars moon.zzz note.text note.text.badge.plus paintbrush
+        paintpalette pause pause.circle pause.circle.fill pause.fill pencil person.crop.circle person.crop.circle.fill
+        photo.on.rectangle.angled pin.fill pin.slash play.circle play.fill play.rectangle plus plus.circle power printer
+        rectangle.split.1x2 rectangle.stack rectangle.stack.badge.minus rectangle.stack.badge.plus repeat scissors scope
+        sidebar.right slider.horizontal.3 speaker.slash speaker.wave.2 square.and.pencil square.on.square square.stack.3d.up
+        square.stack.3d.up.fill stop.fill sun.max tag ticket timer trash tray wifi xmark xmark.circle
         """
 
     /// The sticky board on Today, the desktop, and the rail with its spike.
@@ -424,22 +385,15 @@ enum SelfTest {
         check("Ticket files from before the spike still load", x?.spike.isEmpty == true && x?.burned == 0 && x?.notes.isEmpty == true)
         same("The spike burns at seven", CompletionStore.spikeHolds, 7)
         let named: [String] = pictures.split { $0.isWhitespace }.map { String($0) }
-        let ours: [String] = Page.allCases.map(\.symbol) + NoteContent.allCases.map(\.symbol)
+        let ours: [String] = Page.allCases.map(\.symbol)
         let symbols = Set(named + ours)
         let missingSymbols = symbols.filter { NSImage(systemSymbolName: $0, accessibilityDescription: nil) == nil }.sorted()
         check("Every picture the app uses is on this Mac (\(symbols.count))", missingSymbols.isEmpty, "missing: \(missingSymbols)")
         same("The Tasks page has a checklist icon", Page.orders.symbol, "checklist")
-        // Courses you hide leave the lists; your own tasks stay.
-        var a1 = SourceEntry(id: "c1", source: .canvas, title: "Quiz", start: Date())
+        var a1 = SourceEntry(id: "c1", source: .apple, title: "Quiz", start: Date())
         a1.course = "FDNACCT"
-        var a2 = SourceEntry(id: "c2", source: .canvas, title: "Paper", start: Date())
-        a2.course = "NSTP101"
-        var mine = SourceEntry(id: "m1", source: .manual, title: "Mine", start: Date())
-        mine.course = "FDNACCT"
-        same("Courses: found once each, A to Z", CourseInfo.found(in: [a2, a1, a1, mine]).map(\.name), ["FDNACCT", "NSTP101"])
-        same("Courses: a hidden course's tasks leave, your own stay", CourseInfo.visible([a1, a2, mine], hiding: ["FDNACCT"]).map(\.id), ["c2", "m1"])
         same("Tasks page starts as the rail and asks once", "\(Config().tasksView.rawValue) \(Config().tasksViewAsked)", "rail false")
-        let cached = try? JSONDecoder().decode(SourceCache.self, from: JSONEncoder().encode(SourceCache(dated: [a1], undated: [], saved: Date())))
+        let cached = try? JSONDecoder().decode(SourceCache.self, from: JSONEncoder().encode(SourceCache(dated: [a1], saved: Date())))
         check("The launch cache reads back what it saved", cached?.dated.first?.course == "FDNACCT")
         let oldConfig = try? JSONDecoder().decode(Config.self, from: Data("{}".utf8))
         check("Settings from before task notes still load", oldConfig?.taskNotesOnDesktop == true)
@@ -447,16 +401,6 @@ enum SelfTest {
             let spots = (0..<8).map { DeskWindows.noteOrigin(index: $0) }
             check("Desktop task notes start on the screen", spots.allSatisfy { screen.insetBy(dx: -1, dy: -400).contains($0) })
             check("Desktop task notes don't start on top of each other", Set(spots.map { "\($0.x),\($0.y)" }).count == 8)
-            // Notes from the Sticky Notes page: ten of them never start off the bottom (or side) of the screen.
-            let infoNotes = (0..<10).map { NoteWindows.defaultRect(index: $0) }
-            check("Sticky Notes on the desktop all start on the screen", infoNotes.allSatisfy { NoteWindows.visible($0) && $0.minY >= screen.minY - 1 })
-            check("Sticky Notes on the desktop don't start on top of each other", Set(infoNotes.map { "\($0.minX),\($0.minY)" }).count == 10)
-            for small in [NSRect(x: 0, y: 0, width: 1024, height: 743), NSRect(x: 0, y: 0, width: 1280, height: 775)] {
-                let r = (0..<12).map { NoteWindows.defaultRect(index: $0, screen: small) }
-                check("Sticky Notes on a \(Int(small.width))-wide screen start on it and apart",
-                      Set(r.map { "\($0.minX),\($0.minY)" }).count == 12 && r.allSatisfy { small.insetBy(dx: -1, dy: -1).contains($0) })
-            }
-            check("A place on a screen that isn't there any more doesn't count as visible", !NoteWindows.visible(NSRect(x: screen.maxX + 5000, y: 0, width: 260, height: 230)))
             check("The rail and the spike start on the screen", screen.intersects(DeskWindows.railFrame()) && screen.contains(DeskWindows.spikeOrigin()))
         }
         // Your desktop: sticky notes, a rail, or both.
@@ -467,7 +411,7 @@ enum SelfTest {
         check("Desktop: choosing nothing clears it", !desk.taskNotesOnDesktop && desk.deskChoice == .off)
         desk.deskChoice = .both
         check("Desktop: rail + notes", desk.taskNotesOnDesktop && desk.deskView == .both)
-        let school = (1...5).map { i in DeadlineGroup(entries: [SourceEntry(id: "s\(i)", source: .canvas, title: "School \(i)", start: Date())]) }
+        let school = (1...5).map { i in DeadlineGroup(entries: [SourceEntry(id: "s\(i)", source: .apple, title: "School \(i)", start: Date())]) }
         let own = (1...2).map { i in DeadlineGroup(entries: [SourceEntry(id: "manual:m\(i)", source: .manual, title: "Mine \(i)", start: Date())]) }
         desk.deskChoice = .notes
         desk.deskNoteCount = 3
@@ -663,22 +607,6 @@ enum SelfTest {
         check("A volume out of range is brought back to 100%", c?.soundVolume == 1)
         let odd = try? JSONDecoder().decode(Config.self, from: Data("{\"school\":\"ateneo\"}".utf8))
         check("An unknown school falls back to De La Salle", odd?.school == .dlsu)
-        let old = try? JSONDecoder().decode(NoteStyle.self, from: Data("{\"paper\":16773560}".utf8))
-        check("Older notes get the new options' defaults", old?.finish == .paper && old?.maxItems == 6 && old?.details == true
-              && old?.align == .leading && old?.bullet == .dot && old?.inkColor == nil && old?.sticker == "")
-        let wild = try? JSONDecoder().decode(NoteStyle.self, from: Data("{\"maxItems\":40,\"sticker\":\"🌿🌿🌿🌿🌿🌿\"}".utf8))
-        check("Note item count and sticker are kept within limits", wild?.maxItems == 8 && (wild?.sticker.count ?? 9) <= 4)
-        var style = NoteStyle(paper: 0xF9DCE1)
-        check("A gradient's automatic second color differs from the paper", style.gradientEnd != style.paper)
-        style.paper2 = 0x123456
-        check("Your own second color is used", style.gradientEnd == 0x123456)
-        style.inkColor = 0x7B1113
-        check("Your own text color is used", style.ink == Color(hex: 0x7B1113))
-        if let data = try? JSONEncoder().encode(style), let back = try? JSONDecoder().decode(NoteStyle.self, from: data) {
-            check("A styled note saves and loads unchanged", back == style)
-        } else {
-            check("A styled note saves and loads unchanged", false)
-        }
     }
 
     /// Who may open Listy. Listy can only check signatures, so these were signed beforehand with a throwaway key that's gone.
