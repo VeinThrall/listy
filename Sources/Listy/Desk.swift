@@ -1171,7 +1171,7 @@ struct DeskNoteView: View {
         } label: { Label("Hold until", systemImage: "pause") }
         if let t = mine {
             Button {
-                dueDraft = t.isUndated ? Date().addingTimeInterval(3600) : g.start
+                dueDraft = t.isUndated ? ManualTask.blank(cal: cal).due : g.start
                 pickingDue = true
             } label: { Label("Due…", systemImage: "calendar") }
             Menu {
@@ -1189,9 +1189,8 @@ struct DeskNoteView: View {
         Button { DeskActions.newNote(engine: engine, store: store, near: window.window) } label: { Label("New note", systemImage: "plus") }
         DeskSettingsMenu()
         Divider()
-        if let t = mine {
-            // (By the task's own id: a repeating task's notes carry the date in theirs.)
-            Button(role: .destructive) { engine.deleteManual(id: t.id) } label: { Label("Delete", systemImage: "trash") }
+        if mine != nil {
+            Button(role: .destructive) { AppModel.shared.delete(g) } label: { Label("Delete", systemImage: "trash") }
         } else {
             Button { completions.void(g) } label: { Label("Not for me", systemImage: "eye.slash") }
         }

@@ -181,9 +181,8 @@ struct ListLineMenu: View {
                 }
             }
         } label: { Label("Hold until", systemImage: "pause") }
-        if let t = DeskPick.mine(group, engine) {
-            // (By the task's own id: a repeating task's lines carry the date in theirs.)
-            Button(role: .destructive) { engine.deleteManual(id: t.id) } label: { Label("Delete", systemImage: "trash") }
+        if DeskPick.mine(group, engine) != nil {
+            Button(role: .destructive) { AppModel.shared.delete(group) } label: { Label("Delete", systemImage: "trash") }
         } else {
             Button {
                 completions.void(group)

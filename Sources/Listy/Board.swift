@@ -256,7 +256,9 @@ struct TodayBoard: View {
         withAnimation(.easeIn(duration: Crumpled.seconds)) { _ = crumpling.insert(t.id) }
         runAfter(Crumpled.seconds + 0.02) {
             crumpling.remove(t.id)
-            engine.deleteManual(id: t.id)
+            if draft?.id == t.id { draft = nil }
+            guard let now = engine.manualTask(id: t.id) else { return }
+            AppModel.shared.delete(TaskNotes.group(for: now, engine: engine, completions: completions, config: store.config), quietly: true)
         }
     }
 }
@@ -369,7 +371,7 @@ struct BoardNoteView: View {
         Button { onDone() } label: { Label("Done", systemImage: "checkmark") }
         Button { onEdit() } label: { Label("Edit", systemImage: "pencil") }
         Button {
-            dueDraft = task.isUndated ? Date().addingTimeInterval(3600) : task.due
+            dueDraft = task.isUndated ? ManualTask.blank(cal: Countdown.calendar).due : task.due
             pickingDue = true
         } label: { Label("Due…", systemImage: "calendar") }
         Menu {

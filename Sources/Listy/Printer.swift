@@ -655,7 +655,7 @@ struct PrinterPanel: View {
                         .textFieldStyle(.plain)
                         .font(.receipt(10))
                         .frame(width: 54)
-                        .onSubmit { log() }
+                        .onSubmit { if log() { typing = true } }
                 }
             }
             HStack(spacing: 4) {
@@ -663,7 +663,8 @@ struct PrinterPanel: View {
                 TextField("amount", text: $money)
                     .textFieldStyle(.plain)
                     .font(.receipt(11))
-                    .onSubmit { log() }
+                    // (Back to the words, for the next line.)
+                    .onSubmit { if log() { typing = true } }
             }
             DashedRule()
             HStack {
