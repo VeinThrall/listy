@@ -54,6 +54,8 @@ struct OnboardingView: View {
             bottom
         }
         .frame(width: 700, height: 580)
+        // (A room you pick here changes the colors. Everything's drawn again, and you're still at the same step.)
+        .id(store.config.colorsID)
         .modifier(RailLookHere())
         .interactiveDismissDisabled()
         .onAppear {

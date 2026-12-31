@@ -198,7 +198,6 @@ struct RootView: View {
         }
         .sheet(isPresented: onboardingBinding) {
             OnboardingView()
-                .id(store.config.colorsID)
                 .environmentObject(completions)
                 .environmentObject(store)
                 .environmentObject(engine)

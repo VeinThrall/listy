@@ -104,6 +104,8 @@ struct LookPicker: View {
         }
         .animation(.easeOut(duration: 0.2), value: [rail, notes])
         .environment(\.railPlace, .small)
+        // (The ring and the check mark are in the room's color.)
+        .id(store.config.colorsID)
         // (The other rooms' pictures are only needed here.)
         .onDisappear { RoomArt.keepOnly(store.config.room?.look) }
     }
@@ -697,6 +699,7 @@ struct DeskChooserSheet: View {
         }
         .padding(Space.xl)
         .frame(width: 680)
+        .id(store.config.colorsID)
         .onExitCommand(perform: finish)
     }
 

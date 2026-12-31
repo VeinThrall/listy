@@ -278,7 +278,18 @@ shot "today-up" window --demo-page today --demo-school up
 shot "sign-in" window --demo-page today --demo-sign-in tester
 shot "onboarding" screen --demo-page today --demo-onboarding
 shot "onboarding-look" screen --demo-page today --demo-onboarding look
+# (A room picked there: the setup is in its colors, and still at the same step.)
+SHOT_WAIT=6 shot "onboarding-room" screen --demo-page today --demo-onboarding look --demo-open-room pastry
 shot "onboarding-ready" screen --demo-page today --demo-onboarding ready
+# A normal first launch, without sample data: one window, in front, with the setup in it. (Only on GitHub's Macs. On yours
+# it would be your own Listy.)
+if [ "${GITHUB_ACTIONS:-}" = "true" ] && wanted "first-launch"; then
+    pkill -x Listy >/dev/null 2>&1; sleep 1; fresh
+    open -n "$APP"; sleep 8
+    "$OUT/stack" | grep -E " Listy |in front"
+    screencapture -x "$OUT/first-launch.png"; emit "first-launch" 1400
+    pkill -x Listy >/dev/null 2>&1
+fi
 shot "new-task" screen --demo-page orders --demo-newtask
 SHOT_WAIT=6 shot "new-task-more" screen --demo-page orders --demo-newtask --demo-more
 shot "cook" window --demo-page today --demo-cook
