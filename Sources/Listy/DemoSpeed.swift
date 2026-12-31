@@ -195,6 +195,13 @@ enum DemoSpeed {
                 go(.orders)
                 await wait(1)
                 for n in 1...times { await time("finish \(n)", settle: 2.5) { NotificationCenter.default.post(name: .listyDemoServe, object: nil) } }
+            case "burn":
+                go(.orders)
+                for n in 1...times {
+                    kitchen?.fillSpike()
+                    await wait(2.5)
+                    await time("burn \(n)", settle: 4.5) { NotificationCenter.default.post(name: .listyBurnSpike, object: nil) }
+                }
             case "minute":
                 for p in [Page.today, .orders, .calendar] where pages.contains(p) {
                     go(p)

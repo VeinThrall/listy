@@ -98,6 +98,7 @@ enum Demo {
             }
             // Release checks: every stage of a burn (or of paper being carried) at once, for one screenshot.
             if CommandLine.arguments.contains("--demo-burn-sheet") { BurnFrames.show() }
+            if CommandLine.arguments.contains("--demo-burn-pile") { BurnFrames.showPile() }
             if CommandLine.arguments.contains("--demo-paper-sheet") { PaperFrames.show() }
             if CommandLine.arguments.contains("--demo-crumple-sheet") { PaperFrames.showCrumpling() }
             // Rip the receipt off and carry it around, or carry the first sticky note, with a pretend hand.
@@ -184,11 +185,11 @@ enum Demo {
     }
 
     /// Done tickets already on the spike. `--demo-spike 6` puts six there, so the next Done lights the lighter.
-    static func spike(now: Date) -> [SpikeSlip] {
+    static func spike(now: Date, _ many: Int? = nil) -> [SpikeSlip] {
         let titles = [("Reading log 3", "FDNECON"), ("Problem set 2", "FDNACCT"), ("Reflection paper", "NSTP101"),
                       ("Discussion post", "FDNBUSM"), ("Lab worksheet", "FDNMANP"), ("Peer review", "FDNECON"),
                       ("Case notes", "FDNMANP")]
-        let n = min(titles.count, max(0, argument("--demo-spike").flatMap(Int.init) ?? 3))
+        let n = min(titles.count, max(0, many ?? argument("--demo-spike").flatMap(Int.init) ?? 3))
         return titles.prefix(n).enumerated().map { i, t in
             SpikeSlip(id: "demo-spike-\(i)", title: t.0, course: t.1, kind: i % 2 == 0 ? "Assignment" : "Quiz",
                       at: now.addingTimeInterval(Double(i - n) * 3600), angle: [-6, 4, -2, 7, -5, 3, -8][i])
