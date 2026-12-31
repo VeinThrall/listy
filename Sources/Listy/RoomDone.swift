@@ -23,7 +23,7 @@ struct RoomDone: View {
     @State private var batch: Set<String> = []
     /// Goes up when it's empty again, so it's finished once more if it's full again by then.
     @State private var rounds = 0
-    /// It gives a little when something lands in it.
+    /// It gives a little when something lands in it, for as long as you can see that.
     @State private var press: CGFloat = 0
     /// A bean on its way down into the jar.
     @State private var falling = false
@@ -216,7 +216,7 @@ struct RoomDone: View {
         withAnimation(reduceMotion || room.done != .card ? nil : .easeIn(duration: 0.12)) { _ = landed.insert(id) }
         if !reduceMotion {
             press = 1
-            withAnimation(.interpolatingSpring(stiffness: 420, damping: 12)) { press = 0 }
+            withAnimation(.interpolatingSpring(stiffness: 420, damping: 12).over(after: 0.6)) { press = 0 }
         }
         // With one here and a spike on the desktop, each ticket is heard once.
         let now = Date()
@@ -237,7 +237,7 @@ struct RoomDone: View {
         withAnimation(room.done == .box ? nil : .easeInOut(duration: 0.35)) { act = .finished }
         if room.done != .jar, !reduceMotion {
             press = 1.6
-            withAnimation(.interpolatingSpring(stiffness: 380, damping: 11)) { press = 0 }
+            withAnimation(.interpolatingSpring(stiffness: 380, damping: 11).over(after: 0.75)) { press = 0 }
         }
         if loud { Sounds.play(.allDone) }
         runAfter(3.2) { withAnimation(.easeIn(duration: room.done == .box ? 0.45 : 0.35)) { act = .gone } }
