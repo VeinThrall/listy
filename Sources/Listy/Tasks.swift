@@ -609,7 +609,7 @@ struct TaskListSheet: View {
                     IconButton(symbol: "checkmark", name: "Done", prominent: true, size: 28) {
                         // (The next one moves up under your pointer, and a second click isn't meant for it.)
                         guard !Self.isSecondClickNow else { return }
-                        completions.toggle(g, cal: cal)
+                        completions.toggle(g, cal: cal, spike: store.config.hasRail)
                     }
                 }
             }

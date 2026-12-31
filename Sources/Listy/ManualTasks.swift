@@ -184,6 +184,9 @@ struct NewTaskSheet: View {
                 } else {
                     DatePicker("Due", selection: $task.due, displayedComponents: task.allDay ? [.date] : [.date, .hourAndMinute])
                         .labelsHidden()
+                    if let later = NewTask.later(task, daysAhead: store.config.daysAhead, cal: cal) {
+                        Text(later).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
                 }
                 Spacer(minLength: 0)
                 IconButton(symbol: "infinity", name: task.isUndated ? "Give it a due date" : "No due date", prominent: task.isUndated, size: 28) {
