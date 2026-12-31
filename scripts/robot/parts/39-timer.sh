@@ -27,8 +27,12 @@ try 74 "54 left" there "~54:"
 try 76 "Back" hand press "~Back"
 sleep 1
 try 76 "it keeps going, in the toolbar" there "~54:"
+was="$(hand tree | grep "Focus timer, ")"; sleep 2.2
+try 76 "second by second" hasnt "$(hand tree | grep "Focus timer, ")" "$was"
 hand key cmd+w; sleep 1.5
 try 71 "and in the menu bar" has "$(hand tree | grep MenuExtra)" "focus timer"
+was="$(hand tree | grep MenuExtra)"; sleep 2.2
+try 71 "second by second there too" hasnt "$(hand tree | grep MenuExtra)" "$was"
 shot timer-menubar
 hand status; sleep 1.2
 try 114 "the timer is on the menu bar's ticket" there "Stop, and keep the minutes so far"

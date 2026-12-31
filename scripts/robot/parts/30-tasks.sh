@@ -19,6 +19,7 @@ try 48 "what was written is kept" there "~Ask at the front desk"
 try 49 "the pan" hand press --by "~Quiz 4: Ratio Analysis" --role button "Start cooking"
 sleep 0.8
 try 49 "it's cooking" there "Stop cooking"
+shot tasks-cooking
 try 49 "the timer is offered" hand press "Focus timer" --by "~Quiz 4: Ratio Analysis"
 sleep 1; shot timer-from-ticket
 try 49 "and it's on that task" there "~Ticket: Quiz 4"

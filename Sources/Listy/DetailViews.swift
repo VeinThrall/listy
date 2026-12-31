@@ -226,7 +226,7 @@ struct TaskTools: View {
 }
 
 /// The timer's symbol in that row. While the timer is on this task it gives way to the timer itself, which has buttons of
-/// its own. (A view of its own, so the ticking redraws only this.)
+/// its own. (A view of its own, so the timer redraws only this.)
 private struct TimerTool: View {
     @ObservedObject var cook: CookTimer
     let key: String

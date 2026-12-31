@@ -101,8 +101,7 @@ struct MenuBarLabel: View {
                 // (Signed out, it doesn't say anything about your tasks.)
                 Image(nsImage: MenuBarIcon.image).accessibilityLabel("Listy")
             } else if cook.running {
-                Image(nsImage: MenuBarIcon.image(with: MenuBarClock.text(cook.left), widest: MenuBarClock.widest(cook.total)))
-                    .accessibilityLabel("Listy, focus timer, \(CookTimer.clock(cook.left)) left")
+                Running(seconds: cook.seconds, total: cook.total)
             } else if soon > 0 {
                 Image(nsImage: MenuBarIcon.image(with: "\(soon)")).accessibilityLabel("Listy, \(soon) due today or late")
             } else {
@@ -116,6 +115,17 @@ struct MenuBarLabel: View {
             AppModel.shared.openMain = { window(id: "main") }
             AppModel.shared.openSettings = { settings() }
             if AppModel.shared.wantsWindow { AppModel.shared.open() }
+        }
+    }
+
+    /// The focus timer next to the icon.
+    private struct Running: View {
+        @ObservedObject var seconds: CookSeconds
+        let total: Int
+
+        var body: some View {
+            Image(nsImage: MenuBarIcon.image(with: MenuBarClock.text(seconds.left), widest: MenuBarClock.widest(total)))
+                .accessibilityLabel("Listy, focus timer, \(CookTimer.clock(seconds.left)) left")
         }
     }
 }
@@ -486,7 +496,7 @@ private struct PeekTool: View {
 }
 
 /// Starts the focus timer. While one is going it's on the ticket, with buttons of its own, so this steps aside. (A view of
-/// its own, so the ticking redraws only this.)
+/// its own, so the timer redraws only this.)
 private struct StartTimerTool: View {
     @ObservedObject var cook: CookTimer
 

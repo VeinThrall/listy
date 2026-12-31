@@ -3,6 +3,22 @@ import UserNotifications
 
 // MARK: - The Get cooking focus timer
 
+/// The time that's left on the focus timer, by itself: it changes every second, and only what shows it is drawn again then.
+/// (Everything else about the timer is in CookTimer, and changes when you press something.)
+@MainActor
+final class CookSeconds: ObservableObject {
+    @Published fileprivate(set) var left: Int
+
+    fileprivate init(_ left: Int) { self.left = left }
+}
+
+/// The time that's left, counting down.
+struct TimeLeft: View {
+    @ObservedObject var seconds: CookSeconds
+
+    var body: some View { Text(CookTimer.clock(seconds.left)).monospacedDigit() }
+}
+
 /// One focus timer for the whole app, so it keeps running when you go back to the rail or close the window.
 /// It counts down to a fixed end time, so it stays right even if the Mac is busy.
 @MainActor
@@ -14,7 +30,11 @@ final class CookTimer: ObservableObject {
     /// Total seconds for this run (grows with +5 min).
     @Published private(set) var total: Int
     /// Seconds left, kept up to date while running.
-    @Published private(set) var left: Int
+    private(set) var left: Int {
+        get { seconds.left }
+        set { seconds.left = newValue }
+    }
+    let seconds: CookSeconds
     @Published private(set) var running = false
     @Published private(set) var finished = false
     @Published var showing = false
@@ -40,7 +60,7 @@ final class CookTimer: ObservableObject {
         let m = max(1, min(240, minutes))
         self.minutes = m
         total = m * 60
-        left = m * 60
+        seconds = CookSeconds(m * 60)
     }
 
     var started: Bool { running || (left < total && !finished) }
@@ -198,7 +218,8 @@ final class CookTimer: ObservableObject {
         ticker = nil
     }
 
-    private func tick() {
+    /// Works out what's left. (The tests do this by hand.)
+    func tick() {
         guard running, let e = endAt else { return }
         let remaining = max(0, Int(ceil(e.timeIntervalSince(now()))))
         if remaining != left { left = remaining }
@@ -282,7 +303,7 @@ struct TimerStrip: View {
                 .font(.system(size: 13, weight: .semibold))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
-                Text(cook.finished ? "Time's up" : CookTimer.clock(cook.left))
+                Group { if cook.finished { Text("Time's up") } else { TimeLeft(seconds: cook.seconds) } }
                     .font(onPaper ? look.ticket.font(17, weight: .bold) : .system(size: 18, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .lineLimit(1)
@@ -364,28 +385,8 @@ struct CookView: View {
                 .environmentObject(completions)
             }
 
-            ZStack {
-                Circle().stroke(cream.opacity(0.1), lineWidth: 14)
-                Circle()
-                    .trim(from: 0, to: cook.isIdle ? 0 : CGFloat(1 - Double(cook.left) / Double(max(cook.total, 1))))
-                    .stroke(cook.finished ? Color(hex: 0x7BE0A8) : orange, style: StrokeStyle(lineWidth: 14, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                    .animation(.linear(duration: 0.5), value: cook.left)
-                VStack(spacing: 4) {
-                    Text(CookTimer.clock(cook.isIdle ? cook.total : cook.left))
-                        .font(.system(size: 84, weight: .light, design: .rounded).monospacedDigit())
-                        .accessibilityLabel("Time left")
-                        .accessibilityValue(CookTimer.clock(cook.isIdle ? cook.total : cook.left))
-                    if let stateLine {
-                        Text(stateLine)
-                            .font(.system(size: 14, weight: .semibold))
-                            .tracking(1.5)
-                            .foregroundStyle(cook.finished ? Color(hex: 0x7BE0A8) : orange)
-                    }
-                }
-            }
-            .frame(width: 320, height: 320)
-            .padding(.top, 26)
+            CookDial(cook: cook, seconds: cook.seconds)
+                .padding(.top, 26)
 
             if cook.isIdle { lengthControls.padding(.top, 24) }
 
@@ -437,12 +438,6 @@ struct CookView: View {
         .contentShape(Rectangle())
     }
 
-    /// Only when the clock alone doesn't say it.
-    var stateLine: String? {
-        if cook.finished { return "ORDER UP" }
-        return cook.started && !cook.running ? "PAUSED" : nil
-    }
-
     /// Less, three usual lengths, more.
     var lengthControls: some View {
         HStack(spacing: 10) {
@@ -490,6 +485,53 @@ struct CookView: View {
         } else {
             CookButton(symbol: "play.fill", name: "Start", primary: true) { cook.start() }
         }
+    }
+}
+
+/// The ring, and the clock in the middle of it: all of the timer's page that changes every second.
+struct CookDial: View {
+    @ObservedObject var cook: CookTimer
+    @ObservedObject var seconds: CookSeconds
+
+    private let cream = Color(hex: 0xFBEFDF)
+    private let orange = Color(hex: 0xF29F05)
+
+    /// Whether the ring glides from one second to the next. On a longer timer that's a point or less: nobody sees it, and it
+    /// would keep your Mac drawing half of the time.
+    nonisolated static func glides(_ total: Int) -> Bool { total <= 600 }
+
+    var body: some View {
+        let tint = cook.finished ? Color(hex: 0x7BE0A8) : orange
+        let time = CookTimer.clock(cook.isIdle ? cook.total : seconds.left)
+        ZStack {
+            Circle().stroke(cream.opacity(0.1), lineWidth: 14)
+            Circle()
+                .trim(from: 0, to: cook.isIdle ? 0 : CGFloat(1 - Double(seconds.left) / Double(max(cook.total, 1))))
+                .stroke(tint, style: StrokeStyle(lineWidth: 14, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                // (It always glides when you start over, or make it longer.)
+                .animation(.linear(duration: 0.5), value: [cook.total, cook.isIdle ? 1 : 0, cook.finished ? 1 : 0])
+                .animation(Self.glides(cook.total) ? .linear(duration: 0.5) : nil, value: seconds.left)
+            VStack(spacing: 4) {
+                Text(time)
+                    .font(.system(size: 84, weight: .light, design: .rounded).monospacedDigit())
+                    .accessibilityLabel("Time left")
+                    .accessibilityValue(time)
+                if let stateLine {
+                    Text(stateLine)
+                        .font(.system(size: 14, weight: .semibold))
+                        .tracking(1.5)
+                        .foregroundStyle(tint)
+                }
+            }
+        }
+        .frame(width: 320, height: 320)
+    }
+
+    /// Only when the clock alone doesn't say it.
+    private var stateLine: String? {
+        if cook.finished { return "ORDER UP" }
+        return cook.started && !cook.running ? "PAUSED" : nil
     }
 }
 

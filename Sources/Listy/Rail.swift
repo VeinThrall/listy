@@ -643,8 +643,8 @@ private struct OnTheStove: View {
     var body: some View {
         if cook.ticketKey == key, cook.started {
             HStack(spacing: Space.xs) {
-                if cook.running { FlickerFlame() } else { Image(systemName: "pause.fill") }
-                Text(CookTimer.clock(cook.left)).monospacedDigit().contentTransition(DemoSpeed.tries.contains("still") ? .identity : .numericText(countsDown: true))
+                if cook.running { FlickerFlame(style: look.ticket, size: 13) } else { Image(systemName: "pause.fill") }
+                TimeLeft(seconds: cook.seconds).contentTransition(DemoSpeed.tries.contains("still") ? .identity : .numericText(countsDown: true))
                 Spacer(minLength: 0)
                 small(cook.running ? "pause.fill" : "play.fill", cook.running ? "Pause" : "Go on") { cook.running ? cook.pause() : cook.start() }
                 small("stop.fill", "Stop the timer") { cook.stop() }
@@ -655,7 +655,7 @@ private struct OnTheStove: View {
             .accessibilityLabel("Focus timer")
         } else if let since {
             HStack(spacing: Space.xs) {
-                FlickerFlame()
+                FlickerFlame(style: look.ticket, size: look.room == nil ? 10 : 11)
                 Text(look.room == nil ? since.uppercased() : "Since " + since).help("Cooking since \(since)")
                 Spacer(minLength: 0)
                 small("xmark", "Stop cooking", action: stop)
@@ -1191,69 +1191,120 @@ struct SyncStatusButton: View {
     }
 }
 
-/// A small flame that flickers while a ticket is cooking. (Only where you can see it: in a covered window it would keep your
-/// Mac busy for nothing.)
+/// A small flame that flickers while a ticket is cooking. macOS moves it by itself, so Listy sleeps on: moved by SwiftUI,
+/// it would keep your Mac working out picture after picture for as long as you're busy with the task.
 struct FlickerFlame: View {
+    let style: TicketStyle
+    let size: CGFloat
     @Environment(\.accessibilityReduceMotion) private var still
-    @State private var seen = false
 
     var body: some View {
-        ZStack {
-            if seen && !still { Flicker() } else { Image(systemName: "flame.fill") }
-        }
-        .background(WindowSight(seen: $seen))
+        // (The symbol keeps the flame's place in its line, and it's what you see when nothing is to move.)
+        Image(systemName: "flame.fill")
+            .opacity(still ? 1 : 0)
+            .overlay { if !still { Flicker(look: FlameView.Look(style, size)) } }
+            .accessibilityHidden(true)
     }
 
-    private struct Flicker: View {
-        @State private var on = false
+    private struct Flicker: NSViewRepresentable {
+        let look: FlameView.Look
 
-        var body: some View {
-            Image(systemName: "flame.fill")
-                .scaleEffect(x: on ? 0.94 : 1.04, y: on ? 1.14 : 0.9, anchor: .bottom)
-                .opacity(on ? 1 : 0.82)
-                .animation(.easeInOut(duration: 0.32).repeatForever(autoreverses: true), value: on)
-                .onAppear { on = true }
-        }
+        func makeNSView(context: Context) -> FlameView { FlameView() }
+        func updateNSView(_ view: FlameView, context: Context) { view.look = look }
     }
 }
 
-/// Knows whether any of the window it's in can be seen. Nothing to see itself, and the mouse goes straight through it.
-struct WindowSight: NSViewRepresentable {
-    @Binding var seen: Bool
+/// The flame itself: one small picture, and a motion that macOS repeats. It rests while its window is covered, and the mouse
+/// goes straight through it.
+final class FlameView: NSView {
+    struct Look: Equatable {
+        let color: NSColor
+        let size: CGFloat
+        let weight: NSFont.Weight
 
-    final class Watcher: NSView {
-        var tell: ((Bool) -> Void)?
-
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            let changed = NSWindow.didChangeOcclusionStateNotification
-            NotificationCenter.default.removeObserver(self, name: changed, object: nil)
-            if let window {
-                NotificationCenter.default.addObserver(self, selector: #selector(look), name: changed, object: window)
-            }
-            look()
-        }
-
-        @objc private func look() {
-            // (A moment later: SwiftUI may still be putting this in place.)
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                self.tell?(self.window?.occlusionState.contains(.visible) == true)
-            }
+        /// As big and as bold as the words next to it.
+        init(_ style: TicketStyle, _ size: CGFloat) {
+            color = NSColor(style.soon)
+            self.size = size * (style.room?.letters.grow ?? 1)
+            weight = style.room == nil ? .bold : .semibold
         }
     }
 
-    func makeNSView(context: Context) -> Watcher {
-        let v = Watcher()
-        v.tell = tell
-        return v
+    var look: Look? { didSet { if look != oldValue { draw() } } }
+    let flame = CALayer()
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        // (It grows and shrinks from its foot.)
+        flame.anchorPoint = CGPoint(x: 0.5, y: 0)
+        layer?.addSublayer(flame)
     }
 
-    func updateNSView(_ view: Watcher, context: Context) { view.tell = tell }
+    @available(*, unavailable) required init?(coder: NSCoder) { nil }
 
-    private func tell(_ now: Bool) {
-        if seen != now { seen = now }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    private func draw() {
+        guard let look else { return }
+        let kind = NSImage.SymbolConfiguration(pointSize: look.size, weight: look.weight).applying(NSImage.SymbolConfiguration(paletteColors: [look.color]))
+        guard let picture = NSImage(systemSymbolName: "flame.fill", accessibilityDescription: nil)?.withSymbolConfiguration(kind) else { return }
+        let scale = window?.backingScaleFactor ?? 2
+        atOnce {
+            flame.contentsScale = scale
+            flame.contents = picture.layerContents(forContentsScale: scale)
+            flame.bounds = CGRect(origin: .zero, size: picture.size)
+        }
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        atOnce { flame.position = CGPoint(x: bounds.midX, y: bounds.midY - flame.bounds.height / 2) }
+        flicker()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        draw()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        let changed = NSWindow.didChangeOcclusionStateNotification
+        NotificationCenter.default.removeObserver(self, name: changed, object: nil)
+        if let window { NotificationCenter.default.addObserver(self, selector: #selector(flicker), name: changed, object: window) }
+        draw()
+        flame.removeAllAnimations()
+        flicker()
+    }
+
+    /// Starts it, unless it's going already. Covered, it stops.
+    @objc private func flicker() {
+        guard window?.occlusionState.contains(.visible) == true else { return flame.removeAllAnimations() }
+        guard flame.animation(forKey: "flicker") == nil else { return }
+        let parts: [CABasicAnimation] = [("transform.scale.x", 1.04, 0.94), ("transform.scale.y", 0.9, 1.14), ("opacity", 0.82, 1)].map { what, low, high in
+            let a = CABasicAnimation(keyPath: what)
+            a.fromValue = low
+            a.toValue = high
+            a.duration = 0.32
+            return a
+        }
+        let all = CAAnimationGroup()
+        all.animations = parts
+        all.duration = 0.32
+        all.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        all.autoreverses = true
+        all.repeatCount = .infinity
+        // (Something this small doesn't need all the pictures a fast screen can show.)
+        all.preferredFrameRateRange = CAFrameRateRange(minimum: 20, maximum: 30, preferred: 30)
+        flame.add(all, forKey: "flicker")
+    }
+
+    private func atOnce(_ change: () -> Void) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        change()
+        CATransaction.commit()
     }
 }
