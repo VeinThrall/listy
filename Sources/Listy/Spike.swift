@@ -99,7 +99,7 @@ struct SpikeView: View {
         for (n, id) in fresh.enumerated() {
             let delay = wait + 0.08 + Double(n) * 0.16
             runAfter(delay) {
-                withAnimation(drop) { _ = landed.insert(id) }
+                withAnimation(DemoSpeed.tries.contains("drop") ? nil : drop) { _ = landed.insert(id) }
             }
             runAfter(delay + 0.2) {
                 shake()
@@ -115,7 +115,7 @@ struct SpikeView: View {
 
     /// A quick shiver that dies away, like any thin steel rod that's been knocked.
     func shake() {
-        guard !reduceMotion else { return }
+        guard !reduceMotion, !DemoSpeed.tries.contains("shiver") else { return }
         shiver = 1.5
         withAnimation(.interpolatingSpring(stiffness: 900, damping: 9)) { shiver = 0 }
     }

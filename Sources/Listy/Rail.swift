@@ -198,6 +198,7 @@ struct RailView: View {
                     openMissed: { taskList = .missing }
                 )
             }
+            .transaction { if DemoSpeed.tries.contains("bars") { $0.animation = nil } }
             .padding(.horizontal, Space.page)
             .padding(.top, Space.xl)
             switch view {
@@ -238,7 +239,7 @@ struct RailView: View {
         .coordinateSpace(.named(SpikeFlight.page))
         .background(SpikePage(aside: aside, room: room) { counter = (RoomWall.counter * RoomWall.scale($0)).rounded() })
         .overlay(alignment: .bottomLeading) {
-            if let t = toast {
+            if let t = toast, !DemoSpeed.tries.contains("toast") {
                 UndoSlip(text: t.text, symbol: t.symbol, label: t.label) { undo(t) }
                     .frame(maxWidth: 280, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
@@ -256,10 +257,10 @@ struct RailView: View {
         }
         .overlay(alignment: .bottomTrailing) {
             // The rail's spike: done tickets go here, and at seven the lighter burns them. (Sticky notes burn by themselves.)
-            if view != .notes { doneSpot(list).modifier(StandAside(aside: aside)) }
+            if view != .notes, !DemoSpeed.tries.contains("spike") { doneSpot(list).modifier(StandAside(aside: aside)) }
         }
         .animation(.easeOut(duration: 0.2), value: toast)
-        .animation(.easeInOut(duration: SpikeFlight.seconds), value: hung.map { places.isFree($0.taskKey) ? "free " + $0.id : $0.id })
+        .animation(DemoSpeed.tries.contains(places.closing ? "close" : "fly") ? nil : .easeInOut(duration: SpikeFlight.seconds), value: hung.map { places.isFree($0.taskKey) ? "free " + $0.id : $0.id })
         // (Another station's tickets, or another style: nothing's left to keep free.)
         .onChange(of: station) { places.goNow() }
         .onChange(of: view) { places.goNow() }
@@ -368,7 +369,7 @@ struct RailView: View {
         }
         .frame(maxHeight: .infinity, alignment: .top)
         // (A room's wall is behind the whole window.)
-        .background { if room == nil { KitchenPass().padding(.top, Space.m) } }
+        .background { if room == nil, !DemoSpeed.tries.contains("pass") { KitchenPass().padding(.top, Space.m) } }
         .padding(.top, Space.s)
     }
 

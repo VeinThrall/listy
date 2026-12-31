@@ -64,6 +64,9 @@ enum DemoSpeed {
     /// How often each thing is done (`--demo-speed-times 5`).
     private static let times = Demo.argument("--demo-speed-times").flatMap(Int.init) ?? 2
 
+    /// Leaves something out, to see what it costs (`--demo-try spike,toast`).
+    nonisolated static let tries: Set<String> = Demo.isOn ? Set((Demo.argument("--demo-try") ?? "").split(separator: ",").map(String.init)) : []
+
     private static var began: UInt64 = 0
     private static var turns: [Double] = []
     /// When each of those began, counted from what was just done, and how much of it was waiting for somebody else.
