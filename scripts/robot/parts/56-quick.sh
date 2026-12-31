@@ -25,12 +25,12 @@ shot quick-notes-after
 start --demo-page today
 hand key cmd+w; sleep 1
 hand status; sleep 1.2
-boxes "Business Case Analysis" "Quiz 4: Ratio Analysis" "Data Privacy Notice form"
+boxes "Email Ms. Reyes" "Business Case Analysis" "Quiz 4: Ratio Analysis"
 try 111 "three ticked quickly in the menu bar" quick
 sleep 0.3; shot quick-menubar
 try 111 "one Undo for all" there "3 tasks"
-for t in "Business Case Analysis" "Quiz 4: Ratio Analysis" "Data Privacy Notice form"; do try 111 "$t is done" gone "~$t" 2; done
-try 111 "the one after them isn't" there "~Group case presentation"
+for t in "Email Ms. Reyes" "Business Case Analysis" "Quiz 4: Ratio Analysis"; do try 111 "$t is done" gone "~$t" 2; done
+try 111 "the one after them isn't" there "~Group call for FDNMANP"
 try 111 "Undo" hand press "Undo"; sleep 1
 hand key esc; sleep 0.6
 
@@ -39,7 +39,7 @@ boxes "Business Case Analysis" "Quiz 4: Ratio Analysis"
 try 104 "two ticked quickly on the quick bar" quick
 sleep 0.3; shot quick-peek
 try 104 "one Undo for both" there "2 tasks"
-try 104 "the one after them isn't" there "~Data Privacy Notice form"
+try 104 "the one after them isn't" there "~Group call for FDNMANP"
 shot quick-peek-after
 try 104 "Undo" hand press --in "Listy: Undo" --role button "~Undo"
 hand key esc; sleep 0.6

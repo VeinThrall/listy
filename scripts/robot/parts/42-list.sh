@@ -23,19 +23,19 @@ sleep 0.8
 try 87 "ticked again" hand click --in "$l" --by "~Business Case Analysis" --role button "Done"
 sleep 3
 try 87 "gone again" is "$(hand count --in "$l" "Business Case Analysis")" 0
-sleep 6
+try 87 "Undo again" hand press --in "Listy: Undo" --role button "~Undo"
+sleep 2
 # One after the other: nothing moves until the last one.
 try 87 "three ticked in a row" hand click --in "$l" --by "~Business Case Analysis" --role button "Done"
-sleep 0.4; hand click --in "$l" --by "~Quiz 4: Ratio Analysis" --role button "Done"
-sleep 0.4; hand click --in "$l" --by "~Water the plants" --role button "Done"
+sleep 0.4; try 87 "the second" hand click --in "$l" --by "~Quiz 4: Ratio Analysis" --role button "Done"
+sleep 0.4; try 87 "the third" hand click --in "$l" --by "~Data Privacy Notice form" --role button "Done"
 sleep 0.5; shot list-three
 try 87 "they stay until you stop" hand find --in "$l" "~Quiz 4: Ratio Analysis"
 sleep 3
-try 87 "all three are gone" is "$(hand count --in "$l" "~Quiz 4: Ratio Analysis")$(hand count --in "$l" "Business Case Analysis")$(hand count --in "$l" "Water the plants")" 000
+try 87 "all three are gone" is "$(hand count --in "$l" "~Quiz 4: Ratio Analysis")$(hand count --in "$l" "Business Case Analysis")$(hand count --in "$l" "Data Privacy Notice form")" 000
 try 87 "one Undo" hand press --in "Listy: Undo" --role button "~Undo"
-sleep 1
-try 87 "brings all three back" hand find --in "$l" "~Quiz 4: Ratio Analysis"
-try 87 "Water the plants too" hand find --in "$l" "Water the plants"
+sleep 2
+for t in "Business Case Analysis" "Quiz 4: Ratio Analysis" "Data Privacy Notice form"; do try 87 "brings back $t" hand find --in "$l" "$t"; done
 try 87 "ticked by itself again" hand click --in "$l" --by "~Business Case Analysis" --role button "Done"
 sleep 9
 try 87 "a click opens a task" hand click --in "$l" "Quiz 4: Ratio Analysis"
