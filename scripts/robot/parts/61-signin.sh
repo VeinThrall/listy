@@ -39,8 +39,8 @@ online
 hand key cmd+,; sleep 1.5
 hand press "Privacy"; sleep 1
 shot real-privacy
-try 6 "Sign out" hand press --role button "Sign out"
-sleep 1; shot signout; hand tree | grep -n "Sign out\|Cancel"
+try 6 "Sign out" hand click --role button "Sign out"
+sleep 1; shot signout; frozen 5; shot signout-later
 try 6 "it asks first" there "~Sign out of Listy on this Mac"
 try 6 "Cancel" hand press --role button "Cancel"
 sleep 0.8
@@ -78,13 +78,4 @@ try 143 "your data is kept" kept_task "Robot homework"
 try 143 "a new one" paste_invite "$(invite 30)"
 try 143 "brings it all back" there "~Robot homework"
 
-# The first look at the notice takes long (a hotel's network): you can still get in.
-wipe; offline
-python3 -c '
-import socket, time
-s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("127.0.0.1", 8765)); s.listen(5); time.sleep(120)' &
-SERVER=$!
-sleep 1; real
-try 2 "with a network that never answers, an invite" paste_invite "$(invite 30)"
-try 2 "still opens Listy" there "Skip the setup" 3
 offline

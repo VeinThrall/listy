@@ -10,7 +10,7 @@ RELEASE="$(plutil -extract ListyRelease raw "$APP/Contents/Info.plist")"
 
 # The copy: the same program with another key to check invites with, and the notice from this Mac.
 make_real() {
-    [ -f "$KEY" ] && return 0
+    if [ -f "$KEY" ]; then notice; online; return; fi
     local public; public="$("$WORK/invite" new "$KEY")" || return 1
     rm -rf "$REAL"; cp -R "$APP" "$REAL"
     plutil -replace ListyAccessKey -string "$public" "$REAL/Contents/Info.plist"
@@ -109,3 +109,14 @@ windows_of_macos() { swift "$HERE/whose.swift"; }
 fresh() { make_real && wipe && real && paste_invite "$(invite 30)" && there "Skip the setup" && hand press "Skip the setup" && sleep 1.5; }
 new_task() { hand key cmd+n && sleep 1.2 && hand type "$1" && sleep 0.6 && hand key return && sleep 1.5; }
 kept_task() { for _ in $(seq 1 12); do grep -rqs "$1" "$DATA" && return 0; sleep 0.25; done; echo "“$1” isn't in Listy's files" >&2; return 1; }
+
+# frozen SECONDS: says how long Listy takes to answer again, and what it was doing meanwhile, if it's longer than that.
+frozen() {
+    local from; from="$(date +%s)"
+    hand tree | grep -q Window && { echo "it answers"; return 0; }
+    sample "$PID" 2 -mayDie > "$OUT/frozen-$from.txt" 2>/dev/null
+    echo "::group::what Listy is doing"; sed -n '/Call graph/,/Total number/p' "$OUT/frozen-$from.txt" | head -150 | cut -c1-220; echo "::endgroup::"
+    for _ in $(seq 1 60); do hand tree | grep -q Window && break; sleep 1; done
+    echo "it didn't answer for $(($(date +%s) - from)) s" >&2
+    [ $(($(date +%s) - from)) -le "$1" ]
+}
