@@ -521,11 +521,12 @@ case "solid":
     // (Without pointing at them first: what only comes up under the pointer doesn't count.)
     _ = NSApplication.shared
     let top = NSScreen.screens.first?.frame.maxY ?? 0, pid = processID() ?? 0
-    let mine = Set((CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? [])
-        .filter { w in
-            let its = w[kCGWindowName as String] as? String ?? ""
-            return w[kCGWindowOwnerPID as String] as? Int32 == pid && within.map { $0.hasPrefix("~") ? its.contains($0.dropFirst()) : its == $0 } ?? true
-        }.compactMap { $0[kCGWindowNumber as String] as? Int })
+    var mine: Set<Int> = []
+    for w in CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? [] where w[kCGWindowOwnerPID as String] as? Int32 == pid {
+        let its = w[kCGWindowName as String] as? String ?? ""
+        if let within, its != within, !(within.hasPrefix("~") && its.contains(String(within.dropFirst()))) { continue }
+        if let n = w[kCGWindowNumber as String] as? Int { mine.insert(n) }
+    }
     func reaches(_ p: CGPoint) -> Bool { mine.contains(NSWindow.windowNumber(at: NSPoint(x: p.x, y: top - p.y), belowWindowWithWindowNumber: 0)) }
     let kinds = ["AXButton", "AXMenuButton", "AXPopUpButton", "AXCheckBox", "AXTextField", "AXTextArea", "AXSlider"]
     let them = name.isEmpty ? matches("~").filter { kinds.contains($0.role) } : matches(name)
