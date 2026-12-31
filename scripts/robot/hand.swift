@@ -148,7 +148,14 @@ func matches(_ name: String, in all: [Node]? = nil) -> [Node] {
 }
 
 func one(_ name: String) -> Node {
-    let found = matches(name)
+    let all = everything()
+    var found: [Node] = []
+    // (With a sheet open, what's on it is what can be used: the same words can be on the page behind it.)
+    if within == nil, let i = all.firstIndex(where: { $0.role == "AXSheet" }) {
+        let end = all[(i + 1)...].firstIndex { $0.depth <= all[i].depth } ?? all.endIndex
+        found = matches(name, in: Array(all[i..<end]))
+    }
+    if found.isEmpty { found = matches(name, in: all) }
     guard found.count >= nth else { fail("not there: \(name) (\(found.count) found)") }
     return found[nth - 1]
 }

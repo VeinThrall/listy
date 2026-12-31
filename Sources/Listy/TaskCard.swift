@@ -308,6 +308,8 @@ final class TaskCard {
         p.hidesOnDeactivate = false
         p.canHide = false
         p.isReleasedWhenClosed = false
+        // Paper is light, whatever your Mac is, and so is the little calendar that opens from its date.
+        p.appearance = NSAppearance(named: .aqua)
         p.isMovableByWindowBackground = true
         p.allowsToolTipsWhenApplicationIsInactive = true
         p.animationBehavior = .none

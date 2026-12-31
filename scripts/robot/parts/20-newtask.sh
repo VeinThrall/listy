@@ -16,13 +16,13 @@ sleep 1.2
 hand names "~due Mon"; shot newtask-added
 try 26 "it's on the rail, on Monday at 3" there "~due Mon Jan 4, 3:00 PM"
 
-hand key cmd+n; sleep 1; hand type "Call the dorm office"; sleep 0.5
+hand key cmd+n; sleep 1; hand type "Call the dorm office, no due date"; sleep 0.5
 try 27 "a task without a day" hand press --role button "Add"
 sleep 1.2
 try 27 "it hangs under No due date" there "~Call the dorm office, no due date"
 shot newtask-anytime
 hand key cmd+n; sleep 1; hand type "Read chapter 7 friday 6pm"; sleep 0.5
-try 27 "No due date can be picked" hand press "No due date"
+try 27 "No due date can be picked" hand press "No due date" --role button
 sleep 0.4
 try 27 "and the date goes" gone "Due" 3 --role datetimearea
 shot newtask-nodate

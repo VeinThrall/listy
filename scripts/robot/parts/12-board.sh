@@ -52,7 +52,7 @@ try 22 "Undo is offered" there "Undo"
 try 22 "Undo" hand press "Undo"
 try 22 "it's back on the board" there "Task note: Email Ms. Reyes"
 
-start --demo-page today --demo-notes-style list
+start --demo-page today --demo-tasks-view both --demo-notes-style list
 try 23 "with one list, there's no board" gone "Sticky notes" 2
 try 23 "and what was on it is on the page" there "~Print NSTP waiver"
 shot today-list-style
