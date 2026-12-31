@@ -129,21 +129,28 @@ extension ListyUnitTests {
             #expect(seen.all.contains { $0 > 1.05 }, "it swings until then")
         }
 
-        /// Everything something in a window goes through on its way from 0 to 1. Then nothing is drawn any more.
+        /// Everything something in a window goes through on its way from 0 to 1. Then it's at rest. (Nobody sees that window, and
+        /// macOS doesn't draw what nobody sees. So it's drawn by hand here, more often than any screen would.)
         private func climbing(_ animation: Animation) async throws -> Steps {
             _ = NSApplication.shared
             let seen = Steps()
-            let w = NSWindow(contentRect: NSRect(x: 60, y: 60, width: 160, height: 60), styleMask: [.titled], backing: .buffered, defer: false)
+            let host = NSHostingView(rootView: Climbs(seen: seen, animation: animation))
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 160, height: 60), styleMask: [.borderless], backing: .buffered, defer: true)
             w.isReleasedWhenClosed = false
-            w.contentView = NSHostingView(rootView: Climbs(seen: seen, animation: animation))
-            w.orderFrontRegardless()
-            defer { w.orderOut(nil) }
-            try await Task.sleep(nanoseconds: 400_000_000)
+            w.contentView = host
+            defer { w.contentView = nil }
+            func draw() async throws {
+                host.needsLayout = true
+                host.layoutSubtreeIfNeeded()
+                try await Task.sleep(nanoseconds: 4_000_000)
+            }
+            try await draw()
+            #expect(seen.all.last == 0, "it's there, and hasn't moved yet")
             seen.all = []
             seen.climbs = true
-            for _ in 0..<60 where seen.all.last != 1 { try await Task.sleep(nanoseconds: 50_000_000) }
+            for _ in 0..<750 where seen.all.last != 1 { try await draw() }
             let drawn = seen.all.count
-            try await Task.sleep(nanoseconds: 300_000_000)
+            for _ in 0..<50 { try await draw() }
             #expect(seen.all.count == drawn, "it's at rest")
             return seen
         }
