@@ -666,14 +666,12 @@ struct HandCheckButton: View {
     var body: some View {
         let drawn = ticked || onFire || line?.crossed == true
         Button {
-            Demo.at("box pressed, drawn \(drawn) \(line?.key ?? "")")
             if line?.takeBack() == true { ticked = false }
             guard !drawn else { return }
             withAnimation(.easeOut(duration: 0.22)) { ticked = true }
             times += 1
             let this = times
-            // (You may be pressing the next box by then.)
-            runAfter(0.28) { whenLetGo { action() } }
+            runAfter(0.28) { action() }
             // (Still here after that, it wasn't done after all: it can be ticked again.)
             runAfter(2.5) { if times == this { ticked = false } }
         } label: {

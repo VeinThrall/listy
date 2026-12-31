@@ -184,6 +184,20 @@ extension ListyUnitTests {
             }
         }
 
+        /// With the rail at the bottom of the screen too: a slip there would lie over the next box you're about to tick.
+        @Test func testTheUndoSlipIsNeverUnderYourPointer() {
+            let screen = NSRect(x: 0, y: 90, width: 1920, height: 960)
+            for x in stride(from: CGFloat(0), through: 1920, by: 60) {
+                for y in stride(from: CGFloat(90), through: 1049, by: 7) {
+                    let mouse = NSPoint(x: x, y: y)
+                    let r = NSRect(origin: DeskUndo.place(size: DeskUndo.size, mouse: mouse, screen: screen, spike: nil), size: DeskUndo.size)
+                    #expect(screen.contains(r), "\(mouse)")
+                    // (A box is 33 high, and your pointer is somewhere on it.)
+                    #expect(r.maxY <= y - 17 || r.minY >= y + 17, "\(mouse) \(r)")
+                }
+            }
+        }
+
         /// Ticking several lines of the desktop's list: the slip is next to it, not over the line below.
         @Test func testTheUndoSlipStaysOffTheList() {
             let screen = NSRect(x: 0, y: 0, width: 1440, height: 875), size = DeskUndo.size

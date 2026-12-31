@@ -1298,8 +1298,9 @@ final class DeskUndo {
 
     static let size = NSSize(width: 250, height: 96)
 
-    /// Just below your pointer, on its screen, and beside the spike rather than on top of it. From a `list` it comes up next to
-    /// that: the line below may be the next one you tick.
+    /// Just below your pointer, on its screen, and beside the spike rather than on top of it. Near the bottom of the screen it's
+    /// above your pointer, never under it: you may be about to tick the next one. From a `list` it comes up next to that, because
+    /// the line below may be the next one you tick.
     nonisolated static func place(size: NSSize, mouse: NSPoint, screen: NSRect, spike: NSRect?, list: NSRect? = nil) -> NSPoint {
         if let list {
             let y = min(max(mouse.y - size.height + 30, screen.minY + 6), screen.maxY - size.height - 6)
@@ -1307,6 +1308,7 @@ final class DeskUndo {
             if let free = beside.first(where: { r in screen.contains(r) && !(spike?.intersects(r) ?? false) }) { return free.origin }
         }
         var o = NSPoint(x: mouse.x - size.width / 2, y: mouse.y - size.height - 18)
+        if o.y < screen.minY + 6 { o.y = mouse.y + 18 }
         o.x = min(max(o.x, screen.minX + 6), screen.maxX - size.width - 6)
         o.y = min(max(o.y, screen.minY + 6), screen.maxY - size.height - 6)
         if let k = spike?.insetBy(dx: 22, dy: 0), k.intersects(NSRect(origin: o, size: size)) {
@@ -1316,13 +1318,15 @@ final class DeskUndo {
         return o
     }
 
-    func offer(_ text: String, symbol: String = "checkmark", label: String = "Done", list: NSRect? = nil, undo: @escaping @MainActor () -> Void) {
+    /// `at`: the box you ticked, when your pointer may have gone on to the next one by now.
+    func offer(_ text: String, symbol: String = "checkmark", label: String = "Done", at box: NSPoint? = nil, list: NSRect? = nil,
+               undo: @escaping @MainActor () -> Void) {
         close()
         // (Nothing of yours comes up while Listy is locked. The tests have no lock.)
         guard AppModel.shared.gate?.isOpen ?? true else { return }
         action = undo
         let size = Self.size
-        let mouse = NSEvent.mouseLocation
+        let mouse = box ?? NSEvent.mouseLocation
         let screen = (NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.screens.first)?.visibleFrame ?? DeskWindows.screen
         let spike = DeskWindows.spikeWindow
         let origin = Self.place(size: size, mouse: mouse, screen: screen, spike: spike?.isVisible == true ? spike?.frame : nil, list: list)

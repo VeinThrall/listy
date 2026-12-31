@@ -356,12 +356,7 @@ struct DeskRailView: View {
         return ticket(g, shared)
             .environment(\.tickLine, TickLine(key: key, crossed: false, list: places))
             .allowsHitTesting(!gone && !places.closing && !rising)
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
-                spots.frames[key] = $0
-                if g.title.hasPrefix("Email") { Demo.at("Email is at \($0)") }
-            }
-            .onAppear { if g.title.hasPrefix("Email") { Demo.at("Email appears") } }
-            .onDisappear { if g.title.hasPrefix("Email") { Demo.at("Email goes") } }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { spots.frames[key] = $0 }
             // (The ticket itself: the line it hangs in is as tall as the window until its tickets are there.)
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY.rounded() } action: { y in ends(key, on: row, at: y) }
             .opacity(gone ? 0 : 1)
@@ -431,11 +426,12 @@ struct DeskRailView: View {
         // (With the title it has now: you may have just changed it.)
         let g = TaskFind.latest(g, in: engine.groups + engine.anytime)
         let key = g.taskKey
-        Demo.at("serve \(g.title) leaving \(leaving.contains(key)) done \(completions.isDone(g))")
         guard !leaving.contains(key), !completions.isDone(g) else { return }
-        guard !reduceMotion, let from = spot(of: key),
-              TicketTrip.fly(key, flying(g), from: from, arrived: { landed(g, cal: cal) }) else {
-            landed(g, cal: cal)
+        let from = spot(of: key)
+        // (Where its box is. The Undo slip comes up there, not over the next box your pointer is on its way to.)
+        let box = from.map { NSPoint(x: $0.minX + 24, y: $0.minY + 33) }
+        guard !reduceMotion, let from, TicketTrip.fly(key, flying(g), from: from, arrived: { landed(g, cal: cal, box: box) }) else {
+            landed(g, cal: cal, box: box)
             return
         }
         Sounds.play(.peel)
@@ -443,16 +439,14 @@ struct DeskRailView: View {
         leaving.insert(key)
     }
 
-    private func landed(_ g: DeadlineGroup, cal: Calendar) {
+    private func landed(_ g: DeadlineGroup, cal: Calendar, box: NSPoint?) {
         let key = g.taskKey
-        Demo.at("landed \(g.title)")
-        defer { Demo.at("landed, all told") }
         places.leaveFree(g, among: places.hung(DeskWindows.railGroups(kitchen: kitchen, config: store.config)))
         if !completions.isDone(g) { completions.toggle(g, cal: cal, spike: true) }
         // (It's a moment before the rail knows it's done. Until then the ticket would be back on it.)
         runAfter(0.4) { leaving.remove(key) }
         if engine.demo { Demo.log("desk ticket spiked") }
-        DeskUndo.shared.offer(g.title) { [completions] in
+        DeskUndo.shared.offer(g.title, at: box) { [completions] in
             leaving.remove(key)
             completions.undo(key)
         }
@@ -682,12 +676,9 @@ enum TicketTrip {
         carrier.fly(window: p, to: to, seconds: seconds, arc: trip.arc) {
             SpikeAim.shared.set(false)
             runAfter(0.08) {
-                // (You may be ticking the next one just then.)
-                whenLetGo {
-                    carrier.stop()
-                    p.orderOut(nil)
-                    flying.removeValue(forKey: key)?.arrived()
-                }
+                carrier.stop()
+                p.orderOut(nil)
+                flying.removeValue(forKey: key)?.arrived()
             }
         }
         return true
