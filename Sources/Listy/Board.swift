@@ -275,11 +275,25 @@ struct BoardSurface: View {
         RoundedRectangle(cornerRadius: Radius.m, style: .continuous)
             .fill(scheme == .dark ? Color.white.opacity(0.035) : Color.black.opacity(0.025))
             .overlay(
-                PaperPattern(pattern: .dots)
+                BoardDots()
                     .fill(Color.primary.opacity(0.09))
                     .clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
             )
             .overlay(RoundedRectangle(cornerRadius: Radius.m, style: .continuous).strokeBorder(Theme.hairline))
+    }
+}
+
+/// The dots on it, 22 points apart.
+private struct BoardDots: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        // A board is never this big; the cap keeps a bad size from drawing forever.
+        let w = min(max(r.width, 0), 4000), h = min(max(r.height, 0), 4000)
+        guard w.isFinite, h.isFinite else { return p }
+        for y in stride(from: CGFloat(11), to: h, by: 22) {
+            for x in stride(from: CGFloat(11), to: w, by: 22) { p.addEllipse(in: CGRect(x: x - 1.2, y: y - 1.2, width: 2.4, height: 2.4)) }
+        }
+        return p
     }
 }
 

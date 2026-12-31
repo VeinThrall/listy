@@ -12,7 +12,6 @@ struct Parts {
     let completions: CompletionStore
     let cook: CookTimer
     let kitchen: Kitchen
-    let notes: NotesStore
     let saver: PrepSaver
     let receipts: ReceiptStore
     /// Who may open Listy: nothing loads until an invite is in.
@@ -28,7 +27,6 @@ struct Parts {
             .environmentObject(completions)
             .environmentObject(cook)
             .environmentObject(kitchen)
-            .environmentObject(notes)
             .environmentObject(saver)
             .environmentObject(receipts)
             .environmentObject(gate)
@@ -39,7 +37,6 @@ struct Parts {
 struct ListyApp: App {
     private let parts: Parts
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    private let noteWindows: NoteWindows
     /// Your tasks on the desktop: sticky notes, the rail and the spike.
     private let deskWindows: DeskWindows
     /// The receipt printer on the desktop, and the receipts torn off it.
@@ -67,7 +64,6 @@ struct ListyApp: App {
         let ck = CookTimer(minutes: s.config.cookMinutes)
         ck.completions = done
         let k = Kitchen(engine: e, completions: done, store: s)
-        let n = NotesStore()
         let sv = PrepSaver()
         // (`--demo-sign-in` shows the sign-in screens, for screenshots.)
         let gt = AccessGate(bypass: demo && Demo.argument("--demo-sign-in") == nil, defaults: demo ? Demo.defaults : .standard)
@@ -81,18 +77,9 @@ struct ListyApp: App {
             // A couple of tasks already served this week, so the counts look lived-in.
             for g in e.groups.filter({ $0.title.hasPrefix("Peer") }) { done.toggle(g, cal: cal) }
             if let first = e.groups.first(where: { $0.title.hasPrefix("Quiz 4") }) { done.addStep(first, "Re-read chapter 5") }
-            if CommandLine.arguments.contains("--demo-notes") {
-                for i in 0...1 { n.update(n.notes[i].id) { $0.onDesktop = true } }
-            }
-            if CommandLine.arguments.contains("--demo-finishes") {
-                // Screenshots of the newer looks: frosted glass with a sticker, and a gradient with a border.
-                n.update(n.notes[0].id) { $0.style.finish = .glass; $0.style.sticker = "📌"; $0.style.bullet = .circle }
-                n.update(n.notes[1].id) { $0.style.finish = .gradient; $0.style.border = true; $0.style.align = .center }
-            }
             k.recompute()
             if let page = Demo.argument("--demo-page") { Demo.defaults.set(page, forKey: "page") }
             if let tab = Demo.argument("--demo-settings") { Demo.defaults.set(tab, forKey: "settingsTab") }
-            if let i = Demo.argument("--demo-note").flatMap(Int.init), n.notes.indices.contains(i) { n.selected = n.notes[i].id }
             if CommandLine.arguments.contains("--demo-cook") { ck.open(for: k.next) }
             Demo.defaults.set(k.exams.first?.taskKey ?? "", forKey: "prepSelection")
         }
@@ -102,28 +89,25 @@ struct ListyApp: App {
         if demo && CommandLine.arguments.contains("--demo-receipt") { rs.demoFill() }
 
         let parts = Parts(store: s, apple: a, engine: e, completions: done, cook: ck,
-                          kitchen: k, notes: n, saver: sv, receipts: rs, gate: gt)
+                          kitchen: k, saver: sv, receipts: rs, gate: gt)
         self.parts = parts
 
         // The desktop's windows get the same parts as the main window.
         let wrap: (AnyView) -> AnyView = { AnyView(parts.reach($0.modifier(SchoolPaper()))) }
-        noteWindows = NoteWindows(notes: n, store: s, wrap: wrap)
         deskWindows = DeskWindows(engine: e, completions: done, store: s, kitchen: k, wrap: wrap)
         printerWindows = PrinterWindows(store: s, receipts: rs, wrap: wrap)
         // Your paper shows your tasks, so it waits until someone's signed in, and goes away when they sign out. So do the card
         // of one task, the shortcut that brings the paper forward, and the timer.
-        gt.onOpen = { [noteWindows, deskWindows, printerWindows] in
-            noteWindows.start()
+        gt.onOpen = { [deskWindows, printerWindows] in
             deskWindows.start()
             printerWindows.start()
             TaskCard.shared.start(wrap: wrap)
             Peek.shared.start(store: s, kitchen: k, wrap: wrap)
             LoginItem.start(s)
         }
-        gt.onClose = { [noteWindows, deskWindows, printerWindows] in
+        gt.onClose = { [deskWindows, printerWindows] in
             Peek.shared.stop()
             TaskCard.shared.stop()
-            noteWindows.stop()
             deskWindows.stop()
             printerWindows.stop()
             DeskUndo.shared.close()
@@ -151,7 +135,6 @@ struct ListyApp: App {
         AppModel.shared.completions = done
         AppModel.shared.store = s
         AppModel.shared.cook = ck
-        AppModel.shared.notes = n
         AppModel.shared.receipts = rs
         AppModel.shared.gate = gt
         // Exam Prep: after each read, save the prep sheets of quizzes and exams in their review window.

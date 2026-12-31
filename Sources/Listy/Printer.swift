@@ -1268,7 +1268,7 @@ final class PrinterWindows {
         p.hidesOnDeactivate = false
         p.isReleasedWhenClosed = false
         p.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
-        p.level = NoteWindows.desktopLevel
+        p.level = DeskLevel.paper
         p.title = title
         return p
     }

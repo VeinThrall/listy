@@ -36,7 +36,7 @@ enum Keychain {
         return s
     }
 
-    static func deleteSeparate(_ key: SecretKey) { items.delete(service, key.rawValue) }
+    static func deleteSeparate(_ key: SecretKey) { _ = items.delete(service, key.rawValue) }
 }
 
 /// The sign-ins to AnimoSpace and Google that earlier versions kept: what's left of them on this Mac goes.
@@ -57,13 +57,19 @@ enum OldSignIns {
     }
 
     /// Deleted without being read. (Deleting never makes macOS ask.) An earlier tester code stays until it's used, unless
-    /// you delete everything.
-    static func forget(in items: KeychainStore, codeToo: Bool = false) {
+    /// you delete everything. Says whether they're all gone.
+    @discardableResult
+    static func forget(in items: KeychainStore, codeToo: Bool = false) -> Bool {
         let names = together + SecretKey.allCases.filter { codeToo || $0 != .accessCode }.map(\.rawValue)
+        var gone = true
         for service in [Keychain.service, firstService] {
-            for name in names { items.delete(service, name) }
+            for name in names where !items.delete(service, name) { gone = false }
         }
+        return gone
     }
+
+    /// When macOS wouldn't let one go.
+    static let stillThere = "An old sign-in is still in your Keychain. Open Keychain Access, search for \(firstService) and for \(Keychain.service), and delete what you find."
 
     /// The cookies and pages of the sign-in window, once. (Listy shows no websites, so all of it is from signing in.)
     @MainActor private static func forgetPages() {
@@ -87,7 +93,8 @@ struct KeychainStore: Sendable {
 
     var exists: @Sendable (_ service: String, _ account: String) -> Bool
     var read: @Sendable (_ service: String, _ account: String) -> Answer
-    var delete: @Sendable (_ service: String, _ account: String) -> Void
+    /// Says whether it's gone. (It is when it was never there.)
+    var delete: @Sendable (_ service: String, _ account: String) -> Bool
 
     private static func query(_ service: String, _ account: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
@@ -112,7 +119,17 @@ struct KeychainStore: Sendable {
             return status == errSecItemNotFound ? .missing : .refused
         },
         delete: { service, account in
-            SecItemDelete(query(service, account) as CFDictionary)
+            let status = SecItemDelete(query(service, account) as CFDictionary)
+            if status == errSecSuccess || status == errSecItemNotFound { return true }
+            // macOS won't do that for an item made by an app with another name (errSecInvalidOwnerEdit), and Listy had
+            // another name at first. Handed the item itself, it does.
+            var q = query(service, account)
+            q[kSecReturnRef as String] = true
+            q[kSecMatchLimit as String] = kSecMatchLimitOne
+            var out: AnyObject?
+            guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let item = out,
+                  CFGetTypeID(item) == SecKeychainItemGetTypeID() else { return false }
+            return SecKeychainItemDelete(item as! SecKeychainItem) == errSecSuccess
         }
     )
 
@@ -121,7 +138,10 @@ struct KeychainStore: Sendable {
         let box = MemoryItems(Dictionary(uniqueKeysWithValues: items.map { (service + "/" + $0.key, Data($0.value.utf8)) }))
         return KeychainStore(exists: { box.get($0 + "/" + $1) != nil },
                              read: { s, a in box.get(s + "/" + a).map { .value($0) } ?? .missing },
-                             delete: { box.set($0 + "/" + $1, nil) })
+                             delete: {
+                                 box.set($0 + "/" + $1, nil)
+                                 return true
+                             })
     }
 }
 

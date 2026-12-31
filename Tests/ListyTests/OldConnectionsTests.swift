@@ -38,6 +38,32 @@ extension ListyUnitTests {
             #expect(!old.keys.contains { items.exists(Keychain.service, $0) })
         }
 
+        /// macOS can refuse to delete one. Then "Delete all my data" says so instead of looking finished.
+        @Test func testOneThatWontGoIsSaid() {
+            let items = KeychainStore.memory(old)
+            #expect(OldSignIns.forget(in: items))
+            #expect(OldSignIns.forget(in: items), "nothing there is fine")
+            let stuck = KeychainStore(exists: items.exists, read: items.read, delete: { _, name in name != "canvasFeedURL" })
+            #expect(!OldSignIns.forget(in: stuck))
+        }
+
+        /// The real Keychain, with an item another program made (Listy had another name at first, so to macOS its old items
+        /// aren't its own). Only on GitHub's Macs: on yours the tests stay out of your Keychain.
+        @Test(.enabled(if: ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true"), .timeLimit(.minutes(1)))
+        func testAnItemFromAnotherAppCanBeDeleted() throws {
+            let service = "ListyTest-\(UUID().uuidString)", store = KeychainStore.system
+            let add = Process()
+            add.executableURL = URL(fileURLWithPath: "/usr/bin/security")
+            add.arguments = ["add-generic-password", "-s", service, "-a", "sample", "-w", "sample"]
+            try add.run()
+            add.waitUntilExit()
+            try #require(add.terminationStatus == 0)
+            #expect(store.exists(service, "sample"))
+            #expect(store.delete(service, "sample"))
+            #expect(!store.exists(service, "sample"))
+            #expect(store.delete(service, "sample"), "gone is gone")
+        }
+
         /// Something else's items are never touched.
         @Test func testOnlyListysOwnItemsGo() {
             let items = KeychainStore.memory(old, service: "Someone else")

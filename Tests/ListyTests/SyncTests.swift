@@ -93,7 +93,7 @@ extension ListyUnitTests {
             #expect(!c.tasksViewAsked, "asked the first time you open Tasks")
             #expect(c.hiddenCourses.isEmpty)
             #expect(c.knownCourses.isEmpty)
-            let old = try JSONDecoder().decode(Config.self, from: Data("{\"notesOnDesktop\":true}".utf8))
+            let old = try JSONDecoder().decode(Config.self, from: Data("{\"cookMinutes\":30}".utf8))
             #expect(old.tasksView == .rail)
             #expect(old.hiddenCourses.isEmpty)
             var changed = Config()

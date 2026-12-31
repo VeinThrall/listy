@@ -46,7 +46,7 @@ extension ListyUnitTests {
         }
 
         @Test func testTheEverydayPagesAreCommandOneToSix() {
-            #expect(Page.everyday.map { $0.number } == [1, 2, 3, 4, 5, 6])
+            #expect(Page.everyday.map { $0.number } == [1, 2, 3, 4, 5])
             #expect(!Page.everyday.contains(.connections))
         }
 
@@ -187,7 +187,7 @@ extension ListyUnitTests {
         }
 
         @Test func testEveryColorOfferedHasItsOwnName() {
-            for set in [NoteStyle.papers, StationDef.swatches, NoteStyle.inks] {
+            for set in [PostIt.all, StationDef.swatches] {
                 #expect(Set(set.map { StationColor.name($0) }).count == set.count)
             }
             #expect(StationColor.name(0xFF0000) == "Red")

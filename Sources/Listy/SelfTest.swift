@@ -352,21 +352,10 @@ enum SelfTest {
     }
 
     private static func stickyNotes() {
-        let old = Data("{\"id\":\"n1\",\"content\":\"exams\",\"style\":{\"paper\":16777215}}".utf8)
-        let n = try? JSONDecoder().decode(StickyNote.self, from: old)
-        check("Notes saved by older versions still load", n?.content == .exams && n?.style.paper == 0xFFFFFF && n?.style.font == .rounded)
-        let two = Data("[{\"id\":\"n2\",\"content\":\"upNext\",\"onDesktop\":true,\"style\":{\"corner\":24}},{\"id\":\"n3\",\"content\":\"focus\"}]".utf8)
-        same("Notes: the old Up next list is left out, and only that", (try? JSONDecoder().decode(SavedNotes.self, from: two))?.notes.map(\.id) ?? [], ["n3"])
-        check("Notes you start with: none on the desktop", !StickyNote.starters.contains(where: \.onDesktop))
-        let starters = StickyNote.starters
-        if let data = try? JSONEncoder().encode(starters), let back = try? JSONDecoder().decode([StickyNote].self, from: data) {
-            check("Notes save and load unchanged", back == starters)
-        } else {
-            check("Notes save and load unchanged", false, "couldn't encode")
-        }
-        check("Dark paper gets light ink", NoteStyle(paper: 0x2B2D42).ink == .white)
-        let f = NoteFrame(NSRect(x: 10, y: 20, width: 250, height: 230))
-        check("A note remembers where it was", f.rect == NSRect(x: 10, y: 20, width: 250, height: 230))
+        let old = Data("[{\"id\":\"n1\",\"content\":\"upNext\",\"onDesktop\":true},{\"id\":\"n2\",\"content\":\"text\",\"text\":\"Milk\\nand eggs\"}]".utf8)
+        let words = OldNotes.tasks(in: old, cal: Calendar.current)
+        same("Notes from earlier versions: what you wrote is a task, the rest goes", words?.map { "\($0.title), \($0.note ?? "")" } ?? [], ["Milk, and eggs"])
+        check("Notes from earlier versions: a file that can't be read is left alone", OldNotes.tasks(in: Data("[{ half".utf8), cal: Calendar.current) == nil)
     }
 
     private static func storage() {
@@ -426,7 +415,7 @@ enum SelfTest {
         check("Ticket files from before the spike still load", x?.spike.isEmpty == true && x?.burned == 0 && x?.notes.isEmpty == true)
         same("The spike burns at seven", CompletionStore.spikeHolds, 7)
         let named: [String] = pictures.split { $0.isWhitespace }.map { String($0) }
-        let ours: [String] = Page.allCases.map(\.symbol) + NoteContent.allCases.map(\.symbol)
+        let ours: [String] = Page.allCases.map(\.symbol)
         let symbols = Set(named + ours)
         let missingSymbols = symbols.filter { NSImage(systemSymbolName: $0, accessibilityDescription: nil) == nil }.sorted()
         check("Every picture the app uses is on this Mac (\(symbols.count))", missingSymbols.isEmpty, "missing: \(missingSymbols)")
@@ -449,16 +438,6 @@ enum SelfTest {
             let spots = (0..<8).map { DeskWindows.noteOrigin(index: $0) }
             check("Desktop task notes start on the screen", spots.allSatisfy { screen.insetBy(dx: -1, dy: -400).contains($0) })
             check("Desktop task notes don't start on top of each other", Set(spots.map { "\($0.x),\($0.y)" }).count == 8)
-            // Notes from the Sticky Notes page: ten of them never start off the bottom (or side) of the screen.
-            let infoNotes = (0..<10).map { NoteWindows.defaultRect(index: $0) }
-            check("Sticky Notes on the desktop all start on the screen", infoNotes.allSatisfy { NoteWindows.visible($0) && $0.minY >= screen.minY - 1 })
-            check("Sticky Notes on the desktop don't start on top of each other", Set(infoNotes.map { "\($0.minX),\($0.minY)" }).count == 10)
-            for small in [NSRect(x: 0, y: 0, width: 1024, height: 743), NSRect(x: 0, y: 0, width: 1280, height: 775)] {
-                let r = (0..<12).map { NoteWindows.defaultRect(index: $0, screen: small) }
-                check("Sticky Notes on a \(Int(small.width))-wide screen start on it and apart",
-                      Set(r.map { "\($0.minX),\($0.minY)" }).count == 12 && r.allSatisfy { small.insetBy(dx: -1, dy: -1).contains($0) })
-            }
-            check("A place on a screen that isn't there any more doesn't count as visible", !NoteWindows.visible(NSRect(x: screen.maxX + 5000, y: 0, width: 260, height: 230)))
             check("The rail and the spike start on the screen", screen.intersects(DeskWindows.railFrame()) && screen.contains(DeskWindows.spikeOrigin()))
         }
         // Your desktop: sticky notes, a rail, or both.
@@ -658,22 +637,6 @@ enum SelfTest {
         check("A volume out of range is brought back to 100%", c?.soundVolume == 1)
         let odd = try? JSONDecoder().decode(Config.self, from: Data("{\"school\":\"ateneo\"}".utf8))
         check("An unknown school falls back to De La Salle", odd?.school == .dlsu)
-        let old = try? JSONDecoder().decode(NoteStyle.self, from: Data("{\"paper\":16773560}".utf8))
-        check("Older notes get the new options' defaults", old?.finish == .paper && old?.maxItems == 6 && old?.details == true
-              && old?.align == .leading && old?.bullet == .dot && old?.inkColor == nil && old?.sticker == "")
-        let wild = try? JSONDecoder().decode(NoteStyle.self, from: Data("{\"maxItems\":40,\"sticker\":\"🌿🌿🌿🌿🌿🌿\"}".utf8))
-        check("Note item count and sticker are kept within limits", wild?.maxItems == 8 && (wild?.sticker.count ?? 9) <= 4)
-        var style = NoteStyle(paper: 0xF9DCE1)
-        check("A gradient's automatic second color differs from the paper", style.gradientEnd != style.paper)
-        style.paper2 = 0x123456
-        check("Your own second color is used", style.gradientEnd == 0x123456)
-        style.inkColor = 0x7B1113
-        check("Your own text color is used", style.ink == Color(hex: 0x7B1113))
-        if let data = try? JSONEncoder().encode(style), let back = try? JSONDecoder().decode(NoteStyle.self, from: data) {
-            check("A styled note saves and loads unchanged", back == style)
-        } else {
-            check("A styled note saves and loads unchanged", false)
-        }
     }
 
     /// Who may open Listy. Listy can only check signatures, so these were signed beforehand with a throwaway key that's gone.

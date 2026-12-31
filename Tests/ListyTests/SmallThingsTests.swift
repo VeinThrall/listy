@@ -252,72 +252,50 @@ extension ListyUnitTests {
             #expect(there != ReceiptFormat.time(now, tz: tz))
         }
 
-        // MARK: Sticky notes
+        // MARK: The notes of earlier versions
 
-        /// Its place is on a screen that isn't there now: another size leaves it where you see it.
-        @Test func testANoteStaysWhereYouSeeIt() {
-            let saved = NSRect(x: 2_000, y: 500, width: 300, height: 200), shown = NSRect(x: 100, y: 400, width: 220, height: 220)
-            #expect(NoteWindows.place(saved, now: shown, seen: true) == saved)
-            let r = NoteWindows.place(saved, now: shown, seen: false)
-            #expect(r.size == saved.size)
-            #expect(r.minX == shown.minX)
-            #expect(r.maxY == shown.maxY, "by its top-left corner")
+        /// Notes you designed had a page and a file of their own. What you wrote on one is a task of yours now, once, and
+        /// what only showed other pages' lists is gone, whatever it was made to look like.
+        @Test func testWordsOnOldNotesBecomeTasks() throws {
+            try withFolder {
+                func note(_ id: String, _ content: String, _ text: String) -> String {
+                    "{\"id\":\"\(id)\",\"content\":\"\(content)\",\"text\":\"\(text)\",\"onDesktop\":true,\"style\":{\"corner\":24,\"placement\":\"onTop\"}}"
+                }
+                let saved = [note("a", "upNext", ""), note("b", "upNext", "Milk\\nand eggs"), note("c", "focus", ""), note("d", "text", " \\n"),
+                             note("e", "text", "Drink water ☺︎\\nOne ticket at a time."), note("f", "text", "Write anything here."), note("g", "text", "Bring a calculator")]
+                let file = Storage.url(OldNotes.file)
+                try Data("[\(saved.joined(separator: ","))]".utf8).write(to: file)
+                let settings = ConfigStore(demo: true, initial: Config())
+                let engine = SyncEngine(config: settings, apple: AppleCalendarService(), demo: true)
+                OldNotes.bring(into: engine, cal: settings.calendar)
+                #expect(engine.manualTasks.map(\.id) == ["manual:note-b", "manual:note-g"])
+                #expect(engine.manualTasks.map(\.title) == ["Milk", "Bring a calculator"])
+                #expect(engine.manualTasks.map(\.note) == ["and eggs", nil])
+                #expect(engine.manualTasks.allSatisfy { $0.isUndated && $0.board != nil })
+                #expect(ManualTaskFile.load().map(\.id) == ["manual:note-b", "manual:note-g"], "saved")
+                #expect(!FileManager.default.fileExists(atPath: file.path), "and only then the old file goes")
+                // An earlier Listy on another Mac saves it again (iCloud Drive).
+                try Data("[\(saved.joined(separator: ","))]".utf8).write(to: file)
+                OldNotes.bring(into: engine, cal: settings.calendar)
+                #expect(engine.manualTasks.count == 2)
+                #expect(!FileManager.default.fileExists(atPath: file.path))
+            }
         }
 
-        /// Your notes are there but can't be read (still coming from iCloud Drive): the ones you see meanwhile aren't saved
-        /// in their place, unless you write on them.
-        @Test func testNotesThatCantBeReadArentReplaced() throws {
+        /// Half of it came in from iCloud Drive: it's left alone until it can be read.
+        @Test func testOldNotesThatCantBeReadStay() throws {
             try withFolder {
-                let file = Storage.url("notes.json"), broken = Data("{ half of".utf8)
+                let file = Storage.url(OldNotes.file), broken = Data("[{ half of".utf8)
                 try broken.write(to: file)
-                let store = NotesStore()
-                #expect(!store.notes.isEmpty)
-                store.setFrame(store.notes[0].id, NSRect(x: 10, y: 10, width: 200, height: 200))
-                store.save()
-                #expect(try Data(contentsOf: file) == broken, "only its place changed")
-                // They came in: now they're yours.
-                let mine = StickyNote(content: .text, text: "Bring a calculator")
-                let enc = JSONEncoder()
-                enc.dateEncodingStrategy = .iso8601
-                try enc.encode([mine]).write(to: file)
-                try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(60)], ofItemAtPath: file.path)
-                store.catchUp()
-                #expect(store.notes.map(\.text) == ["Bring a calculator"])
-                store.notes[0].text = "Bring two pens"
-                store.save()
-                #expect(NotesStore().notes.map(\.text) == ["Bring two pens"])
+                let settings = ConfigStore(demo: true, initial: Config())
+                let engine = SyncEngine(config: settings, apple: AppleCalendarService(), demo: true)
+                OldNotes.bring(into: engine, cal: settings.calendar)
+                #expect(engine.manualTasks.isEmpty)
+                #expect(try Data(contentsOf: file) == broken)
             }
         }
 
-        /// The "Up next" list of earlier versions goes, whatever it was made to look like, and nothing else goes with it.
-        @Test func testTheOldListNoteIsGoneForGood() throws {
-            try withFolder {
-                // As it came, and one with rounder corners that stays in front, on the desktop in a place of its own.
-                let came = "{\"id\":\"a\",\"content\":\"upNext\",\"text\":\"\",\"onDesktop\":true,\"style\":{\"paper\":16773560,\"font\":\"handwritten\",\"pattern\":\"lines\",\"tilt\":-1.5}}"
-                let restyled = "{\"id\":\"b\",\"content\":\"upNext\",\"text\":\"\",\"onDesktop\":true,\"frame\":{\"x\":40,\"y\":60,\"width\":250,\"height\":230},"
-                    + "\"style\":{\"paper\":16773560,\"font\":\"handwritten\",\"pattern\":\"lines\",\"corner\":24,\"size\":13.3045,\"tilt\":-0.46667,\"placement\":\"onTop\"}}"
-                // (It was "My note" once: the words on it are yours.)
-                let written = "{\"id\":\"c\",\"content\":\"upNext\",\"text\":\"Milk\",\"onDesktop\":true,\"style\":{}}"
-                let timer = "{\"id\":\"d\",\"content\":\"focus\",\"text\":\"\",\"onDesktop\":true,\"style\":{\"corner\":24}}"
-                let mine = "{\"id\":\"e\",\"content\":\"text\",\"text\":\"Drink water\",\"onDesktop\":true,\"style\":{}}"
-                let file = Storage.url("notes.json"), old = Data("[\([came, restyled, written, timer, mine].joined(separator: ","))]".utf8)
-                try old.write(to: file)
-                let store = NotesStore()
-                #expect(store.notes.map(\.id) == ["c", "d", "e"])
-                #expect(store.notes.map(\.content) == [.text, .focus, .text])
-                #expect(store.notes.map(\.text) == ["Milk", "", "Drink water"])
-                #expect(store.notes.filter(\.onDesktop).map(\.id) == ["d", "e"])
-                #expect(store.notes[1].style.corner == 24)
-                let words = try String(contentsOf: file, encoding: .utf8)
-                #expect(!words.contains("upNext"), "and the file is written again without it")
-                #expect(NotesStore().notes == store.notes, "nor is it back the next time Listy opens")
-                // An older Listy on another Mac saves it again (iCloud Drive).
-                try old.write(to: file)
-                try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(60)], ofItemAtPath: file.path)
-                store.catchUp()
-                #expect(store.notes.map(\.id) == ["c", "d", "e"])
-            }
-        }
+        // MARK: Places
 
         /// "Delete everything" forgets where your papers were, also in memory.
         @Test func testPlacesAreForgotten() {

@@ -137,40 +137,6 @@ extension ListyUnitTests {
             #expect(Config().autoPrep)
         }
 
-        // MARK: Sticky notes
-
-        @Test func testOldNotesStillLoad() throws {
-            let json = Data("{\"id\":\"n1\",\"content\":\"week\",\"style\":{\"paper\":16777215,\"font\":\"mono\"}}".utf8)
-            let n = try JSONDecoder().decode(StickyNote.self, from: json)
-            #expect(n.content == .week)
-            #expect(n.style.font == .mono)
-            #expect(n.style.paper == 0xFFFFFF)
-        }
-
-        @Test func testNotesRoundTrip() throws {
-            let start = StickyNote.starters
-            let taped = start.filter { $0.style.tape }.count
-            #expect(taped == start.count, "every note you start with is taped up")
-            let back = try JSONDecoder().decode([StickyNote].self, from: JSONEncoder().encode(start))
-            #expect(back == start)
-            #expect(start.allSatisfy { !$0.onDesktop }, "your tasks are on the desktop already")
-        }
-
-        @Test func testTheStarterWithoutTapeGetsIt() {
-            var saved = StickyNote.starters
-            saved[1].style.tape = false
-            let fixed = StickyNote.taped(saved)
-            let styles = fixed.map { $0.style }, wanted = StickyNote.starters.map { $0.style }
-            #expect(styles == wanted)
-            let ids = fixed.map { $0.id }, before = saved.map { $0.id }
-            #expect(ids == before)
-            // One you've restyled, or taken the tape off yourself, stays the way you made it.
-            saved[1].style.paper = 0xFFFFFF
-            saved[0].style.tape = false
-            let kept = StickyNote.taped(saved)
-            #expect(kept == saved)
-        }
-
         // MARK: The sign-ins of earlier versions
 
         @Test func testEveryOldSignInHasItsName() {
@@ -240,38 +206,6 @@ extension ListyUnitTests {
                     #expect(take == 2 || names.contains("\(parts[0])-\(take - 1)"), "\(n) leaves a gap")
                 }
             }
-        }
-
-        @Test func testNoteOptionsLoadFromOlderNotes() throws {
-            let s = try JSONDecoder().decode(NoteStyle.self, from: Data("{\"paper\":16773560,\"font\":\"serif\"}".utf8))
-            #expect(s.font == .serif)
-            #expect(s.finish == .paper)
-            #expect(s.maxItems == 6)
-            #expect(s.details)
-            #expect(s.align == .leading)
-            #expect(s.spacing == .regular)
-            #expect(s.bullet == .dot)
-            #expect(s.inkColor == nil)
-            #expect(s.paper2 == nil)
-            #expect(!s.border)
-            #expect(s.sticker == "")
-        }
-
-        @Test func testNoteOptionsRoundTrip() throws {
-            var s = NoteStyle(paper: 0x1F3A2E, font: .marker)
-            s.finish = .glass; s.maxItems = 3; s.details = false; s.align = .center; s.spacing = .airy
-            s.bullet = .blank; s.inkColor = 0xFFFFFF; s.paper2 = 0x00703C; s.border = true; s.sticker = "🌿"
-            let back = try JSONDecoder().decode(NoteStyle.self, from: JSONEncoder().encode(s))
-            #expect(back == s)
-            #expect(back.gradientEnd == 0x00703C)
-        }
-
-        @Test func testNoteLimits() throws {
-            let s = try JSONDecoder().decode(NoteStyle.self, from: Data("{\"maxItems\":0,\"sticker\":\"abcdefgh\"}".utf8))
-            #expect(s.maxItems == 1)
-            #expect(s.sticker == "abcd")
-            #expect(NoteStyle.papers.count == 12)
-            #expect(NoteStyle.papers.contains(0x00703C) && NoteStyle.papers.contains(0x7B1113), "school colors are offered")
         }
 
         // MARK: Storage and privacy

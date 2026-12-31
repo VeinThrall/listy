@@ -200,7 +200,7 @@ import Foundation
 // app's windows that aren't on the normal window layer and are at least note-sized (the menu bar icon is much shorter).
 // With an argument, counts one kind, told apart by size: "notes" (tasks on the desktop, 404 x 412 with the room they
 // swing in), "printers" (the receipt printer, 520 x 690), "rails" (wider than 600; "tall" ones hold two rails or more),
-// "spikes" (about 200 wide) and "receipts" (torn-off receipts, Sticky Notes and a task's card: anything in between). With
+// "spikes" (about 200 wide) and "receipts" (torn-off receipts and a task's card: anything in between). With
 // the shortcut everything comes in front: "front" counts the paper that did, "bars" the quick bar (680 x 500). "tabs" is the
 // paper tab at the screen's edge (250 x 114). DeskTests keeps the exact sizes honest.
 let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
@@ -263,7 +263,6 @@ printer_now() { echo "$("$NOTECOUNT" printers) printer, $("$NOTECOUNT" receipts)
 events_have() { grep -q "$1" "$EVENTS" 2>/dev/null; }
 events_lack() { ! events_have "$1"; }
 events_count() { local n; n="$(grep -c "$1" "$EVENTS" 2>/dev/null)"; echo "${n:-0}"; }
-stickies_are() { [ "$("$NOTECOUNT" receipts 2>/dev/null || echo x)" = "$1" ]; }
 # there_are KIND NUMBER — any other kind of the app's windows.
 there_are() { [ "$("$NOTECOUNT" "$1" 2>/dev/null || echo x)" = "$2" ]; }
 # look_for SECONDS command… — like wait_for, but looks five times a second, for something that's soon over.
@@ -274,7 +273,7 @@ look_for() {
 }
 data_before="$(ls -A "$HOME/Library/Application Support/Listy" 2>/dev/null | sort | tr '\n' ' ')"
 before_crashes="$(crash_reports)"
-for page in today orders calendar prep notes report connections; do
+for page in today orders calendar prep report connections; do
     open -n "$DEST" --args --demo --demo-page "$page"
     t "Screen '$page': app starts" wait_for 30 app_running
     t "Screen '$page': its window appears" wait_for 30 window_shown
@@ -282,12 +281,6 @@ for page in today orders calendar prep notes report connections; do
     t "Screen '$page': still running after 4 seconds" app_running
     t "Screen '$page': quits cleanly" stop_app
 done
-open -n "$DEST" --args --demo --demo-page notes --demo-notes
-t "Sticky notes: app starts" wait_for 30 app_running
-t "Sticky notes: two notes appear on the desktop" wait_for 30 stickies_are 2
-sleep 3
-snap "sticky-notes"
-t "Sticky notes: quits cleanly" stop_app
 # The spike: three Dones fill it to seven, and the lighter must burn it (the app notes it in a demo log).
 EVENTS="$(getconf DARWIN_USER_TEMP_DIR)listy-demo-events.log"
 rm -f "$EVENTS"
