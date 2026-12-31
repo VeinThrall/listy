@@ -110,6 +110,7 @@ struct MenuBarLabel: View {
             }
         }
         .onAppear {
+            DemoSpeed.mark("the menu bar is there")
             // The menu bar is always there, so it's the one place that can always open the main window and Settings.
             let window = openWindow, settings = openSettings
             AppModel.shared.openMain = { window(id: "main") }

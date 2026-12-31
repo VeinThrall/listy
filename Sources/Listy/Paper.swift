@@ -522,10 +522,13 @@ enum RollCurl {
         .init(color: Color.black.opacity(0.01), location: 0.93),
         .init(color: Color.black.opacity(0.04), location: 1)
     ], startPoint: .leading, endPoint: .trailing)
+    /// The same in two layers, a black one and a white one. (PaperPicture)
+    static let black: [(CGFloat, CGFloat)] = [(0, 0.05), (0.06, 0.012), (0.3, 0), (0.62, 0), (0.93, 0.01), (1, 0.04)]
+    static let white: [(CGFloat, CGFloat)] = [(0, 0), (0.06, 0), (0.3, 0.2), (0.62, 0), (1, 0)]
 }
 
-/// Thermal ticket paper, the same as the receipt printer's: clean white, with the slight curl it keeps from the roll,
-/// hanging a few millimetres off the wall.
+/// Thermal paper, fresh from the receipt printer: clean white, with the slight curl it keeps from the roll, hanging a few
+/// millimetres off the wall. It can bend. (Tickets are on the same paper, but they hang still: PaperPicture.)
 struct ReceiptPaper: View {
     var seed: Int = 0
     @Environment(\.colorScheme) private var scheme
@@ -533,7 +536,7 @@ struct ReceiptPaper: View {
     @Environment(\.sheetScrunched) private var scrunched
 
     /// The paper's white, top and bottom (a hair softer in Dark Mode).
-    static func tones(dark: Bool) -> (top: UInt32, bottom: UInt32) {
+    nonisolated static func tones(dark: Bool) -> (top: UInt32, bottom: UInt32) {
         dark ? (0xFDFDFC, 0xF7F7F5) : (0xFFFFFF, 0xFAFAF8)
     }
 

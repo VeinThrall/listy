@@ -8,22 +8,6 @@ enum Trial {
     static func has(_ name: String) -> Bool { on.contains(name) }
 }
 
-/// Drawings that always look the same, drawn once and then kept as pictures.
-@MainActor
-enum Kept {
-    private static var pictures: [String: CGImage] = [:]
-
-    static func picture<V: View>(_ name: String, _ scale: CGFloat, _ drawing: () -> V) -> CGImage? {
-        let key = "\(name)@\(scale)"
-        if let p = pictures[key] { return p }
-        let r = ImageRenderer(content: drawing())
-        r.scale = scale
-        guard let p = r.cgImage else { return nil }
-        pictures[key] = p
-        return p
-    }
-}
-
 /// `--demo-speed pieces`: twelve of each thing a page is made of, in a window of their own, to see which ones cost the most.
 /// ("ticket+names,menu" is a ticket with those two changes.)
 @MainActor

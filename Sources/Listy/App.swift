@@ -61,6 +61,7 @@ struct ListyApp: App {
         if !demo { OldSignIns.clear() }
 
         let s = demo ? ConfigStore(demo: true, initial: Demo.config) : ConfigStore()
+        Kept.warmUp(s.config)
         DemoYear.fill(cal: s.calendar)
         let a = AppleCalendarService()
         let e = SyncEngine(config: s, apple: a, demo: demo)

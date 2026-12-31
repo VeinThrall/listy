@@ -725,6 +725,7 @@ enum NamePlace {
 }
 
 /// A control's place on the screen, looked up when its name comes up.
+@MainActor
 final class ScreenSpot {
     weak var view: NSView?
 }
@@ -741,7 +742,7 @@ final class NameTag {
 
     private var panel: NSPanel?
     /// The control you're pointing at.
-    private var owner: UUID?
+    private weak var owner: ScreenSpot?
     private var turn = 0
     private var closedAt = Date.distantPast
     private var monitor: Any?
@@ -750,9 +751,9 @@ final class NameTag {
     static let air: CGFloat = 8
 
     /// You're pointing at a control. Its name comes up after a moment, or straight away if you've just read another one.
-    func point(_ id: UUID, at spot: ScreenSpot, words: Words, side: NameSide, wait: Double) {
+    func point(at spot: ScreenSpot, words: Words, side: NameSide, wait: Double) {
         guard !words.name.isEmpty else { return }
-        owner = id
+        owner = spot
         turn += 1
         let mine = turn
         let reading: Bool = panel?.isVisible == true || Date().timeIntervalSince(closedAt) < 0.35
@@ -762,8 +763,8 @@ final class NameTag {
         }
     }
 
-    func leave(_ id: UUID) {
-        guard owner == id else { return }
+    func leave(_ spot: ScreenSpot) {
+        guard owner === spot else { return }
         close()
     }
 
@@ -777,8 +778,17 @@ final class NameTag {
         closedAt = Date()
     }
 
-    private func show(_ words: Words, at spot: ScreenSpot, side: NameSide) {
-        guard let view = spot.view, let window = view.window, window.isVisible else { return }
+    private func show(_ words: Words, at spot: ScreenSpot, side: NameSide, tries: Int = 6) {
+        guard let view = spot.view, let window = view.window, window.isVisible else {
+            // (You've only just come over it, and what marks its place takes a moment to get there.)
+            let mine = turn
+            if tries > 0 {
+                runAfter(0.02) { [weak self] in
+                    if let self, self.turn == mine { self.show(words, at: spot, side: side, tries: tries - 1) }
+                }
+            }
+            return
+        }
         let control = window.convertToScreen(view.convert(view.bounds, to: nil))
         let on = NSScreen.screens.first { $0.frame.intersects(control) } ?? window.screen
         guard let screen = on?.visibleFrame, screen.width > 1 else { return }
@@ -850,58 +860,65 @@ private struct InstantName: ViewModifier {
     let words: NameTag.Words
     let side: NameSide
     let wait: Double
-    @State private var id = UUID()
-    @State private var spot = ScreenSpot()
-    /// You're pointing at it. Only then is there something behind it that knows where it is: a page can have a hundred of these.
-    @State private var near = false
+    /// Where the control is, for as long as you point at it. (A page can have a hundred of these: there's nothing behind the
+    /// others.)
+    @State private var spot: ScreenSpot?
 
-    func body(content: Content) -> some View {
-        if Trial.has("names") {
-            content
-                .background { if near { SpotMarker(spot: spot) } }
-                .onHover { inside in
-                    near = inside
-                    point(inside)
-                }
-                .accessibilityLabel(words.name)
-        } else {
-            content
-                .background(SpotMarker(spot: spot))
-                .onHover { point($0) }
-                .onDisappear { NameTag.shared.leave(id) }
-                // (`--demo-point "Calendar"`: that name comes up by itself, for a picture of it.)
-                .onAppear {
-                    guard Demo.isOn, Demo.argument("--demo-point") == words.name else { return }
-                    runAfter(2) { NameTag.shared.point(id, at: spot, words: words, side: side, wait: 0) }
-                }
-                .accessibilityLabel(words.name)
-        }
+    /// `--demo-point "Calendar"`: that name comes up by itself, for a picture of it.
+    private static let demo: String? = Demo.isOn ? Demo.argument("--demo-point") : nil
+
+    init(words: NameTag.Words, side: NameSide, wait: Double) {
+        self.words = words
+        self.side = side
+        self.wait = wait
+        _spot = State(initialValue: Self.demo != nil && Self.demo == words.name ? ScreenSpot() : nil)
     }
 
-    private func point(_ inside: Bool) {
-        if inside {
-            NameTag.shared.point(id, at: spot, words: words, side: side, wait: wait)
-        } else {
-            NameTag.shared.leave(id)
-        }
+    func body(content: Content) -> some View {
+        content
+            .background {
+                if let spot {
+                    SpotMarker(spot: spot).onAppear {
+                        if Self.demo != nil { runAfter(2) { NameTag.shared.point(at: spot, words: words, side: side, wait: 0) } }
+                    }
+                }
+            }
+            .onHover { inside in
+                if inside {
+                    let here = spot ?? ScreenSpot()
+                    spot = here
+                    NameTag.shared.point(at: here, words: words, side: side, wait: wait)
+                } else if let was = spot {
+                    spot = nil
+                    NameTag.shared.leave(was)
+                }
+            }
+            .accessibilityLabel(words.name)
     }
 }
 
-/// Nothing to see: it sits behind a control and knows where it is. The mouse goes straight through it.
+/// Sits behind a control to know where it is on the screen. Nothing to see, and the mouse goes straight through it.
 private struct SpotMarker: NSViewRepresentable {
     let spot: ScreenSpot
 
     final class Marker: NSView {
+        weak var spot: ScreenSpot?
+
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        /// (A control that goes from under the pointer doesn't say that you've left it.)
+        override func viewWillMove(toWindow window: NSWindow?) {
+            super.viewWillMove(toWindow: window)
+            if window == nil, let spot { NameTag.shared.leave(spot) }
+        }
     }
 
-    func makeNSView(context: Context) -> NSView {
-        let v = Marker()
-        spot.view = v
-        return v
-    }
+    func makeNSView(context: Context) -> Marker { Marker() }
 
-    func updateNSView(_ view: NSView, context: Context) { spot.view = view }
+    func updateNSView(_ view: Marker, context: Context) {
+        view.spot = spot
+        spot.view = view
+    }
 }
 
 // MARK: - Taking it back

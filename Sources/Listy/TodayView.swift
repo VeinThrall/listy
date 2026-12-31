@@ -168,18 +168,19 @@ struct TodayView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.xl) {
                 // (A room's rail is thicker than the kitchen's, and stands up closer to it.)
-                header.padding(.bottom, store.config.room == nil ? 0 : Space.s)
+                if !Trial.has("no-header") { header.padding(.bottom, store.config.room == nil ? 0 : Space.s) }
                 notice
-                rail(plan)
-                QuickLine()
+                if !Trial.has("no-rail") { rail(plan) }
+                if !Trial.has("no-line") { QuickLine()
                     .padding(.horizontal, Space.l)
                     .padding(.top, Space.m)
                     .padding(.bottom, Space.l)
                     .background(TicketPaper(seed: 21))
                     .environment(\.colorScheme, .light)
-                lists(plan)
-                TodayBoard(selection: $selection)
-                if !plan.exams.isEmpty { examsCard(plan.exams) }
+                }
+                if !Trial.has("no-lists") { lists(plan) }
+                if !Trial.has("no-board") { TodayBoard(selection: $selection) }
+                if !Trial.has("no-exams"), !plan.exams.isEmpty { examsCard(plan.exams) }
             }
             .padding(Space.page)
             .frame(maxWidth: 1120, alignment: .leading)

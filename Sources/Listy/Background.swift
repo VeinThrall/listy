@@ -48,15 +48,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             return
         }
         if Demo.isOn { Demo.afterLaunch() }
-        // The main window should be there when you open the app yourself. If macOS didn't open it (for example after the
-        // window was closed when the app last quit), open it, unless you never want Listy in the Dock.
+        // The main window should be there when you open the app yourself. macOS leaves it closed if that's how the app was
+        // quit, so it's always asked for. (There's only the one: asked for twice, it's still one.) Unless you never want
+        // Listy in the Dock.
         guard !quiet, !config.hideDockIcon else { return }
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 800_000_000)
-            let shown = NSApp.windows.contains { $0.isVisible && $0.styleMask.contains(.titled) && !($0 is NSPanel) }
-            // (As it was: Siri may just have opened the timer.)
-            if !shown { AppModel.shared.open() }
-        }
+        DemoSpeed.mark("macOS says it's open")
+        runAfter(0) { AppModel.shared.open() }
     }
 
     /// A click on a notice, or on one of its buttons.
@@ -132,7 +129,9 @@ final class OwnWindows {
     /// A view that belongs in one of them has landed in this window.
     fileprivate func landed(_ w: NSWindow, as kind: Kind) {
         switch kind {
-        case .main: main = w
+        case .main:
+            main = w
+            DemoSpeed.mark("the window has its pages")
         case .settings: settings = w
         }
         QuietStart.shared.cameUp(w)

@@ -102,7 +102,7 @@ enum DemoSpeed {
         }
         CFRunLoopAddObserver(CFRunLoopGetMain(), woke, .commonModes)
         CFRunLoopAddObserver(CFRunLoopGetMain(), rests, .commonModes)
-        Demo.log(String(format: "SPEED starting: first line of Listy after %.0f ms", age() * 1000))
+        Demo.log(String(format: "SPEED starting: everything set up after %.0f ms", age() * 1000))
         runAfter(9) { Task { await tour() } }
     }
 

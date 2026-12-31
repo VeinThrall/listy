@@ -374,7 +374,7 @@ struct RailView: View {
     }
 
     func ticket(_ g: DeadlineGroup, list: [StationDef], now: Date, cal: Calendar, fmt: Fmt) -> some View {
-        let one = TicketView(
+        TicketView(
             group: g, station: Rail.station(g, list), fired: completions.fired[g.taskKey],
             steps: completions.steps(g), cookedMinutes: completions.cookedMinutes(g.taskKey),
             headsUpDays: Stations.isExam(g, in: list) ? store.config.examHeadsUpDays : 0,
@@ -403,7 +403,6 @@ struct RailView: View {
             },
             onRewrite: Rail.rewrite(g, engine: engine)
         )
-        return Group { if Trial.has("equal") { one.equatable() } else { one } }
     }
 
     /// What a bare rail says while your own tasks are on the notes under it. (With one station picked, only that one is empty.)
@@ -479,35 +478,33 @@ struct StationBar: View {
     var body: some View {
         if let room {
             // One piece of glass for all of them, no longer than they are. (When there's no room for it, they scroll inside.)
-            if Trial.has("fit") {
-                NoWider { ScrollView(.horizontal, showsIndicators: false) { chips.padding(3) } }
-                    .clipShape(Capsule())
-                    .bar(room, Capsule(), else: AnyShapeStyle(Color.clear))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-            ViewThatFits(in: .horizontal) {
-                chips.padding(3).bar(room, Capsule(), else: AnyShapeStyle(Color.clear))
-                ScrollView(.horizontal, showsIndicators: false) { chips.padding(3) }
-                    .clipShape(Capsule())
-                    .bar(room, Capsule(), else: AnyShapeStyle(Color.clear))
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            }
+            NoWider { ScrollView(.horizontal, showsIndicators: false) { chips.padding(3) } }
+                .clipShape(Capsule())
+                .bar(room, Capsule(), else: AnyShapeStyle(Color.clear))
+                .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             ScrollView(.horizontal, showsIndicators: false) { chips.padding(.vertical, Space.xxs) }
         }
     }
 
     private var chips: some View {
-        HStack(spacing: room == nil ? Space.s : 0) {
+        let each = Self.counts(open, list)
+        return HStack(spacing: room == nil ? Space.s : 0) {
             chip(label: "All", count: open.count, on: current == nil, dot: nil) { pick(nil) }
             // Only stations with something on the rail.
             ForEach(list) { st in
-                let n = open.filter { Rail.station($0, list).id == st.id }.count
+                let n = each[st.id] ?? 0
                 let on = current?.id == st.id
                 if n > 0 || on { chip(label: st.name, count: n, on: on, dot: st.ink) { pick(st) } }
             }
         }
+    }
+
+    /// How many tickets there are for each station.
+    static func counts(_ open: [DeadlineGroup], _ list: [StationDef]) -> [String: Int] {
+        var n: [String: Int] = [:]
+        for g in open { n[Rail.station(g, list).id, default: 0] += 1 }
+        return n
     }
 
     func chip(label: String, count: Int, on: Bool, dot: Color?, action: @escaping () -> Void) -> some View {
@@ -729,7 +726,7 @@ struct TicketHead: View {
 
 /// One task as a paper ticket on the rail: what it is, when it's due, and three actions.
 struct TicketView: View {
-    static let width: CGFloat = 236
+    nonisolated static let width: CGFloat = 236
     let group: DeadlineGroup
     let station: StationDef
     let fired: Date?
@@ -883,17 +880,6 @@ struct TicketView: View {
                             .buttonStyle(PrintedIconStyle(tint: style.soon))
                             .instantName("Focus timer")
                     }
-                    Group {
-                    if Trial.has("menu") {
-                        Button {} label: {
-                            Text("···")
-                                .font(.receipt(13, weight: .bold))
-                                .frame(width: 28, height: 24)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .fixedSize()
-                    } else {
                     Menu {
                         Button { startWriting() } label: { Label(onRewrite != nil ? "Edit" : "Write on it", systemImage: "pencil") }
                         Menu {
@@ -919,8 +905,6 @@ struct TicketView: View {
                     .buttonStyle(.plain)
                     .menuIndicator(.hidden)
                     .fixedSize()
-                    }
-                    }
                     .instantName("More")
                 }
             }
@@ -1045,25 +1029,6 @@ struct TicketView: View {
               let from = cal.date(byAdding: .day, value: -headsUpDays, to: cal.startOfDay(for: group.start)) else { return nil }
         if now >= from { return "Review now" }
         return "Review from " + fmt.string(from, "EEE MMM d")
-    }
-}
-
-/// Whether two of them look the same. (What its buttons do always goes by the task as it is then, so that isn't compared.)
-extension TicketView: Equatable {
-    nonisolated static func == (a: TicketView, b: TicketView) -> Bool { MainActor.assumeIsolated { a.looks(like: b) } }
-
-    private func looks(like o: TicketView) -> Bool {
-        group == o.group && station == o.station && fired == o.fired && steps == o.steps && headsUpDays == o.headsUpDays
-            && note == o.note && onBoard == o.onBoard && (onRewrite == nil) == (o.onRewrite == nil) && hung == o.hung
-            && writeOnSignal == o.writeOnSignal && cal == o.cal && fmt.tz == o.fmt.tz
-            && (now == o.now || cal.isDate(now, inSameDayAs: o.now) && timed == o.timed)
-    }
-
-    /// Everything on it that the time changes.
-    private var timed: [String] {
-        let due = group.due(cal: cal), undated = group.undated
-        return [undated ? "" : Countdown.text(to: due, now: now), PaperDue.stamp(due: due, undated: undated, now: now) ?? "", reviewLine(due: due) ?? "",
-                "\([0, 86_400, 3 * 86_400].filter { due.timeIntervalSince(now) < $0 }.count)"]
     }
 }
 

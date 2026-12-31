@@ -147,6 +147,12 @@ case "$PART" in
         tour now "$APP" "pieces" "pieces" --demo-page today --demo-year
         for try in nothing names nothing names; do tour now "$APP" "every page, $try" "pages" --demo-page connections --demo-year --demo-try "$try"; done
         ;;
+    try-today)
+        # Which part of Today makes a changing window work the hardest.
+        for try in nothing no-header no-rail no-line no-lists no-board no-exams no-header,no-rail,no-line,no-lists,no-board,no-exams nothing; do
+            tour now "$APP" "today, $try" "resize,pages" --demo-speed-on today --demo-speed-times 3 --demo-year --demo-try "$try"
+        done
+        ;;
     try-*)
         # Every change on its own and all of them together, on the Tasks page of a room (or the kitchen) with a year in it.
         look="${PART#try-}"

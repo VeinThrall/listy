@@ -17,14 +17,10 @@ enum SteelTone {
         .init(color: Color(hex: 0x8D969E), location: 1)
     ]
     /// A flat plate under kitchen lights.
-    static let plate: [Gradient.Stop] = [
-        .init(color: Color(hex: 0xF6F8F9), location: 0),
-        .init(color: Color(hex: 0xDFE4E8), location: 0.10),
-        .init(color: Color(hex: 0xB9C0C6), location: 0.42),
-        .init(color: Color(hex: 0xA4ACB3), location: 0.60),
-        .init(color: Color(hex: 0x868E95), location: 0.88),
-        .init(color: Color(hex: 0x6D757C), location: 1)
+    static let plateStops: [Easel.Stop] = [
+        (0, 0xF6F8F9, 1), (0.10, 0xDFE4E8, 1), (0.42, 0xB9C0C6, 1), (0.60, 0xA4ACB3, 1), (0.88, 0x868E95, 1), (1, 0x6D757C, 1)
     ]
+    static let plate: [Gradient.Stop] = plateStops.map { .init(color: Color(hex: $0.color), location: $0.at) }
     /// A beveled edge: bright on top, dark below.
     static func edge(_ dark: Double = 0.5) -> LinearGradient {
         LinearGradient(stops: [
@@ -45,64 +41,18 @@ enum SteelTone {
 
 // MARK: - The ball
 
-/// The steel ball that holds a ticket in the rail's groove.
+/// The steel ball that holds a ticket in the rail's groove. (SteelPicture draws it.)
 struct RailBall: View {
-    static let size: CGFloat = 12
+    nonisolated static let size: CGFloat = 12
     @Environment(\.displayScale) private var scale
 
     var body: some View {
-        if Trial.has("ball"), let p = Kept.picture("ball", scale, { drawn.padding(6) }) {
-            Image(decorative: p, scale: scale).padding(-6)
-        } else {
-            drawn
-        }
-    }
-
-    private var drawn: some View {
         ZStack {
-            Circle().fill(RadialGradient(stops: [
-                .init(color: Color(hex: 0xFFFFFF), location: 0),
-                .init(color: Color(hex: 0xE3E8EC), location: 0.28),
-                .init(color: Color(hex: 0x9AA3AB), location: 0.55),
-                .init(color: Color(hex: 0x565E66), location: 0.8),
-                .init(color: Color(hex: 0x363C42), location: 0.93),
-                .init(color: Color(hex: 0x6D757D), location: 1)
-            ], center: UnitPoint(x: 0.34, y: 0.29), startRadius: 0, endRadius: Self.size * 0.725))
-            // What it reflects: the dark counter below, a line of light under that, and the lamp.
-            BallCounter().fill(Color(hex: 0x1F2428).opacity(0.45))
-            BallRim().fill(Color.white.opacity(0.55))
-            Ellipse().fill(Color.white.opacity(0.95))
-                .frame(width: 3.6, height: 2.4)
-                .offset(x: -1.8, y: -2.5)
+            if let ball = SteelPicture.ball(scale) { Image(decorative: ball, scale: scale).padding(-SteelPicture.ballAir) }
         }
         .frame(width: Self.size, height: Self.size)
-        .shadow(color: Color.black.opacity(0.38), radius: 1.2, x: 0.4, y: 1.3)
+        .allowsHitTesting(false)
         .accessibilityHidden(true)
-    }
-}
-
-private struct BallCounter: Shape {
-    func path(in r: CGRect) -> Path {
-        let q = r.width / 2, x = r.midX, y = r.midY
-        var p = Path()
-        p.move(to: CGPoint(x: x - q * 0.86, y: y + q * 0.22))
-        p.addQuadCurve(to: CGPoint(x: x + q * 0.86, y: y + q * 0.22), control: CGPoint(x: x, y: y + q * 0.62))
-        p.addQuadCurve(to: CGPoint(x: x, y: y + q * 0.93), control: CGPoint(x: x + q * 0.55, y: y + q * 0.9))
-        p.addQuadCurve(to: CGPoint(x: x - q * 0.86, y: y + q * 0.22), control: CGPoint(x: x - q * 0.55, y: y + q * 0.9))
-        p.closeSubpath()
-        return p
-    }
-}
-
-private struct BallRim: Shape {
-    func path(in r: CGRect) -> Path {
-        let q = r.width / 2, x = r.midX, y = r.midY
-        var p = Path()
-        p.move(to: CGPoint(x: x - q * 0.55, y: y + q * 0.7))
-        p.addQuadCurve(to: CGPoint(x: x + q * 0.55, y: y + q * 0.7), control: CGPoint(x: x, y: y + q * 0.98))
-        p.addQuadCurve(to: CGPoint(x: x - q * 0.55, y: y + q * 0.7), control: CGPoint(x: x, y: y + q * 0.84))
-        p.closeSubpath()
-        return p
     }
 }
 
@@ -143,75 +93,31 @@ private struct CrossSlot: Shape {
 // MARK: - The rail
 
 /// The steel rail tickets hang from: a brushed face, a groove along the bottom where the balls run, and a lip.
+/// (SteelPicture draws it once, and it stretches to any length.)
 struct SteelRail: View {
-    static let height: CGFloat = 16
+    nonisolated static let height: CGFloat = 16
     /// How tall it is with the plates that hold it up.
-    static let plate: CGFloat = 24
+    nonisolated static let plate: CGFloat = 24
     var inset: CGFloat = Space.l
     /// The plates that hold it to the wall. (The desktop rail has end caps you can pull instead.)
     var brackets = true
+    @Environment(\.displayScale) private var scale
 
     var body: some View {
-        ZStack {
-            bar
-            if brackets {
-                HStack {
-                    SteelPlate(size: CGSize(width: 18, height: Self.plate), turns: (18, 64))
-                    Spacer()
-                    SteelPlate(size: CGSize(width: 18, height: Self.plate), turns: (41, 7))
+        let air = SteelPicture.railAir
+        Color.clear
+            .frame(height: brackets ? Self.plate : Self.height)
+            .background {
+                if let rail = SteelPicture.rail(brackets: brackets, scale) {
+                    Image(decorative: rail, scale: scale)
+                        .resizable(capInsets: SteelPicture.caps)
+                        .padding(EdgeInsets(top: -air.top, leading: -air.leading, bottom: -air.bottom, trailing: -air.trailing))
                 }
             }
-        }
-        .padding(.horizontal, inset)
-        .accessibilityHidden(true)
+            .padding(.horizontal, inset)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
-
-    private var bar: some View {
-        let shape = RoundedRectangle(cornerRadius: 3, style: .continuous)
-        return ZStack(alignment: .top) {
-            shape.fill(SteelTone.down(Self.profile))
-            BrushedOverlay(strength: 0.75).frame(height: Self.face)
-            // The room, reflected slowly along its length.
-            Rectangle().fill(SteelTone.across(Self.room)).frame(height: Self.face)
-        }
-        .frame(height: Self.height)
-        .clipShape(shape)
-        .compositingGroup()
-        .overlay(shape.stroke(SteelTone.edge(0.45), lineWidth: 0.7))
-        .shadow(color: Color.black.opacity(0.36), radius: 2.5, y: 2.5)
-    }
-
-    /// The face, above the groove.
-    private static let face: CGFloat = 12
-
-    /// From the top: a bright edge, a bevel, the brushed face, the groove, the lip.
-    private static let profile: [Gradient.Stop] = [
-        .init(color: Color(hex: 0xFBFCFD), location: 0),
-        .init(color: Color(hex: 0xEEF1F3), location: 0.10),
-        .init(color: Color(hex: 0xC6CCD2), location: 0.22),
-        .init(color: Color(hex: 0xAAB1B8), location: 0.30),
-        .init(color: Color(hex: 0xD5DADE), location: 0.34),
-        .init(color: Color(hex: 0xE6EAED), location: 0.52),
-        .init(color: Color(hex: 0xB3BAC1), location: 0.70),
-        .init(color: Color(hex: 0x868E96), location: 0.755),
-        .init(color: Color(hex: 0x2C3136), location: 0.76),
-        .init(color: Color(hex: 0x4A5158), location: 0.86),
-        .init(color: Color(hex: 0x6B737A), location: 0.90),
-        .init(color: Color(hex: 0xDFE3E7), location: 0.905),
-        .init(color: Color(hex: 0x9AA2A9), location: 1)
-    ]
-
-    private static let room: [Gradient.Stop] = [
-        .init(color: Color.black.opacity(0.14), location: 0),
-        .init(color: Color.white.opacity(0.10), location: 0.08),
-        .init(color: Color.white.opacity(0.32), location: 0.22),
-        .init(color: Color.white.opacity(0.05), location: 0.30),
-        .init(color: Color.black.opacity(0.09), location: 0.48),
-        .init(color: Color.white.opacity(0.24), location: 0.62),
-        .init(color: Color.white.opacity(0.02), location: 0.70),
-        .init(color: Color.black.opacity(0.07), location: 0.9),
-        .init(color: Color.black.opacity(0.16), location: 1)
-    ]
 }
 
 /// A small brushed plate with a screw at each end.
