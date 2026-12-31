@@ -18,6 +18,7 @@
 //   hand show NAME                  scrolls until it can be seen (clicks and drags do that by themselves)
 //   hand status                     clicks the menu bar's ticket
 //   hand windows                    every window: layer, frame, name
+//   hand under SECONDS X Y [X Y]    which window a click there would get, each time that changes
 //   hand may                        whether macOS lets it
 //
 // NAME is the whole name; "~word" is a part of it; "a|b" is either. Before the command:
@@ -494,6 +495,25 @@ case "front":
 case "status":
     guard let n = everything().first(where: { $0.role == "AXMenuBarItem" && $0.sub == "AXMenuExtra" }) else { fail("nothing in the menu bar") }
     click(CGPoint(x: n.frame.midX, y: n.frame.midY))
+case "under":
+    // Which window a click would get at each of these places, for a while: one line each time that changes.
+    guard let seconds = number(1), args.count > 3 else { fail("how long, and where?") }
+    _ = NSApplication.shared
+    let top = NSScreen.screens.first?.frame.maxY ?? 0
+    let places = stride(from: 2, to: args.count - 1, by: 2).compactMap { i in number(i).flatMap { x in number(i + 1).map { CGPoint(x: x, y: $0) } } }
+    var last = places.map { _ in -1 }
+    let end = ProcessInfo.processInfo.systemUptime + Double(seconds)
+    while ProcessInfo.processInfo.systemUptime < end {
+        for (i, p) in places.enumerated() {
+            let n = NSWindow.windowNumber(at: NSPoint(x: p.x, y: top - p.y), belowWindowWithWindowNumber: 0)
+            guard n != last[i] else { continue }
+            last[i] = n
+            let w = (CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(max(0, n))) as? [[String: Any]])?.first
+            print(String(format: "%.3f under %.0f,%.0f:", ProcessInfo.processInfo.systemUptime, p.x, p.y), w?[kCGWindowOwnerName as String] as? String ?? "nobody", w?[kCGWindowName as String] as? String ?? "")
+            fflush(stdout)
+        }
+        usleep(3000)
+    }
 case "windows":
     let pid = processID() ?? 0
     let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
