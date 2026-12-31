@@ -167,13 +167,16 @@ final class CompletionStore: ObservableObject {
 
     var spike: [SpikeSlip] { extras.spike }
 
-    /// After the lighter has done its work.
-    func burnSpike() {
+    /// After the lighter has done its work: what burned is gone. (Nil: all of it. A ticket done while the others burned
+    /// wasn't in the fire, so it stays.)
+    func burnSpike(_ burnt: Set<String>? = nil) {
         catchUp()
-        guard !extras.spike.isEmpty else { return }
-        if demo { Demo.log("spike burned \(extras.spike.count)") }
-        extras.burned += extras.spike.count
-        extras.spike.removeAll()
+        let left = extras.spike.filter { !(burnt?.contains($0.id) ?? true) }
+        let gone = extras.spike.count - left.count
+        guard gone > 0 else { return }
+        if demo { Demo.log("spike burned \(gone)") }
+        extras.burned += gone
+        extras.spike = left
         saveExtras()
     }
 
