@@ -315,6 +315,7 @@ enum BackgroundMode {
         return event.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem)
     }
 
+    /// (macOS takes its time to answer, a third of a second on some Macs. Pages ask AtLogin instead.)
     static var opensAtLogin: Bool { SMAppService.mainApp.status == .enabled }
 
     static func setOpensAtLogin(_ on: Bool) throws {
@@ -323,6 +324,64 @@ enum BackgroundMode {
         } else {
             try SMAppService.mainApp.unregister()
         }
+    }
+}
+
+/// Whether Listy opens when you log in, as macOS last said. It's asked on the side, so no page ever waits for the answer.
+@MainActor
+final class AtLogin: ObservableObject {
+    static let shared = AtLogin()
+
+    @Published private(set) var isOn = false
+    /// How many of your changes macOS is still busy with.
+    private var changes = 0
+    private let turnIt: @Sendable (Bool) -> Void
+    private let answer: @Sendable () -> Bool
+    /// (One after the other, so the last answer is the one that counts.)
+    private let side = DispatchQueue(label: "listy.at-login", qos: .userInitiated)
+
+    init(turnIt: @escaping @Sendable (Bool) -> Void = { try? BackgroundMode.setOpensAtLogin($0) },
+         answer: @escaping @Sendable () -> Bool = { BackgroundMode.opensAtLogin }) {
+        self.turnIt = turnIt
+        self.answer = answer
+    }
+
+    /// Asks macOS again. (You can change it in System Settings too.)
+    func look() async {
+        guard changes == 0 else { return }
+        let now = await onTheSide { [answer] in answer() }
+        if changes == 0, now != isOn { isOn = now }
+    }
+
+    /// Turns it on or off. What it says is what macOS made of it, or nil when you've changed your mind in the meantime.
+    func turn(_ on: Bool) async -> Bool? {
+        isOn = on
+        changes += 1
+        let now = await onTheSide { [turnIt, answer] in
+            turnIt(on)
+            return answer()
+        }
+        changes -= 1
+        guard changes == 0 else { return nil }
+        if now != isOn { isOn = now }
+        return now
+    }
+
+    /// The first time: on, unless you've decided already. (You may have switched it on yourself, or off in System Settings.)
+    /// False when macOS wouldn't.
+    func turnOnOnce() async -> Bool {
+        let worked = await onTheSide {
+            let undecided: [SMAppService.Status] = [.notRegistered, .notFound]
+            guard undecided.contains(SMAppService.mainApp.status) else { return true }
+            do { try BackgroundMode.setOpensAtLogin(true) } catch { return false }
+            return true
+        }
+        await look()
+        return worked
+    }
+
+    private func onTheSide(_ work: @escaping @Sendable () -> Bool) async -> Bool {
+        await withCheckedContinuation { go in side.async { go.resume(returning: work()) } }
     }
 }
 
@@ -352,6 +411,8 @@ enum LoginItem {
 
     /// Straight away if you're set up, or else as soon as you are.
     static func start(_ store: ConfigStore) {
+        // (So Settings knows it before you open them.)
+        Task(priority: .utility) { await AtLogin.shared.look() }
         watch = store.$config.map(\.onboardingDone)
             .removeDuplicates()
             .filter { $0 }
@@ -361,12 +422,10 @@ enum LoginItem {
 
     private static func switchOn(_ store: ConfigStore) {
         guard isDue(store.config, demo: store.demo, app: Bundle.main.bundlePath) else { return }
-        // (You may have switched it on yourself, or off in System Settings. Either way you've decided already.)
-        let undecided: [SMAppService.Status] = [.notRegistered, .notFound]
-        if undecided.contains(SMAppService.mainApp.status) {
-            do { try BackgroundMode.setOpensAtLogin(true) } catch { return }   // The next start tries again.
+        Task {
+            guard await AtLogin.shared.turnOnOnce() else { return }   // The next start tries again.
+            store.config.loginItemSet = true
         }
-        store.config.loginItemSet = true
     }
 }
 
@@ -826,19 +885,22 @@ enum SnapshotBuilder {
 
 struct BackgroundSettingsSection: View {
     @EnvironmentObject var store: ConfigStore
-    @State private var loginOn = BackgroundMode.opensAtLogin
+    @ObservedObject private var login = AtLogin.shared
     @State private var loginError: String?
 
     var body: some View {
         Section("Without the window") {
-            Toggle(isOn: Binding(get: { loginOn }, set: { on in opensAtLogin(on) })) {
+            Toggle(isOn: Binding(get: { login.isOn }, set: { on in opensAtLogin(on) })) {
                 SettingLabel("Open at login", "power")
             }
             .help("Your paper goes up when you log in, without Listy's window")
+            .task { await login.look() }
             // (You can change it in System Settings too, while this is open.)
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-                loginOn = BackgroundMode.opensAtLogin
-                if loginOn { loginError = nil }
+                Task {
+                    await login.look()
+                    if login.isOn { loginError = nil }
+                }
             }
             if let loginError { HelpText(loginError, tint: Theme.gold) }
             Toggle(isOn: $store.config.keepInMenuBar) {
@@ -862,10 +924,11 @@ struct BackgroundSettingsSection: View {
     }
 
     private func opensAtLogin(_ on: Bool) {
-        try? BackgroundMode.setOpensAtLogin(on)
-        loginOn = BackgroundMode.opensAtLogin
-        loginError = LoginItem.trouble(wanted: on, isOn: loginOn, app: Bundle.main.bundlePath)
-        // (From here on it's your choice.)
-        if loginError == nil { store.config.loginItemSet = true }
+        Task {
+            guard let now = await login.turn(on) else { return }
+            loginError = LoginItem.trouble(wanted: on, isOn: now, app: Bundle.main.bundlePath)
+            // (From here on it's your choice.)
+            if loginError == nil { store.config.loginItemSet = true }
+        }
     }
 }

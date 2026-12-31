@@ -217,6 +217,60 @@ extension ListyUnitTests {
             #expect(words(false, true, "/Applications/Listy.app")?.contains("Turn Listy off") == true)
         }
 
+        /// A pretend macOS that takes its time to answer, and may not do what it's told.
+        final class SlowMac: @unchecked Sendable {
+            private let lock = NSLock()
+            private var on = false, main = 0, answers = 0
+            let does: Bool
+            init(does: Bool = true) { self.does = does }
+
+            func turn(_ to: Bool) { lock.withLock { if does { on = to } } }
+            func answer() -> Bool {
+                Thread.sleep(forTimeInterval: 0.15)
+                return lock.withLock {
+                    answers += 1
+                    if Thread.isMainThread { main += 1 }
+                    return on
+                }
+            }
+            /// How often it was asked, and how often the window had to wait for that.
+            var asked: (times: Int, onMain: Int) { lock.withLock { (answers, main) } }
+        }
+
+        func login(_ mac: SlowMac) -> AtLogin { AtLogin(turnIt: { mac.turn($0) }, answer: { mac.answer() }) }
+
+        /// General asked macOS each time it was drawn, and the window stood still for a third of a second.
+        @Test func testNoPageWaitsForOpenAtLogin() async {
+            let mac = SlowMac(), it = login(mac)
+            #expect(await it.turn(true) == true)
+            #expect(it.isOn)
+            mac.turn(false)   // In System Settings.
+            await it.look()
+            #expect(!it.isOn)
+            #expect(mac.asked == (2, 0))
+        }
+
+        /// The switch moves at once, and goes back when macOS didn't do it.
+        @Test func testOpenAtLoginGoesBackWhenMacOSDoesnt() async throws {
+            let it = login(SlowMac(does: false))
+            let turning = Task { await it.turn(true) }
+            try await Task.sleep(nanoseconds: 50_000_000)
+            #expect(it.isOn)
+            #expect(await turning.value == false)
+            #expect(!it.isOn)
+        }
+
+        @Test func testPressingOpenAtLoginTwiceEndsWithTheLastPress() async throws {
+            let mac = SlowMac(), it = login(mac)
+            let first = Task { await it.turn(true) }
+            try await Task.sleep(nanoseconds: 50_000_000)
+            let second = Task { await it.turn(false) }
+            #expect(await first.value == nil, "you've changed your mind")
+            #expect(!it.isOn)
+            #expect(await second.value == false)
+            #expect(!it.isOn)
+        }
+
         // MARK: The next invite
 
         /// Pasting an older invite that still works used to take days away.
