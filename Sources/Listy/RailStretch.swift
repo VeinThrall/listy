@@ -142,10 +142,11 @@ enum RailStretch {
     static func below(rows: Int) -> CGFloat { height(rows: rows) - (one - 170) - CGFloat(max(1, rows) - 1) * drop }
 
     /// The same rail with this many rows. The top one stays where it is, unless the last one's tickets would hang off the
-    /// bottom of the screen: then they all move up as far as they need to.
-    static func stacked(_ f: NSRect, rows: Int, screen: NSRect) -> NSRect {
+    /// bottom of the screen: then they all move up as far as they need to. `down`: how far down the lowest ticket really hangs,
+    /// once that's known. (Some looks have taller tickets than others, and so do steps and notes.)
+    static func stacked(_ f: NSRect, rows: Int, screen: NSRect, down: CGFloat = 0) -> NSRect {
         let tall = height(rows: rows)
-        let needs = shown + CGFloat(max(1, rows) - 1) * drop
+        let needs = max(shown + CGFloat(max(1, rows) - 1) * drop, down)
         let top = min(max(f.maxY, screen.minY + needs), max(screen.maxY, f.maxY))
         return NSRect(x: f.minX, y: top - tall, width: f.width, height: tall)
     }

@@ -28,6 +28,7 @@ try 85 "and back" on "Listy list" "To do" "On your desktop" "Notes" "One each"
 try 85 "the notes are up" up "$n"
 sleep 1
 try 85 "in their old places" near "$before" "$(win "$n")"
+try 85 "and none exactly on another" is "$(hand windows | awk '/Listy note:/ { print $2, $3 }' | sort | uniq -d)" ""
 try 78 "hide the printer" pick 130 90 "Hide"
 try 78 "it's gone" away "Listy receipt printer"
 quit
