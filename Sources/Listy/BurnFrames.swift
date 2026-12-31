@@ -30,7 +30,7 @@ enum BurnFrames {
         p.isOpaque = false
         p.backgroundColor = .clear
         p.hasShadow = false
-        p.level = NoteWindows.desktopLevel
+        p.level = DeskLevel.paper
         p.title = title
         p.contentView = scaled
         p.orderFrontRegardless()
@@ -115,7 +115,7 @@ enum BurnFrames {
 
 /// For the release checks only: `--demo --demo-paper-sheet` shows a receipt and a sticky note held at several moments of
 /// being carried, each inside an outline of its real window (nothing may cross it), and a note's tape at each stage of
-/// coming off the wall. `--demo-crumple-sheet` shows a note, a designed note and a receipt being scrunched up.
+/// coming off the wall. `--demo-crumple-sheet` shows two notes and a receipt being scrunched up.
 @MainActor
 enum PaperFrames {
     static func show() {

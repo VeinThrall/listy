@@ -20,10 +20,9 @@ You need a Mac with macOS 14 Sonoma or later, Apple silicon or Intel.
 | Page | What it's for |
 |---|---|
 | **Today** | What's next, your next seven days, your sticky notes, and work with no due date |
-| **Tasks** | Every task as a ticket on the rail, as a sticky note, or both |
+| **Tasks** | Every task as a ticket on the rail, as a sticky note, on one lined list, or both |
 | **Calendar** | Everything together, by week or month |
 | **Exam Prep** | For each quiz and exam: what it covers and its recordings, on one sheet |
-| **Sticky Notes** | Notes for your desktop that keep themselves up to date: up next, exam countdown, this week, or your own words |
 | **Report** | What you finished today, and a look back or ahead once a week |
 
 There's also a **focus timer**, a **receipt printer** for your day, and a **menu bar ticket** with what's due.
@@ -66,7 +65,7 @@ Press **+** (⌘N) and type it the way you'd say it. Listy picks out the kind, t
 
 | | | | |
 |---|---|---|---|
-| ⌘N | New task | ⌘1 to ⌘7 | The pages, in order |
+| ⌘N | New task | ⌘1 to ⌘6 | The pages, in order |
 | ⇧⌘N | New note on your desktop | ⌘K | Focus timer |
 | ⌘R | Refresh | ⌘, | Settings |
 | ⌃⌥Space | All your paper in front, from any app | | |

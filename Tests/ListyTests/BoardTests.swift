@@ -113,15 +113,15 @@ extension ListyUnitTests {
             let fresh = Config()
             #expect(fresh.taskNotesOnDesktop)
             // Settings saved before this version still load, with the defaults.
-            let old = try JSONDecoder().decode(Config.self, from: Data("{\"notesOnDesktop\":false}".utf8))
-            #expect(!old.notesOnDesktop)
+            let old = try JSONDecoder().decode(Config.self, from: Data("{\"cookMinutes\":30}".utf8))
+            #expect(old.taskNotesOnDesktop)
             var c = Config()
             c.taskNotesOnDesktop = false
             let back = try JSONDecoder().decode(Config.self, from: JSONEncoder().encode(c))
             #expect(!back.taskNotesOnDesktop)
-            // And with a setting there no longer is (the "ticket" look for notes).
-            let gone = try JSONDecoder().decode(Config.self, from: Data("{\"taskNoteLook\":\"ticket\",\"notesOnDesktop\":false}".utf8))
-            #expect(!gone.notesOnDesktop)
+            // And with settings there no longer are (the "ticket" look for notes, and the notes you designed).
+            let gone = try JSONDecoder().decode(Config.self, from: Data("{\"taskNoteLook\":\"ticket\",\"notesOnDesktop\":false,\"cookMinutes\":30}".utf8))
+            #expect(gone.cookMinutes == 30)
         }
 
         @Test func testDesktopSpotIsSaved() throws {

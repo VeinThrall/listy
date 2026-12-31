@@ -15,11 +15,6 @@ final class SyncEngine: ObservableObject {
     @Published private(set) var anytime: [DeadlineGroup] = []
     /// Everything the last sync read, kept so adding a task doesn't need a new sync.
     private var fetched: [SourceEntry] = []
-    private var fetchedUndated: [SourceEntry] = []
-    /// What an earlier version of Listy read from AnimoSpace and Google. Listy doesn't connect to them any more, but the
-    /// tasks that were already on your list stay until they're long over.
-    private var kept: [SourceEntry] = []
-    private var keptUndated: [SourceEntry] = []
 
     let store: ConfigStore
     let apple: AppleCalendarService
@@ -28,8 +23,6 @@ final class SyncEngine: ObservableObject {
     private var timer: Timer?
     private var inboxTimer: Timer?
     private var wake: [NSObjectProtocol] = []
-    /// Courses found in your sources (before any are hidden), for the course picker.
-    @Published private(set) var courses: [CourseInfo] = []
     private var started = false
     weak var completions: CompletionStore?
     private var configWatch: AnyCancellable?
@@ -160,8 +153,7 @@ final class SyncEngine: ObservableObject {
         let to = max(now.addingTimeInterval(Double(max(cfg.daysAhead, 31)) * 86_400), window.end)
         var newStatus: [SourceKind: SourceStatus] = [:]
 
-        // What came from AnimoSpace and Google before.
-        var entries = Self.stillKept(kept, since: from)
+        var entries: [SourceEntry] = []
 
         // The Mac's own Calendar.
         apple.look()
@@ -182,38 +174,26 @@ final class SyncEngine: ObservableObject {
             newStatus[.apple] = .error("Listy isn't allowed to read your Mac's calendars any more. Allow it again in Connections.")
         }
 
-        // Fill in course codes from titles, using codes seen elsewhere.
-        let known = Set(entries.compactMap { $0.course }).filter { $0.count >= 4 }
-        for i in entries.indices where entries[i].course == nil {
-            let upper = entries[i].title.uppercased()
-            entries[i].course = known.first { upper.contains($0) }
-        }
-
         // Changed on another Mac meanwhile (iCloud Drive)? On this one you may never open the window.
         catchUp()
         completions?.catchUp()
-        AppModel.shared.notes?.catchUp()
+        OldNotes.bring(into: self, cal: store.calendar)
 
         fetched = entries
-        fetchedUndated = keptUndated
         status = newStatus
         if Self.isUpdate(newStatus) { lastSync = Date() }
         rebuild()
-        if let lastSync { SourceCache.save(SourceCache(dated: fetched, undated: fetchedUndated, saved: lastSync)) }
+        if let lastSync { SourceCache.save(SourceCache(dated: fetched, saved: lastSync)) }
     }
 
-    /// The tasks from before that still show: as far back as Listy looks. (Nothing can be changed there from here.)
-    nonisolated static func stillKept(_ entries: [SourceEntry], since from: Date) -> [SourceEntry] {
-        entries.filter { ($0.end ?? $0.start) >= from }.map { e in
+    /// What was on your calendars the last time they could be read, as far back as Listy looks. (It can't be changed until they
+    /// can be read again.)
+    nonisolated static func lastRead(_ entries: [SourceEntry], since from: Date) -> [SourceEntry] {
+        entries.filter { $0.source == .apple && ($0.end ?? $0.start) >= from }.map { e in
             var e = e
             e.writable = false
             return e
         }
-    }
-
-    /// What was on your calendars the last time they could be read. (It can't be changed until they can be again.)
-    nonisolated static func lastRead(_ entries: [SourceEntry], since from: Date) -> [SourceEntry] {
-        stillKept(entries.filter { $0.source == .apple }, since: from)
     }
 
     /// Asks macOS whether Listy may read your calendars, and reads them.
@@ -223,9 +203,6 @@ final class SyncEngine: ObservableObject {
         await refresh()
     }
 
-    /// Whether a source is one that Listy can't connect to any more.
-    nonisolated static func isRetired(_ source: SourceKind) -> Bool { source != .manual && !SourceKind.services.contains(source) }
-
     /// Whether anything new was read. When nothing could be, what's on the rail is as old as it was.
     nonisolated static func isUpdate(_ status: [SourceKind: SourceStatus]) -> Bool {
         let on = status.values.filter { $0 != .off }
@@ -234,25 +211,9 @@ final class SyncEngine: ObservableObject {
 
     // MARK: Work with no due date
 
-    /// Undated entries as one ticket each (no grouping by day), newest course first.
-    /// Activities with no due date, one group per activity. The same activity found in two places (AnimoSpace and an
-    /// email, say) becomes one group that keeps both sources.
+    /// Undated entries as one ticket each, by course and then by title. (Two of yours are two tasks, whatever they're called.)
     nonisolated static func anytimeGroups(_ entries: [SourceEntry]) -> [DeadlineGroup] {
-        var order: [String] = []
-        var buckets: [String: [SourceEntry]] = [:]
-        for e in entries {
-            // (Two you typed in are two tasks, whatever they're called, and so are two that Classroom lists.)
-            let listed = e.source == .manual || e.source == .classroom
-            let key = e.canvasURL?.absoluteString ?? (listed ? e.id : (e.course ?? "") + "|" + e.title.lowercased())
-            if buckets[key] == nil { order.append(key) }
-            buckets[key, default: []].append(e)
-        }
-        // The AnimoSpace copy leads when there is one, so the group keeps the same identity (and its tick) between refreshes.
-        let rank = { (k: SourceKind) in SourceKind.allCases.firstIndex(of: k) ?? 99 }
-        return order.compactMap { buckets[$0] }
-            .map { list in DeadlineGroup(entries: list.enumerated().sorted { a, b in
-                (rank(a.element.source), a.offset) < (rank(b.element.source), b.offset)
-            }.map(\.element)) }
+        entries.map { DeadlineGroup(entries: [$0]) }
             .sorted { a, b in (a.course ?? "~", a.title) < (b.course ?? "~", b.title) }
     }
 
@@ -294,7 +255,7 @@ final class SyncEngine: ObservableObject {
         switch d.target {
         case .apple:
             try apple.save(d)
-        default:
+        case .manual:
             throw AppError.other("This source is read-only.")
         }
         await refresh()
@@ -310,8 +271,6 @@ final class SyncEngine: ObservableObject {
             return
         case .apple:
             try apple.delete(id: id, near: e.start)
-        default:
-            throw AppError.other("This item is read-only.")
         }
         await refresh()
     }
@@ -379,6 +338,22 @@ final class SyncEngine: ObservableObject {
         if isNew { Sounds.play(.add) }
     }
 
+    /// Puts tasks on your list quietly, at the end and each only once. Says whether they're in the saved file.
+    func bring(_ tasks: [ManualTask]) -> Bool {
+        let fresh = tasks.filter { t in !manualTasks.contains { $0.id == t.id } }
+        guard !fresh.isEmpty else { return true }
+        let before = manualTasks
+        for var t in fresh {
+            t.board = BoardLayout.free(among: manualTasks.compactMap(\.board), seed: manualTasks.count)
+            manualTasks.append(t)
+        }
+        guard ManualTaskFile.save(manualTasks) else {
+            manualTasks = before
+            return false
+        }
+        return true
+    }
+
     /// Whether your own task went with another that's done, which would hide it.
     private func isTakenAsDone(_ id: String) -> Bool {
         guard let completions else { return false }
@@ -420,16 +395,11 @@ final class SyncEngine: ObservableObject {
     /// Rebuilds the groups from the last sync plus your own tasks, without reading any source again.
     func regroup() { rebuild() }
 
-    /// The one place the rail, Today, widgets and reminders get their tasks from: what the sources sent,
-    /// minus courses you've hidden, plus your own tasks.
+    /// The one place the rail, Today, widgets and reminders get their tasks from: what's on your calendars, and your own tasks.
     func rebuild() {
-        let hidden = Set(store.config.hiddenCourses)
-        courses = CourseInfo.found(in: fetched + fetchedUndated)
         let manual = manualEntries()
-        let dated = CourseInfo.visible(fetched, hiding: hidden) + manual.filter { !$0.undated }
-        groups = Grouper.group(dated, cal: store.calendar)
-        anytime = Self.anytimeGroups(CourseInfo.visible(fetchedUndated, hiding: hidden) + manual.filter { $0.undated })
-        completions?.adopt(groups)
+        groups = Grouper.group(fetched + manual.filter { !$0.undated }, cal: store.calendar)
+        anytime = Self.anytimeGroups(manual.filter(\.undated))
         publish()
     }
 
@@ -442,9 +412,6 @@ final class SyncEngine: ObservableObject {
             return
         }
         fetched = c.dated
-        fetchedUndated = c.undated
-        kept = c.dated.filter { Self.isRetired($0.source) }
-        keptUndated = c.undated.filter { Self.isRetired($0.source) }
         lastSync = lastSync ?? c.saved
         rebuild()
     }
@@ -471,9 +438,8 @@ final class SyncEngine: ObservableObject {
     }
 
     /// Demo mode: sample tasks instead of your own.
-    func loadDemo(dated: [SourceEntry], undated: [SourceEntry]) {
+    func loadDemo(dated: [SourceEntry]) {
         fetched = dated
-        fetchedUndated = undated
         lastSync = Date()
         status = [.apple: .ok(dated.count)]
         regroup()
@@ -497,12 +463,9 @@ final class SyncEngine: ObservableObject {
         if theirs || changed { regroup() }
     }
 
-    /// You deleted all your data: what Listy read goes too, also what came from AnimoSpace and Google before.
+    /// You deleted all your data: what Listy read goes too.
     func forgetEverything() {
-        kept = []
-        keptUndated = []
         fetched = []
-        fetchedUndated = []
         rebuild()
     }
 }

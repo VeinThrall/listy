@@ -2,7 +2,7 @@ import SwiftUI
 
 // What's on your desktop, as menu items: the same choices as the picture picker (LookPicker.swift), for a right-click.
 
-/// How your tasks look (or off), which rail, the receipt printer, and the notes you designed.
+/// How your tasks look (or off), which notes and which rail, and the receipt printer.
 struct DeskMenuItems: View {
     @EnvironmentObject var store: ConfigStore
 
@@ -16,6 +16,15 @@ struct DeskMenuItems: View {
             }
             .pickerStyle(.inline)
             .labelsHidden()
+            if store.config.hasNotes {
+                Menu {
+                    Picker("Notes", selection: $store.config.notesStyle) {
+                        ForEach(NotesStyle.allCases) { s in Label(s.title, systemImage: s.symbol).tag(s) }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                } label: { Label("Notes", systemImage: "note.text") }
+            }
             if store.config.hasRail {
                 Menu {
                     Picker("Rail look", selection: $store.config.railLook) {
@@ -27,7 +36,6 @@ struct DeskMenuItems: View {
             }
             Divider()
             Toggle(isOn: $store.config.deskPrinter) { Label("Receipt printer", systemImage: "printer") }
-            Toggle(isOn: $store.config.notesOnDesktop) { Label("My sticky notes", systemImage: "note.text") }
         }
         // (Before macOS 26, a menu only shows the symbols when it's asked to.)
         .labelStyle(.titleAndIcon)

@@ -141,7 +141,6 @@ enum Storage {
         case "completed.json": return "what you finished"
         case "tickets.json": return "the steps and words on your tasks"
         case "manual-tasks.json": return "the tasks you added"
-        case "notes.json": return "your sticky notes"
         case "receipt.json": return "your receipts"
         default: return "some of your data"
         }

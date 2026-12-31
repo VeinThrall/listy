@@ -28,11 +28,12 @@ extension ListyUnitTests {
             let first = try #require(cal.date(from: DateComponents(year: 2027, month: 11, day: 7)))
             let last = try #require(cal.date(from: DateComponents(year: 2027, month: 11, day: 7, hour: 23, minute: 59)))
             #expect(last.timeIntervalSince(first) > 24 * 3600)
-            var a = SourceEntry(id: "canvas:1", source: .canvas, title: "Reflection journal", start: first)
+            var a = SourceEntry(id: "apple:1", source: .apple, title: "Reflection journal", start: first)
+            a.kind = "Assignment"
             a.allDay = true
-            let b = SourceEntry(id: "google:1", source: .google, title: "Reflection journal", start: last)
+            let b = SourceEntry(id: "manual:1", source: .manual, title: "Reflection journal", start: last)
             #expect(Grouper.group([a, b], cal: cal).count == 1)
-            let next = SourceEntry(id: "google:2", source: .google, title: "Reflection journal", start: last.addingTimeInterval(120))
+            let next = SourceEntry(id: "manual:2", source: .manual, title: "Reflection journal", start: last.addingTimeInterval(120))
             #expect(Grouper.group([a, next], cal: cal).count == 2)
         }
     }
