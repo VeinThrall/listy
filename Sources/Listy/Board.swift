@@ -136,7 +136,7 @@ struct TodayBoard: View {
         .card()
         .animation(.easeOut(duration: 0.2), value: finishedKey)
         // (You went to another page, or Listy is closing: what you wrote is kept, and what burns is done.)
-        .onDisappear(perform: commit)
+        .onDisappear { commit() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
             commit()
             for id in burning.keys {
