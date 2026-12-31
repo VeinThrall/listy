@@ -1,7 +1,7 @@
 #!/bin/bash
 # How light Listy is on this Mac, with sample data only: opening it, every page, scrolling, typing, finishing tasks, and what it
 # uses while nobody touches it. (GitHub's Macs are several times slower than yours: compare numbers with each other.)
-#   ./scripts/speed.sh "build/Listy.app" window|desk|spots|more|waits|finish|pieces ["before/Listy.app"]
+#   ./scripts/speed.sh "build/Listy.app" window|desk|cooking|spots|more|waits|finish|pieces ["before/Listy.app"]
 # With an earlier app as well the two take turns on the same Mac, so what's different is Listy and not the Mac.
 set -uo pipefail
 APP="${1:?app}"; PART="${2:-window}"; BEFORE="${3:-}"
@@ -78,11 +78,11 @@ tour() { # tour WHO APP NAME parts args…
     grep "^SPEED" "$EVENTS" | grep -v "over$" | sed "s/^SPEED /$who | $name | /"
     echo "$who | $name | $("$OUT/cost" "$PID")"
 }
-rest() { # rest WHO APP NAME args…: half a minute of nothing
-    local who="$1" app="$2" name="$3"; shift 3
+rest() { # rest WHO APP NAME args…: half a minute of nothing (LOOK: that many seconds of it, after SETTLE seconds)
+    local who="$1" app="$2" name="$3" look="${LOOK:-30}"; shift 3
     begin "$app" "$@"
-    sleep 14
-    echo "$who | at rest, $name | $(sudo -n "$OUT/cost" "$PID" 30 "$(pgrep -x WindowServer | head -1)" 2>/dev/null || "$OUT/cost" "$PID" 30)"
+    sleep "${SETTLE:-14}"
+    echo "$who | at rest, $name | $(sudo -n "$OUT/cost" "$PID" "$look" "$(pgrep -x WindowServer | head -1)" 2>/dev/null || "$OUT/cost" "$PID" "$look")"
 }
 spots() { # spots NAME SECONDS WAIT args…: which parts of Listy the time goes to
     local name="$1" seconds="$2" wait="$3"; shift 3
@@ -131,6 +131,16 @@ case "$PART" in
         both rest "the timer running" --demo-page today --demo-cook
         both rest "only the menu bar" --demo-page today --demo-desk-only
         both tour "desktop" "desk" --demo-page today --demo-year --demo-desk --demo-desk-view both --demo-printer --demo-desk-only
+        ;;
+    cooking)
+        # While you study: a task you've started on (its flame), and the focus timer running.
+        LOOK=12 SETTLE=9
+        both rest "a started task, on Today" --demo-page today --demo-year --demo-started
+        both rest "a started task, on Tasks" --demo-page orders --demo-year --demo-started
+        both rest "the timer running, on Tasks" --demo-page orders --demo-year --demo-timer
+        both rest "the timer's own page" --demo-page orders --demo-year --demo-timer --demo-cook
+        both rest "the timer running, only the menu bar" --demo-page today --demo-year --demo-timer --demo-desk-only
+        both rest "the timer running, the rail on the desktop" --demo-page today --demo-year --demo-timer --demo-desk --demo-desk-view rail --demo-desk-only
         ;;
     spots)
         spots "opening" 12 0 --demo-page today --demo-year
