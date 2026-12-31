@@ -58,7 +58,7 @@ extension ListyUnitTests {
             var windows: DeskWindows { DeskWindows(engine: engine, completions: done, store: store, kitchen: kitchen) { [self] in wrap($0) } }
 
             /// A view in a window of its own.
-            func show<V: View>(size: NSSize, _ view: (WindowRef) -> V) -> (panel: NotePanel, ref: WindowRef) {
+            func show<V: View>(size: NSSize, _ view: (Listy.WindowRef) -> V) -> (panel: NotePanel, ref: Listy.WindowRef) {
                 let p = NotePanel(contentRect: NSRect(origin: NSPoint(x: 120, y: 120), size: size), styleMask: [.borderless, .nonactivatingPanel],
                                   backing: .buffered, defer: false)
                 p.isReleasedWhenClosed = false
