@@ -342,6 +342,9 @@ final class SyncEngine: ObservableObject {
     /// what you ticked stays ticked: 11:59 PM can be the next day in the new zone.
     func keepAllDay(from old: TimeZone, to new: TimeZone) {
         guard old != new else { return }
+        // (Your term is from one day to another too.)
+        if let start = store.config.termStart { store.config.termStart = AppleCalendarService.sameClock(start, from: old, in: new) }
+        if let end = store.config.termEnd { store.config.termEnd = AppleCalendarService.sameClock(end, from: old, in: new) }
         catchUp()
         var before = Calendar(identifier: .gregorian), after = Calendar(identifier: .gregorian)
         before.timeZone = old

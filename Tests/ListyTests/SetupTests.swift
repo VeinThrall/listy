@@ -77,5 +77,35 @@ extension ListyUnitTests {
             try await wait { engine.problem != nil }
             #expect(engine.problem?.contains("isn't allowed") == true, "and it's said when it's taken back")
         }
+
+        // MARK: Your term
+
+        /// Another time zone used to start and end your term a day early.
+        @Test func testYourTermKeepsItsDaysInAnotherTimeZone() throws {
+            let manila = try #require(TimeZone(identifier: "Asia/Manila")), york = try #require(TimeZone(identifier: "America/New_York"))
+            func calendar(_ tz: TimeZone) -> Calendar {
+                var cal = Calendar(identifier: .gregorian)
+                cal.timeZone = tz
+                return cal
+            }
+            func day(_ m: Int, _ d: Int, _ tz: TimeZone) throws -> Date {
+                try #require(calendar(tz).date(from: DateComponents(year: 2027, month: m, day: d)))
+            }
+            var c = Config()
+            c.soundEffects = false
+            c.timeZoneID = manila.identifier
+            c.overviewRange = .term
+            c.termStart = try day(1, 5, manila)
+            c.termEnd = try day(4, 17, manila)
+            let settings = ConfigStore(demo: true, initial: c)
+            defer { Sounds.enabled = true }
+            let engine = SyncEngine(config: settings, apple: AppleCalendarService(), demo: true)
+            settings.config.timeZoneID = york.identifier
+            engine.keepAllDay(from: manila, to: york)
+            let now = try day(2, 1, york), first = try day(1, 5, york), over = try day(4, 18, york)
+            let term = Overview.window(settings.config, cal: calendar(york), now: now)
+            #expect(term.start == first)
+            #expect(term.end == over, "the last day counts")
+        }
     }
 }
