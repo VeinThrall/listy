@@ -75,6 +75,10 @@ if a.count == 3, let x = Double(a[1]), let y = Double(a[2]) { CGWarpMouseCursorP
 SWIFT
 swiftc -O "$OUT/point.swift" -o "$OUT/point" 2>&1 | grep "error" | head -5
 
+# Listy keeps its window's size and place. Forgets them on GitHub's Macs, so no picture depends on the one before.
+ID="$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$APP/Contents/Info.plist")"
+fresh() { [ "${GITHUB_ACTIONS:-}" != "true" ] || defaults delete "$ID" >/dev/null 2>&1; }
+
 COUNT=0
 wanted() {
     [[ "$1" =~ ^(${ONLY:-.*})$ ]] || return 1
@@ -92,7 +96,7 @@ rest() {
 shot() { # shot NAME [window|screen] args…   (NOWAIT=1: SHOT_WAIT counts from launch, not from the window appearing)
     local name="$1" kind="$2"; shift 2
     wanted "$name" || return 0
-    pkill -x Listy >/dev/null 2>&1; sleep 1
+    pkill -x Listy >/dev/null 2>&1; sleep 1; fresh
     open -n "$APP" --args --demo "$@"
     local id=0
     if [ -z "${NOWAIT:-}" ]; then
@@ -115,19 +119,26 @@ shot() { # shot NAME [window|screen] args…   (NOWAIT=1: SHOT_WAIT counts from 
     echo "shot $name (window $id)"
 }
 
-# The same window again and again from the moment it's there, smaller, to see how something moves.
-film() { # film NAME PICTURES args…   (SIZE=900: how wide each picture is; POINT="x y": where the mouse is)
-    local name="$1" n="$2" id=0 i; shift 2
+# The same window again and again, smaller, to see how something moves. A picture that's the same as the one before is left out.
+film() { # film NAME SECONDS args…   (SKIP=3: starts that long after the window appears; SIZE=900: how wide; POINT="x y": where the mouse is)
+    local name="$1" long="$2" id=0 i=0 end was="" now; shift 2
+    local -a taken; taken=()
     wanted "$name" || return 0
-    pkill -x Listy >/dev/null 2>&1; sleep 1
+    pkill -x Listy >/dev/null 2>&1; sleep 1; fresh
     [ -z "${POINT:-}" ] || "$OUT/point" $POINT
     open -n "$APP" --args --demo "$@"
     for _ in $(seq 1 90); do id="$("$OUT/winid")"; [ "$id" != "0" ] && break; sleep 0.3; done
-    for i in $(seq -w 1 "$n"); do screencapture -x -o -l "$id" "$OUT/$name-$i.png"; echo "film $name-$i at $(python3 -c 'import time; print(round(time.time() % 1000, 2))')"; done
+    sleep "${SKIP:-0}"; end=$((SECONDS + long))
+    while [ $SECONDS -lt $end ]; do
+        i=$((i + 1)); screencapture -x -o -l "$id" "$OUT/film.png"; now="$(md5 -q "$OUT/film.png")"
+        [ "$now" = "$was" ] && continue
+        was="$now"; now="$name-$(printf %03d $i)"; mv "$OUT/film.png" "$OUT/$now.png"; taken+=("$now")
+    done
     # (How it ended, once as the window and once as the screen, and what lies in front of what.)
     screencapture -x -o -l "$id" "$OUT/$name-end.png"; screencapture -x "$OUT/$name-screen.png"; "$OUT/stack"
     pkill -x Listy >/dev/null 2>&1
-    for i in $(seq -w 1 "$n"); do emit "$name-$i" "${SIZE:-700}"; done
+    echo "film $name: $i pictures in $long seconds, ${#taken[@]} different"
+    for now in "${taken[@]}"; do emit "$now" "${SIZE:-700}"; done
     emit "$name-end" 2440; emit "$name-screen" 1920
 }
 
@@ -196,11 +207,11 @@ SHOT_WAIT=5 shot "room-peek" screen --demo-page today --demo-desk --demo-desk-vi
 SHOT_WAIT=5 shot "room-card" screen --demo-page today --demo-desk-only --demo-card-sheet --demo-rail-look tiles
 # (Each room opening over another, slowly, from where the looks are picked. The window has to have settled first.)
 for pair in cafe-tiles tiles-pastry pastry-evening evening-cafe; do
-    SIZE=900 POINT="1400 300" film "film-$pair" 36 --demo-page orders --demo-rail-look "${pair%-*}" --demo-spike 5 --demo-wait 4 --demo-open-room "${pair#*-}" --demo-slow 20
+    SKIP=2 SIZE=900 POINT="1400 300" film "film-$pair" 18 --demo-page orders --demo-rail-look "${pair%-*}" --demo-spike 5 --demo-wait 4 --demo-open-room "${pair#*-}" --demo-slow 20
 done
-film "film-none" 16 --demo-page orders --demo-rail-look kitchen --demo-spike 5
-film "film-cafe" 16 --demo-page orders --demo-rail-look cafe --demo-spike 5
-film "film-evening" 16 --demo-page orders --demo-rail-look evening --demo-spike 5
+film "film-none" 8 --demo-page orders --demo-rail-look kitchen --demo-spike 5
+film "film-cafe" 8 --demo-page orders --demo-rail-look cafe --demo-spike 5
+film "film-evening" 8 --demo-page orders --demo-rail-look evening --demo-spike 5
 SHOT_WAIT=5 shot "look-question" screen --demo-page orders --demo-look-picker
 SHOT_WAIT=5 shot "look-popover" screen --demo-page orders --demo-look-popover
 SHOT_WAIT=5 shot "courses-ask" window --demo-page today --demo-ask-courses
