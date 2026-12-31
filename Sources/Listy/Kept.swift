@@ -102,6 +102,16 @@ struct Easel {
         on.fillPath()
     }
 
+    /// Draws something with the shadow it throws.
+    func casting(_ opacity: CGFloat, radius: CGFloat, x: CGFloat = 0, y: CGFloat, _ draw: () -> Void) {
+        apart {
+            on.setShadow(offset: CGSize(width: x * scale, height: -y * scale), blur: radius * 2 * scale, color: Self.color(0, opacity))
+            on.beginTransparencyLayer(auxiliaryInfo: nil)
+            draw()
+            on.endTransparencyLayer()
+        }
+    }
+
     /// Only the shadow of a shape. (The shape is drawn far beside the picture, and only what it throws lands in it.)
     func shadow(_ shape: CGPath, _ color: UInt32, _ opacity: CGFloat, radius: CGFloat, x: CGFloat = 0, y: CGFloat = 0) {
         let far = CGFloat(on.width) * 2
@@ -196,8 +206,7 @@ struct PaperPicture: Hashable {
     private func ticket(_ size: CGSize, _ easel: Easel) {
         let outline = ReceiptShape(seed: tear).path(in: CGRect(origin: .zero, size: size)).cgPath
         let tone = ReceiptPaper.tones(dark: dark)
-        easel.shadow(outline, 0, 0.13, radius: 9, x: 2, y: 6)
-        easel.shadow(outline, 0, 0.13, radius: 0.6, y: 0.6)
+        shadows(outline, 0, close: (0.13, 0.6), soft: (0.13, 9, 2, 6), easel)
         paper(outline, tone, size, curl: 1, edge: 0.8, easel) {
             // Where it tucks under the rail.
             easel.gradient([(0, 0, 0.06), (1, 0, 0)], from: .zero, to: CGPoint(x: 0, y: 12))
@@ -209,9 +218,17 @@ struct PaperPicture: Hashable {
         let r = CGRect(origin: .zero, size: size)
         let outline = room.torn ? ReceiptShape(seed: tear, tooth: 3.4).path(in: r).cgPath : Easel.rounded(r, 2.5)
         let shade: UInt32 = room.night ? 0x0C0502 : room.print
-        easel.shadow(outline, shade, room.night ? 0.55 : 0.24, radius: 10, x: 3, y: 7)
-        easel.shadow(outline, shade, room.night ? 0.5 : 0.2, radius: 0.9, y: 0.9)
+        shadows(outline, shade, close: (room.night ? 0.5 : 0.2, 0.9), soft: (room.night ? 0.55 : 0.24, 10, 3, 7), easel)
         paper(outline, (light.on(room.paper.0), light.on(room.paper.1)), size, curl: 0.7, edge: 0.6, easel) {}
+    }
+
+    /// The two shadows under a sheet: one close to it, and a soft one that lies further out. (The close one throws the soft one
+    /// as well, the way it does when a view has two shadows.)
+    private func shadows(_ outline: CGPath, _ color: UInt32, close: (opacity: CGFloat, radius: CGFloat),
+                         soft: (opacity: CGFloat, radius: CGFloat, x: CGFloat, y: CGFloat), _ easel: Easel) {
+        easel.shadow(outline, color, soft.opacity, radius: soft.radius, x: soft.x, y: soft.y)
+        easel.shadow(outline, color, soft.opacity * close.opacity, radius: soft.radius, x: soft.x, y: soft.y + close.radius)
+        easel.shadow(outline, color, close.opacity, radius: close.radius, y: close.radius)
     }
 
     /// The sheet: its color from top to bottom, the curl it keeps from its roll, and its cut edge.
@@ -319,8 +336,8 @@ enum SteelPicture {
             let r = CGRect(x: 0, y: 0, width: d, height: d)
             let round = CGPath(ellipseIn: r, transform: nil)
             return Easel.picture(r.size, air: EdgeInsets(top: ballAir, leading: ballAir, bottom: ballAir, trailing: ballAir), scale: scale) { e in
-                e.shadow(round, 0, 0.38, radius: 1.2, x: 0.4, y: 1.3)
-                e.apart {
+                let cast = { (draw: () -> Void) in e.casting(0.38, radius: 1.2, x: 0.4, y: 1.3, draw) }
+                cast {
                     e.on.addPath(round)
                     e.on.clip()
                     guard let steel = Easel.gradient([(0, 0xFFFFFF, 1), (0.28, 0xE3E8EC, 1), (0.55, 0x9AA3AB, 1), (0.8, 0x565E66, 1), (0.93, 0x363C42, 1), (1, 0x6D757D, 1)]) else { return }
@@ -328,9 +345,9 @@ enum SteelPicture {
                     e.on.drawRadialGradient(steel, startCenter: lamp, startRadius: 0, endCenter: lamp, endRadius: d * 0.725, options: .drawsAfterEndLocation)
                 }
                 // What it reflects: the dark counter below, a line of light under that, and the lamp.
-                e.fill(counter(d / 2), 0x1F2428, 0.45)
-                e.fill(rim(d / 2), 0xFFFFFF, 0.55)
-                e.fill(CGPath(ellipseIn: CGRect(x: d / 2 - 1.8 - 1.8, y: d / 2 - 2.5 - 1.2, width: 3.6, height: 2.4), transform: nil), 0xFFFFFF, 0.95)
+                cast { e.fill(counter(d / 2), 0x1F2428, 0.45) }
+                cast { e.fill(rim(d / 2), 0xFFFFFF, 0.55) }
+                cast { e.fill(CGPath(ellipseIn: CGRect(x: d / 2 - 1.8 - 1.8, y: d / 2 - 2.5 - 1.2, width: 3.6, height: 2.4), transform: nil), 0xFFFFFF, 0.95) }
             }
         }
     }
@@ -371,8 +388,8 @@ enum SteelPicture {
     private static func bar(_ r: CGRect, _ e: Easel) {
         let shape = Easel.rounded(r, 3)
         let top = CGPoint(x: 0, y: r.minY), bottom = CGPoint(x: 0, y: r.maxY)
-        e.shadow(shape, 0, 0.36, radius: 2.5, y: 2.5)
-        e.apart {
+        let cast = { (draw: () -> Void) in e.casting(0.36, radius: 2.5, y: 2.5, draw) }
+        cast {
             e.on.addPath(shape)
             e.on.clip()
             e.gradient(profile, from: top, to: bottom)
@@ -383,7 +400,7 @@ enum SteelPicture {
                     white: [(0, 0), (0.08, 0.10), (0.22, 0.32), (0.30, 0.05), (0.48, 0), (0.62, 0.24), (0.70, 0.02), (0.9, 0)],
                     from: CGPoint(x: r.minX, y: 0), to: CGPoint(x: r.maxX, y: 0))
         }
-        edge(Easel.line(shape, 0.7), 0.45, from: top, to: bottom, e)
+        cast { edge(Easel.line(shape, 0.7), 0.45, from: top, to: bottom, e) }
     }
 
     /// From the top: a bright edge, a bevel, the brushed face, the groove, the lip.
@@ -396,30 +413,30 @@ enum SteelPicture {
     private static func plate(_ r: CGRect, turns: (CGFloat, CGFloat), _ e: Easel) {
         let shape = Easel.rounded(r, 3.5)
         let top = CGPoint(x: 0, y: r.minY), bottom = CGPoint(x: 0, y: r.maxY)
-        e.shadow(shape, 0, 0.32, radius: 2, y: 1.8)
-        e.apart {
+        let cast = { (draw: () -> Void) in e.casting(0.32, radius: 2, y: 1.8, draw) }
+        cast {
             e.on.addPath(shape)
             e.on.clip()
             e.gradient(SteelTone.plateStops, from: top, to: bottom)
             brushed(r, 0.7, e)
         }
-        edge(Easel.line(Easel.rounded(r.insetBy(dx: 0.4, dy: 0.4), 3.1), 0.8), 0.5, from: top, to: bottom, e)
-        screw(CGPoint(x: r.midX, y: r.minY + 5.3), turn: turns.0, e)
-        screw(CGPoint(x: r.midX, y: r.maxY - 5.3), turn: turns.1, e)
+        cast { edge(Easel.line(Easel.rounded(r.insetBy(dx: 0.4, dy: 0.4), 3.1), 0.8), 0.5, from: top, to: bottom, e) }
+        cast { screw(CGPoint(x: r.midX, y: r.minY + 5.3), turn: turns.0, e) }
+        cast { screw(CGPoint(x: r.midX, y: r.maxY - 5.3), turn: turns.1, e) }
     }
 
     private static func screw(_ p: CGPoint, turn: CGFloat, _ e: Easel) {
         let d: CGFloat = 4.6
         let head = Easel.circle(d, at: p)
         let corner = CGPoint(x: p.x - d / 2, y: p.y - d / 2)
-        e.shadow(head, 0, 0.35, radius: 0.5, y: 0.4)
-        e.apart {
+        let cast = { (draw: () -> Void) in e.casting(0.35, radius: 0.5, y: 0.4, draw) }
+        cast {
             e.on.addPath(head)
             e.on.clip()
             e.gradient([(0, 0xF4F6F8, 1), (0.5, 0xB4BBC2, 1), (1, 0x777F87, 1)],
                        from: CGPoint(x: corner.x + d * 0.2, y: corner.y), to: CGPoint(x: corner.x + d * 0.8, y: corner.y + d))
         }
-        e.apart {
+        cast {
             // The cross cut into it.
             let arm = d * 0.35
             e.on.translateBy(x: p.x, y: p.y)
