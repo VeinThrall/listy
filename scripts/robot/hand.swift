@@ -19,7 +19,8 @@
 //   hand status                     clicks the menu bar's ticket
 //   hand windows                    every window: layer, frame, name
 //   hand under SECONDS X Y [X Y]    which window a click there would get, each time that changes
-//   hand solid [NAME]               whether clicks on it reach Listy, wherever on it (without NAME: on every button and field)
+//   hand solid [NAME]               whether clicks on it reach Listy, wherever on it (without NAME: on every button and field).
+//                                   With --in WINDOW they have to reach that window, and not another of Listy's behind it
 //   hand map WINDOW [STEP]          a window's places: # a click gets it, + another of Listy's gets it, . it goes through
 //   hand may                        whether macOS lets it
 //
@@ -521,7 +522,10 @@ case "solid":
     _ = NSApplication.shared
     let top = NSScreen.screens.first?.frame.maxY ?? 0, pid = processID() ?? 0
     let mine = Set((CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? [])
-        .filter { $0[kCGWindowOwnerPID as String] as? Int32 == pid }.compactMap { $0[kCGWindowNumber as String] as? Int })
+        .filter { w in
+            let its = w[kCGWindowName as String] as? String ?? ""
+            return w[kCGWindowOwnerPID as String] as? Int32 == pid && within.map { $0.hasPrefix("~") ? its.contains($0.dropFirst()) : its == $0 } ?? true
+        }.compactMap { $0[kCGWindowNumber as String] as? Int })
     func reaches(_ p: CGPoint) -> Bool { mine.contains(NSWindow.windowNumber(at: NSPoint(x: p.x, y: top - p.y), belowWindowWithWindowNumber: 0)) }
     let kinds = ["AXButton", "AXMenuButton", "AXPopUpButton", "AXCheckBox", "AXTextField", "AXTextArea", "AXSlider"]
     let them = name.isEmpty ? matches("~").filter { kinds.contains($0.role) } : matches(name)
