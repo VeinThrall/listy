@@ -44,6 +44,47 @@ extension ListyUnitTests {
             #expect(parse("Thesis 5 jan 2028 3pm").due == at(2028, 1, 5, 15))
         }
 
+        // MARK: A new note
+
+        private func written(_ text: String, on t: ManualTask? = nil) -> ManualTask? {
+            var blank = ManualTask.blank(cal: cal, now: now)
+            blank.title = "New note"
+            blank.noDueDate = true
+            blank.kind = "To-do"
+            return TaskNotes.written(text, on: t ?? blank, now: now, cal: cal, stations: StationDef.defaults, courses: ["FDNACCT"])
+        }
+
+        @Test func testANewNoteUnderstandsWhenItsDue() throws {
+            let essay = try #require(written("Essay outline FDNACCT jan 8 5pm\nThree sources"))
+            #expect(essay.title == "Essay outline")
+            #expect(essay.note == "Three sources")
+            #expect(essay.course == "FDNACCT")
+            #expect(essay.due == at(2027, 1, 8, 17))
+            #expect(!essay.isUndated)
+            let gym = try #require(written("Gym every friday 9am"))
+            #expect(gym.repeatRule == .weekly)
+            #expect(!gym.isUndated)
+        }
+
+        /// Words that say nothing about when stay just as they were written, and so does the task: no due date.
+        @Test func testANoteWithoutADayStaysAsItsWritten() throws {
+            let note = try #require(written("print the NSTP101 waiver"))
+            #expect(note.title == "print the NSTP101 waiver")
+            #expect(note.course == nil)
+            #expect(note.isUndated)
+            #expect(note.kind == "To-do")
+            #expect(written("  \n ") == nil)
+        }
+
+        /// Only a new note is read. One you change keeps its day, whatever its new words are.
+        @Test func testAnOldNoteKeepsItsDayWhenItsWordsChange() throws {
+            var old = ManualTask(due: at(2026, 12, 20, 18))
+            old.title = "Call the org"
+            let changed = try #require(written("Call the org about friday", on: old))
+            #expect(changed.title == "Call the org about friday")
+            #expect(changed.due == at(2026, 12, 20, 18))
+        }
+
         /// Sunday at 9 AM is over on Sunday at 1 PM.
         @Test func testTodaysNameWithATimeThatsPastIsNextWeek() {
             #expect(parse("Run sunday 9am").due == at(2026, 12, 20, 9))
@@ -147,6 +188,39 @@ extension ListyUnitTests {
             #expect(NewTaskSheet.filled(form, from: blank, before: none).title == "", "the line is empty again")
         }
 
+        /// "Give it a due date" offers tonight. The day a task without one has inside is when it was made, and that's over.
+        @Test func testATaskWithoutADateIsOfferedTonight() {
+            let tonight = ManualTask.blank(cal: cal, now: now).due
+            var old = ManualTask(due: at(2026, 11, 2, 0, 31))
+            old.noDueDate = true
+            let given = NewTaskSheet.dated(old, opened: old, cal: cal, now: now)
+            #expect(!given.isUndated)
+            #expect(given.due == tonight)
+            // One that had a date gets that one back.
+            let dated = ManualTask(due: at(2026, 12, 20, 9))
+            var off = dated
+            off.noDueDate = true
+            #expect(NewTaskSheet.dated(off, opened: dated, cal: cal, now: now).due == dated.due)
+        }
+
+        /// The slip after the New task form says when it's due, and for one that's far off from when it's on your list.
+        @Test func testTheSlipSaysWhereTheNewTaskIs() {
+            var exam = ManualTask(due: at(2027, 4, 14, 9))
+            exam.title = "Algebra exam"
+            let far = SaysAdded.words(exam, daysAhead: 30, cal: cal, now: now)
+            #expect(far.hasPrefix("Algebra exam. Wed Apr 14, 2027, 9:00"))
+            #expect(far.contains("On your list from Mar 16"))
+            exam.due = at(2026, 12, 20, 9)
+            #expect(!SaysAdded.words(exam, daysAhead: 30, cal: cal, now: now).contains("On your list"))
+            exam.noDueDate = true
+            #expect(SaysAdded.words(exam, daysAhead: 30, cal: cal, now: now) == "Algebra exam. Anytime")
+            exam.title = "Read chapters nine to fourteen of the big book"
+            #expect(SaysAdded.words(exam, daysAhead: 30, cal: cal, now: now) == "Read chapters nine to fourteen… Anytime")
+            #expect(UndoSlip.words(exam.title, nil) == exam.title, "with nothing after it, it isn't cut")
+            #expect(CookTimer.words(1) == "1 minute")
+            #expect(CookTimer.words(50) == "50 minutes")
+        }
+
         // MARK: An exam
 
         @Test func testAnExampleIsNoExam() {
@@ -156,6 +230,17 @@ extension ListyUnitTests {
             #expect(Stations.says("long test", in: "long test 2"))
             #expect(!Stations.says("  ", in: "anything"))
             #expect(parse("Read examples fri").stationID != "exam")
+            // Writing to someone about one isn't one either.
+            for s in ["Email Ms. Reyes about the quiz fri", "Message Sam about exam seats fri", "Ask about the midterm fri"] {
+                #expect(!["quiz", "exam"].contains(parse(s).stationID ?? ""), "\(s)")
+                let e = SourceEntry(id: "manual:w", source: .manual, title: s, start: now)
+                #expect(Stations.station(for: DeadlineGroup(entries: [e]), in: StationDef.defaults).id == "other", "\(s)")
+                #expect(!Stations.isExam(DeadlineGroup(entries: [e]), in: StationDef.defaults), "\(s)")
+            }
+            #expect(parse("Quiz about cells fri").stationID == "quiz")
+            #expect(parse("Study about the exam fri").stationID == "exam")
+            #expect(parse("Text analysis quiz fri").stationID == "quiz")
+            #expect(parse("Ask about the forum fri").stationID == "discussion")
         }
 
         // MARK: Very long words

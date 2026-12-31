@@ -127,6 +127,8 @@ enum Report {
         var bars: [Bar]
         var listTitle: String
         var list: [DeadlineGroup]
+        /// The ones there's no room for.
+        var rest: [DeadlineGroup] = []
         var listIsBad: Bool
         var notes: [Note]
 
@@ -230,7 +232,7 @@ enum Report {
                 caption: "A look forward at the new week, sent Monday morning.",
                 tiles: tiles,
                 barsTitle: "Coming up by station", bars: bars(due),
-                listTitle: "Day by day", list: Array(due.prefix(8)), listIsBad: false,
+                listTitle: "Day by day", list: Array(due.prefix(8)), rest: Array(due.dropFirst(8)), listIsBad: false,
                 notes: notes)
         }
 
@@ -286,7 +288,7 @@ enum Report {
             tiles: tiles,
             barsTitle: "Done by station", bars: bars(served),
             listTitle: missed.isEmpty ? "Still due this week" : "Missed: worth a follow-up",
-            list: Array(leftover.prefix(6)), listIsBad: !missed.isEmpty,
+            list: Array(leftover.prefix(6)), rest: Array(leftover.dropFirst(6)), listIsBad: !missed.isEmpty,
             notes: notes)
     }
 }
@@ -298,7 +300,11 @@ struct ReportView: View {
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var completions: CompletionStore
+    @Binding var page: Page
     @Binding var selection: DeadlineGroup?
+    @Binding var taskList: TaskListKind?
+    /// The day the calendar opens on.
+    @Binding var day: Date
     /// The week you're looking at, when it isn't the one your report comes for.
     @State private var other: ReportDay?
 
@@ -308,7 +314,7 @@ struct ReportView: View {
         let why = EmptyReason.now(engine: engine, store: store)
         ScrollView {
             HStack(alignment: .top, spacing: Space.xl) {
-                DaySlip(daily: Report.daily(groups: engine.groups, anytime: engine.anytime, completions: completions, cal: cal), why: why, selection: $selection)
+                DaySlip(daily: Report.daily(groups: engine.groups, anytime: engine.anytime, completions: completions, cal: cal), why: why, selection: $selection, calendar: calendar)
                     .frame(minWidth: 280, idealWidth: 330, maxWidth: 360)
                 VStack(alignment: .trailing, spacing: Space.m) {
                     Picker("Which week", selection: Binding(get: { mode }, set: { other = $0 })) {
@@ -318,13 +324,18 @@ struct ReportView: View {
                     .labelsHidden()
                     .fixedSize()
                     WeekSlip(weekly: Report.weekly(mode, groups: engine.groups, anytime: engine.anytime, completions: completions, config: store.config, cal: cal),
-                             why: why, selection: $selection)
+                             why: why, selection: $selection, missed: { taskList = .missing }, calendar: calendar)
                 }
                 .frame(minWidth: 420, idealWidth: 540, maxWidth: 620)
             }
             .padding(Space.page)
             .frame(maxWidth: .infinity)
         }
+    }
+
+    private func calendar(_ date: Date) {
+        day = date
+        page = .calendar
     }
 }
 
@@ -334,6 +345,8 @@ private struct DaySlip: View {
     /// Whether an empty list means there's nothing to do.
     let why: EmptyReason
     @Binding var selection: DeadlineGroup?
+    /// Opens the calendar on a day.
+    let calendar: (Date) -> Void
     @EnvironmentObject var store: ConfigStore
 
     var body: some View {
@@ -363,6 +376,7 @@ private struct DaySlip: View {
                     ForEach(daily.tomorrow.prefix(5)) { g in
                         ReportTask(group: g, when: g.allDay ? "" : fmt.time(g.start)) { selection = g }
                     }
+                    if daily.tomorrow.count > 5 { ReportMore(count: daily.tomorrow.count - 5) { calendar(daily.tomorrow[5].start) } }
                 }
             }
         }
@@ -375,6 +389,10 @@ private struct WeekSlip: View {
     /// Whether an empty list means there's nothing to do.
     let why: EmptyReason
     @Binding var selection: DeadlineGroup?
+    /// Opens the list of everything you missed.
+    let missed: () -> Void
+    /// Opens the calendar on a day.
+    let calendar: (Date) -> Void
     @EnvironmentObject var store: ConfigStore
 
     var body: some View {
@@ -405,6 +423,9 @@ private struct WeekSlip: View {
             VStack(alignment: .leading, spacing: 1) {
                 ForEach(weekly.list) { g in
                     ReportTask(group: g, when: fmt.string(g.start, g.allDay ? "EEE MMM d" : "EEE h:mm a"), late: weekly.listIsBad) { selection = g }
+                }
+                if let next = weekly.rest.first {
+                    ReportMore(count: weekly.rest.count) { if weekly.listIsBad { missed() } else { calendar(next.start) } }
                 }
             }
             if !weekly.notes.isEmpty { advice }
@@ -532,6 +553,28 @@ private struct ReportTask: View {
         .buttonStyle(RowStyle(radius: Radius.s))
         .padding(.horizontal, -Space.xs)
         .accessibilityLabel(metaLine(ticked ? "Done" : nil, group.title, group.course, when))
+    }
+}
+
+/// "+34 more", under a list that's longer than the paper. Click it to see them.
+private struct ReportMore: View {
+    let count: Int
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            Text("+\(count) more")
+                .font(.receipt(12, weight: .semibold))
+                .foregroundStyle(Ink.print.opacity(0.72))
+                // (Under the names, past their boxes.)
+                .padding(.leading, 11 + Space.s)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(Space.xs)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(RowStyle(radius: Radius.s))
+        .padding(.horizontal, -Space.xs)
+        .accessibilityLabel("\(count) more, see them")
     }
 }
 

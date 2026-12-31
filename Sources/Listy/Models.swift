@@ -109,6 +109,8 @@ struct EventDraft: Identifiable {
     var target: SourceKind
     var calendarID: String
     var externalID: String?
+    /// What it goes by in Listy, before you change it.
+    var called: String?
     var originalStart: Date?
     var title: String
     var start: Date

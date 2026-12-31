@@ -653,6 +653,8 @@ struct HandCheckButton: View {
     let help: String
     let action: () -> Void
     @State private var ticked = false
+    /// How often it's been ticked.
+    @State private var times = 0
     @State private var hovering = false
     @Environment(\.onFire) private var onFire
 
@@ -661,7 +663,11 @@ struct HandCheckButton: View {
         Button {
             guard !drawn else { return }
             withAnimation(.easeOut(duration: 0.22)) { ticked = true }
+            times += 1
+            let this = times
             runAfter(0.28) { action() }
+            // (Still here after that, it wasn't done after all: it can be ticked again.)
+            runAfter(2.5) { if times == this { ticked = false } }
         } label: {
             ZStack {
                 HandBox()
@@ -682,6 +688,8 @@ struct HandCheckButton: View {
         .buttonStyle(.plain)
         .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
         .instantName(help)
+        // Taken back while its paper was still on its way out: SwiftUI keeps the same box for it, so the tick comes off.
+        .onReceive(NotificationCenter.default.publisher(for: .listyTaskUnfinished)) { _ in ticked = false }
     }
 }
 

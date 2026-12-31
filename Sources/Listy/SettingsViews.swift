@@ -96,6 +96,8 @@ struct GeneralSettings: View {
         }
         .formStyle(.grouped)
         .environment(\.timeZone, store.timeZone)
+        // (The window would open with the keyboard in the term's month, and any number you typed would change it.)
+        .onAppear { runAfter(0.15) { OwnWindows.shared.settings?.makeFirstResponder(nil) } }
         .onChange(of: store.config.refreshMinutes) { _, _ in engine.scheduleTimer() }
         .onChange(of: store.config.daysBack) { _, _ in Task { await engine.refresh() } }
         .onChange(of: store.config.daysAhead) { _, _ in Task { await engine.refresh() } }
@@ -234,7 +236,7 @@ struct LookSettings: View {
     var body: some View {
         Form {
             Section {
-                LookPicker().padding(.vertical, Space.s)
+                LookPicker().padding(.vertical, Space.s).background(SamePlace())
                 if store.config.taskNotesOnDesktop && store.config.deskView == .notes && store.config.notesStyle == .each { count }
             }
             Section("Also on the desktop") {
@@ -242,7 +244,7 @@ struct LookSettings: View {
             }
             Section("Picking up a sticky note") { tape }
             Section("Colors") {
-                LabeledContent { SchoolPicker() } label: { SettingLabel("School", "building.columns") }
+                LabeledContent { SchoolPicker { SamePlace.Marker.keep() } } label: { SettingLabel("School", "building.columns") }
                 LabeledContent { AppearancePicker() } label: { SettingLabel("Appearance", "circle.lefthalf.filled") }
                 LabeledContent { BackgroundPicker() } label: { SettingLabel("Background", "photo") }
             }
@@ -267,6 +269,41 @@ struct LookSettings: View {
         } label: { SettingLabel("Calendar tasks on the desktop", "number") }
         .pickerStyle(.segmented)
     }
+}
+
+/// Nothing to see: it knows how far its page is scrolled. Picking a school draws everything again in its colors, and the page
+/// comes back to where you were.
+private struct SamePlace: NSViewRepresentable {
+    final class Marker: NSView {
+        private static weak var page: NSScrollView?
+        private static var place: CGFloat?
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard window != nil, let page = enclosingScrollView else { return }
+            Self.page = page
+            // (Twice: at first it may not be as tall yet as it's going to be.)
+            if Self.place != nil { for wait in [0, 0.05] { runAfter(wait) { Self.back() } } }
+        }
+
+        /// Just before the colors change.
+        static func keep() {
+            place = page?.contentView.bounds.minY
+            runAfter(1) { place = nil }
+        }
+
+        private static func back() {
+            guard let page, let place, let all = page.documentView?.frame.height else { return }
+            let clip = page.contentView
+            clip.scroll(to: NSPoint(x: clip.bounds.minX, y: min(place, max(0, all - clip.bounds.height))))
+            page.reflectScrolledClipView(clip)
+        }
+    }
+
+    func makeNSView(context: Context) -> NSView { Marker() }
+    func updateNSView(_ view: NSView, context: Context) {}
 }
 
 // MARK: - Reminders
@@ -543,6 +580,8 @@ struct PrivacySettings: View {
 
 /// Your school's colors: shown as swatches, picked with one click.
 struct SchoolPicker: View {
+    /// Just before the colors change.
+    var onPick: () -> Void = {}
     @EnvironmentObject var store: ConfigStore
 
     var body: some View {
@@ -554,6 +593,7 @@ struct SchoolPicker: View {
     private func chip(_ t: SchoolTheme) -> some View {
         let on = store.config.school == t
         return Button {
+            if !on { onPick() }
             store.config.school = t
             Sounds.play(.toggleOn)
         } label: {

@@ -7,7 +7,7 @@ line() { hand click --in "Today" "New task" --role textfield && hand type "$1" &
 
 start --demo-page today
 shot today
-try 15 "the next task is on the front ticket" there "~Reflection Journal: Week 10"
+try 15 "the next task is on the front ticket" there "~Reflection Journal: Week 10" 6 --role button
 try 15 "today's and tomorrow's tasks are listed" there "~Business Case Analysis"
 before="$(tally "to do")"
 try 15 "the numbers are there (${before:-none} to do)" test -n "$before"
@@ -26,7 +26,7 @@ try 18 "a task for months from now" line "Thesis draft $(date -v+100d '+%B %d') 
 try 18 "says from when it's on your list" there "~On your list from"
 hand key return; sleep 1
 hand key cmd+3; sleep 1.5
-hand press "Month" || hand click "Month"
+hand press "Month"; sleep 0.5
 for _ in 1 2 3; do hand key cmd+right; sleep 0.5; done; sleep 1
 try 18 "and it's in the calendar already" there "~Thesis draft" 4
 hand key cmd+1; sleep 1
@@ -38,11 +38,16 @@ shot today-ticked
 try 47 "Undo brings it back" hand press "Undo"
 try 47 "the first task is back on the front ticket" there "~Reflection Journal: Week 10"
 
-for range in "This week" "Next 2 weeks" "This term"; do :; done
-hand click "~Change how far ahead this counts"; sleep 1
-hand tree | grep -i 'menuitem' | tee "$OUT/ranges.txt"
-hand key esc
+range() { hand press "~Change how far ahead this counts" --role menubutton && sleep 1 && hand choose "$1" && there "~${1#\~}" 3 --role menubutton && sleep 0.6; }
+week="$(tally "to do")"
+try 19 "the numbers can be for two weeks" range "These 2 weeks"
+two="$(tally "to do")"
+try 19 "the whole term" range "This term"
+term="$(tally "to do")"; shot today-term
+try 19 "or this week" range "This week"
+try 19 "and they change with it (to do: $week, $two, $term)" test "${two:-0}" -gt "${week:-0}" -a "${term:-0}" -ge "${two:-0}"
 
-try 24 "an exam's pack opens from Today" hand press --role button "~Midterm Exam"
+hand show "Quizzes & exams"; sleep 0.5; shot today-exams
+try 24 "an exam's pack opens from Today" hand press --by "Quizzes & exams" --role button "~Quiz 4: Ratio Analysis"
 sleep 1.5
 try 24 "Exam Prep is on that exam" there "Save the prep sheet"

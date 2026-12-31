@@ -79,8 +79,33 @@ final class AppleCalendarService: ObservableObject {
         return here.date(from: there.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)) ?? date
     }
 
-    /// What an event goes by in Listy. The time is in it, so each date of one that repeats is a task of its own.
+    /// What an event goes by in Listy. The time is in it, so each date of one that repeats is a task of its own. `event`: its name
+    /// in its account, which is the same on all your Macs, or the one it has on this Mac only (see `named`).
     nonisolated static func entryID(_ event: String, _ start: Date) -> String { "apple:\(event):\(Int(start.timeIntervalSince1970))" }
+
+    /// The event in one of those names.
+    nonisolated static func event(_ key: String) -> String? {
+        guard key.hasPrefix("apple:"), let end = key.lastIndex(of: ":") else { return nil }
+        let from = key.index(key.startIndex, offsetBy: 6)
+        return from < end ? String(key[from..<end]) : nil
+    }
+
+    /// The entries by the name their event has in its account (`shared`), so a tick on this Mac is one on your other Mac too. The
+    /// one it has on this Mac is for an event without the other, and for one that's there twice (in two calendars, say): two
+    /// tasks never go by one name.
+    nonisolated static func named(_ entries: [SourceEntry], shared: [String?]) -> [SourceEntry] {
+        let names = zip(entries, shared).map { e, name in
+            name.flatMap { $0.isEmpty ? nil : entryID($0, e.start) } ?? e.id
+        }
+        var times: [String: Int] = [:]
+        for n in names { times[n, default: 0] += 1 }
+        return zip(entries, names).map { e, name in
+            guard times[name] == 1 else { return e }
+            var e = e
+            e.id = name
+            return e
+        }
+    }
 
     /// When an event is, for Listy, and back again for the Mac's calendar.
     private func here(_ date: Date, allDay: Bool) -> Date { allDay ? Self.sameClock(date, from: .current, in: zone) : date }
@@ -109,7 +134,8 @@ final class AppleCalendarService: ObservableObject {
         let cals = calendars().filter { calendarIDs.isEmpty || calendarIDs.contains($0.calendarIdentifier) }
         guard !cals.isEmpty else { return [] }
         let pred = store.predicateForEvents(withStart: from, end: to, calendars: cals)
-        return store.events(matching: pred).map { ev in
+        let events = store.events(matching: pred)
+        let found = events.map { ev in
             let start: Date = here(ev.startDate ?? from, allDay: ev.isAllDay)
             let evCal: EKCalendar? = ev.calendar
             var e = SourceEntry(id: Self.entryID(ev.calendarItemIdentifier, start),
@@ -130,6 +156,7 @@ final class AppleCalendarService: ObservableObject {
             }
             return e
         }
+        return Self.named(found, shared: events.map { $0.calendarItemExternalIdentifier })
     }
 
     func findEvent(id: String, near date: Date?) -> EKEvent? {
@@ -150,7 +177,9 @@ final class AppleCalendarService: ObservableObject {
     /// that's never the one to change or delete when yours has gone.
     nonisolated static func isTheOne(repeats: Bool, picked: Date?) -> Bool { !repeats || picked == nil }
 
-    func save(_ d: EventDraft) throws {
+    /// Says which event it is on this Mac, and when it starts now.
+    @discardableResult
+    func save(_ d: EventDraft) throws -> (event: String, start: Date) {
         let ev: EKEvent
         if let id = d.externalID {
             guard let existing = findEvent(id: id, near: d.originalStart) else { throw AppError.other("That event no longer exists.") }
@@ -166,6 +195,10 @@ final class AppleCalendarService: ObservableObject {
         ev.endDate = d.allDay ? onTheMac(max(d.end, d.start), allDay: true) : max(d.end, d.start.addingTimeInterval(300))
         ev.notes = d.notes.isEmpty ? nil : d.notes
         try store.save(ev, span: .thisEvent, commit: true)
+        // (One for a whole day begins with the day, whatever time was still on it.)
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = zone
+        return (ev.calendarItemIdentifier, d.allDay ? cal.startOfDay(for: d.start) : d.start)
     }
 
     func delete(id: String, near date: Date) throws {

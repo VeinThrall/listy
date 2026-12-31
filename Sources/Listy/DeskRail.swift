@@ -275,6 +275,7 @@ struct DeskRailView: View {
             }
             // No scroll bar hanging under the tickets: slide with the knobs, a trackpad or Shift-scroll.
             .scrollIndicators(.never)
+            .modifier(FirstClickCounts())
             .onChange(of: target) { _, to in
                 guard let id = to?.id else { return }
                 // Where the first ticket hangs at the start, clear of the end cap.
@@ -340,8 +341,8 @@ struct DeskRailView: View {
             onServe: { serve(g, cal: shared.cal) },
             onOpen: { AppModel.shared.showTask(g.taskKey) },
             onToggleStep: { completions.toggleStep(g, $0) },
-            onHold: { completions.hold(g, until: $0) },
-            onVoid: { completions.void(g) },
+            onHold: { AppModel.shared.hold(g, until: $0) },
+            onVoid: { AppModel.shared.notForMe(g) },
             note: completions.note(g),
             onNote: { completions.setNote(g, $0) },
             onBoard: store.config.hasBoard ? engine.manualTask(for: g).map { $0.board != nil } : nil,
@@ -498,7 +499,7 @@ struct DeskRailView: View {
         if more { w.setFrame(NSRect(x: w.frame.minX, y: w.frame.maxY - frame.height, width: w.frame.width, height: frame.height), display: true) }
         withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.34, dampingFraction: 0.72)) { rows = to }
         (w as? NotePanel)?.room.bottom = RailStretch.below(rows: to)
-        DeskPlaces.shared.setRail(frame, rows: to)
+        DeskPlaces.shared.hung(frame, rows: to)
         Demo.log("rails: \(to)")
         if more {
             w.slide(to: frame)

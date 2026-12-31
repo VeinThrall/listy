@@ -6,8 +6,9 @@ import SwiftUI
 extension DeadlineGroup {
     var isTask: Bool { lead.isTask }
 
-    /// Stable across refreshes: the leading source's id.
-    var taskKey: String { lead.id }
+    /// What everything you do with it is saved under. A task of yours goes by its own name, also when it's in your calendar too:
+    /// events come and go and move, and on your other Mac the same event has another name.
+    var taskKey: String { entries.first { $0.source == .manual }?.id ?? lead.id }
 
     /// All-day items are due at the end of their day. One of several days ("Final exams, Dec 14 to 18") is due on its first,
     /// and once that's over, on its last.
@@ -164,13 +165,16 @@ final class CompletionStore: ObservableObject {
 
     var spike: [SpikeSlip] { extras.spike }
 
-    /// After the lighter has done its work.
-    func burnSpike() {
+    /// After the lighter has done its work: what burned is gone. (Nil: all of it. A ticket done while the others burned
+    /// wasn't in the fire, so it stays.)
+    func burnSpike(_ burnt: Set<String>? = nil) {
         catchUp()
-        guard !extras.spike.isEmpty else { return }
-        if demo { Demo.log("spike burned \(extras.spike.count)") }
-        extras.burned += extras.spike.count
-        extras.spike.removeAll()
+        let left = extras.spike.filter { !(burnt?.contains($0.id) ?? true) }
+        let gone = extras.spike.count - left.count
+        guard gone > 0 else { return }
+        if demo { Demo.log("spike burned \(gone)") }
+        extras.burned += gone
+        extras.spike = left
         saveExtras()
     }
 
@@ -202,7 +206,7 @@ final class CompletionStore: ObservableObject {
 
     // MARK: The same task by another key
 
-    /// What you did with a ticket goes along to the key it goes by from now on. What's written there already stays.
+    /// What you did with a ticket goes along to the key it goes by from now on.
     func carry(from old: String, to new: String) {
         guard old != new else { return }
         catchUp()
@@ -219,42 +223,62 @@ final class CompletionStore: ObservableObject {
 
     /// A ticket can go by another key from now on: your calendar has your task too, or hasn't any more, or its event moved. It
     /// stays done, on hold or started, and what you wrote on it stays. (Called while the tickets are put together, so nobody's
-    /// told.)
-    func adopt(_ groups: [DeadlineGroup]) {
+    /// told.) `mine`: the tasks of your own there are, also the ones without a day.
+    func adopt(_ groups: [DeadlineGroup], mine: Set<String>) {
         func isUsed(_ key: String) -> Bool {
             items[key] != nil || fired[key] != nil || extras.steps[key] != nil || extras.notes[key] != nil
                 || extras.held[key] != nil || extras.voided[key] != nil
         }
-        let moved = movedEvents(groups), several = groups.filter { $0.entries.count > 1 }
+        guard Self.canSave() else { return }
+        let moved = movedEvents(groups).filter { !$0.isMine || !isUsed($0.to) }.map { (from: $0.from, to: $0.to) }
+        let several = groups.filter { $0.entries.count > 1 }
         guard !(moved.isEmpty && several.isEmpty && together.isEmpty) else { return }
         let keys = Set(groups.map(\.taskKey)), used = usedKeys.subtracting(moved.map(\.from))
-        // Found in another place too, and that one leads now.
+        // Something you did with an event is with your own task now.
         let joined = several.filter { !isUsed($0.taskKey) }.compactMap { g in
             g.entries.first { $0.id != g.taskKey && !keys.contains($0.id) && used.contains($0.id) }.map { (from: $0.id, to: g.taskKey) }
         }
-        // The one that led has gone, and what went with it is still there.
+        // Your own task has gone, and the event it was with is still there.
         let there = Set(groups.flatMap { $0.entries.map(\.id) })
         let parted = together.compactMap { key, others in
-            keys.contains(key) || there.contains(key) || !used.contains(key) ? nil
+            keys.contains(key) || there.contains(key) || mine.contains(ManualTask.seriesID(of: key)) || !used.contains(key) ? nil
                 : others.first { keys.contains($0) && !isUsed($0) }.map { (from: key, to: $0) }
         }
         together = Dictionary(several.map { g in (g.taskKey, g.entries.map(\.id).filter { $0 != g.taskKey }) }, uniquingKeysWith: { a, _ in a })
         take(moved + joined + parted)
     }
 
+    /// Whether what's saved could be read. (Until then nothing is carried along: it would put a list with nothing on it in its
+    /// place, and it's done as soon as the list is here.)
+    private static func canSave() -> Bool { !["completed.json", "tickets.json"].contains(where: Storage.isUnread) }
+
     /// Tickets for a task that was found in more than one place, by their key, with what else is in them.
     private var together: [String: [String]] = [:]
 
-    /// Events that are at another time in your calendar now. (The time is in the key they go by. Of one that repeats, each date
-    /// is a task of its own, so those never count as moved.)
-    private func movedEvents(_ groups: [DeadlineGroup]) -> [(from: String, to: String)] {
-        func event(_ key: String) -> Substring? { key.hasPrefix("apple:") ? key.lastIndex(of: ":").map { key[..<$0] } : nil }
-        var now: [Substring: String] = [:]
-        for g in groups where g.lead.source == .apple && g.lead.repeats == false {
-            if let e = event(g.taskKey) { now[e] = g.taskKey }
+    /// Events that are at another time in your calendar now, or that you did something with when they still went by the name they
+    /// have on this Mac only. (Of one that repeats, each date is a task of its own, so those never count as moved.) `isMine`:
+    /// it's in a task of your own now.
+    private func movedEvents(_ groups: [DeadlineGroup]) -> [(from: String, to: String, isMine: Bool)] {
+        var now: [String: (id: String, key: String)] = [:], renamed: [String: (id: String, key: String)] = [:]
+        var twice = Set<String>()
+        for g in groups {
+            for x in g.entries where x.source == .apple {
+                let there = (id: x.id, key: g.taskKey), here = x.externalID
+                if let here, AppleCalendarService.event(x.id) != here { renamed[AppleCalendarService.entryID(here, x.start)] = there }
+                guard x.repeats == false else { continue }
+                for name in Set([AppleCalendarService.event(x.id), here].compactMap { $0 }) {
+                    // (Twice in your calendars, at two times: which of them it was can't be told.)
+                    if now[name] == nil { now[name] = there } else { twice.insert(name) }
+                }
+            }
         }
-        guard !now.isEmpty else { return [] }
-        return usedKeys.sorted().compactMap { key in event(key).flatMap { now[$0] }.flatMap { $0 == key ? nil : (from: key, to: $0) } }
+        guard !(now.isEmpty && renamed.isEmpty) else { return [] }
+        let ids = Set(groups.flatMap { $0.entries.map(\.id) })
+        return usedKeys.sorted().compactMap { key in
+            guard !ids.contains(key), let event = AppleCalendarService.event(key),
+                  let there = renamed[key] ?? (twice.contains(event) ? nil : now[event]) else { return nil }
+            return (from: key, to: there.key, isMine: there.key != there.id)
+        }
     }
 
     /// Everything you did something with, by its key.
@@ -268,7 +292,7 @@ final class CompletionStore: ObservableObject {
 
     /// Takes along what you did with each, and the timer that's on it.
     private func take(_ moves: [(from: String, to: String)]) {
-        guard !moves.isEmpty else { return }
+        guard !moves.isEmpty, Self.canSave() else { return }
         catchUp()
         for m in moves {
             move(m.from, m.to)
@@ -282,8 +306,21 @@ final class CompletionStore: ObservableObject {
             t.id = new
             items[new] = t
         }
-        if let v = extras.steps.removeValue(forKey: old), extras.steps[new] == nil { extras.steps[new] = v }
-        if let v = extras.notes.removeValue(forKey: old), extras.notes[new] == nil { extras.notes[new] = v }
+        // (What you wrote is never thrown away: with something there already, it goes under that.)
+        if let v = extras.steps.removeValue(forKey: old) {
+            var all = extras.steps[new] ?? []
+            for s in v {
+                if let i = all.firstIndex(where: { $0.text == s.text }) { all[i].done = all[i].done || s.done } else { all.append(s) }
+            }
+            extras.steps[new] = all
+        }
+        if let v = extras.notes.removeValue(forKey: old) {
+            if let there = extras.notes[new], there != v, !v.contains(there) {
+                extras.notes[new] = there.contains(v) ? there : there + "\n" + v
+            } else {
+                extras.notes[new] = v
+            }
+        }
         if let v = extras.held.removeValue(forKey: old), extras.held[new] == nil { extras.held[new] = v }
         if let v = extras.voided.removeValue(forKey: old), extras.voided[new] == nil { extras.voided[new] = v }
         if let v = fired.removeValue(forKey: old), fired[new] == nil { fired[new] = v }

@@ -17,6 +17,15 @@ enum AppearanceMode: String, Codable, CaseIterable, Identifiable {
     }
 
     var scheme: ColorScheme { self == .light ? .light : .dark }
+
+    /// What macOS puts up for Listy (a date's little calendar, menus, questions) is light or dark with Listy, not with the Mac.
+    @MainActor
+    func wear() {
+        let name: NSAppearance.Name = self == .light ? .aqua : .darkAqua
+        // (While Listy is starting there's no app to ask yet, and in the tests there never is.)
+        guard let app = NSApp, app.appearance?.name != name else { return }
+        app.appearance = NSAppearance(named: name)
+    }
 }
 
 extension Color {

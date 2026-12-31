@@ -207,11 +207,21 @@ final class SyncEngine: ObservableObject {
         completions?.catchUp()
         OldNotes.bring(into: self, cal: store.calendar)
 
+        completions?.carry(Self.renamed(from: fetched, to: entries))
         fetched = entries
         status = newStatus
         if Self.isUpdate(newStatus) { lastSync = Date() }
         rebuild()
         if let lastSync { SourceCache.save(SourceCache(dated: fetched, saved: lastSync)) }
+    }
+
+    /// Events that go by another name since the last time: the account has only just given them theirs.
+    nonisolated static func renamed(from old: [SourceEntry], to new: [SourceEntry]) -> [(from: String, to: String)] {
+        func place(_ e: SourceEntry) -> String? { e.externalID.map { AppleCalendarService.entryID($0, e.start) } }
+        let before = Dictionary(old.compactMap { e in place(e).map { ($0, e.id) } }, uniquingKeysWith: { a, _ in a })
+        return new.compactMap { e in
+            place(e).flatMap { before[$0] }.flatMap { $0 == e.id ? nil : (from: $0, to: e.id) }
+        }
     }
 
     /// What was on your calendars the last time they could be read, as far back as Listy looks. (It can't be changed until they
@@ -284,18 +294,24 @@ final class SyncEngine: ObservableObject {
     func draft(for e: SourceEntry) -> EventDraft? {
         guard e.writable, let calID = e.calendarID, let id = e.externalID else { return nil }
         let end = e.end ?? e.start.addingTimeInterval(3600)
-        return EventDraft(target: e.source, calendarID: calID, externalID: id, originalStart: e.start,
+        return EventDraft(target: e.source, calendarID: calID, externalID: id, called: e.id, originalStart: e.start,
                           title: e.title, start: e.start, end: max(end, e.start), allDay: e.allDay, notes: e.note ?? "")
     }
 
     func save(_ d: EventDraft) async throws {
         switch d.target {
         case .apple:
-            try apple.save(d)
+            let now = try apple.save(d)
+            await refresh()
+            // (Of one that repeats, nothing else tells which date it was.)
+            if let was = d.called {
+                let e = fetched.first { $0.externalID == now.event && $0.start == now.start }
+                completions?.carry([(from: was, to: e?.id ?? AppleCalendarService.entryID(AppleCalendarService.event(was) ?? now.event, now.start))])
+                regroup()
+            }
         case .manual:
             throw AppError.other("This source is read-only.")
         }
-        await refresh()
     }
 
     func delete(_ e: SourceEntry) async throws {
@@ -371,7 +387,7 @@ final class SyncEngine: ObservableObject {
             var e = e
             e.start = AppleCalendarService.sameClock(e.start, from: old, in: new)
             e.end = e.end.map { AppleCalendarService.sameClock($0, from: old, in: new) }
-            if let event = e.externalID {
+            if let event = AppleCalendarService.event(e.id) {
                 let id = AppleCalendarService.entryID(event, e.start)
                 keys.append((from: e.id, to: id))
                 e.id = id
@@ -388,19 +404,14 @@ final class SyncEngine: ObservableObject {
     func saveManual(_ t: ManualTask) {
         catchUp()
         let isNew = !manualTasks.contains { $0.id == t.id }
-        let waiting = isNew || !isTakenAsDone(t.id)
         if let i = manualTasks.firstIndex(where: { $0.id == t.id }) {
             manualTasks[i] = t
         } else {
             manualTasks.append(t)
         }
+        if wouldBeHidden(t.id), let i = manualTasks.firstIndex(where: { $0.id == t.id }) { manualTasks[i].apart = true }
         ManualTaskFile.save(manualTasks)
         regroup()
-        if waiting, isTakenAsDone(t.id), let i = manualTasks.firstIndex(where: { $0.id == t.id }) {
-            manualTasks[i].apart = true
-            ManualTaskFile.save(manualTasks)
-            regroup()
-        }
         if isNew { Sounds.play(.add) }
     }
 
@@ -420,11 +431,12 @@ final class SyncEngine: ObservableObject {
         return true
     }
 
-    /// Whether your own task went with another that's done, which would hide it.
-    private func isTakenAsDone(_ id: String) -> Bool {
+    /// Whether your own task would go with an event you've done already, which would hide it.
+    private func wouldBeHidden(_ id: String) -> Bool {
         guard let completions else { return false }
-        return groups.contains { g in
-            g.entries.count > 1 && g.entries.contains { $0.source == .manual && $0.externalID == id } && completions.isDone(g)
+        return Grouper.group(fetched + manualEntries().filter { !$0.undated }, cal: store.calendar).contains { g in
+            g.entries.contains { $0.source == .manual && $0.externalID == id } && !completions.isDone(g)
+                && g.entries.contains { $0.source != .manual && completions.isDone(key: $0.id) }
         }
     }
 
@@ -466,7 +478,7 @@ final class SyncEngine: ObservableObject {
         let manual = manualEntries()
         groups = Grouper.group(fetched + manual.filter { !$0.undated }, cal: store.calendar)
         anytime = Self.anytimeGroups(manual.filter(\.undated))
-        completions?.adopt(groups)
+        completions?.adopt(groups, mine: Set(manualTasks.map(\.id)))
         publish()
     }
 

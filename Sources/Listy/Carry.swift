@@ -452,7 +452,7 @@ final class PaperCarrier: NSObject, ObservableObject {
         framesSeen = 0
         lastTime = CACurrentMediaTime()
         if let view = window?.contentView ?? NSApp.keyWindow?.contentView {
-            let l = view.displayLink(target: self, selector: #selector(refresh(_:)))
+            let l = view.displayLink(target: ScreenBeat(self), selector: #selector(ScreenBeat.refresh(_:)))
             l.add(to: .main, forMode: .common)
             link = l
         }
@@ -478,9 +478,13 @@ final class PaperCarrier: NSObject, ObservableObject {
         framesSeen = 0
     }
 
-    @objc private func refresh(_ sender: CADisplayLink) { tick() }
+    // (The paper went away while you held it, with whoever had this: nothing asks the screen for refreshes any more.)
+    deinit {
+        link?.invalidate()
+        timer?.invalidate()
+    }
 
-    private func tick() {
+    fileprivate func tick() {
         framesSeen += 1
         let now = CACurrentMediaTime()
         let dt = now - lastTime
@@ -522,6 +526,20 @@ final class PaperCarrier: NSObject, ObservableObject {
         guard let s = start, let w = window else { return }
         let to = NSPoint(x: s.origin.x + mouse.x - s.mouse.x, y: s.origin.y + mouse.y - s.mouse.y)
         if w.frame.origin != to { w.setFrameOrigin(to) }
+    }
+}
+
+/// Passes the screen's refreshes on. A display link holds on to what it calls, and it would keep the paper in your hand, and
+/// what carries it, for as long as Listy runs if its window went away meanwhile.
+@MainActor
+private final class ScreenBeat: NSObject {
+    private weak var carrier: PaperCarrier?
+
+    init(_ carrier: PaperCarrier) { self.carrier = carrier }
+
+    @objc func refresh(_ link: CADisplayLink) {
+        guard let carrier else { return link.invalidate() }
+        carrier.tick()
     }
 }
 

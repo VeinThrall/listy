@@ -9,6 +9,9 @@ on:
       mac:
         description: "Kind of Mac to use"
         default: macos-26-intel
+      filter:
+        description: "Only the unit tests with this in their name, and nothing else"
+        default: ""
       robot:
         description: "Only try everything by hand: which parts (look, all, or their names)"
         default: ""
@@ -32,9 +35,11 @@ jobs:
       - name: No data files, sign-ins or keys in the repository
         run: ./scripts/check-private.sh
       - name: Unit tests
+        env:
+          FILTER: ${{ inputs.filter }}
         run: |
           set +e
-          swift test > tests.log 2>&1
+          swift test ${FILTER:+--filter "$FILTER"} > tests.log 2>&1
           code=$?
           # Every failed check with its file and line first (the end of the log alone can cut them off).
           grep -E "error: |' failed \(|✘|recorded an issue" tests.log | head -60
@@ -42,18 +47,22 @@ jobs:
           if [ $code -ne 0 ]; then ./scripts/test-backtrace.sh; fi
           exit $code
       - name: Build the app
+        if: ${{ !inputs.filter }}
         run: ./scripts/build-app.sh
       - name: Nothing of Listy Admin is in the app
+        if: ${{ !inputs.filter }}
         run: ./scripts/check-separate.sh build/Listy.app
       - name: Self-test
+        if: ${{ !inputs.filter }}
         run: '"build/Listy.app/Contents/MacOS/Listy" --self-test'
       - name: Screenshots of every page (demo data)
+        if: ${{ !inputs.filter }}
         run: ./scripts/screenshots.sh "build/Listy.app"
 
   intel:
-    if: ${{ !inputs.robot }}
+    if: ${{ !inputs.robot && !inputs.filter }}
     runs-on: ${{ inputs.mac || 'macos-26-intel' }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Build the app
