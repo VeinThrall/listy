@@ -219,13 +219,13 @@ extension ListyUnitTests {
         }
 
         /// How bright a color looks, from 0 to 1.
-        private static func bright(_ parts: [Double]) -> Double {
+        nonisolated private static func bright(_ parts: [Double]) -> Double {
             let lit = parts.map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
             return lit.count == 3 ? 0.2126 * lit[0] + 0.7152 * lit[1] + 0.0722 * lit[2] : 0
         }
 
         /// A picture's colors, spot by spot.
-        private static func spots(_ picture: CGImage) -> [[Double]] {
+        nonisolated private static func spots(_ picture: CGImage) -> [[Double]] {
             let w = 48, h = 29
             var bytes = [UInt8](repeating: 0, count: w * h * 4)
             bytes.withUnsafeMutableBytes { room in
