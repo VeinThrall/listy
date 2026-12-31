@@ -21,7 +21,7 @@ extension ListyUnitTests {
             private let before: URL?
             private let places = UserDefaults.standard.data(forKey: "deskPlaces")
 
-            init(_ choice: DeskChoice = .notes, printer: Bool = false, tasks: [ManualTask] = []) throws {
+            init(_ choice: DeskChoice = .notes, style: NotesStyle = .each, printer: Bool = false, tasks: [ManualTask] = []) throws {
                 _ = NSApplication.shared
                 folder = FileManager.default.temporaryDirectory.appendingPathComponent("listy-desk-\(UUID().uuidString)")
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -32,6 +32,7 @@ extension ListyUnitTests {
                 c.soundEffects = false
                 c.deskChoice = choice
                 c.deskPrinter = printer
+                c.notesStyle = style
                 store = ConfigStore(demo: true, initial: c)
                 engine = SyncEngine(config: store, apple: AppleCalendarService(), demo: true)
                 done = CompletionStore(demo: true)
@@ -271,6 +272,53 @@ extension ListyUnitTests {
             #expect(desk.receipts.book.loose.isEmpty)
         }
 
+        // MARK: The list
+
+        /// A list near the bottom of the screen has grown past it since. When you write on it, the line you write on shows.
+        @Test func testTheLineYouWriteOnIsOnTheScreen() async throws {
+            let desk = try Desk(.notes, style: .list, tasks: (1...9).map { task("Task \($0)", days: Double($0)) })
+            defer { desk.clear() }
+            let s = DeskWindows.screen
+            let own = DeskSpot(x: Double(s.minX) + 60, y: Double(s.minY + ListLayout.height(0)) + 10)
+            DeskPlaces.shared.set(DeskListView.place, own)
+            let windows = desk.windows
+            windows.start()
+            defer { windows.stop() }
+            await wait(0.5)
+            let p = try #require(NotePanel.all.first { $0.title == "Listy list" && $0.isVisible })
+            #expect(DeskWindows.spot(ofList: p.frame) == own, "it opens where you left it")
+            #expect(p.paper.height == ListLayout.tallest)
+            NotificationCenter.default.post(name: .listyNewLine, object: nil)
+            let seen = await soon(3) { p.paper.minY >= s.minY }
+            #expect(seen, "the last line is \(s.minY - p.paper.minY) points below the screen")
+            #expect(DeskPlaces.shared.spot(DeskListView.place) == own)
+        }
+
+        /// Ticked, taken back at once, and ticked again. And what's crossed out as Listy closes is done.
+        @Test func testALineCanBeTickedAgainAfterUndo() async throws {
+            let desk = try Desk(.notes, style: .list, tasks: [task("Essay")])
+            defer { desk.clear() }
+            let key = try #require(desk.kitchen.open.first?.taskKey)
+            let windows = desk.windows
+            windows.start()
+            defer { windows.stop() }
+            await wait(0.5)
+            for pause in [0.6, 0, 0] {
+                NotificationCenter.default.post(name: .listyDemoFinish, object: nil)
+                let done = await soon(3) { desk.done.isDone(key: key) }
+                #expect(done, "after \(pause) seconds")
+                await wait(pause)
+                DeskUndo.shared.undoNow()
+                #expect(!desk.done.isDone(key: key))
+                await wait(1)
+            }
+            NotificationCenter.default.post(name: .listyDemoFinish, object: nil)
+            await wait(0.1)
+            #expect(!desk.done.isDone(key: key))
+            NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: NSApp)
+            #expect(desk.done.isDone(key: key))
+        }
+
         // MARK: Windows that are gone
 
         /// How many of Listy's panels with a name like this are still in memory.
@@ -333,6 +381,20 @@ extension ListyUnitTests {
             }
             _ = await soon(4) { names.map(panels) == before }
             #expect(names.map(panels) == before)
+        }
+
+        @Test func testTheListGoesWhenItsClosed() async throws {
+            let desk = try Desk(.notes, style: .list, tasks: [task("One"), task("Two")])
+            defer { desk.clear() }
+            let before = panels("Listy list")
+            for _ in 0..<3 {
+                let windows = desk.windows
+                autoreleasepool { windows.start() }
+                await wait(0.4)
+                autoreleasepool { windows.stop() }
+            }
+            _ = await soon(4) { panels("Listy list") == before }
+            #expect(panels("Listy list") == before)
         }
 
         @Test func testUndoSlipsGo() async throws {
