@@ -176,8 +176,11 @@ private struct TimeSection: View {
 
     var body: some View {
         Section("Time") {
-            ZonePicker(zone: store.config.timeZoneID) { store.config.timeZoneID = $0 }
-            .equatable()
+            Picker(selection: $store.config.timeZoneID) {
+                ForEach(near, id: \.self) { Text($0).tag($0) }
+                Divider()
+                ForEach(far, id: \.self) { Text($0).tag($0) }
+            } label: { SettingLabel("Time zone", "globe") }
             .onChange(of: store.config.timeZoneID) { old, new in
                 guard let from = TimeZone(identifier: old), let to = TimeZone(identifier: new) else { return }
                 engine.keepAllDay(from: from, to: to)
@@ -193,6 +196,18 @@ private struct TimeSection: View {
                 SettingLabel("Refresh every \(store.config.refreshMinutes) minutes", "arrow.clockwise")
             }
         }
+    }
+
+    /// Yours, Manila's and this Mac's come first.
+    private var near: [String] {
+        var out: [String] = []
+        for id in [store.config.timeZoneID, "Asia/Manila", TimeZone.current.identifier] where !out.contains(id) { out.append(id) }
+        return out
+    }
+
+    private var far: [String] {
+        let first = near
+        return TimeZone.knownTimeZoneIdentifiers.filter { !first.contains($0) }
     }
 
     private var term: some View {
@@ -221,31 +236,6 @@ private struct TimeSection: View {
     private var termEnd: Binding<Date> {
         Binding(get: { store.config.termEnd ?? Calendar.current.date(byAdding: .day, value: 75, to: Date()) ?? Date() },
                 set: { store.config.termEnd = $0 })
-    }
-}
-
-/// Every time zone there is. In a view of its own: there are more than four hundred, and the whole list was made again with
-/// each change to any other setting.
-private struct ZonePicker: View, Equatable {
-    let zone: String
-    let pick: (String) -> Void
-
-    nonisolated static func == (a: Self, b: Self) -> Bool { a.zone == b.zone }
-
-    var body: some View {
-        let first = near
-        Picker(selection: Binding(get: { zone }, set: pick)) {
-            ForEach(first, id: \.self) { Text($0).tag($0) }
-            Divider()
-            ForEach(TimeZone.knownTimeZoneIdentifiers.filter { !first.contains($0) }, id: \.self) { Text($0).tag($0) }
-        } label: { SettingLabel("Time zone", "globe") }
-    }
-
-    /// Yours, Manila's and this Mac's come first.
-    private var near: [String] {
-        var out: [String] = []
-        for id in [zone, "Asia/Manila", TimeZone.current.identifier] where !out.contains(id) { out.append(id) }
-        return out
     }
 }
 
