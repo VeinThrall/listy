@@ -164,7 +164,7 @@ struct PrepPackView: View {
             VStack(alignment: .leading, spacing: Space.xxs) {
                 heading("Recordings", "play.rectangle", pack.recordings.count).padding(.bottom, Space.xs)
                 ForEach(pack.recordings) { r in
-                    PrepRow(symbol: "play.circle", title: r.title, detail: r.kind, link: safeLink(r.url), open: "Watch")
+                    PrepRow(symbol: "play.circle", title: r.title, detail: r.source, link: safeLink(r.url), open: "Watch")
                 }
             }
             .card()

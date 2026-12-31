@@ -59,6 +59,15 @@ extension ListyUnitTests {
             #expect(back.saved == cache.saved)
         }
 
+        /// What's written on your calendar's events stays with macOS, which guards it. The file has only what's due and when.
+        @Test func testNotesOnYourCalendarArentWrittenToAFile() {
+            var mine = entry("apple:1", .apple, course: nil, title: "Quiz 4")
+            mine.note = "Room 204, bring your ID"
+            let bare = SourceCache(dated: [mine], undated: [mine], saved: Date()).bare
+            #expect(bare.dated.map(\.title) == ["Quiz 4"])
+            #expect(bare.dated.allSatisfy { $0.note == nil } && bare.undated.allSatisfy { $0.note == nil })
+        }
+
         @Test func testTheCacheIsADataFile() {
             #expect(Storage.dataFiles.contains(SourceCache.file), "deleted by Delete all my data")
         }

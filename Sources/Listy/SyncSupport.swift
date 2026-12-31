@@ -51,7 +51,20 @@ struct SourceCache: Codable {
 
     static func load() -> SourceCache? { Storage.load(SourceCache.self, from: file) }
 
-    static func save(_ c: SourceCache) { Storage.save(c, to: file) }
+    static func save(_ c: SourceCache) { Storage.save(c.bare, to: file) }
+
+    /// Without the notes on your calendar's events: macOS guards those, and this is a plain file. It's only there to show
+    /// what's due until your calendars are read again.
+    var bare: SourceCache {
+        func bare(_ list: [SourceEntry]) -> [SourceEntry] {
+            list.map { e in
+                var e = e
+                if e.source == .apple { e.note = nil }
+                return e
+            }
+        }
+        return SourceCache(dated: bare(dated), undated: bare(undated), saved: saved)
+    }
 }
 
 // MARK: - Why there's nothing
