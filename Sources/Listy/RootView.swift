@@ -161,6 +161,7 @@ struct RootView: View {
             SideRail(page: $page)
             detail
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .modifier(SaysAdded(page: page))
                 // The calendar opens on today again once you've left it, and on a new day. (A day you click on Today is set
                 // together with the page, so it stays.)
                 .onChange(of: page) { was, _ in if was == .calendar { day = Date() } }
@@ -301,6 +302,32 @@ struct RootView: View {
         // (In front of something else it can't open, and would only turn up once that closes.)
         guard !sheetIsOpen else { return }
         taskEdit = TaskEdit(task: ManualTask.blank(cal: store.calendar), isNew: true)
+    }
+}
+
+/// After the New task form, on a page that doesn't show the new one by itself: what was added and when it's due, with an arrow
+/// to take it back. (The Tasks page has a slip of its own, by the rail.)
+struct SaysAdded: ViewModifier {
+    let page: Page
+    @EnvironmentObject var engine: SyncEngine
+    @EnvironmentObject var store: ConfigStore
+    @State private var offer: UndoOffer?
+
+    func body(content: Content) -> some View {
+        content
+            .undoSlip($offer)
+            .onReceive(NotificationCenter.default.publisher(for: .listyTaskAdded)) { note in
+                guard page != .orders, note.userInfo?["form"] != nil, let id = note.userInfo?["id"] as? String,
+                      let t = engine.manualTask(id: id) else { return }
+                offer = UndoOffer(text: Self.words(t, daysAhead: store.config.daysAhead, cal: store.calendar), symbol: "plus", label: "Added") { [engine] in
+                    engine.deleteManual(id: id)
+                }
+            }
+    }
+
+    /// "Algebra exam. Wed Apr 14, 9:00 AM. On your list from Mar 16"
+    static func words(_ t: ManualTask, daysAhead: Int, cal: Calendar, now: Date = Date()) -> String {
+        [t.title, NewTask.when(t, cal: cal, now: now), NewTask.later(t, daysAhead: daysAhead, cal: cal, now: now)].compactMap { $0 }.joined(separator: ". ")
     }
 }
 

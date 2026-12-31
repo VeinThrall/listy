@@ -327,7 +327,7 @@ struct GetCookingIntent: AppIntent {
         if cook.started { cook.start() } else { AppModel.shared.startTimer() }
         let what: String = cook.ticketTitle.map { " on “\($0)”" } ?? ""
         let minutes: Int = max(1, Int((Double(cook.left) / 60).rounded()))
-        let message: String = "Focusing\(what) for \(minutes) minutes. I'll ring when time's up."
+        let message: String = "Focusing\(what) for \(CookTimer.words(minutes)). I'll ring when time's up."
         return .result(dialog: "\(message)")
     }
 }

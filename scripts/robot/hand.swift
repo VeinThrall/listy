@@ -10,13 +10,15 @@
 //   hand clickat|rightat|hoverat X Y
 //   hand drag NAME DX DY [SECONDS]  hand dragat X Y X2 Y2 [SECONDS]
 //   hand type TEXT                  hand key cmd+shift+n      hand set NAME TEXT
-//   hand menu File "New Task"       hand choose ITEM          in a menu that's open
+//   hand menu File "New Task"       hand choose ITEM [ITEM]   in a menu that's open (and in the one that opens from it)
+//   hand show NAME                  scrolls until it can be seen (clicks and drags do that by themselves)
 //   hand status                     clicks the menu bar's ticket
 //   hand windows                    every window: layer, frame, name
 //   hand may                        whether macOS lets it
 //
 // NAME is the whole name; "~word" is a part of it; "a|b" is either. Before the command:
 //   --app NAME (another app), --role button, --by NAME (the one nearest to that), --nth 2, --in NAME (inside that window)
+// The little tab at the edge of the screen shows the next task too, so what's on it only counts with --in "Listy tab".
 import AppKit
 import ApplicationServices
 
@@ -118,6 +120,10 @@ func says(_ n: Node, _ name: String) -> Bool {
 
 func matches(_ name: String, in all: [Node]? = nil) -> [Node] {
     var all = all ?? everything()
+    if within == nil, let i = all.firstIndex(where: { $0.role == "AXWindow" && $0.names.contains("Listy tab") }) {
+        let end = all[(i + 1)...].firstIndex { $0.depth <= all[i].depth } ?? all.endIndex
+        all.removeSubrange(i..<end)
+    }
     if let within {
         // The window with that name, and all that's in it.
         guard let i = all.firstIndex(where: { ["AXWindow", "AXSheet", "AXPopover", "AXDialog"].contains($0.role) && says($0, within) }) else { return [] }
@@ -126,8 +132,16 @@ func matches(_ name: String, in all: [Node]? = nil) -> [Node] {
     }
     var found = all.filter { says($0, name) && $0.frame.width > 0 && $0.frame.height > 0 }
     if let roleWanted { found = found.filter { $0.role.lowercased() == "ax" + roleWanted.lowercased() } }
-    if let near, let spot = all.first(where: { says($0, near) && $0.frame.width > 0 && $0.frame.height < 400 }) {
-        func far(_ n: Node) -> CGFloat { hypot(n.frame.midX - spot.frame.midX, n.frame.midY - spot.frame.midY) }
+    if let near {
+        // (The same task can be on the page twice: the nearest of any of them.)
+        let spots = all.filter { says($0, near) && $0.frame.width > 0 && $0.frame.height < 400 }.map(\.frame)
+        guard !spots.isEmpty else { return [] }
+        func far(_ n: Node) -> CGFloat {
+            let p = CGPoint(x: n.frame.midX, y: n.frame.midY)
+            return spots.map { f in
+                hypot(max(f.minX - p.x, 0, p.x - f.maxX), max(f.minY - p.y, 0, p.y - f.maxY)) + hypot(f.midX - p.x, f.midY - p.y) / 1000
+            }.min() ?? 0
+        }
         found.sort { far($0) < far($1) }
     }
     return found
@@ -226,7 +240,49 @@ func key(_ combo: String) {
         rest(0.02)
     }
 }
+/// The part of the screen that an element's page scrolls in. nil: it doesn't scroll.
+func page(of n: Node) -> CGRect? {
+    var e = n.e
+    for _ in 0..<40 {
+        var v: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(e, kAXParentAttribute as CFString, &v) == .success, let v, CFGetTypeID(v) == AXUIElementGetTypeID() else { return nil }
+        e = v as! AXUIElement
+        guard let up = look(e, 0)?.0 else { return nil }
+        if up.role == "AXScrollArea", up.frame.height > 200 { return up.frame }
+        if up.role == "AXWindow" { return nil }
+    }
+    return nil
+}
+func wheel(_ dy: CGFloat, at p: CGPoint) {
+    move(p)
+    var left = dy
+    while abs(left) > 1 {
+        let step = max(-60, min(60, left))
+        guard let e = CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 1, wheel1: Int32(step), wheel2: 0, wheel3: 0) else { return }
+        e.post(tap: .cghidEventTap)
+        left -= step
+        rest(0.016)
+    }
+    rest(0.35)
+}
+/// The element, once it's where it can be clicked: its page is scrolled if it has to be.
+func shown(_ name: String) -> Node {
+    var n = one(name)
+    for _ in 0..<8 {
+        guard let area = page(of: n) else { return n }
+        let y = n.frame.midY, room: CGFloat = min(50, n.frame.height / 2 + 6)
+        if y > area.minY + room + 20, y < area.maxY - room { return n }
+        wheel(area.midY - y, at: CGPoint(x: area.midX, y: area.midY))
+        n = one(name)
+    }
+    return n
+}
 func press(_ n: Node) {
+    // (A menu keeps the app busy until it closes: that takes a real click.)
+    if n.role == "AXMenuButton" || n.role == "AXPopUpButton" {
+        click(CGPoint(x: n.frame.midX, y: n.frame.midY))
+        return
+    }
     if AXUIElementPerformAction(n.e, kAXPressAction as CFString) == .success { return }
     click(CGPoint(x: n.frame.midX, y: n.frame.midY))
 }
@@ -268,22 +324,32 @@ case "wait", "gone":
     } while Date() < end
     fail(command == "wait" ? "didn't come: \(name)" : "still there: \(name)")
 case "press":
-    press(one(name))
+    let n = one(name)
+    guard n.enabled else { fail("it's greyed out: \(name)") }
+    press(n.role == "AXMenuButton" || n.role == "AXPopUpButton" ? shown(name) : n)
+case "show":
+    // (A long page is only filled in as it's scrolled.)
+    for _ in 0..<12 where matches(name).count < nth {
+        guard let area = everything().first(where: { $0.role == "AXScrollArea" && $0.frame.height > 200 && $0.frame.width > 400 })?.frame else { break }
+        wheel(-area.height * 0.7, at: CGPoint(x: area.midX, y: area.midY))
+    }
+    let f = shown(name).frame
+    print(Int(f.minX), Int(f.minY), Int(f.width), Int(f.height))
 case "click":
-    click(spot(one(name), 2))
+    click(spot(shown(name), 2))
 case "double":
-    click(spot(one(name), 2), times: 2)
+    click(spot(shown(name), 2), times: 2)
 case "right":
-    click(spot(one(name), 2), .right)
+    click(spot(shown(name), 2), .right)
 case "hover":
-    move(spot(one(name), 2))
+    move(spot(shown(name), 2))
 case "clickat", "rightat", "hoverat":
     guard let x = number(1), let y = number(2) else { fail("where?") }
     let p = CGPoint(x: x, y: y)
     if command == "hoverat" { move(p) } else { click(p, command == "clickat" ? .left : .right) }
 case "drag":
     guard let dx = number(2), let dy = number(3) else { fail("where to?") }
-    let f = one(name).frame, a = CGPoint(x: f.midX, y: f.midY)
+    let f = shown(name).frame, a = CGPoint(x: f.midX, y: f.midY)
     drag(a, CGPoint(x: a.x + dx, y: a.y + dy), Double(number(4) ?? 0.7))
 case "dragat":
     guard let x = number(1), let y = number(2), let x2 = number(3), let y2 = number(4) else { fail("where to?") }
@@ -337,13 +403,27 @@ case "menuhas":
     }
     show(v as! AXUIElement, 0)
 case "choose":
-    // In a menu that's open: it's pressed if it can be found, or picked with the keyboard.
-    if let item = matches(name).first(where: { $0.role == "AXMenuItem" }) {
-        press(item)
-    } else {
-        type(name)
-        rest(0.3)
-        key("return")
+    // In a menu that's open: it's clicked where it is, or picked with the keyboard when it can't be found.
+    for (i, step) in args.dropFirst().enumerated() {
+        let last = i == args.count - 2
+        var item: Node?
+        for _ in 0..<8 {
+            item = matches(step).first { $0.role == "AXMenuItem" && $0.frame.width > 0 }
+            if item != nil { break }
+            rest(0.2)
+        }
+        if let item {
+            guard item.enabled else { key("esc"); fail("it's greyed out: \(step)") }
+            let p = CGPoint(x: item.frame.midX, y: item.frame.midY)
+            if last { click(p) } else { move(p); rest(0.6) }
+        } else {
+            print("(with the keyboard: \(step))")
+            let plain = step.replacingOccurrences(of: "~", with: "")
+            if step.hasPrefix("~"), i > 0 { } else { type(plain) }
+            rest(0.3)
+            key(last ? "return" : "right")
+            rest(0.4)
+        }
     }
 case "status":
     guard let n = everything().first(where: { $0.role == "AXMenuBarItem" && $0.sub == "AXMenuExtra" }) else { fail("nothing in the menu bar") }

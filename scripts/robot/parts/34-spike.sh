@@ -1,5 +1,5 @@
 # The spike: seven papers and the lighter burns them, or you do.
-start --demo-page orders --demo-spike 6
+start --demo-page orders --demo-spike 5
 try 52 "six on the spike" there "~6 of 7 done tickets"
 try 52 "the seventh" hand press --by "~Business Case Analysis" --role button "Done"
 sleep 7; shot spike-burnt

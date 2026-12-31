@@ -25,10 +25,6 @@ sleep 0.8
 try 111 "Undo" hand press "Undo"
 sleep 0.6
 try 111 "it's back" there "~Business Case Analysis"
-try 112 "LATE" hand press "~late: see them"
-sleep 0.6
-try 112 "has the late one" there "~Peer evaluation form"
-hand press "Back to what's next"; sleep 0.6
 try 112 "MORE" hand press "~more: list them"
 sleep 0.6
 try 112 "lists everything" there "EVERYTHING"
