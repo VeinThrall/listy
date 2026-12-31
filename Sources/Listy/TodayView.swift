@@ -177,7 +177,7 @@ struct TodayView: View {
                     .background(ReceiptPaper(seed: 21))
                     .environment(\.colorScheme, .light)
                 lists(plan)
-                TodayBoard(selection: $selection)
+                if store.config.hasBoard { TodayBoard(selection: $selection) }
                 if !plan.exams.isEmpty { examsCard(plan.exams) }
             }
             .padding(Space.page)
@@ -188,7 +188,7 @@ struct TodayView: View {
     }
 
     private var plan: TodayPlan {
-        let pinned = Set(engine.manualTasks.filter { $0.board != nil }.map(\.id))
+        let pinned = store.config.hasBoard ? Set(engine.manualTasks.filter { $0.board != nil }.map(\.id)) : []
         return TodayPlan(next: kitchen.next, missed: kitchen.missed, today: kitchen.today, tomorrow: kitchen.tomorrow,
                          anytime: kitchen.anytime, exams: kitchen.exams, pinned: pinned)
     }

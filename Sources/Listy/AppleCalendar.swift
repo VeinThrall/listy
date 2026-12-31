@@ -8,6 +8,8 @@ import Combine
 final class AppleCalendarService: ObservableObject {
     let store = EKEventStore()
     @Published private(set) var status: EKAuthorizationStatus = EKEventStore.authorizationStatus(for: .event)
+    /// What macOS says about reading your calendars. (The tests answer for it.)
+    var answer: () -> EKAuthorizationStatus = { EKEventStore.authorizationStatus(for: .event) }
 
     var hasAccess: Bool { status == .fullAccess }
 
@@ -32,7 +34,7 @@ final class AppleCalendarService: ObservableObject {
 
     /// Whether Listy may read your calendar now.
     func look() {
-        let now = EKEventStore.authorizationStatus(for: .event)
+        let now = answer()
         guard now != status else { return }
         // (What it had before you allowed it is nothing.)
         if now == .fullAccess { store.reset() }
@@ -49,6 +51,22 @@ final class AppleCalendarService: ObservableObject {
         !picked.isEmpty && !there.isEmpty && !picked.contains { there.contains($0) }
     }
 
+    /// What's picked after a click on one of the calendars that are there, and whether any still shows. The first click hides
+    /// just that calendar; later clicks add or remove. All of them is the same as no choice, and none of them is your calendars
+    /// off. (One you picked that isn't on this Mac any more doesn't count.)
+    nonisolated static func picking(_ id: String, picked: [String], there: [String]) -> (on: Bool, ids: [String]) {
+        var ids = picked.filter { there.contains($0) }
+        if picked.isEmpty {
+            ids = there.filter { $0 != id }
+        } else if let i = ids.firstIndex(of: id) {
+            ids.remove(at: i)
+        } else {
+            ids.append(id)
+        }
+        guard !ids.isEmpty else { return (false, []) }
+        return (true, ids.count == there.count ? [] : ids)
+    }
+
     /// Your time zone in Listy. (An all-day event is a day, wherever you are, but macOS gives it as midnight where the Mac is.)
     var zone: TimeZone = .current
 
@@ -61,6 +79,9 @@ final class AppleCalendarService: ObservableObject {
         return here.date(from: there.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)) ?? date
     }
 
+    /// What an event goes by in Listy. The time is in it, so each date of one that repeats is a task of its own.
+    nonisolated static func entryID(_ event: String, _ start: Date) -> String { "apple:\(event):\(Int(start.timeIntervalSince1970))" }
+
     /// When an event is, for Listy, and back again for the Mac's calendar.
     private func here(_ date: Date, allDay: Bool) -> Date { allDay ? Self.sameClock(date, from: .current, in: zone) : date }
     private func onTheMac(_ date: Date, allDay: Bool) -> Date { allDay ? Self.sameClock(date, from: zone, in: .current) : date }
@@ -71,8 +92,11 @@ final class AppleCalendarService: ObservableObject {
         } catch {
             // Status below reflects the answer.
         }
-        status = EKEventStore.authorizationStatus(for: .event)
+        status = answer()
     }
+
+    /// The calendar new events go to, as chosen in the Mac's Calendar app.
+    var usual: String? { hasAccess ? store.defaultCalendarForNewEvents?.calendarIdentifier : nil }
 
     func calendars() -> [EKCalendar] {
         guard hasAccess else { return [] }
@@ -88,7 +112,7 @@ final class AppleCalendarService: ObservableObject {
         return store.events(matching: pred).map { ev in
             let start: Date = here(ev.startDate ?? from, allDay: ev.isAllDay)
             let evCal: EKCalendar? = ev.calendar
-            var e = SourceEntry(id: "apple:\(ev.calendarItemIdentifier):\(Int(start.timeIntervalSince1970))",
+            var e = SourceEntry(id: Self.entryID(ev.calendarItemIdentifier, start),
                                 source: .apple, title: ev.title ?? "(No title)", start: start)
             e.end = ev.endDate.map { here($0, allDay: ev.isAllDay) }
             e.allDay = ev.isAllDay
@@ -96,6 +120,8 @@ final class AppleCalendarService: ObservableObject {
             e.note = ev.notes
             e.calendarID = evCal?.calendarIdentifier
             e.externalID = ev.calendarItemIdentifier
+            // (A birthday is there every year.)
+            e.repeats = ev.hasRecurrenceRules || ev.isDetached || evCal?.type == .birthday
             e.writable = writable && (evCal?.allowsContentModifications ?? false)
             if evCal?.type == .birthday {
                 e.kind = "Birthday"

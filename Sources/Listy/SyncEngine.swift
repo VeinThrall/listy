@@ -26,6 +26,7 @@ final class SyncEngine: ObservableObject {
     private var started = false
     weak var completions: CompletionStore?
     private var configWatch: AnyCancellable?
+    private var accessWatch: AnyCancellable?
 
     init(config: ConfigStore, apple: AppleCalendarService, demo: Bool = false) {
         self.store = config
@@ -69,6 +70,7 @@ final class SyncEngine: ObservableObject {
         loadCache()
         drainWidgetInbox()
         watchForReturns()
+        watchAccess()
         scheduleTimer()
         // Dones from the desktop widget arrive through a small inbox file in the App Group. The widget says so when it
         // writes one; this looks now and then in case that was missed.
@@ -90,6 +92,7 @@ final class SyncEngine: ObservableObject {
     /// here for when you're back.)
     func stop() {
         started = false
+        accessWatch = nil
         for t in [timer, inboxTimer] { t?.invalidate() }
         timer = nil
         inboxTimer = nil
@@ -118,9 +121,36 @@ final class SyncEngine: ObservableObject {
         }
     }
 
+    /// How far ahead quizzes and exams are looked for, whatever else you set (Kitchen.exams).
+    nonisolated static let examDays = 45
+
+    /// The days that are read: as far back and ahead as you look, everything that's counted on Today, and the exams to prepare for.
+    nonisolated static func reach(_ cfg: Config, cal: Calendar, now: Date) -> DateInterval {
+        let counted = Overview.window(cfg, cal: cal, now: now)
+        let from = min(cal.startOfDay(for: now).addingTimeInterval(-Double(cfg.daysBack) * 86_400), counted.start)
+        let to = max(now.addingTimeInterval(Double(max(cfg.daysAhead, examDays) + 1) * 86_400), counted.end)
+        return DateInterval(start: from, end: to)
+    }
+
     /// How far ahead repeating tasks are spelled out into dates.
     var repeatHorizon: Date {
-        Date().addingTimeInterval(Double(max(store.config.daysAhead, 31) + 7) * 86_400)
+        Self.reach(store.config, cal: store.calendar, now: Date()).end.addingTimeInterval(7 * 86_400)
+    }
+
+    /// What's on these days, when they're not all among the ones that were read: the calendar shows any week you go to, and a
+    /// week that wasn't read would look like one with nothing on it. Nil when they are.
+    func further(_ days: DateInterval) -> [DeadlineGroup]? {
+        let cfg = store.config, cal = store.calendar
+        let read = Self.reach(cfg, cal: cal, now: Date())
+        guard !demo, days.start < read.start || days.end > read.end else { return nil }
+        var dated = fetched
+        if cfg.appleEnabled, apple.hasAccess, !apple.isGone(cfg.appleCalendarIDs) {
+            apple.zone = store.timeZone
+            dated = apple.entries(calendarIDs: cfg.appleCalendarIDs, from: days.start, to: days.end, writable: cfg.appleWriteEnabled)
+        }
+        let list = Stations.list(cfg)
+        let own = manualTasks.flatMap { $0.entries(stations: list, until: days.end, cal: cal, now: days.start) }
+        return Grouper.group(dated + own.filter { !$0.undated }, cal: cal)
     }
 
     func manualEntries() -> [SourceEntry] {
@@ -148,9 +178,7 @@ final class SyncEngine: ObservableObject {
         let tz = store.timeZone
         let cal = store.calendar
         let now = Date()
-        let window = Overview.window(cfg, cal: cal, now: now)
-        let from = min(cal.startOfDay(for: now).addingTimeInterval(-Double(cfg.daysBack) * 86_400), window.start)
-        let to = max(now.addingTimeInterval(Double(max(cfg.daysAhead, 31)) * 86_400), window.end)
+        let reach = Self.reach(cfg, cal: cal, now: now)
         var newStatus: [SourceKind: SourceStatus] = [:]
 
         var entries: [SourceEntry] = []
@@ -163,12 +191,12 @@ final class SyncEngine: ObservableObject {
             newStatus[.apple] = .error("The calendars you picked aren't on this Mac any more. Pick others in Connections.")
         } else if apple.hasAccess {
             apple.zone = tz
-            let e = apple.entries(calendarIDs: cfg.appleCalendarIDs, from: from, to: to, writable: cfg.appleWriteEnabled)
+            let e = apple.entries(calendarIDs: cfg.appleCalendarIDs, from: reach.start, to: reach.end, writable: cfg.appleWriteEnabled)
             entries += e
             newStatus[.apple] = .ok(e.count)
         } else if !apple.isDenied {
             // (It's only ever on once you've allowed it.) What was on them stays until you've answered.
-            entries += Self.lastRead(fetched, since: from)
+            entries += Self.lastRead(fetched, since: reach.start)
             newStatus[.apple] = .error(AppleCalendarService.askAgain)
         } else {
             newStatus[.apple] = .error("Listy isn't allowed to read your Mac's calendars any more. Allow it again in Connections.")
@@ -226,22 +254,31 @@ final class SyncEngine: ObservableObject {
         var id: String { "\(source.rawValue)|\(calendarID)" }
     }
 
+    /// The calendars a new event can go in. (Only ones that show here: in another it'd be gone the moment you saved it.)
     func writableCalendars() -> [WritableCalendar] {
         var out: [WritableCalendar] = []
+        let shown = store.config.appleCalendarIDs
         if store.config.appleWriteEnabled && apple.hasAccess {
-            for c in apple.calendars() where c.allowsContentModifications {
+            for c in apple.calendars() where c.allowsContentModifications && (shown.isEmpty || shown.contains(c.calendarIdentifier)) {
                 out.append(WritableCalendar(source: .apple, calendarID: c.calendarIdentifier, label: "Apple · " + c.title))
             }
         }
         return out
     }
 
-    func newDraft() -> EventDraft? {
-        guard let first = writableCalendars().first else { return nil }
-        let cal = store.calendar
-        let nextHour = cal.nextDate(after: Date(), matching: DateComponents(minute: 0), matchingPolicy: .nextTime) ?? Date()
-        return EventDraft(target: first.source, calendarID: first.calendarID, externalID: nil, originalStart: nil,
-                          title: "", start: nextHour, end: nextHour.addingTimeInterval(3600), allDay: false, notes: "")
+    /// A new event, in the calendar your Mac puts them in. `day`: the one you're looking at.
+    func newDraft(on day: Date? = nil) -> EventDraft? {
+        let list = writableCalendars(), usual = apple.usual
+        guard let into = list.first(where: { $0.calendarID == usual }) ?? list.first else { return nil }
+        let start = Self.newStart(on: day, cal: store.calendar, now: Date())
+        return EventDraft(target: into.source, calendarID: into.calendarID, externalID: nil, originalStart: nil,
+                          title: "", start: start, end: start.addingTimeInterval(3600), allDay: false, notes: "")
+    }
+
+    /// The next whole hour, or nine in the morning on another day than today.
+    nonisolated static func newStart(on day: Date?, cal: Calendar, now: Date) -> Date {
+        if let day, !cal.isDate(day, inSameDayAs: now), let nine = cal.date(bySettingHour: 9, minute: 0, second: 0, of: day) { return nine }
+        return cal.nextDate(after: now, matching: DateComponents(minute: 0), matchingPolicy: .nextTime) ?? now
     }
 
     func draft(for e: SourceEntry) -> EventDraft? {
@@ -293,11 +330,14 @@ final class SyncEngine: ObservableObject {
         return true
     }
 
-    /// Another time zone in Settings: your all-day tasks stay on their day. (They're saved as the moment it begins, which is
-    /// the day before in a zone further west.) One that repeats at a time goes on counting its days where it was made, so
-    /// what you ticked stays ticked: 11:59 PM can be the next day in the new zone.
+    /// Another time zone in Settings: what's for a whole day stays on its day, yours and your calendars'. (It's saved as the
+    /// moment the day begins, which is the day before in a zone further west.) One that repeats at a time goes on counting its
+    /// days where it was made, so what you ticked stays ticked: 11:59 PM can be the next day in the new zone.
     func keepAllDay(from old: TimeZone, to new: TimeZone) {
         guard old != new else { return }
+        // (Your term is from one day to another too.)
+        if let start = store.config.termStart { store.config.termStart = AppleCalendarService.sameClock(start, from: old, in: new) }
+        if let end = store.config.termEnd { store.config.termEnd = AppleCalendarService.sameClock(end, from: old, in: new) }
         catchUp()
         var before = Calendar(identifier: .gregorian), after = Calendar(identifier: .gregorian)
         before.timeZone = old
@@ -314,9 +354,35 @@ final class SyncEngine: ObservableObject {
             manualTasks[i].zone = old.identifier
             moved = true
         }
-        guard moved else { return }
-        ManualTaskFile.save(manualTasks)
-        regroup()
+        if moved { ManualTaskFile.save(manualTasks) }
+        let read = keepReadDays(from: old, to: new)
+        if moved || read { regroup() }
+    }
+
+    /// The same for what was read from your calendars. An event goes by its time, so what you did with it goes along. Says
+    /// whether any moved.
+    private func keepReadDays(from old: TimeZone, to new: TimeZone) -> Bool {
+        apple.zone = new
+        var before = Calendar(identifier: .gregorian)
+        before.timeZone = old
+        var keys: [(from: String, to: String)] = [], moved = false
+        fetched = fetched.map { e in
+            guard e.allDay, e.start == before.startOfDay(for: e.start) else { return e }
+            var e = e
+            e.start = AppleCalendarService.sameClock(e.start, from: old, in: new)
+            e.end = e.end.map { AppleCalendarService.sameClock($0, from: old, in: new) }
+            if let event = e.externalID {
+                let id = AppleCalendarService.entryID(event, e.start)
+                keys.append((from: e.id, to: id))
+                e.id = id
+            }
+            moved = true
+            return e
+        }
+        guard moved else { return false }
+        completions?.carry(keys)
+        if !demo, let lastSync { SourceCache.save(SourceCache(dated: fetched, saved: lastSync)) }
+        return true
     }
 
     func saveManual(_ t: ManualTask) {
@@ -400,6 +466,7 @@ final class SyncEngine: ObservableObject {
         let manual = manualEntries()
         groups = Grouper.group(fetched + manual.filter { !$0.undated }, cal: store.calendar)
         anytime = Self.anytimeGroups(manual.filter(\.undated))
+        completions?.adopt(groups)
         publish()
     }
 
@@ -414,6 +481,15 @@ final class SyncEngine: ObservableObject {
         fetched = c.dated
         lastSync = lastSync ?? c.saved
         rebuild()
+    }
+
+    /// You allowed your calendars in System Settings, or took that back: they're read again straight away.
+    private func watchAccess() {
+        accessWatch = apple.$status
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in Task { @MainActor in await self?.refresh() } }
     }
 
     /// Syncs again when the Mac wakes up, and when you come back to Listy after a while.

@@ -19,9 +19,9 @@ Everything Listy does, page by page.
 
 **Today.** The next thing due and your next seven days, a line to type a new task on, what's due today and tomorrow, work with no due date, your sticky notes, and the exams coming up. At the top it counts what's done, to do and missed, for this week, two weeks or the term.
 
-**Calendar.** Everything by week or month. What you've finished is crossed out. The filter button at the top right hides a source.
+**Calendar.** Everything by week or month. What you've finished is crossed out. The filter button at the top right hides a source. Work that's further off than your list looks ahead (30 days, unless you change it in **Settings → General**) is here too, and joins your list when it's nearer.
 
-**Exam Prep.** Every quiz and exam in the next 45 days gets a pack, put together from its notes in your calendar:
+**Exam Prep.** Every quiz and exam in the next 45 days gets a pack, put together from its notes:
 
 - the sentences that say what's covered
 - the class recordings its notes link to
@@ -39,7 +39,7 @@ The picture button at the top right changes how your tasks look: **Rail**, **Sti
 - **The box** marks it done: the ticket flies to the spike, and a slip with **Undo** stays for a few seconds.
 - **Click a ticket** to write on it: the title and note of your own task, or your note on one from your calendars.
 - **The pan** starts cooking it, which marks it as in progress. The pan then turns into a timer that opens the focus timer for it.
-- **⋯** has the rest: details, hold it until later, pin your own task to Today's sticky board, or "Not for me" for things you don't need to do.
+- **⋯** has the rest: details, hold it until later, pin your own task to Today's sticky board (when each has a note of its own), or "Not for me" for things you don't need to do.
 - **Steps** break a task into parts. Add them in Details or on the task's card, and tick them on the ticket.
 - **The spike** holds seven done tickets. It turns see-through when you point at a ticket behind it. At seven, a lighter comes in and burns them. The flame beside it burns them sooner. Your tasks stay done; only the paper burns.
 - **The tick at the top**, beside the stations, opens everything you've finished. Held and missed tasks show beside it when there are any.
@@ -55,7 +55,7 @@ Choose what's there in **Settings → Look**, in the Kitchen menu, or by right-c
 
 **Sticky notes.** Drag one to move it: its tape comes with it (**Settings → Look** can peel the tape from the right or the left instead). Tick it and it burns. Click it to write; on your own notes the first line is the title, and clicking away saves. Right-click for Done, Start cooking, Hold until, Details and more, and for Due and Color on your own notes.
 
-**One list.** Rather have one note than many? Choose **One list** in **Settings → Look**, or right-click a note and pick **Notes**. Your tasks are then on one lined note, soonest first, and on lined sheets on the Tasks page. Tick a task and it's crossed out and gone, with Undo for a few seconds. Click one to open it. Click **+ New task** to write the next one on its last line. Right-click for the note's color. It shows the next eight; **+3 more** opens the rest.
+**One list.** Rather have one note than many? Choose **One list** in **Settings → Look**, or right-click a note and pick **Notes**. Your tasks are then on one lined note, soonest first, and on lined sheets on the Tasks page. Tick a task and it's crossed out and gone, with Undo for a few seconds. Click one to open it. Click **+ New task** to write the next one on its last line. Right-click for the note's color. It shows the next eight; **+3 more** opens the rest. Today's sticky board steps aside, and what was on it is in Today's lists.
 
 **The rail.** Drag the bar to move it all, or either end to make it longer or shorter; it clicks as each ticket fits and settles on whole ones. Double-click an end for the full width of the screen, and again to go back. The cord adds rails underneath, up to four. Tick a ticket and it flies onto the spike; at seven papers, a lighter burns the stack. The rail comes in three looks: Kitchen, Chef's board and Chef's whites. The round knobs slide the tickets along when there are more than fit.
 
@@ -88,7 +88,7 @@ Your Mac's own Calendar is the one thing Listy reads, in **Connections**, at the
 
 Press **Allow**. iCloud, Google and Outlook calendars all work once they're in **System Settings → Internet Accounts**. **Add Google or Outlook**, under **Options**, opens that page. You sign in there, to your Mac, and Listy never sees it.
 
-Under **Options** you can also pick which calendars show, and let Listy change events. That's off until you turn it on. With it on, you can create, edit and delete events from Listy (deleting always asks first).
+Under **Options** you can also pick which calendars show, and let Listy change events. That's off until you turn it on. With it on, you can create, edit and delete events from Listy (deleting always asks first). A new event is on the day you're looking at.
 
 ### AnimoSpace, Gmail and Google Classroom
 

@@ -9,15 +9,23 @@ on:
       mac:
         description: "Kind of Mac to use"
         default: macos-26-intel
-      only:
+      filter:
         description: "Only the unit tests with this in their name, and nothing else"
+        default: ""
+      robot:
+        description: "Only try everything by hand: which parts (look, all, or their names)"
+        default: ""
+      from:
+        description: "For that: the run whose app to use, so it isn't built again"
         default: ""
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   preview:
+    if: ${{ !inputs.robot }}
     # Intel Macs: the Apple silicon kind isn't available to this project, so a push would wait for one forever.
     # (macos-15-intel works too, when GitHub has one free.)
     runs-on: ${{ inputs.mac || 'macos-26-intel' }}
@@ -28,10 +36,10 @@ jobs:
         run: ./scripts/check-private.sh
       - name: Unit tests
         env:
-          ONLY: ${{ inputs.only }}
+          FILTER: ${{ inputs.filter }}
         run: |
           set +e
-          swift test ${ONLY:+--filter "$ONLY"} > tests.log 2>&1
+          swift test ${FILTER:+--filter "$FILTER"} > tests.log 2>&1
           code=$?
           # Every failed check with its file and line first (the end of the log alone can cut them off).
           grep -E "error: |' failed \(|✘|recorded an issue" tests.log | head -60
@@ -39,26 +47,33 @@ jobs:
           if [ $code -ne 0 ]; then ./scripts/test-backtrace.sh; fi
           exit $code
       - name: Build the app
-        if: ${{ !inputs.only }}
+        if: ${{ !inputs.filter }}
         run: ./scripts/build-app.sh
       - name: Nothing of Listy Admin is in the app
-        if: ${{ !inputs.only }}
+        if: ${{ !inputs.filter }}
         run: ./scripts/check-separate.sh build/Listy.app
       - name: Self-test
-        if: ${{ !inputs.only }}
+        if: ${{ !inputs.filter }}
         run: '"build/Listy.app/Contents/MacOS/Listy" --self-test'
       - name: Screenshots of every page (demo data)
-        if: ${{ !inputs.only }}
+        if: ${{ !inputs.filter }}
         run: ./scripts/screenshots.sh "build/Listy.app"
 
   intel:
-    if: ${{ !inputs.only }}
+    if: ${{ !inputs.robot && !inputs.filter }}
     runs-on: ${{ inputs.mac || 'macos-26-intel' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Build the app
         run: ./scripts/build-app.sh
+      - name: Keep it for trying by hand
+        run: tar -cf app.tar -C build Listy.app
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: app
+          path: app.tar
+          retention-days: 2
       - name: Self-test
         run: '"build/Listy.app/Contents/MacOS/Listy" --self-test | tail -3'
       - name: Without a network
@@ -111,3 +126,38 @@ jobs:
           if pgrep -x Listy >/dev/null; then echo "RUNNING normal launch"; else echo "STOPPED normal launch"; bad=1; python3 scripts/crashdump.py; fi
           pkill -x Listy
           exit $bad
+
+  # A pretend hand goes through everything a person can do in Listy, with real clicks and keys.
+  robot:
+    if: ${{ inputs.robot }}
+    runs-on: ${{ inputs.mac || 'macos-26-intel' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Build the app
+        if: ${{ !inputs.from }}
+        run: ./scripts/build-app.sh && tar -cf app.tar -C build Listy.app
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !inputs.from }}
+        with:
+          name: app
+          path: app.tar
+          retention-days: 2
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: ${{ inputs.from }}
+        with:
+          name: app
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.from }}
+      - name: Put it in place
+        run: mkdir -p build && rm -rf build/Listy.app && tar -xf app.tar -C build
+      - name: Try everything
+        env:
+          PARTS: ${{ inputs.robot }}
+        run: ./scripts/robot/try.sh build/Listy.app "$PARTS"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: robot
+          path: robot-results
+          retention-days: 5

@@ -306,9 +306,14 @@ struct NotificationSettings: View {
         }
         .formStyle(.grouped)
         .environment(\.timeZone, store.timeZone)
-        .task {
-            let now = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
-            notAllowed = now == .denied
+        .task { await look() }
+        // (You may be back from System Settings, where you turned them on.)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task {
+                let before = notAllowed
+                await look()
+                if before, !notAllowed { engine.publish() }
+            }
         }
         .onChange(of: store.config.reminderLead) { _, lead in
             Task {
@@ -319,6 +324,10 @@ struct NotificationSettings: View {
                 engine.publish()
             }
         }
+    }
+
+    private func look() async {
+        notAllowed = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
     }
 
     /// How many days before, and at what time, in one row.
@@ -493,6 +502,10 @@ struct PrivacySettings: View {
     /// Keychain goes too.
     private func deleteEverything() {
         store.config = Self.withoutSources(store.config)
+        // (A timer or a card that's still open would write its task down again.)
+        AppModel.shared.cook?.forget()
+        TaskCard.shared.close()
+        DeskUndo.shared.close()
         Storage.deleteAllData(includingPrep: deleteDownloads)
         // (With sample data, what's outside its own folder is yours.)
         if !Demo.isOn {
@@ -510,12 +523,18 @@ struct PrivacySettings: View {
         Task { await engine.refresh() }
     }
 
-    /// The same settings with nothing connected, and no names of your calendars.
+    /// The same settings with nothing connected, and nothing that's about you: no calendars, stations of your own, term or
+    /// picture.
     static func withoutSources(_ old: Config) -> Config {
         var c = old
         c.appleEnabled = false
         c.appleWriteEnabled = false
         c.appleCalendarIDs = []
+        c.stations = StationDef.defaults
+        c.termStart = nil
+        c.termEnd = nil
+        c.backgroundImageName = ""
+        if c.backgroundID == "image" { c.backgroundID = "none" }
         return c
     }
 }

@@ -252,7 +252,9 @@ struct RailView: View {
         .animation(.easeInOut(duration: 0.25), value: view)
         .onReceive(NotificationCenter.default.publisher(for: .listyTaskAdded)) { note in
             if let title = note.userInfo?["title"] as? String, let key = note.userInfo?["id"] as? String {
-                show(RailToast(kind: .added, key: key, text: title))
+                // (One that's far off isn't on the rail yet, so it says from when.)
+                let later = engine.manualTask(id: key).flatMap { NewTask.later($0, daysAhead: store.config.daysAhead, cal: store.calendar) }
+                show(RailToast(kind: .added, key: key, text: later.map { title + ". " + $0 } ?? title))
             }
         }
     }
@@ -380,7 +382,7 @@ struct RailView: View {
             },
             note: completions.note(g),
             onNote: { completions.setNote(g, $0) },
-            onBoard: engine.manualTask(for: g).map { $0.board != nil },
+            onBoard: store.config.hasBoard ? engine.manualTask(for: g).map { $0.board != nil } : nil,
             onPin: { pin in
                 guard let t = engine.manualTask(for: g) else { return }
                 let taken = engine.manualTasks.compactMap(\.board)

@@ -32,6 +32,11 @@ For invited testers. You need the invite you were sent; invites for 1.2.0 alpha 
 - With iCloud Drive, what Listy read from your calendars stays on each Mac; only your own tasks and notes are shared
 - Siri and the buttons on a reminder wait until your Mac is unlocked
 - Finished tasks are crossed out in the calendar
+- The calendar shows what's on any week or month you go to, also months away
+- A task that's further off than your list looks ahead says from when it's on it
+- Quizzes and exams up to 45 days away are in Exam Prep, however few days your list looks ahead
+- A new event starts on the day you're looking at, in the calendar your Mac uses
+- The focus timer has your tasks with no due date too, and lets go of a task that's done
 - Closing the window and opening Listy again always brings back the same window
 - Dragging a receipt no longer cuts it off
 - Listy opens on macOS 27 even if you quit it on the Tasks page

@@ -59,6 +59,17 @@ extension ListyUnitTests {
             #expect(c.hasNotes, "on the desktop alone")
         }
 
+        /// With one list there are no single notes on Today either. (With only a rail you aren't asked, so the board stays.)
+        @Test func testTodaysBoardGoesWithTheNotes() {
+            var c = Config()
+            c.paper = .both
+            #expect(c.hasBoard)
+            c.notesStyle = .list
+            #expect(!c.hasBoard)
+            c.paper = .rail
+            #expect(c.hasBoard)
+        }
+
         // MARK: What's on it
 
         @Test func testTheListHasEveryTaskAndTheNotesGo() {

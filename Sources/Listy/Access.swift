@@ -301,7 +301,13 @@ final class AccessGate: ObservableObject {
 
     /// The next invite, pasted while this one still works. Returns what's wrong, or nil when it lasts longer.
     func renew(_ text: String, now: Date? = nil) -> String? {
+        let mine = defaults.string(forKey: testerKey), end = inviteEnds
         if let problem = submit(text) { return problem }
+        // (One that ends sooner never takes the place of the one you have.)
+        if let mine, let end, let next = inviteEnds, next < end {
+            defaults.set(mine, forKey: testerKey)
+            evaluate()
+        }
         return endsSoon(now: now) == nil ? nil : "That one ends soon too. Ask the person who invited you for a new one."
     }
 
