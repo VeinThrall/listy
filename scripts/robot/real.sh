@@ -17,29 +17,12 @@ make_real() {
     plutil -replace ListyAccessKey -string "$public" "$REAL/Contents/Info.plist"
     plutil -replace ListyStatusURL -string "http://localhost:8765/status.json" "$REAL/Contents/Info.plist"
     plutil -replace NSAppTransportSecurity -json '{"NSAllowsLocalNetworking":true}' "$REAL/Contents/Info.plist"
-    codesign --force --options runtime --entitlements Support/Release.entitlements --sign - "$REAL" 2>/dev/null
-    codesign --verify --strict "$REAL" || return 1
-    warm
+    clang -fobjc-arc -dynamiclib -framework AppKit "$HERE/noicons.m" -o "$WORK/noicons.dylib" 2>&1 | grep -i error
+    sign_real || return 1
     notice; online
 }
-# A question with the app's picture on it (NSAlert) waits for the Mac's icon service, which takes minutes here the first time
-# an app is asked about. So it's asked before, and timed: for Listy, and for an app of Apple's.
-warm() {
-    cat > "$WORK/icon.swift" <<'S'
-import AppKit
-setbuf(stdout, nil)
-for path in CommandLine.arguments.dropFirst() {
-    let from = Date()
-    let icon = NSWorkspace.shared.icon(forFile: path)
-    let drawn = icon.cgImage(forProposedRect: nil, context: nil, hints: nil) != nil
-    print("  icon of \(path): \(drawn), \(String(format: "%.1f", Date().timeIntervalSince(from))) s")
-}
-S
-    swiftc -O "$WORK/icon.swift" -o "$WORK/icon" || return 0
-    # (On GitHub's Macs not even Chess's icon comes. Then every question Listy asks takes minutes to open there.)
-    soon 25 "$WORK/icon" "$REAL" || echo "  no icons on this Mac: the first question takes minutes"
-    return 0
-}
+# (Without the hardened runtime, which would keep noicons out.)
+sign_real() { codesign --force --entitlements Support/Release.entitlements --sign - "$REAL" 2>/dev/null; codesign --verify --strict "$REAL"; }
 # notice [OLDEST ALLOWED] [SWITCHED-OFF INVITE]: what the update notice says from now on.
 notice() { mkdir -p "$NOTICE"; "$WORK/invite" notice "$KEY" "$RELEASE" "${1:-$RELEASE}" "${2:-}" > "$NOTICE/status.json"; }
 # (Not python3 -m http.server: that asks for this Mac's name first, which takes half a minute here.)
@@ -71,7 +54,7 @@ wipe() {
 real() {
     quit
     pkill -x Listy; sleep 0.5
-    open "$REAL" --args -ApplePersistenceIgnoreState YES "$@"
+    open --env DYLD_INSERT_LIBRARIES="$WORK/noicons.dylib" "$REAL" --args -ApplePersistenceIgnoreState YES "$@"
     for _ in $(seq 1 40); do PID="$(pgrep -n -x Listy)" && break; sleep 0.25; done
     sleep 3
     alive

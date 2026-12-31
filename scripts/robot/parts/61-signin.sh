@@ -57,7 +57,7 @@ try 6 "back in, the task is there" there "~Robot homework"
 # A newer build over this one.
 quit
 plutil -replace CFBundleVersion -string 999 "$REAL/Contents/Info.plist"
-codesign --force --options runtime --entitlements Support/Release.entitlements --sign - "$REAL" 2>/dev/null
+sign_real
 try 7 "a newer Listy over it opens" real
 try 7 "with your tasks, and no invite asked" there "~Robot homework"
 
