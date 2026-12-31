@@ -277,6 +277,10 @@ struct MonthGrid: View {
                                     }
                                 }
                             }
+                        } else if DemoSpeed.tries.contains("byplace") {
+                            LazyVGrid(columns: Self.columns, spacing: Space.xs) {
+                                ForEach(Array(days.enumerated()), id: \.offset) { _, day in cell(day, tall: tall) }
+                            }
                         } else {
                             LazyVGrid(columns: Self.columns, spacing: Space.xs) {
                                 ForEach(days, id: \.self) { day in cell(day, tall: tall) }
@@ -308,7 +312,11 @@ struct MonthGrid: View {
             }
             .modifier(TryRow(radius: 11))
             .modifier(TryName(name: fmt.string(day, "EEE MMM d") + ", see its week"))
-            ForEach(items.prefix(DemoSpeed.tries.contains("nochips") ? 0 : 3)) { g in EventChip(group: g, fmt: fmt, begins: cal.isDate(g.start, inSameDayAs: day)) { selection = g } }
+            if DemoSpeed.tries.contains("byplace") {
+                ForEach(Array(items.prefix(3).enumerated()), id: \.offset) { _, g in EventChip(group: g, fmt: fmt, begins: cal.isDate(g.start, inSameDayAs: day)) { selection = g } }
+            } else {
+                ForEach(items.prefix(DemoSpeed.tries.contains("nochips") ? 0 : 3)) { g in EventChip(group: g, fmt: fmt, begins: cal.isDate(g.start, inSameDayAs: day)) { selection = g } }
+            }
             if items.count > 3 {
                 Button { open(day) } label: {
                     Text("+\(items.count - 3)")
@@ -360,6 +368,7 @@ struct EventChip: View {
 
     var body: some View {
         let done: Bool = completions.isDone(group)
+        if !wrap, DemoSpeed.tries.contains("flat") { flat(done) } else {
         Button(action: open) {
             Group {
                 if wrap { tall(done) } else { short(done) }
@@ -374,6 +383,29 @@ struct EventChip: View {
         .modifier(TryHelp(words: from))
         .accessibilityLabel(metaLine(group.title, group.course, time))
         .accessibilityValue(done ? "Done" : "")
+        }
+    }
+
+    /// (For measuring: one line of words, with its dot behind it.)
+    private func flat(_ done: Bool) -> some View {
+        Button(action: open) {
+            Text(title)
+                .font(.system(size: 11, weight: .medium)).lineLimit(1).strikethrough(done)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(EdgeInsets(top: 3, leading: 11 + Space.xs, bottom: 3, trailing: 5))
+                .background(Dot().fill(group.chipColor))
+                .background(group.chipColor.opacity(0.12), in: RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
+                .opacity(done ? 0.62 : 1)
+        }
+        .modifier(TryRow(radius: Radius.s))
+        .modifier(TryHelp(words: from))
+        .accessibilityLabel(metaLine(group.title, group.course, time))
+        .accessibilityValue(done ? "Done" : "")
+    }
+
+    /// The colored dot at the front of a line.
+    private struct Dot: Shape {
+        func path(in r: CGRect) -> Path { Path(ellipseIn: CGRect(x: r.minX + 5, y: r.midY - 3, width: 6, height: 6)) }
     }
 
     private func tall(_ done: Bool) -> some View {

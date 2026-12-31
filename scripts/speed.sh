@@ -226,6 +226,12 @@ case "$PART" in
             tour now "$APP" "a year, $t" "days" --demo-page calendar --demo-year --demo-speed-times 2 --demo-try "$t"
         done
         ;;
+    flat)
+        # A month whose days stay where they are when you go on to the next ("byplace"), and with flatter strips ("flat").
+        for t in nothing byplace flat byplace,flat nothing byplace,flat; do
+            tour now "$APP" "a year, $t" "days" --demo-page calendar --demo-year --demo-speed-times 2 --demo-try "$t"
+        done
+        ;;
     general)
         # Settings on General: opened, with three settings changed, and closed. "asks" and "oldzones": how it was before.
         for t in nothing asks oldzones nozones nothing asks oldzones nozones; do tour now "$APP" "$t" "general" --demo-page connections --demo-speed-times 2 --demo-try "$t"; done
