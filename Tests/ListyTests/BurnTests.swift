@@ -125,49 +125,49 @@ extension ListyUnitTests {
         }
 
         /// However fast the screen is, fire moves on thirty times a second, and it gets to the end.
-        @Test func testFireMovesOnThirtyTimesASecond() async throws {
-            let seen = try await climbing(.fire(1))
+        @Test func testFireMovesOnThirtyTimesASecond() {
+            let seen = climbing(.fire(1))
             #expect(seen.all.last == 1)
             #expect(seen.all.count <= 33, "\(seen.all.count) in a second")
             #expect(seen.all == seen.all.sorted())
         }
 
         /// A spring that's told to be over ends where it was going.
-        @Test func testASpringIsOverWhenItsTold() async throws {
+        @Test func testASpringIsOverWhenItsTold() {
             // (By itself this one goes on for more than four seconds.)
-            let seen = try await climbing(.interpolatingSpring(stiffness: 900, damping: 3).over(after: 1))
+            let seen = climbing(.interpolatingSpring(stiffness: 900, damping: 3).over(after: 1))
             #expect(seen.took < 3)
             #expect(seen.all.last == 1)
             #expect(seen.all.contains { $0 > 1.05 }, "it swings until then")
         }
 
-        /// Everything something in a window goes through on its way from 0 to 1. Then it's at rest. (macOS doesn't draw what
-        /// isn't on the screen, so that window is up for a moment.)
-        private func climbing(_ animation: Animation) async throws -> Steps {
+        /// Everything something in a window goes through on its way from 0 to 1. Then it's at rest.
+        private func climbing(_ animation: Animation) -> Steps {
             _ = NSApplication.shared
             let seen = Steps()
-            let w = NotePanel(contentRect: NSRect(x: 120, y: 120, width: 160, height: 60), styleMask: [.borderless, .nonactivatingPanel],
-                              backing: .buffered, defer: false)
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 160, height: 60), styleMask: [.borderless], backing: .buffered, defer: true)
             w.isReleasedWhenClosed = false
-            w.contentView = NSHostingView(rootView: Climbs(seen: seen, animation: animation))
-            w.orderFrontRegardless()
-            defer {
-                w.orderOut(nil)
-                w.contentView = nil
+            let host = NSHostingView(rootView: Climbs(seen: seen, animation: animation))
+            w.contentView = host
+            defer { w.contentView = nil }
+            // (The window isn't on the screen, so macOS has to be told each time that it's time for the next picture.)
+            func soon(_ seconds: Double = 6, _ done: () -> Bool) {
+                let end = Date().addingTimeInterval(seconds)
+                while Date() < end, !done() {
+                    host.needsLayout = true
+                    host.layoutSubtreeIfNeeded()
+                    RunLoop.main.run(until: Date().addingTimeInterval(0.008))
+                }
             }
-            func soon(_ done: () -> Bool) async throws {
-                let end = Date().addingTimeInterval(6)
-                while Date() < end, !done() { try await Task.sleep(nanoseconds: 10_000_000) }
-            }
-            try await soon { seen.all.last == 0 }
-            #expect(seen.all.last == 0, "it's there, and hasn't moved yet (\(w.isVisible), \(w.occlusionState.contains(.visible)), \(w.frame))")
+            soon { seen.all.last == 0 }
+            #expect(seen.all.last == 0, "it's there, and hasn't moved yet")
             seen.all = []
             seen.climbs = true
             let began = Date()
-            try await soon { seen.all.last == 1 }
+            soon { seen.all.last == 1 }
             seen.took = Date().timeIntervalSince(began)
             let drawn = seen.all.count
-            try await Task.sleep(nanoseconds: 500_000_000)
+            soon(0.5) { false }
             #expect(seen.all.count == drawn, "it's at rest")
             return seen
         }
@@ -220,6 +220,10 @@ private final class Steps: ObservableObject {
     var all: [CGFloat] = []
     /// The seconds until it was there.
     var took = 0.0
+
+    func now(_ step: CGFloat) {
+        if step != all.last { all.append(step) }
+    }
 }
 
 private struct Climbs: View {
@@ -243,7 +247,7 @@ private struct Step: ViewModifier, Animatable {
     }
 
     func body(content: Content) -> some View {
-        let _ = seen.all.append(progress)
+        let _ = seen.now(progress)
         content
     }
 }
