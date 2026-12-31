@@ -4,6 +4,8 @@ if [ "$(defaults read com.apple.WindowManager EnableStandardClickToShowDesktop 2
     defaults write com.apple.WindowManager EnableStandardClickToShowDesktop -bool false
     killall WindowManager 2>/dev/null; sleep 2
 fi
+# (GitHub's Macs come with Reduce Motion on. Here things fly and slide, as on most Macs.)
+[ -n "${USUAL:-}" ] || { ./scripts/usual-mac.sh; USUAL=1; }
 # desk ARGS…: only the paper, without Listy's window.
 desk() { menus; start --demo-page today --demo-desk-only "$@" || return 1; sleep 1.5; }
 # win NAME: where the window with that name is: "x y width height". (~ in front: a part of its name.)
