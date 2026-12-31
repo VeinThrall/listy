@@ -264,12 +264,82 @@ extension ListyUnitTests {
                 done.addStep(engine.groups[0], "Chapters 1 to 4")
                 var draft = try #require(engine.draft(for: e))
                 draft.start = at(2027, 3, 11, 9)
-                #expect(draft.wasCalled == engine.groups[0].taskKey)
-                done.carry([(from: try #require(draft.wasCalled), to: AppleCalendarService.entryID("a", draft.start))])
+                #expect(draft.called == engine.groups[0].taskKey)
+                done.carry([(from: try #require(draft.called), to: AppleCalendarService.entryID("a", draft.start))])
                 engine.loadDemo(dated: [event("a", at(2027, 3, 11, 9), repeats: true), event("a", at(2027, 3, 17, 9), repeats: true)])
                 #expect(engine.groups.map { done.steps($0).count } == [1, 0])
-                draft.externalID = nil
-                #expect(draft.wasCalled == nil, "a new event wasn't called anything")
+            }
+        }
+
+        // MARK: The same event on your other Mac
+
+        /// An event has two names: the one in its account is the same on every Mac, and the other is only this Mac's.
+        func event(_ here: String, shared: String, _ start: Date, repeats: Bool = false) -> SourceEntry {
+            AppleCalendarService.named([event(here, start, repeats: repeats)], shared: [shared])[0]
+        }
+
+        @Test func testAnEventGoesByOneNameOnAllYourMacs() {
+            let ten = at(2027, 3, 10, 9), later = at(2027, 3, 17, 9)
+            func names(_ all: [(String, Date, String?)]) -> [String] {
+                AppleCalendarService.named(all.map { event($0.0, $0.1) }, shared: all.map(\.2)).map(\.id)
+            }
+            #expect(names([("here", ten, "uid:1@school.edu")]) == names([("there", ten, "uid:1@school.edu")]))
+            #expect(names([("a", ten, "w"), ("a", later, "w")]) == [AppleCalendarService.entryID("w", ten), AppleCalendarService.entryID("w", later)])
+            #expect(names([("a", ten, nil), ("b", ten, "")]) == [AppleCalendarService.entryID("a", ten), AppleCalendarService.entryID("b", ten)])
+            #expect(names([("a", ten, "w"), ("b", ten, "w")]) == [AppleCalendarService.entryID("a", ten), AppleCalendarService.entryID("b", ten)],
+                    "there twice: never one name for two")
+            #expect(AppleCalendarService.event(AppleCalendarService.entryID("uid:1@school.edu", ten)) == "uid:1@school.edu")
+        }
+
+        @Test func testATickOnAnEventIsThereOnYourOtherMac() throws {
+            try withListy { engine, done, settings in
+                engine.loadDemo(dated: [event("here", shared: "w", at(2027, 3, 10, 9))])
+                done.toggle(engine.groups[0], cal: cal)
+                done.setNote(engine.groups[0], "Bring a calculator")
+                let there = SyncEngine(config: settings, apple: AppleCalendarService(), demo: true), theirs = CompletionStore(demo: true)
+                there.completions = theirs
+                there.loadDemo(dated: [event("there", shared: "w", at(2027, 3, 10, 9))])
+                #expect(there.groups.map { theirs.isDone($0) } == [true])
+                #expect(there.groups.map { theirs.note($0) } == ["Bring a calculator"])
+            }
+        }
+
+        /// What you did before events went by that name goes along, and nothing you wrote is thrown away for it.
+        @Test func testWhatYouDidUnderTheOldNameGoesAlong() throws {
+            for repeats in [false, true] {
+                try withListy { engine, done, _ in
+                    let old = event("here", at(2027, 3, 10, 9), repeats: repeats), now = event("here", shared: "w", at(2027, 3, 10, 9), repeats: repeats)
+                    engine.loadDemo(dated: [old])
+                    done.addStep(engine.groups[0], "Chapters 1 to 4")
+                    done.setNote(engine.groups[0], "Bring a calculator")
+                    // (Your other Mac was first.)
+                    done.addStep(DeadlineGroup(entries: [now]), "Read the reviewer")
+                    done.setNote(DeadlineGroup(entries: [now]), "Room 201")
+                    engine.loadDemo(dated: [now])
+                    #expect(done.steps(engine.groups[0]).map(\.text) == ["Read the reviewer", "Chapters 1 to 4"])
+                    #expect(done.note(engine.groups[0]) == "Room 201\nBring a calculator")
+                    #expect(done.extras.steps.count == 1)
+                }
+            }
+        }
+
+        /// The account gives an event its name a little later, or another one.
+        @Test func testAnEventThatGetsAnotherNameKeepsWhatYouDid() {
+            let ten = at(2027, 3, 10, 9)
+            let old = event("here", shared: "w1", ten, repeats: true), new = event("here", shared: "w2", ten, repeats: true)
+            let moves = SyncEngine.renamed(from: [old, event("b", ten)], to: [new, event("b", ten), event("c", ten)])
+            #expect(moves.map(\.from) == [old.id])
+            #expect(moves.map(\.to) == [new.id])
+        }
+
+        /// One event in two of your calendars, and in one of them it moved: what you did stays where you did it.
+        @Test func testAnEventThatIsThereTwiceIsntMixedUp() throws {
+            try withListy { engine, done, _ in
+                let one = event("a", shared: "w", at(2027, 3, 10, 9)), two = event("b", shared: "w", at(2027, 3, 12, 9))
+                engine.loadDemo(dated: [one, two])
+                done.addStep(engine.groups[0], "Chapters 1 to 4")
+                engine.regroup()
+                #expect(engine.groups.map { done.steps($0).count } == [1, 0])
             }
         }
 

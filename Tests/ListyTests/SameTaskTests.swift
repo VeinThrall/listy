@@ -86,6 +86,7 @@ extension ListyUnitTests {
 
         // MARK: The same task by another key
 
+        /// What's there already stays, and what comes along goes under it: nothing you wrote is thrown away.
         @Test func testWhatsThereAlreadyStays() throws {
             try withFolder {
                 Sounds.enabled = false
@@ -97,7 +98,7 @@ extension ListyUnitTests {
                 done.setNote(b, "New words")
                 done.logCooked(key: "manual:a", minutes: 25)
                 done.carry(from: "manual:a", to: "manual:b")
-                #expect(done.note(b) == "New words")
+                #expect(done.note(b) == "New words\nOld words")
                 #expect(done.note(a) == nil)
                 #expect(done.cookedMinutes("manual:b") == 25)
             }

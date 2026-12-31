@@ -203,7 +203,7 @@ final class CompletionStore: ObservableObject {
 
     // MARK: The same task by another key
 
-    /// What you did with a ticket goes along to the key it goes by from now on. What's written there already stays.
+    /// What you did with a ticket goes along to the key it goes by from now on.
     func carry(from old: String, to new: String) {
         guard old != new else { return }
         catchUp()
@@ -252,20 +252,28 @@ final class CompletionStore: ObservableObject {
     /// Tickets for a task that was found in more than one place, by their key, with what else is in them.
     private var together: [String: [String]] = [:]
 
-    /// Events that are at another time in your calendar now. (The time is in the key they go by. Of one that repeats, each date
-    /// is a task of its own, so those never count as moved.)
-    /// `isMine`: it's in a task of your own now.
+    /// Events that are at another time in your calendar now, or that you did something with when they still went by the name they
+    /// have on this Mac only. (Of one that repeats, each date is a task of its own, so those never count as moved.) `isMine`:
+    /// it's in a task of your own now.
     private func movedEvents(_ groups: [DeadlineGroup]) -> [(from: String, to: String, isMine: Bool)] {
-        func event(_ key: String) -> Substring? { key.hasPrefix("apple:") ? key.lastIndex(of: ":").map { key[..<$0] } : nil }
-        var now: [Substring: (id: String, key: String)] = [:]
+        var now: [String: (id: String, key: String)] = [:], renamed: [String: (id: String, key: String)] = [:]
+        var twice = Set<String>()
         for g in groups {
-            for x in g.entries where x.source == .apple && x.repeats == false {
-                if let e = event(x.id) { now[e] = (x.id, g.taskKey) }
+            for x in g.entries where x.source == .apple {
+                let there = (id: x.id, key: g.taskKey), here = x.externalID
+                if let here, AppleCalendarService.event(x.id) != here { renamed[AppleCalendarService.entryID(here, x.start)] = there }
+                guard x.repeats == false else { continue }
+                for name in Set([AppleCalendarService.event(x.id), here].compactMap { $0 }) {
+                    // (Twice in your calendars, at two times: which of them it was can't be told.)
+                    if now[name] == nil { now[name] = there } else { twice.insert(name) }
+                }
             }
         }
-        guard !now.isEmpty else { return [] }
+        guard !(now.isEmpty && renamed.isEmpty) else { return [] }
+        let ids = Set(groups.flatMap { $0.entries.map(\.id) })
         return usedKeys.sorted().compactMap { key in
-            guard let e = event(key), let there = now[e], there.id != key else { return nil }
+            guard !ids.contains(key), let event = AppleCalendarService.event(key),
+                  let there = renamed[key] ?? (twice.contains(event) ? nil : now[event]) else { return nil }
             return (from: key, to: there.key, isMine: there.key != there.id)
         }
     }
@@ -281,7 +289,7 @@ final class CompletionStore: ObservableObject {
 
     /// Takes along what you did with each, and the timer that's on it.
     private func take(_ moves: [(from: String, to: String)]) {
-        guard !moves.isEmpty else { return }
+        guard !moves.isEmpty, Self.canSave() else { return }
         catchUp()
         for m in moves {
             move(m.from, m.to)
@@ -295,8 +303,21 @@ final class CompletionStore: ObservableObject {
             t.id = new
             items[new] = t
         }
-        if let v = extras.steps.removeValue(forKey: old), extras.steps[new] == nil { extras.steps[new] = v }
-        if let v = extras.notes.removeValue(forKey: old), extras.notes[new] == nil { extras.notes[new] = v }
+        // (What you wrote is never thrown away: with something there already, it goes under that.)
+        if let v = extras.steps.removeValue(forKey: old) {
+            var all = extras.steps[new] ?? []
+            for s in v {
+                if let i = all.firstIndex(where: { $0.text == s.text }) { all[i].done = all[i].done || s.done } else { all.append(s) }
+            }
+            extras.steps[new] = all
+        }
+        if let v = extras.notes.removeValue(forKey: old) {
+            if let there = extras.notes[new], there != v, !v.contains(there) {
+                extras.notes[new] = there.contains(v) ? there : there + "\n" + v
+            } else {
+                extras.notes[new] = v
+            }
+        }
         if let v = extras.held.removeValue(forKey: old), extras.held[new] == nil { extras.held[new] = v }
         if let v = extras.voided.removeValue(forKey: old), extras.voided[new] == nil { extras.voided[new] = v }
         if let v = fired.removeValue(forKey: old), fired[new] == nil { fired[new] = v }
