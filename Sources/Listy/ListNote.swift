@@ -51,7 +51,7 @@ enum ListLayout {
     static var tallest: CGFloat { height(most) }
 
     /// The task you clicked, by how far down the sheet that is.
-    static func index(at y: CGFloat, top: CGFloat, count: Int) -> Int? {
+    static func picked(at y: CGFloat, top: CGFloat, count: Int) -> Int? {
         guard y >= top, count > 0 else { return nil }
         let i = Int((y - top) / row)
         return i < count ? i : nil
@@ -364,7 +364,7 @@ struct DeskListView: View {
     // MARK: Clicks
 
     private func tap(_ p: CGPoint, _ shown: [DeadlineGroup], more: Int, height: CGFloat) {
-        if let i = ListLayout.index(at: p.y, top: ListLayout.heading, count: shown.count) { return open(shown[i]) }
+        if let i = ListLayout.picked(at: p.y, top: ListLayout.heading, count: shown.count) { return open(shown[i]) }
         guard p.y >= height - ListLayout.line - ListLayout.end else { return }
         if more > 0, !writing, p.x > ListLayout.width * 0.62 { AppModel.shared.show(.orders) } else { write() }
     }
