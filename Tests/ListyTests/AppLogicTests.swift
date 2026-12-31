@@ -39,66 +39,56 @@ extension ListyUnitTests {
         // MARK: Grouping duplicates
 
         @Test func testSameDeadlineFromTwoSourcesIsOneGroup() {
-            let a = entry("canvas:1", .canvas, "Business Case Analysis", at(2026, 12, 18, 23, 59), course: "FDNBUSM")
-            let b = entry("gmail:1", .gmail, "Business Case Analysis", at(2026, 12, 18, 23, 59), course: "FDNBUSM")
+            let a = entry("apple:1", .apple, "Business Case Analysis", at(2026, 12, 18, 23, 59), course: "FDNBUSM")
+            let b = entry("manual:1", .manual, "Business Case Analysis", at(2026, 12, 18, 23, 59), course: "FDNBUSM")
             let g = Grouper.group([b, a], cal: cal)
             #expect(g.count == 1)
-            #expect(g[0].lead.source == .canvas, "Canvas leads the group")
-            #expect(g[0].sources == [.canvas, .gmail])
+            #expect(g[0].lead.source == .apple, "your calendar leads the group")
+            #expect(g[0].sources == [.apple, .manual])
         }
 
         @Test func testDifferentCoursesStaySeparate() {
-            let a = entry("canvas:1", .canvas, "Reflection paper", at(2026, 12, 18, 23, 59), course: "FDNECON")
-            let b = entry("canvas:2", .canvas, "Reflection paper", at(2026, 12, 18, 23, 59), course: "NSTP101")
+            let a = entry("apple:1", .apple, "Reflection paper", at(2026, 12, 18, 23, 59), course: "FDNECON")
+            let b = entry("apple:2", .apple, "Reflection paper", at(2026, 12, 18, 23, 59), course: "NSTP101")
             #expect(Grouper.group([a, b], cal: cal).count == 2)
         }
 
         @Test func testDifferentDaysStaySeparate() {
-            let a = entry("canvas:1", .canvas, "Quiz 4", at(2026, 12, 18, 15), course: "FDNACCT", kind: "Quiz")
-            let b = entry("canvas:2", .canvas, "Quiz 4", at(2026, 12, 19, 15), course: "FDNACCT", kind: "Quiz")
+            let a = entry("apple:1", .apple, "Quiz 4", at(2026, 12, 18, 15), course: "FDNACCT", kind: "Quiz")
+            let b = entry("apple:2", .apple, "Quiz 4", at(2026, 12, 19, 15), course: "FDNACCT", kind: "Quiz")
             #expect(Grouper.group([a, b], cal: cal).count == 2)
-        }
-
-        @Test func testSameCanvasLinkGroupsEvenWithDifferentTitles() {
-            var a = entry("canvas:1", .canvas, "Unit 4.7.7 Adjustments", at(2026, 12, 9, 13))
-            var b = entry("gmail:9", .gmail, "Due date changed", at(2026, 12, 10, 13))
-            a.canvasURL = URL(string: "https://dlsu.instructure.com/courses/1/assignments/2")
-            b.canvasURL = a.canvasURL
-            let g = Grouper.group([a, b], cal: cal)
-            #expect(g.count == 1)
-            #expect(g[0].conflict != nil, "different dates are flagged")
         }
 
         // MARK: One task never hides another
 
         @Test func testQuizzesWithOtherNumbersStaySeparate() {
-            let four = entry("canvas:1", .canvas, "Quiz 4: Ratio Analysis", at(2026, 12, 18, 15), course: "FDNACCT", kind: "Quiz")
-            func together(_ title: String, _ source: SourceKind = .manual, hour: Int = 15) -> Bool {
-                Grouper.group([four, entry("x", source, title, at(2026, 12, 18, hour), course: "FDNACCT", kind: "Quiz")], cal: cal).count == 1
+            let four = entry("apple:1", .apple, "Quiz 4: Ratio Analysis", at(2026, 12, 18, 15), course: "FDNACCT", kind: "Quiz")
+            func together(_ title: String, hour: Int = 15) -> Bool {
+                Grouper.group([four, entry("x", .manual, title, at(2026, 12, 18, hour), course: "FDNACCT", kind: "Quiz")], cal: cal).count == 1
             }
             #expect(!together("Quiz 3"))
             #expect(!together("Quiz No. 3: Ratio Analysis"), "however alike the rest is")
-            #expect(!together("FDNACCT long quiz #5", .google))
+            #expect(!together("FDNACCT long quiz #5"))
             #expect(!together("Quiz: Journal entries"), "it says what it's about, and that's something else")
             // The same one, found somewhere else.
-            #expect(together("FDNACCT quiz", .google))
-            #expect(together("Quiz", .manual, hour: 16))
+            #expect(together("FDNACCT quiz"))
+            #expect(together("Quiz", hour: 16))
             #expect(together("Quiz 4"))
-            #expect(together("Quiz #04 (Chapters 5-6)", .gmail))
-            #expect(together("Ratio analysis quiz", .apple))
+            #expect(together("Quiz #04 (Chapters 5-6)"))
+            #expect(together("Ratio analysis quiz"))
         }
 
         @Test func testWorkWithOtherNumbersStaysSeparate() {
-            let ten = entry("canvas:1", .canvas, "Reflection Journal: Week 10", at(2026, 12, 18, 23, 59), course: "FDNECON")
-            let nine = entry("gmail:1", .gmail, "Reflection Journal: Week 9", at(2026, 12, 18, 23, 59), course: "FDNECON")
+            let ten = entry("apple:1", .apple, "Reflection Journal: Week 10", at(2026, 12, 18, 23, 59), course: "FDNECON")
+            let nine = entry("manual:1", .manual, "Reflection Journal: Week 9", at(2026, 12, 18, 23, 59), course: "FDNECON")
             #expect(Grouper.group([ten, nine], cal: cal).count == 2)
             #expect(Grouper.sameNumber("Problem set 2", "Problem Set 2 (due 11:59 PM)") == true)
             #expect(Grouper.sameNumber("Quizzes 3 & 4", "Quiz 4") == true)
             #expect(Grouper.sameNumber("Quiz 4", "Quiz on Dec 18") == nil, "a date isn't which quiz it is")
             // Only "Quiz", and nothing says of which class.
-            let three = entry("canvas:3", .canvas, "Quiz 3", at(2026, 12, 18, 15), course: "FDNACCT", kind: "Quiz")
+            let three = entry("apple:3", .apple, "Quiz 3", at(2026, 12, 18, 15), course: "FDNACCT", kind: "Quiz")
             func tickets(_ title: String, _ course: String?) -> Int {
-                Grouper.group([three, entry("g", .google, title, at(2026, 12, 18, 15), course: course, kind: "Quiz")], cal: cal).count
+                Grouper.group([three, entry("g", .manual, title, at(2026, 12, 18, 15), course: course, kind: "Quiz")], cal: cal).count
             }
             #expect(tickets("Quiz", nil) == 2)
             #expect(tickets("Quiz", "FDNACCT") == 1)
@@ -108,25 +98,24 @@ extension ListyUnitTests {
             #expect(Grouper.numbers("Quiz No. 4 (Chapters 5-7)") == ["quiz": ["4"], "chapter": ["5", "6", "7"]])
         }
 
-        /// Everything AnimoSpace lists is its own task, and so is everything you type in.
+        /// Everything in one calendar is its own task, and so is everything you type in.
         @Test func testTwoTasksFromOnePlaceAreTwoTasks() {
             func two(_ source: SourceKind, _ a: String, _ b: String) -> [DeadlineGroup] {
                 Grouper.group([entry("\(source):1", source, a, at(2026, 12, 18, 23, 59), course: "FDNACCT", kind: "Quiz"),
                                entry("\(source):2", source, b, at(2026, 12, 18, 23, 59), course: "FDNACCT", kind: "Quiz")], cal: cal)
             }
-            #expect(two(.canvas, "Quiz: Ratios", "Quiz: Ledgers").count == 2)
+            #expect(two(.apple, "Quiz: Ratios", "Quiz: Ledgers").count == 2)
             #expect(two(.manual, "Quiz", "Quiz").count == 2)
-            #expect(two(.gmail, "Quiz: Ratios", "Reminder: Quiz Ratios").count == 1, "two emails about one quiz")
-            // An email goes with the one it's about, whichever comes first.
-            let mail = entry("gmail:1", .gmail, "Quiz: Ledgers", at(2026, 12, 18, 23, 0), course: "FDNACCT", kind: "Quiz")
-            let all = Grouper.group([mail] + two(.canvas, "Quiz: Ratios", "Quiz: Ledgers").flatMap(\.entries), cal: cal)
+            // One you typed in goes with the one it's about, whichever comes first.
+            let typed = entry("manual:1", .manual, "Quiz: Ledgers", at(2026, 12, 18, 23, 0), course: "FDNACCT", kind: "Quiz")
+            let all = Grouper.group([typed] + two(.apple, "Quiz: Ratios", "Quiz: Ledgers").flatMap(\.entries), cal: cal)
             #expect(all.count == 2)
-            #expect(all.first { $0.entries.contains(mail) }?.title == "Quiz: Ledgers")
+            #expect(all.first { $0.entries.contains(typed) }?.title == "Quiz: Ledgers")
         }
 
         @Test func testOneThatStandsApartIsNeverTakenForAnother() {
             var mine = entry("manual:1", .manual, "Quiz 4", at(2026, 12, 18, 15), course: "FDNACCT", kind: "Quiz")
-            let four = entry("canvas:1", .canvas, "Quiz 4", at(2026, 12, 18, 15), course: "FDNACCT", kind: "Quiz")
+            let four = entry("apple:1", .apple, "Quiz 4", at(2026, 12, 18, 15), course: "FDNACCT", kind: "Quiz")
             #expect(Grouper.group([mine, four], cal: cal).count == 1)
             mine.apart = true
             #expect(Grouper.group([mine, four], cal: cal).count == 2)
@@ -135,7 +124,7 @@ extension ListyUnitTests {
         /// Events aren't on any list of things to do, so what you add never goes into one.
         @Test func testAnEventNeverTakesInATask() {
             func event(_ title: String, _ hour: Int, allDay: Bool = false, kind: String = "Event") -> SourceEntry {
-                var e = entry("google:1", .google, title, at(2026, 12, 25, hour), kind: kind)
+                var e = entry("apple:1", .apple, title, at(2026, 12, 25, hour), kind: kind)
                 e.allDay = allDay
                 return e
             }
@@ -144,24 +133,18 @@ extension ListyUnitTests {
                 #expect(all.count == 2)
                 #expect(all.filter(\.isTask).map(\.title) == [yours])
             }
-            // A copy of a school task in your calendar is still that task.
-            let both = Grouper.group([entry("canvas:1", .canvas, "Christmas essay", at(2026, 12, 25, 16)), event("Christmas essay", 16)], cal: cal)
-            #expect(both.count == 1)
-            #expect(both[0].isTask)
             // Your own in a station that you called "Event" is one too.
             #expect(DeadlineGroup(entries: [entry("manual:1", .manual, "Booth", at(2026, 12, 25, 16), kind: "Event")]).isTask)
         }
 
         /// The same words twice, with no due date: finishing one never finishes the other.
         @Test func testTwoOfYoursWithNoDueDateAreTwo() {
-            func undated(_ id: String, _ source: SourceKind) -> SourceEntry {
-                var e = entry(id, source, "Buy milk", at(2026, 12, 18))
+            func undated(_ id: String) -> SourceEntry {
+                var e = entry(id, .manual, "Buy milk", at(2026, 12, 18))
                 e.undated = true
                 return e
             }
-            #expect(SyncEngine.anytimeGroups([undated("manual:1", .manual), undated("manual:2", .manual)]).count == 2)
-            #expect(SyncEngine.anytimeGroups([undated("classroom:1", .classroom), undated("classroom:2", .classroom)]).count == 2)
-            #expect(SyncEngine.anytimeGroups([undated("gmail:1", .gmail), undated("gmail:2", .gmail)]).count == 1, "two emails about one thing")
+            #expect(SyncEngine.anytimeGroups([undated("manual:1"), undated("manual:2")]).count == 2)
         }
 
         // MARK: Repeating tasks
@@ -183,9 +166,9 @@ extension ListyUnitTests {
             let hung = Rail.tickets(groups: days, completions: CompletionStore(demo: true), config: Config(), cal: cal, now: now)
             #expect(hung.map(\.start) == [at(2026, 12, 16, 20), at(2026, 12, 18, 20)], "the one you missed, and tonight's")
 
-            // A school task that took in one of yours stands by itself.
+            // One from a calendar that took in one of yours stands by itself.
             var school = days[1]
-            school.entries.insert(entry("canvas:1", .canvas, "Reading log", at(2026, 12, 17, 20)), at: 0)
+            school.entries.insert(entry("apple:1", .apple, "Reading log", at(2026, 12, 17, 20)), at: 0)
             #expect(school.series == nil)
         }
 
@@ -238,34 +221,27 @@ extension ListyUnitTests {
         }
 
         @Test func testGroupsAreSortedByStart() {
-            let a = entry("1", .canvas, "Later", at(2026, 12, 20))
-            let b = entry("2", .canvas, "Sooner", at(2026, 12, 15))
+            let a = entry("1", .apple, "Later", at(2026, 12, 20))
+            let b = entry("2", .apple, "Sooner", at(2026, 12, 15))
             #expect(Grouper.group([a, b], cal: cal).map(\.title) == ["Sooner", "Later"])
         }
 
         // MARK: Tasks and dates
 
         @Test func testEventsAreNotTasks() {
-            #expect(!DeadlineGroup(entries: [entry("1", .google, "Org meeting", now, kind: "Event")]).isTask)
-            #expect(!DeadlineGroup(entries: [entry("1", .google, "Rizal Day", now, kind: "Holiday")]).isTask)
-            #expect(DeadlineGroup(entries: [entry("1", .canvas, "Essay", now)]).isTask)
+            #expect(!DeadlineGroup(entries: [entry("1", .apple, "Org meeting", now, kind: "Event")]).isTask)
+            #expect(!DeadlineGroup(entries: [entry("1", .apple, "Rizal Day", now, kind: "Holiday")]).isTask)
+            #expect(DeadlineGroup(entries: [entry("1", .apple, "Essay", now)]).isTask)
         }
 
         @Test func testAllDayTasksAreDueAtTheEndOfTheirDay() {
-            var e = entry("1", .classroom, "Essay", at(2026, 12, 18))
+            var e = entry("1", .apple, "Essay", at(2026, 12, 18))
             e.allDay = true
             #expect(day(DeadlineGroup(entries: [e]).due(cal: cal)) == "2026-12-19 00:00")
         }
 
-        @Test func testTaskKeyPrefersTheCanvasLink() {
-            var e = entry("gmail:5", .gmail, "Essay", now)
-            e.canvasURL = URL(string: "https://dlsu.instructure.com/courses/1/assignments/2")
-            #expect(DeadlineGroup(entries: [e]).taskKey == "url:https://dlsu.instructure.com/courses/1/assignments/2")
-            #expect(DeadlineGroup(entries: [entry("gmail:6", .gmail, "x", now)]).taskKey == "gmail:6")
-        }
-
         @Test func testMultiDayEventsOccurOnEachDay() {
-            var e = entry("1", .google, "Retreat", at(2026, 12, 14), kind: "Event")
+            var e = entry("1", .apple, "Retreat", at(2026, 12, 14), kind: "Event")
             e.allDay = true
             e.end = at(2026, 12, 16)
             let g = DeadlineGroup(entries: [e])
@@ -278,9 +254,9 @@ extension ListyUnitTests {
 
         @Test func testStationsCatchByTypeAndWords() {
             let list = StationDef.defaults
-            let exam = DeadlineGroup(entries: [entry("1", .canvas, "Midterm review", now, kind: "Assignment")])
+            let exam = DeadlineGroup(entries: [entry("1", .apple, "Midterm review", now, kind: "Assignment")])
             #expect(Stations.station(for: exam, in: list).id == "exam", "the word midterm sends it to Exam")
-            let quiz = DeadlineGroup(entries: [entry("2", .canvas, "Ratio analysis", now, kind: "Quiz")])
+            let quiz = DeadlineGroup(entries: [entry("2", .apple, "Ratio analysis", now, kind: "Quiz")])
             #expect(Stations.station(for: quiz, in: list).id == "quiz")
             let other = DeadlineGroup(entries: [entry("3", .manual, "Buy groceries", now, kind: "Errand")])
             #expect(Stations.station(for: other, in: list).id == "other")
@@ -334,9 +310,9 @@ extension ListyUnitTests {
             defer { Storage.demoFolder = before }
             let done = CompletionStore(demo: true)
             let groups = Grouper.group([
-                entry("canvas:1", .canvas, "Afternoon quiz", at(2026, 12, 18, 17, 0)),
-                entry("canvas:2", .canvas, "Essay", at(2026, 12, 18, 23, 59)),
-                entry("canvas:3", .canvas, "Reading", at(2026, 12, 19, 9, 0))
+                entry("apple:1", .apple, "Afternoon quiz", at(2026, 12, 18, 17, 0)),
+                entry("apple:2", .apple, "Essay", at(2026, 12, 18, 23, 59)),
+                entry("apple:3", .apple, "Reading", at(2026, 12, 19, 9, 0))
             ], cal: cal)
             func words(_ shows: Date, incomplete: Bool = false) -> String {
                 Reminders.dailyWords(groups: groups, completions: done, cal: cal, now: at(2026, 12, 18, 8, 0), shows: shows, incomplete: incomplete)

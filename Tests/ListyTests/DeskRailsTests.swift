@@ -53,6 +53,17 @@ extension ListyUnitTests {
             }
         }
 
+        /// Evening café's tickets are taller than the kitchen's, and one with steps and a note is taller still.
+        @Test func testTallTicketsMoveThemUpFurther() {
+            let start = RailStretch.stacked(NSRect(x: 40, y: screen.minY + 8, width: 900, height: RailStretch.one), rows: 2, screen: screen)
+            let tall = RailStretch.stacked(start, rows: 2, screen: screen, down: 600)
+            #expect(tall.maxY - 600 >= screen.minY, "the lowest one shows")
+            #expect(tall.size == start.size && tall.minX == start.minX)
+            #expect(RailStretch.stacked(start, rows: 2, screen: screen, down: 300) == start, "short ones don't pull it down")
+            #expect(RailStretch.stacked(tall, rows: 2, screen: screen, down: 600) == tall, "it goes there once")
+            #expect(RailStretch.stacked(start, rows: 2, screen: screen, down: 5000).maxY <= screen.maxY, "never past the top of the screen")
+        }
+
         @Test func testOneRailIsLeftExactlyWhereItWas() {
             let f = NSRect(x: 40, y: 60, width: 900, height: RailStretch.one)
             #expect(RailStretch.stacked(f, rows: 1, screen: screen) == f)
@@ -146,9 +157,9 @@ extension ListyUnitTests {
             #expect(PrinterLayout.caught(hung, on: [laptop]) == hung)
         }
 
-        @Test func testThreeLooksSaveAndLoad() throws {
-            #expect(RailLook.allCases.count == 3)
-            #expect(Set(RailLook.allCases.map(\.title)).count == 3)
+        @Test func testEveryLookSavesAndLoads() throws {
+            #expect(RailLook.allCases == RailLook.bars + RailLook.rooms)
+            #expect(Set(RailLook.allCases.map(\.title)).count == 7)
             for look in RailLook.allCases {
                 var c = Config()
                 c.railLook = look

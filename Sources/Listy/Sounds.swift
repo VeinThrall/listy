@@ -70,9 +70,10 @@ enum Sounds {
         return found
     }
 
-    /// Opens every sound ahead of time, so the first one plays without a delay.
+    /// Opens every sound ahead of time, so the first one plays without a delay. (Once Listy is on the screen: there are a few
+    /// dozen, and they'd hold up its window.)
     static func preload() {
-        player.open(SoundEffect.allCases.flatMap(takes))
+        runAfter(4) { player.open(SoundEffect.allCases.flatMap(takes)) }
     }
 
     static func play(_ effect: SoundEffect) {
@@ -99,16 +100,21 @@ enum Sounds {
 /// Plays on a queue of its own: waking the speakers can take a tenth of a second, and a note you've just picked up
 /// shouldn't wait for them.
 private final class SoundPlayer: @unchecked Sendable {
-    private let queue = DispatchQueue(label: "local.listy.sounds", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "local.listy.sounds", qos: .utility)
     /// Touched only on the queue.
     private var players: [URL: AVAudioPlayer] = [:]
 
+    /// One after the other, so a sound that's asked for meanwhile waits for one of them at most.
     func open(_ urls: [URL]) {
-        queue.async { for u in urls { _ = self.player(u) } }
+        guard let next = urls.first else { return }
+        queue.async {
+            _ = self.player(next)
+            self.open(Array(urls.dropFirst()))
+        }
     }
 
     func play(_ url: URL, volume: Float) {
-        queue.async {
+        queue.async(qos: .userInitiated, flags: .enforceQoS) {
             guard let p = self.player(url) else { return }
             if p.isPlaying { p.stop() }
             p.currentTime = 0

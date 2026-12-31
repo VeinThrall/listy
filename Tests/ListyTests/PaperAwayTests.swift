@@ -25,11 +25,12 @@ extension ListyUnitTests {
             #expect(!still)
         }
 
-        /// macOS can move a window by itself before Listy hears that a screen went.
+        /// macOS moves a window by itself before Listy hears that a screen went, and may leave it half off the other one: it
+        /// gets a free place there, once.
         @Test func testMovedByMacOSItStillGoesHome() {
             var away = PaperAway()
-            let all = steps(&away, "note:a", [(false, true), (true, true)])
-            #expect(all == [.stay, .home])
+            let all = steps(&away, "note:a", [(true, true), (false, true), (false, true), (true, true)])
+            #expect(all == [.stay, .borrow, .stay, .home])
         }
 
         /// Listy opened while the other screen wasn't there.

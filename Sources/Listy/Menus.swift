@@ -103,29 +103,27 @@ private struct PeekCommand: View {
 @MainActor
 enum DemoMotion: String, CaseIterable {
     case carryNote = "Carry a note"
-    case carryDesigned = "Carry a note from the Sticky Notes page"
     case finish = "Done: burn a note, or spike a ticket"
     case newTicket = "Drop a blank ticket on the rail"
     case print = "Print the receipt"
     case carryReceipt = "Rip off the receipt and carry it"
     case spikeReceipt = "Spike a receipt"
     case stretchRail = "Stretch the rail"
+    case openRoom = "Open the next look"
 
     func play() {
         let post = NotificationCenter.default.post(name:object:userInfo:)
         switch self {
         case .carryNote: post(.listyDemoCarry, nil, nil)
-        case .carryDesigned:
-            AppModel.shared.store?.config.notesOnDesktop = true
-            // (There may be none on the desktop yet.)
-            if let n = AppModel.shared.notes, n.deskNames == nil, let first = n.notes.first { n.update(first.id) { $0.onDesktop = true } }
-            runAfter(0.8) { post(.listyDemoCarryDesigned, nil, nil) }
         case .finish: post(.listyDemoFinish, nil, nil)
         case .newTicket: post(.listyNewTicket, nil, nil)
         case .print: AppModel.shared.receipts?.printReceipt()
         case .carryReceipt: PrinterWindows.shared?.demoCarry()
         case .spikeReceipt: PrinterWindows.shared?.demoSpike()
         case .stretchRail: post(.listyDemoStretch, nil, nil)
+        case .openRoom:
+            guard let store = AppModel.shared.store, let i = RailLook.allCases.firstIndex(of: store.config.railLook) else { return }
+            RoomChange.shared.go(to: RailLook.allCases[(i + 1) % RailLook.allCases.count], in: store)
         }
     }
 }
@@ -143,8 +141,9 @@ private struct BurnCommand: View {
 
 // MARK: - About
 
-/// The About window: the version, and the people whose recordings Listy's sounds are made from. (Every recording, its
-/// link and its licence is in Support/Sounds/CREDITS.md.)
+/// The About window: the version, the people whose recordings Listy's sounds are made from, and who drew the letters in the
+/// rooms. (Every recording, its link and its licence is in Support/Sounds/CREDITS.md, the letters are in
+/// Support/Rooms/CREDITS.md.)
 @MainActor
 enum About {
     /// The guide comes with the app and opens in your browser: docs/GUIDE.md, made into a page by scripts/make-guide.py.
@@ -173,6 +172,12 @@ enum About {
         Thanks(what: "Fire and air", who: [("raremess", "https://freesound.org/s/222557/"), ("qubodup", "https://freesound.org/s/60009/")]),
     ]
 
+    static let letters = Thanks(
+        what: "The letters in the rooms",
+        who: [("Bricolage Grotesque", "https://fonts.google.com/specimen/Bricolage+Grotesque"), ("DM Mono", "https://fonts.google.com/specimen/DM+Mono"),
+              ("Fraunces", "https://fonts.google.com/specimen/Fraunces"), ("Jost", "https://fonts.google.com/specimen/Jost")],
+        license: (name: "SIL Open Font License 1.1", link: "https://openfontlicense.org"))
+
     static func show() {
         var options: [NSApplication.AboutPanelOptionKey: Any] = [.credits: credits]
         // (Given the icon, it doesn't ask macOS for it. See BundledIcon.)
@@ -197,7 +202,7 @@ enum About {
             out.append(NSAttributedString(string: text, attributes: a))
         }
         add("Every sound is a real recording, edited for Listy.\n", strong)
-        for t in sounds {
+        for t in sounds + [letters] {
             add(t.what + ": ", plain)
             for (i, w) in t.who.enumerated() {
                 if i > 0 { add(i == t.who.count - 1 ? " and " : ", ", plain) }

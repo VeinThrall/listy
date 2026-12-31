@@ -40,18 +40,6 @@ extension ListyUnitTests {
             #expect(e[0].undated)
         }
 
-        @Test func testUndatedDuplicatesAreGrouped() {
-            var a = SourceEntry(id: "a", source: .canvas, title: "Reading log", start: Date())
-            a.undated = true
-            a.canvasURL = URL(string: "https://dlsu.instructure.com/courses/1/assignments/9")
-            var b = SourceEntry(id: "b", source: .gmail, title: "Reading log", start: Date())
-            b.undated = true
-            b.canvasURL = a.canvasURL
-            let groups = SyncEngine.anytimeGroups([a, b])
-            #expect(groups.count == 1)
-            #expect(groups.first?.entries.count == 2, "both sources are kept inside the group")
-        }
-
         // MARK: Exam Prep
 
         @Test func testRecordingKinds() {
@@ -61,6 +49,13 @@ extension ListyUnitTests {
             #expect(Recordings.kind(of: URL(string: "https://www.loom.com/share/abc")!) == "Loom")
             #expect(Recordings.kind(of: URL(string: "https://dlsu.instructure.com/files/lecture.mp4")!) != nil)
             #expect(Recordings.kind(of: URL(string: "https://dlsu.instructure.com/courses/1/pages/syllabus")!) == nil)
+            // An address that only looks like one of those isn't one, and a recording's line says where it goes.
+            for fake in ["https://notzoom.us/rec/share/abc", "https://zoom.us.example/rec/share/abc", "https://myyoutube.com/watch?v=abc",
+                         "https://panopto.example/Panopto/Pages/Viewer.aspx", "https://kaltura.example/v/1", "https://evilvimeo.com/1"] {
+                #expect(Recordings.kind(of: URL(string: fake)!) == nil, "\(fake)")
+            }
+            let r = Recordings.found(in: "[Week 9 class recording] (https://files.example/w9)").first
+            #expect(r?.source == "Recording · files.example")
         }
 
         /// The way AnimoSpace writes links in its calendar, and plain addresses.
@@ -96,7 +91,7 @@ extension ListyUnitTests {
             let words = "Coverage: [Chapters 5 and 6] (https://dlsu.instructure.com/files/1?wrap=1) only.\n[Week 9 class] (https://dlsu.zoom.us/rec/share/abc)"
             #expect(Rail.plain(words) == "Coverage: Chapters 5 and 6 only.\nWeek 9 class")
             #expect(Rail.plain("Bring [two] (or three) pens") == "Bring [two] (or three) pens")
-            var quiz = SourceEntry(id: "q", source: .canvas, title: "Quiz 4", start: at(2026, 12, 18))
+            var quiz = SourceEntry(id: "q", source: .apple, title: "Quiz 4", start: at(2026, 12, 18))
             quiz.note = words
             let p = PrepBuilder.build(group: DeadlineGroup(entries: [quiz]), headsUpDays: 3, cal: cal)
             #expect(p.coverage == ["Coverage: Chapters 5 and 6 only."])
@@ -116,7 +111,7 @@ extension ListyUnitTests {
             defer { try? FileManager.default.removeItem(at: dir) }
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             try Data("reviewer".utf8).write(to: dir.appendingPathComponent("Reviewer.pdf"))
-            let quiz = SourceEntry(id: "q", source: .canvas, title: "Quiz 4", start: at(2026, 12, 18))
+            let quiz = SourceEntry(id: "q", source: .apple, title: "Quiz 4", start: at(2026, 12, 18))
             let p = PrepBuilder.build(group: DeadlineGroup(entries: [quiz]), headsUpDays: 3, cal: cal)
             for _ in 0..<2 { try PrepSaver.write(p, to: dir, fmt: Fmt(tz: tz)) }
             let sheet = try String(contentsOf: dir.appendingPathComponent(PrepSaver.sheetName), encoding: .utf8)
@@ -128,73 +123,13 @@ extension ListyUnitTests {
         @MainActor
         @Test func testPacksGetReadyInsideTheReviewWindow() {
             let now = at(2026, 12, 15, 9)
-            let soon = DeadlineGroup(entries: [SourceEntry(id: "s", source: .canvas, title: "Quiz 4", start: at(2026, 12, 17, 15))])
-            let later = DeadlineGroup(entries: [SourceEntry(id: "l", source: .canvas, title: "Final Exam", start: at(2027, 1, 4, 8))])
-            let past = DeadlineGroup(entries: [SourceEntry(id: "p", source: .canvas, title: "Quiz 3", start: at(2026, 12, 14, 8))])
+            let soon = DeadlineGroup(entries: [SourceEntry(id: "s", source: .apple, title: "Quiz 4", start: at(2026, 12, 17, 15))])
+            let later = DeadlineGroup(entries: [SourceEntry(id: "l", source: .apple, title: "Final Exam", start: at(2027, 1, 4, 8))])
+            let past = DeadlineGroup(entries: [SourceEntry(id: "p", source: .apple, title: "Quiz 3", start: at(2026, 12, 14, 8))])
             #expect(AutoPrep.due([soon, later, past], headsUpDays: 3, cal: cal, now: now).map(\.id) == ["s"])
             #expect(AutoPrep.due([later], headsUpDays: 30, cal: cal, now: now).map(\.id) == ["l"], "a longer heads-up starts sooner")
             #expect(AutoPrep.due([soon], headsUpDays: 0, cal: cal, now: now).map(\.id) == ["s"], "never less than three days")
             #expect(Config().autoPrep)
-        }
-
-        // MARK: Sticky notes
-
-        @Test func testOldNotesStillLoad() throws {
-            let json = Data("{\"id\":\"n1\",\"content\":\"week\",\"style\":{\"paper\":16777215,\"font\":\"mono\"}}".utf8)
-            let n = try JSONDecoder().decode(StickyNote.self, from: json)
-            #expect(n.content == .week)
-            #expect(n.style.font == .mono)
-            #expect(n.style.paper == 0xFFFFFF)
-        }
-
-        @Test func testNotesRoundTrip() throws {
-            let start = StickyNote.starters
-            let taped = start.filter { $0.style.tape }.count
-            #expect(taped == start.count, "every note you start with is taped up")
-            let back = try JSONDecoder().decode([StickyNote].self, from: JSONEncoder().encode(start))
-            #expect(back == start)
-            #expect(start.allSatisfy { !$0.onDesktop }, "your tasks are on the desktop already")
-        }
-
-        @Test func testTheStarterOnTheDesktopIsPutAwayOnce() throws {
-            let name = "listy-notes-\(UUID().uuidString)"
-            let defaults = try #require(UserDefaults(suiteName: name))
-            defer { defaults.removePersistentDomain(forName: name) }
-            // (As versions before this one left it, in either yellow.)
-            var saved = StickyNote.starters
-            saved[0].onDesktop = true
-            var older = saved[0]
-            older.id = "older"
-            older.style.paper = 0xFFF0A3
-            older.frame = NoteFrame(NSRect(x: 40, y: 60, width: 250, height: 230))
-            // One you've restyled, and other notes, are yours: they stay.
-            var restyled = saved[0]
-            restyled.id = "restyled"
-            restyled.style.paper = 0xDCE8F7
-            let timer = StickyNote(content: .focus)
-            saved += [older, restyled, timer]
-            let first = NotesStore.brought(saved, defaults: defaults)
-            #expect(first.map(\.id) == saved.map(\.id), "none is thrown away")
-            #expect(first.filter(\.onDesktop).map(\.id) == ["restyled", timer.id])
-            // Put back on the desktop by hand, it stays there.
-            var back = first
-            back[0].onDesktop = true
-            #expect(NotesStore.brought(back, defaults: defaults) == back)
-        }
-
-        @Test func testTheStarterWithoutTapeGetsIt() {
-            var saved = StickyNote.starters
-            saved[2].style.tape = false
-            let fixed = StickyNote.taped(saved)
-            let styles = fixed.map { $0.style }, wanted = StickyNote.starters.map { $0.style }
-            #expect(styles == wanted)
-            let ids = fixed.map { $0.id }, before = saved.map { $0.id }
-            #expect(ids == before)
-            // One you've restyled, or taken the tape off yourself, stays the way you made it.
-            saved[2].style.paper = 0xFFFFFF
-            saved[0].style.tape = false
-            let kept = StickyNote.taped(saved)
-            #expect(kept == saved)
         }
 
         // MARK: The sign-ins of earlier versions
@@ -266,38 +201,6 @@ extension ListyUnitTests {
                     #expect(take == 2 || names.contains("\(parts[0])-\(take - 1)"), "\(n) leaves a gap")
                 }
             }
-        }
-
-        @Test func testNoteOptionsLoadFromOlderNotes() throws {
-            let s = try JSONDecoder().decode(NoteStyle.self, from: Data("{\"paper\":16773560,\"font\":\"serif\"}".utf8))
-            #expect(s.font == .serif)
-            #expect(s.finish == .paper)
-            #expect(s.maxItems == 6)
-            #expect(s.details)
-            #expect(s.align == .leading)
-            #expect(s.spacing == .regular)
-            #expect(s.bullet == .dot)
-            #expect(s.inkColor == nil)
-            #expect(s.paper2 == nil)
-            #expect(!s.border)
-            #expect(s.sticker == "")
-        }
-
-        @Test func testNoteOptionsRoundTrip() throws {
-            var s = NoteStyle(paper: 0x1F3A2E, font: .marker)
-            s.finish = .glass; s.maxItems = 3; s.details = false; s.align = .center; s.spacing = .airy
-            s.bullet = .blank; s.inkColor = 0xFFFFFF; s.paper2 = 0x00703C; s.border = true; s.sticker = "🌿"
-            let back = try JSONDecoder().decode(NoteStyle.self, from: JSONEncoder().encode(s))
-            #expect(back == s)
-            #expect(back.gradientEnd == 0x00703C)
-        }
-
-        @Test func testNoteLimits() throws {
-            let s = try JSONDecoder().decode(NoteStyle.self, from: Data("{\"maxItems\":0,\"sticker\":\"abcdefgh\"}".utf8))
-            #expect(s.maxItems == 1)
-            #expect(s.sticker == "abcd")
-            #expect(NoteStyle.papers.count == 12)
-            #expect(NoteStyle.papers.contains(0x00703C) && NoteStyle.papers.contains(0x7B1113), "school colors are offered")
         }
 
         // MARK: Storage and privacy

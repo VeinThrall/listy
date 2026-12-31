@@ -1,11 +1,17 @@
 import SwiftUI
 
-// The rail's three looks. Kitchen is the steel one (Steel.swift). The other two are the chef's: a butcher-block board with
-// copper hooks, and a chef's jacket with its piping and cloth buttons. Each look has the same parts in the same places
-// (bar, clip, end cap, grip, knob, cord, spike), so everything that hangs, stretches and swings works the same on all.
+// The rail's looks. Kitchen is the steel one (Steel.swift). Two are the chef's: a butcher-block board with copper hooks, and
+// a chef's jacket with its piping and cloth buttons. The others are whole rooms, with a wall, paper and colors of their own
+// (Rooms.swift). Each look has the same parts in the same places (bar, clip, end cap, grip, knob, cord, spike), so
+// everything that hangs, stretches and swings works the same on all.
 
 enum RailLook: String, Codable, CaseIterable, Identifiable {
     case kitchen, board, whites
+    case cafe, tiles, pastry, evening
+
+    /// Only the rail changes, or the whole room around it.
+    static let bars: [RailLook] = [.kitchen, .board, .whites]
+    static let rooms: [RailLook] = [.cafe, .tiles, .pastry, .evening]
 
     var id: String { rawValue }
 
@@ -14,6 +20,33 @@ enum RailLook: String, Codable, CaseIterable, Identifiable {
         case .kitchen: return "Kitchen"
         case .board: return "Chef's board"
         case .whites: return "Chef's whites"
+        case .cafe: return "Corner café"
+        case .tiles: return "Green kitchen"
+        case .pastry: return "Pastry case"
+        case .evening: return "Evening café"
+        }
+    }
+
+    /// The room this look brings.
+    var room: Room? {
+        switch self {
+        case .kitchen, .board, .whites: return nil
+        case .cafe: return .cafe
+        case .tiles: return .tiles
+        case .pastry: return .pastry
+        case .evening: return .evening
+        }
+    }
+
+    /// What its small parts are made of: caps, knobs, cords, the spike's rod.
+    enum Parts { case steel, copper, cloth, brass }
+
+    var parts: Parts {
+        switch self {
+        case .kitchen, .tiles, .pastry: return .steel
+        case .board: return .copper
+        case .whites: return .cloth
+        case .cafe, .evening: return .brass
         }
     }
 }
@@ -30,7 +63,7 @@ extension EnvironmentValues {
     }
 }
 
-// MARK: - Wood and copper
+// MARK: - Wood, copper and brass
 
 enum ChefTone {
     /// Polished copper, lit from above.
@@ -41,6 +74,24 @@ enum ChefTone {
         .init(color: Color(hex: 0xA2532A), location: 0.68),
         .init(color: Color(hex: 0xD98C5B), location: 0.88),
         .init(color: Color(hex: 0x8C4722), location: 1)
+    ]
+    /// Polished brass, lit from above.
+    static let brass: [Gradient.Stop] = [
+        .init(color: Color(hex: 0xFFF6D8), location: 0),
+        .init(color: Color(hex: 0xF3DC9A), location: 0.16),
+        .init(color: Color(hex: 0xD2AC57), location: 0.46),
+        .init(color: Color(hex: 0xA98237), location: 0.68),
+        .init(color: Color(hex: 0xE2C277), location: 0.88),
+        .init(color: Color(hex: 0x8A6826), location: 1)
+    ]
+    /// Round brass lit from the left.
+    static let brassRound: [Gradient.Stop] = [
+        .init(color: Color(hex: 0x8A6826), location: 0),
+        .init(color: Color(hex: 0xE9CB85), location: 0.18),
+        .init(color: Color(hex: 0xFFF6DC), location: 0.36),
+        .init(color: Color(hex: 0xD8B766), location: 0.55),
+        .init(color: Color(hex: 0x8A6826), location: 0.82),
+        .init(color: Color(hex: 0xB8943F), location: 1)
     ]
     /// Oiled maple, from its top edge down.
     static let maple: [Gradient.Stop] = [
@@ -58,6 +109,8 @@ enum ChefTone {
         .init(color: Color(hex: 0xDDE0E4), location: 1)
     ]
     static let engraved = Color(hex: 0x4A2611)
+    /// Cut into brass.
+    static let etched = Color(hex: 0x3F2D0A)
     static func edge(_ dark: Double) -> LinearGradient {
         LinearGradient(colors: [Color.white.opacity(0.75), Color.white.opacity(0.1), Color.black.opacity(dark)], startPoint: .top, endPoint: .bottom)
     }
@@ -190,6 +243,8 @@ struct RailBar: View {
         case .kitchen: SteelRail(inset: inset, brackets: brackets)
         case .board: chef { BoardBar() }
         case .whites: chef { WhitesBar() }
+        case .cafe, .tiles, .pastry, .evening:
+            if let room = look.room { RoomRail(room: room, inset: inset, brackets: brackets) }
         }
     }
 
@@ -240,16 +295,79 @@ struct CopperBolt: View {
 
 // MARK: - What a ticket hangs by
 
-/// A steel ball in the groove, a copper hook over the rod, or a cloth button.
+/// A steel ball in the groove, a copper hook over the rod, a cloth button, or the room's own clip.
 struct RailClip: View {
+    /// How far under the top of its rail its middle is. (A room's clip reaches up to the rail from there.)
+    var under: CGFloat?
+    @Environment(\.railLook) private var look
+    @Environment(\.railPlace) private var place
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        if let room = look.room, let clip = RoomArt.picture("clip", look) {
+            Color.clear
+                .frame(width: RailBall.size, height: RailBall.size)
+                .overlay {
+                    Image(decorative: clip, scale: 2 / place.scale)
+                        .fixedSize()
+                        .offset(y: place.line(room) - (under ?? place.clip))
+                        .roomLight(room, scheme)
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        } else {
+            plain
+        }
+    }
+
+    @ViewBuilder private var plain: some View {
+        switch look.parts {
+        case .steel: RailBall()
+        case .copper: CopperHook()
+        case .cloth: KnotButton(size: RailBall.size + 1)
+        case .brass: BrassPin()
+        }
+    }
+}
+
+/// A paper that hangs from a short piece of rail by two clips: the quick bar, and the menu bar's ticket. It tucks under a
+/// kitchen's rail. In a room it hangs in front of the rail, so the rail's shadow falls on the wall and not on the words.
+struct HungPaper<Paper: View>: View {
+    var brackets = true
+    /// How far the clips are from the ends of the rail, and how far under its top their middle is.
+    let clips: CGFloat
+    let under: CGFloat
+    @ViewBuilder let paper: () -> Paper
     @Environment(\.railLook) private var look
 
     var body: some View {
-        switch look {
-        case .kitchen: RailBall()
-        case .board: CopperHook()
-        case .whites: KnotButton(size: RailBall.size + 1)
+        let inRoom = look.room != nil
+        VStack(spacing: 0) {
+            RailBar(inset: 0, brackets: brackets)
+                .overlay(alignment: .bottom) { if !inRoom { held } }
+                .zIndex(inRoom ? 0 : 1)
+            paper()
         }
+        .overlay(alignment: .top) {
+            if inRoom {
+                Color.clear
+                    .frame(height: brackets ? SteelRail.plate : SteelRail.height)
+                    .overlay(alignment: .bottom) { held }
+                    .allowsHitTesting(false)
+            }
+        }
+        // (A room's rail reaches over the top of its bar. At the top of a window it would be cut off there.)
+        .padding(.top, look.room?.over ?? 0)
+    }
+
+    private var held: some View {
+        HStack {
+            RailClip(under: under)
+            Spacer()
+            RailClip(under: under)
+        }
+        .padding(.horizontal, clips)
+        .offset(y: 4)
     }
 }
 
@@ -342,9 +460,9 @@ struct RailEndCap: View {
     @Environment(\.railLook) private var look
 
     var body: some View {
-        switch look {
-        case .kitchen: SteelCap(hot: hot)
-        case .board: chef(fill: AnyShapeStyle(SteelTone.down(ChefTone.copper)), ink: ChefTone.engraved) {
+        switch look.parts {
+        case .steel: SteelCap(hot: hot)
+        case .copper: chef(fill: AnyShapeStyle(SteelTone.down(ChefTone.copper)), ink: ChefTone.engraved) {
             VStack {
                 CopperBolt(size: 4.6)
                 Spacer(minLength: 0)
@@ -352,7 +470,15 @@ struct RailEndCap: View {
             }
             .padding(.vertical, 3)
         }
-        case .whites: chef(fill: AnyShapeStyle(SteelTone.down(ChefTone.cotton)), ink: Theme.accent) {
+        case .brass: chef(fill: AnyShapeStyle(SteelTone.down(ChefTone.brass)), ink: ChefTone.etched) {
+            VStack {
+                BrassPin(size: 4.4)
+                Spacer(minLength: 0)
+                BrassPin(size: 4.4)
+            }
+            .padding(.vertical, 3)
+        }
+        case .cloth: chef(fill: AnyShapeStyle(SteelTone.down(ChefTone.cotton)), ink: Theme.accent) {
             HStack {
                 Rectangle().fill(Theme.accent).frame(width: 1.8)
                 Spacer(minLength: 0)
@@ -388,19 +514,26 @@ struct RailGripPlate: View {
 
     var body: some View {
         Group {
-            switch look {
-            case .kitchen: RailGrip()
-            case .board: chef(AnyShapeStyle(SteelTone.down(ChefTone.copper)), ink: ChefTone.engraved)
-            case .whites: chef(AnyShapeStyle(SteelTone.down(ChefTone.cotton)), ink: Theme.accent)
+            switch look.parts {
+            case .steel: RailGrip()
+            case .copper: chef(AnyShapeStyle(SteelTone.down(ChefTone.copper)), ink: ChefTone.engraved)
+            case .cloth: chef(AnyShapeStyle(SteelTone.down(ChefTone.cotton)), ink: Theme.accent)
+            case .brass: chef(AnyShapeStyle(SteelTone.down(ChefTone.brass)), ink: ChefTone.etched)
             }
         }
         .accessibilityHidden(true)
     }
 
-    /// A chef's hat, stamped into the copper or stitched on the cloth.
+    /// A chef's hat, stamped into the copper or stitched on the cloth. (A cup of coffee on the cafés' brass.)
     private func chef(_ fill: AnyShapeStyle, ink: Color) -> some View {
         let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
-        return ToqueShape().fill(ink)
+        return Group {
+            if look.parts == .brass {
+                Image(systemName: "cup.and.saucer.fill").font(.system(size: 9.5, weight: .semibold)).foregroundStyle(ink)
+            } else {
+                ToqueShape().fill(ink)
+            }
+        }
             .frame(width: 13, height: 12)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
@@ -412,22 +545,26 @@ struct RailGripPlate: View {
 
 // MARK: - Cords and ties
 
-/// What the cord you pull is made of: a ball chain, twine, or cotton.
+/// What the cord you pull is made of: a ball chain (steel or brass), twine, or cotton.
 struct CordLine: View {
     @Environment(\.railLook) private var look
 
     var body: some View {
-        switch look {
-        case .kitchen:
-            UprightLine().stroke(Color(hex: 0x5C656D), style: StrokeStyle(lineWidth: 3.4, lineCap: .round, dash: [0.01, 4.4]))
-                .overlay(UprightLine().stroke(Color(hex: 0xF3F6F8), style: StrokeStyle(lineWidth: 1.7, lineCap: .round, dash: [0.01, 4.4])).offset(x: -0.5, y: -0.4))
-        case .board:
+        switch look.parts {
+        case .steel: chain(Color(hex: 0x5C656D), Color(hex: 0xF3F6F8))
+        case .brass: chain(Color(hex: 0x7A5B1E), Color(hex: 0xF6E2A8))
+        case .copper:
             UprightLine().stroke(Color(hex: 0xA9824F), lineWidth: 2.2)
                 .overlay(UprightLine().stroke(Color(hex: 0xE4C795), style: StrokeStyle(lineWidth: 1.5, dash: [1.6, 1.4])))
-        case .whites:
+        case .cloth:
             UprightLine().stroke(Color(hex: 0xB9BEC4), lineWidth: 2.4)
                 .overlay(UprightLine().stroke(Color.white, lineWidth: 1.5))
         }
+    }
+
+    private func chain(_ dark: Color, _ light: Color) -> some View {
+        UprightLine().stroke(dark, style: StrokeStyle(lineWidth: 3.4, lineCap: .round, dash: [0.01, 4.4]))
+            .overlay(UprightLine().stroke(light, style: StrokeStyle(lineWidth: 1.7, lineCap: .round, dash: [0.01, 4.4])).offset(x: -0.5, y: -0.4))
     }
 }
 
@@ -440,22 +577,21 @@ struct CordEnd: View {
     @Environment(\.railLook) private var look
 
     private var ink: Color {
-        switch look {
-        case .kitchen: return Color(hex: 0x2B3137)
-        case .board: return ChefTone.engraved
-        case .whites: return Theme.accent
+        switch look.parts {
+        case .steel: return Color(hex: 0x2B3137)
+        case .copper: return ChefTone.engraved
+        case .cloth: return Theme.accent
+        case .brass: return ChefTone.etched
         }
     }
 
     var body: some View {
         ZStack {
-            switch look {
-            case .kitchen: Circle().fill(RadialGradient(colors: [Color.white, Color(hex: 0xC9D0D6), Color(hex: 0x6E7780)],
-                                                        center: UnitPoint(x: 0.34, y: 0.28), startRadius: 0, endRadius: 15))
-            case .board: Circle().fill(RadialGradient(colors: [Color(hex: 0xFBE3BF), Color(hex: 0xD9A566), Color(hex: 0x94602F)],
-                                                      center: UnitPoint(x: 0.34, y: 0.28), startRadius: 0, endRadius: 15))
-            case .whites: Circle().fill(RadialGradient(colors: [Color.white, Color(hex: 0xF1F3F5), Color(hex: 0xC4C9CF)],
-                                                       center: UnitPoint(x: 0.34, y: 0.28), startRadius: 0, endRadius: 16))
+            switch look.parts {
+            case .steel: ball(Color.white, Color(hex: 0xC9D0D6), Color(hex: 0x6E7780))
+            case .copper: ball(Color(hex: 0xFBE3BF), Color(hex: 0xD9A566), Color(hex: 0x94602F))
+            case .cloth: ball(Color.white, Color(hex: 0xF1F3F5), Color(hex: 0xC4C9CF))
+            case .brass: ball(Color(hex: 0xFFF6D8), Color(hex: 0xDDB967), Color(hex: 0x8A6826))
             }
             Circle().strokeBorder(Color.black.opacity(0.22), lineWidth: 0.6)
             Image(systemName: up ? "chevron.up" : "chevron.down")
@@ -468,6 +604,10 @@ struct CordEnd: View {
         .scaleEffect(hot ? 1.14 : 1)
         .animation(.easeOut(duration: 0.14), value: hot)
     }
+
+    private func ball(_ light: Color, _ body: Color, _ dark: Color) -> some View {
+        Circle().fill(RadialGradient(colors: [light, body, dark], center: UnitPoint(x: 0.34, y: 0.28), startRadius: 0, endRadius: 15))
+    }
 }
 
 /// What ties one rail to the next below it.
@@ -475,13 +615,17 @@ struct RailTie: View {
     @Environment(\.railLook) private var look
 
     var body: some View {
-        switch look {
-        case .kitchen:
-            Capsule().fill(SteelTone.across(SteelTone.round)).frame(width: 2.6)
-                .shadow(color: Color.black.opacity(0.25), radius: 1, x: 0.6, y: 0.6)
-        case .board, .whites:
+        switch look.parts {
+        case .steel: rod(SteelTone.round)
+        case .brass: rod(ChefTone.brassRound)
+        case .copper, .cloth:
             CordLine().frame(width: 3).shadow(color: Color.black.opacity(0.2), radius: 0.8, x: 0.5, y: 0.5)
         }
+    }
+
+    private func rod(_ metal: [Gradient.Stop]) -> some View {
+        Capsule().fill(SteelTone.across(metal)).frame(width: 2.6)
+            .shadow(color: Color.black.opacity(0.25), radius: 1, x: 0.6, y: 0.6)
     }
 }
 
@@ -504,7 +648,8 @@ struct ChefSpikeBase: View {
     private static let squash: CGFloat = 0.2186
 
     var body: some View {
-        let wood = look == .board
+        // (A wooden one goes with copper and brass.)
+        let wood = look.parts == .copper || look.parts == .brass
         ZStack {
             Ellipse().fill(Color.black.opacity(0.36))
                 .frame(width: 100, height: 18).blur(radius: 4.5).offset(x: 3, y: 9)
@@ -532,16 +677,24 @@ struct ChefSpikeBase: View {
             .scaleEffect(x: 1, y: Self.squash)
             .frame(width: Self.radius * 2, height: Self.radius * 2 * Self.squash)
             Capsule().fill(Color.black.opacity(0.26)).frame(width: 24, height: 2.6).blur(radius: 1).rotationEffect(.degrees(13)).offset(x: 11, y: 1)
-            Capsule().fill(SteelTone.across(wood ? ChefSpikeRod.copper : SteelTone.round)).frame(width: 11, height: 6).offset(y: -3)
+            Capsule().fill(SteelTone.across(ChefSpikeRod.metal(look))).frame(width: 11, height: 6).offset(y: -3)
         }
         .frame(width: Self.radius * 2, height: Self.radius * 2 * Self.squash)
         .accessibilityHidden(true)
     }
 }
 
-/// The rod: copper for the board, steel for the others.
+/// The rod: copper for the board, brass in the cafés, steel for the others.
 struct ChefSpikeRod: View {
     @Environment(\.railLook) private var look
+
+    static func metal(_ look: RailLook) -> [Gradient.Stop] {
+        switch look.parts {
+        case .copper: return copper
+        case .brass: return ChefTone.brassRound
+        case .steel, .cloth: return SteelTone.round
+        }
+    }
 
     /// Round copper lit from the left.
     static let copper: [Gradient.Stop] = [
@@ -554,8 +707,8 @@ struct ChefSpikeRod: View {
     ]
 
     var body: some View {
-        if look == .board {
-            RodShape().fill(SteelTone.across(Self.copper)).frame(width: SteelRod.width)
+        if look.parts == .copper || look.parts == .brass {
+            RodShape().fill(SteelTone.across(Self.metal(look))).frame(width: SteelRod.width)
         } else {
             SteelRod()
         }

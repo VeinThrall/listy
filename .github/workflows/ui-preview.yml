@@ -9,66 +9,182 @@ on:
       mac:
         description: "Kind of Mac to use"
         default: macos-26-intel
+      only:
+        description: "Which pictures to take, as a pattern (room-.*); empty for all of them, or none"
+        default: ""
+      tests:
+        description: "Run the unit tests too"
+        type: boolean
+        default: true
+      filter:
+        description: "Only the unit tests with this in their name (RoomTests); empty for all of them"
+        default: ""
+      from:
+        description: "Don't build: use the app that an earlier run built today (that run's number)"
+        default: ""
+      speed:
+        description: "Measure how light it is, instead of taking pictures (scripts/speed.sh)"
+        type: boolean
+        default: false
+      against:
+        description: "Compare that with the app that this earlier run built today (its number)"
+        default: ""
+      parts:
+        description: "Which parts to measure, each on a Mac of its own"
+        default: '["window", "desk", "spots"]'
+      robot:
+        description: "Only try everything by hand: which parts (look, all, or their names)"
+        default: ""
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
-  preview:
-    # Intel Macs: the Apple silicon kind isn't available to this project, so a push would wait for one forever.
-    # (macos-15-intel works too, when GitHub has one free.)
+  # (On a Mac of its own, next to the pictures: neither waits for the other.)
+  tests:
+    if: ${{ inputs.tests && !inputs.speed && !inputs.robot }}
     runs-on: ${{ inputs.mac || 'macos-26-intel' }}
-    timeout-minutes: 50
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: No data files, sign-ins or keys in the repository
-        run: ./scripts/check-private.sh
       - name: Unit tests
+        env:
+          FILTER: ${{ inputs.filter }}
         run: |
           set +e
-          swift test > tests.log 2>&1
+          swift test ${FILTER:+--filter "$FILTER"} > tests.log 2>&1
           code=$?
           # Every failed check with its file and line first (the end of the log alone can cut them off).
           grep -E "error: |' failed \(|✘|recorded an issue" tests.log | head -60
           tail -80 tests.log
           if [ $code -ne 0 ]; then ./scripts/test-backtrace.sh; fi
           exit $code
+
+  build:
+    if: ${{ !inputs.from }}
+    # Intel Macs: the Apple silicon kind isn't available to this project, so a push would wait for one forever.
+    # (macos-15-intel works too, when GitHub has one free.) It takes 5 to 8 minutes; much longer means the Mac dropped out.
+    runs-on: ${{ inputs.mac || 'macos-26-intel' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: No data files, sign-ins or keys in the repository
+        run: ./scripts/check-private.sh
       - name: Build the app
+        env:
+          KEEP_NAMES: ${{ inputs.speed && '1' || '' }}
         run: ./scripts/build-app.sh
       - name: Nothing of Listy Admin is in the app
         run: ./scripts/check-separate.sh build/Listy.app
       - name: Self-test
         run: '"build/Listy.app/Contents/MacOS/Listy" --self-test'
+      # (In one file, or it would arrive without its right to run.)
+      - name: Pack it for the other Macs
+        run: tar -C build -czf Listy.tgz Listy.app
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Listy to look at
+          path: Listy.tgz
+          retention-days: 1
+
+  # The same app on three Macs, each taking a third of the pictures.
+  preview:
+    needs: build
+    if: ${{ !cancelled() && !inputs.speed && !inputs.robot && inputs.only != 'none' && (inputs.from || needs.build.result == 'success') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # (A few of them don't need three.)
+        part: ${{ fromJSON(inputs.only && '["1/1"]' || '["1/3", "2/3", "3/3"]') }}
+    runs-on: ${{ inputs.mac || 'macos-26-intel' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: Listy to look at
+          run-id: ${{ inputs.from || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: Unpack it
+        run: mkdir -p build && tar -C build -xzf Listy.tgz
       - name: Screenshots of every page (demo data)
+        env:
+          ONLY: ${{ inputs.only }}
+          PART: ${{ matrix.part }}
         run: ./scripts/screenshots.sh "build/Listy.app"
 
-  intel:
+  # How light it is: opening, every page, scrolling, typing, finishing tasks, and at rest. Three Macs, a part each.
+  speed:
+    needs: build
+    if: ${{ !cancelled() && inputs.speed && (inputs.from || needs.build.result == 'success') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(inputs.parts || '["window", "desk", "spots"]') }}
+    runs-on: ${{ inputs.mac || 'macos-26-intel' }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: Listy to look at
+          run-id: ${{ inputs.from || github.run_id }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: ${{ inputs.against }}
+        with:
+          name: Listy to look at
+          path: before
+          run-id: ${{ inputs.against }}
+          github-token: ${{ github.token }}
+      - name: Unpack it
+        run: |
+          mkdir -p build && tar -C build -xzf Listy.tgz
+          if [ -f before/Listy.tgz ]; then tar -C before -xzf before/Listy.tgz; fi
+      - name: Measure
+        env:
+          PART: ${{ matrix.part }}
+        run: ./scripts/speed.sh "build/Listy.app" "$PART" ${{ inputs.against && '"before/Listy.app"' || '' }}
+
+  screens:
+    needs: build
+    if: ${{ !inputs.speed && !inputs.robot }}
     runs-on: ${{ inputs.mac || 'macos-26-intel' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Build the app
-        run: ./scripts/build-app.sh
-      - name: Self-test
-        run: '"build/Listy.app/Contents/MacOS/Listy" --self-test | tail -3'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: Listy to look at
+      - name: Unpack it
+        run: mkdir -p build && tar -C build -xzf Listy.tgz
+      - name: Without a network
+        run: ./scripts/no-network.sh build/Listy.app
       - name: Open the screens with paper on them and report any crash
         run: |
           set +e
+          ./scripts/usual-mac.sh
           APP="build/Listy.app"
           bad=0
           for args in \
-            "--demo --demo-page notes" \
-            "--demo --demo-page notes --demo-notes" \
-            "--demo --demo-page notes --demo-note 1" \
+            "--demo --demo-page report" \
             "--demo --demo-page today" \
             "--demo --demo-page today --demo-today trouble" \
             "--demo --demo-page orders --demo-tasks-view both --demo-rail-look board" \
             "--demo --demo-page orders --demo-tasks-view both --demo-rail-look whites" \
+            "--demo --demo-page orders --demo-tasks-view both --demo-rail-look cafe --demo-serve 4" \
+            "--demo --demo-page orders --demo-rail-look pastry --demo-serve 4 --demo-appearance dark" \
+            "--demo --demo-page orders --demo-rail-look tiles --demo-wait 2 --demo-open-room evening" \
+            "--demo --demo-page today --demo-rail-look evening --demo-desk --demo-desk-view rail --demo-finish" \
             "--demo --demo-page orders --demo-look-picker" \
             "--demo --demo-page connections" \
             "--demo --demo-page today --demo-sign-in tester" \
             "--demo --demo-page today --demo-onboarding look" \
             "--demo --demo-page today --demo-desk --demo-finish --demo-undo" \
+            "--demo --demo-page today --demo-desk --demo-notes-style list --demo-finish --demo-undo" \
+            "--demo --demo-page today --demo-desk --demo-notes-style list --demo-carry-note" \
+            "--demo --demo-page orders --demo-tasks-view notes --demo-notes-style list" \
             "--demo --demo-page today --demo-desk --demo-desk-view rail --demo-finish" \
             "--demo --demo-page today --demo-desk --demo-desk-view rail --demo-spike 5 --demo-finish" \
             "--demo --demo-page today --demo-desk --demo-desk-view rail --demo-rails 2 --demo-rail-look whites" \
@@ -93,8 +209,34 @@ jobs:
             if grep -q "cut off" "$(getconf DARWIN_USER_TEMP_DIR)listy-demo-events.log" 2>/dev/null; then echo "CUT OFF with $args"; bad=1; fi
           done
           "$APP/Contents/MacOS/Listy" --self-test >/dev/null 2>&1; echo "self-test exit $?"
-          # A normal first launch: setup sheet plus the starter note on the desktop.
+          # A normal first launch: setup sheet.
           open -n "$APP"; sleep 15
           if pgrep -x Listy >/dev/null; then echo "RUNNING normal launch"; else echo "STOPPED normal launch"; bad=1; python3 scripts/crashdump.py; fi
           pkill -x Listy
           exit $bad
+
+  # A pretend hand goes through everything a person can do in Listy, with real clicks and keys.
+  robot:
+    needs: build
+    if: ${{ !cancelled() && inputs.robot && (inputs.from || needs.build.result == 'success') }}
+    runs-on: ${{ inputs.mac || 'macos-26-intel' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: Listy to look at
+          run-id: ${{ inputs.from || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: Unpack it
+        run: mkdir -p build && tar -C build -xzf Listy.tgz
+      - name: Try everything
+        env:
+          PARTS: ${{ inputs.robot }}
+        run: ./scripts/robot/try.sh build/Listy.app "$PARTS"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: robot
+          path: robot-results
+          retention-days: 5

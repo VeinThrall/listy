@@ -50,8 +50,7 @@ struct PrepView: View {
             .padding(Space.s)
         }
         .scrollIndicators(.never)
-        .background(store.cardFill, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Radius.l, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.75))
+        .pane(RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
         .padding(Space.s)
     }
 }
@@ -109,7 +108,7 @@ struct PrepPackView: View {
                 Text(metaLine(g.course, g.kind)).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.quiet).lineLimit(1)
                 Chip(text: Countdown.text(to: g.due(cal: store.calendar)), color: Countdown.color(to: g.due(cal: store.calendar))).fixedSize()
             }
-            Text(g.title).font(.pageTitle).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+            Text(g.title).font(.pageTitle).foregroundStyle(Theme.title).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             HStack(spacing: Space.l) {
                 Label(fmt.string(g.start, g.allDay ? "EEE, MMM d" : "EEE, MMM d, h:mm a"), systemImage: "calendar")
                 if let from = pack.reviewFrom { Label("Review from " + fmt.string(from, "EEE, MMM d"), systemImage: "book") }
@@ -164,7 +163,7 @@ struct PrepPackView: View {
             VStack(alignment: .leading, spacing: Space.xxs) {
                 heading("Recordings", "play.rectangle", pack.recordings.count).padding(.bottom, Space.xs)
                 ForEach(pack.recordings) { r in
-                    PrepRow(symbol: "play.circle", title: r.title, detail: r.kind, link: safeLink(r.url), open: "Watch")
+                    PrepRow(symbol: "play.circle", title: r.title, detail: r.source, link: safeLink(r.url), open: "Watch")
                 }
             }
             .card()
@@ -173,7 +172,7 @@ struct PrepPackView: View {
 
     private var nothingYet: some View {
         EmptyState(symbol: "tray", title: "Nothing yet",
-                   message: "It looks in the notes on your calendar.")
+                   message: "What it covers and links to recordings are read from its notes.")
             .card()
     }
 
@@ -209,7 +208,7 @@ private struct PrepRow: View {
             Image(systemName: symbol).foregroundStyle(Theme.ink).frame(width: 20).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.callout).lineLimit(1).truncationMode(.middle)
-                if let detail { Text(detail).font(.caption).foregroundStyle(Theme.quiet).lineLimit(1) }
+                if let detail { Text(detail).font(.caption).foregroundStyle(Theme.quiet).lineLimit(1).truncationMode(.middle) }
             }
             Spacer(minLength: Space.s)
             if goes { Image(systemName: "arrow.up.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.quiet).accessibilityHidden(true) }

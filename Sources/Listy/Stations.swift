@@ -28,8 +28,8 @@ struct StationDef: Codable, Identifiable, Hashable {
         if catchAll { return true }
         let kind = g.kind.lowercased()
         if kind == name.lowercased() { return true }
-        let haystack = (g.title + " " + g.kind).lowercased()
-        return keywords.contains { Stations.says($0, in: haystack) }
+        let title = g.title.lowercased()
+        return keywords.contains { Stations.says($0, in: title) || Stations.says($0, in: kind) }
     }
 
     static let defaults: [StationDef] = [
@@ -58,19 +58,73 @@ enum Stations {
     }
 
     /// The one you picked for it, if it's still there. Otherwise the first that catches it.
-    static func station(for g: DeadlineGroup, in list: [StationDef]) -> StationDef {
+    static func station(for g: DeadlineGroup, in list: [StationDef]) -> StationDef { found(g, in: list).station }
+
+    private static func find(_ g: DeadlineGroup, in list: [StationDef]) -> StationDef {
         picked(g, in: list) ?? list.first { $0.catches(g) } ?? list.last ?? StationDef.defaults.last!
+    }
+
+    // MARK: Found before
+
+    /// What decides where a task goes.
+    private struct Asked: Hashable {
+        let picked: String?
+        let kind: String
+        let title: String
+    }
+
+    private typealias Found = (station: StationDef, exam: Bool)
+
+    /// Every page asks for the same tasks' stations over and over, and each time all the stations' words would be looked for in
+    /// the title. So what was found is kept, until you change your stations.
+    private final class Memory: @unchecked Sendable {
+        private let lock = NSLock()
+        private var list: [StationDef] = []
+        private var known: [Asked: Found] = [:]
+
+        func found(_ asked: Asked, in list: [StationDef], find: () -> Found) -> Found {
+            lock.lock()
+            defer { lock.unlock() }
+            if list != self.list || known.count > 4000 {
+                self.list = list
+                known = [:]
+            }
+            if let f = known[asked] { return f }
+            let f = find()
+            known[asked] = f
+            return f
+        }
+    }
+
+    private static let memory = Memory()
+
+    private static func found(_ g: DeadlineGroup, in list: [StationDef]) -> Found {
+        memory.found(Asked(picked: g.first { $0.station }, kind: g.kind, title: g.title), in: list) {
+            let station = find(g, in: list)
+            return (station, looksLikeExam(g, in: list, station: station))
+        }
     }
 
     /// Whether a station's word is in a title. (In small letters already.)
     static func says(_ keyword: String, in title: String) -> Bool {
         let k = keyword.trimmingCharacters(in: .whitespaces).lowercased()
-        return k == "exam" ? saysExam(title) : !k.isEmpty && title.contains(k)
+        return k == "exam" ? saysExam(title) : !k.isEmpty && heard(title, for: k).contains(k)
+    }
+
+    private static let tests = ["exam", "quiz", "midterm", "finals", "final test"]
+    private static let talk: Set = ["email", "e-mail", "mail", "message", "text", "ask", "tell", "call", "talk", "chat", "reply"]
+
+    /// The part of a title to look for a station's word in. Writing to someone about a quiz or an exam isn't one, so there it's
+    /// what comes before "about". (In small letters already.)
+    static func heard(_ title: String, for word: String) -> String {
+        guard tests.contains(word), let about = title.range(of: " about "),
+              let first = title.split(separator: " ").first, talk.contains(String(first)) else { return title }
+        return String(title[..<about.lowerBound]) + " "
     }
 
     /// Whether it says "exam", "exams" or "examination", and not only "example" or "examine".
     static func saysExam(_ title: String) -> Bool {
-        let t = title.lowercased()
+        let t = heard(title.lowercased(), for: "exam")
         var from = t.startIndex
         while let r = t.range(of: "exam", range: from..<t.endIndex) {
             from = r.upperBound
@@ -81,19 +135,21 @@ enum Stations {
     }
 
     private static func picked(_ g: DeadlineGroup, in list: [StationDef]) -> StationDef? {
-        guard let id = g.entries.compactMap({ $0.station }).first else { return nil }
+        guard let id = g.first({ $0.station }) else { return nil }
         return list.first { $0.id == id }
     }
 
     /// Exams get the review heads-up: a task of type Exam, one in a station named like "Exam",
     /// or one with exam, midterm or finals in its title.
-    static func isExam(_ g: DeadlineGroup, in list: [StationDef]) -> Bool {
+    static func isExam(_ g: DeadlineGroup, in list: [StationDef]) -> Bool { found(g, in: list).exam }
+
+    private static func looksLikeExam(_ g: DeadlineGroup, in list: [StationDef], station: StationDef) -> Bool {
         if g.kind == "Exam" { return true }
         // ("Print exam permit", which you've put with the deadlines, is no exam.)
         if let picked = picked(g, in: list) { return picked.name.lowercased().contains("exam") }
-        if station(for: g, in: list).name.lowercased().contains("exam") { return true }
+        if station.name.lowercased().contains("exam") { return true }
         let t = g.title.lowercased()
-        return saysExam(t) || ["midterm", "finals", "final test"].contains { t.contains($0) }
+        return saysExam(t) || ["midterm", "finals", "final test"].contains { says($0, in: t) }
     }
 }
 
@@ -182,13 +238,11 @@ enum StationColor {
 
     private static let names: [UInt32: String] = [
         // Notes.
-        0xFFF1B8: "Yellow", 0xF9DCE1: "Pink", 0xDCE8F7: "Blue", 0xDCEFD9: "Green", 0xE7E1F7: "Lilac", 0xFBE1CC: "Orange",
-        0xFAF8F3: "White", 0xD5EEE6: "Mint", 0x2C3038: "Charcoal", 0x1F3A2E: "Pine", 0x00703C: "La Salle green", 0x7B1113: "UP maroon",
+        PostIt.canary: "Yellow", PostIt.pink: "Pink", PostIt.blue: "Blue", PostIt.green: "Green", PostIt.orange: "Orange", PostIt.lilac: "Lilac",
         // Tickets.
         0xF6DDE0: "Pink", 0xF7E1CF: "Peach", 0xF8EDCF: "Cream", 0xDDEEDF: "Green", 0xD7ECE7: "Mint", 0xDDE7F4: "Blue", 0xE9E5F2: "Lilac",
         0xF1E0EC: "Rose", 0xE8E4DC: "Sand", 0xD5D9DE: "Silver", 0x3A4750: "Slate",
-        // Ink.
-        0x2A2722: "Black", 0x5B5346: "Brown", 0x1F3A5F: "Navy", 0xFFFFFF: "White"
+        0xFAF8F3: "White", 0xFFFFFF: "White"
     ]
 }
 

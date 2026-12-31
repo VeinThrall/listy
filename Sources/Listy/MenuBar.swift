@@ -101,8 +101,7 @@ struct MenuBarLabel: View {
                 // (Signed out, it doesn't say anything about your tasks.)
                 Image(nsImage: MenuBarIcon.image).accessibilityLabel("Listy")
             } else if cook.running {
-                Image(nsImage: MenuBarIcon.image(with: MenuBarClock.text(cook.left), widest: MenuBarClock.widest(cook.total)))
-                    .accessibilityLabel("Listy, focus timer, \(CookTimer.clock(cook.left)) left")
+                Running(seconds: cook.seconds, total: cook.total)
             } else if soon > 0 {
                 Image(nsImage: MenuBarIcon.image(with: "\(soon)")).accessibilityLabel("Listy, \(soon) due today or late")
             } else {
@@ -110,11 +109,23 @@ struct MenuBarLabel: View {
             }
         }
         .onAppear {
+            DemoSpeed.mark("the menu bar is there")
             // The menu bar is always there, so it's the one place that can always open the main window and Settings.
             let window = openWindow, settings = openSettings
             AppModel.shared.openMain = { window(id: "main") }
             AppModel.shared.openSettings = { settings() }
             if AppModel.shared.wantsWindow { AppModel.shared.open() }
+        }
+    }
+
+    /// The focus timer next to the icon.
+    private struct Running: View {
+        @ObservedObject var seconds: CookSeconds
+        let total: Int
+
+        var body: some View {
+            Image(nsImage: MenuBarIcon.image(with: MenuBarClock.text(seconds.left), widest: MenuBarClock.widest(total)))
+                .accessibilityLabel("Listy, focus timer, \(CookTimer.clock(seconds.left)) left")
         }
     }
 }
@@ -130,7 +141,10 @@ struct MenuBarPanel: View {
     @EnvironmentObject var completions: CompletionStore
     @EnvironmentObject var kitchen: Kitchen
     @EnvironmentObject var engine: SyncEngine
+    @Environment(\.railLook) private var look
+    private var style: TicketStyle { look.ticket }
     @State private var list = Listed.next
+    @StateObject private var ticks = TickedLines()
     /// What you just ticked, for a few seconds.
     @State private var finished: Finished?
 
@@ -141,25 +155,13 @@ struct MenuBarPanel: View {
     enum Listed { case next, late, all }
 
     private struct Finished: Equatable {
-        let key: String
+        let keys: [String]
         let title: String
     }
 
     var body: some View {
         VStack(spacing: Space.m) {
-            VStack(spacing: 0) {
-                RailBar(inset: 0, brackets: false)
-                    // The clips that hold the ticket.
-                    .overlay(alignment: .bottom) {
-                        HStack {
-                            RailClip()
-                            Spacer()
-                            RailClip()
-                        }
-                        .padding(.horizontal, 58)
-                        .offset(y: 4)
-                    }
-                    .zIndex(1)
+            HungPaper(brackets: false, clips: 58, under: 14) {
                 ticket
                     .padding(.horizontal, 12)
                     .padding(.top, -4)
@@ -181,17 +183,19 @@ struct MenuBarPanel: View {
             QuickLine(autofocus: true)
                 .transaction { $0.disablesAnimations = true }
             if let cook = AppModel.shared.cook { TimerStrip(cook: cook) }
-            DashedRule()
+            // (In a room the line you write on is enough.)
+            if look.room == nil { TicketRule() }
             heading
-            if let finished { undoLine(finished) }
             rows(tasks, now: now, cal: cal)
+            // (Under them, so they don't move when it goes.)
+            if let finished { undoLine(finished) }
             more(Self.rest(next: tasks.count, anytime: kitchen.anytime.count))
         }
-        .foregroundStyle(Ink.print)
+        .foregroundStyle(style.print)
         .environment(\.onPaper, true)
         .padding(EdgeInsets(top: 18, leading: 14, bottom: 19, trailing: 14))
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(ReceiptPaper(seed: 11))
+        .background(TicketPaper(seed: 11))
         // Printed paper is light in Dark Mode too, and so are its buttons.
         .environment(\.colorScheme, .light)
     }
@@ -206,7 +210,8 @@ struct MenuBarPanel: View {
 
     private var heading: some View {
         HStack(spacing: 6) {
-            Text(list == .late ? "LATE" : (list == .all ? "EVERYTHING" : "UP NEXT")).font(.receipt(12, weight: .heavy))
+            let name: String = list == .late ? "Late" : (list == .all ? "Everything" : "Next")
+            Text(style.room == nil ? name.uppercased() : name).font(style.font(12, weight: .heavy))
             Spacer(minLength: 0)
             if list != .next {
                 ToolButton(symbol: "arrow.uturn.backward", name: "Back to what's next") { list = .next }
@@ -221,12 +226,12 @@ struct MenuBarPanel: View {
     }
 
     private var lateStamp: some View {
-        Text("\(kitchen.missed.count) LATE")
-            .font(.receipt(10, weight: .bold))
-            .foregroundStyle(Ink.red)
+        Text("\(kitchen.missed.count)" + (style.room == nil ? " LATE" : " late"))
+            .font(style.font(10, weight: .bold))
+            .foregroundStyle(style.pen)
             .padding(.horizontal, 5)
             .padding(.vertical, 2)
-            .overlay(RoundedRectangle(cornerRadius: 3).stroke(Ink.red.opacity(0.7), lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 3).stroke(style.pen.opacity(0.7), lineWidth: 1))
             .rotationEffect(.degrees(-2))
             .contentShape(Rectangle())
     }
@@ -266,8 +271,8 @@ struct MenuBarPanel: View {
         let why = EmptyReason.now(engine: engine, store: store)
         if why == .clear {
             HStack(spacing: 7) {
-                Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(Ink.red)
-                Text(Self.nothingWords(list, late: kitchen.missed.count)).font(.receipt(11.5))
+                Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(style.pen)
+                Text(Self.nothingWords(list, late: kitchen.missed.count)).font(style.font(11.5))
             }
             .padding(.vertical, 6)
         } else {
@@ -276,16 +281,17 @@ struct MenuBarPanel: View {
     }
 
     private func row(_ g: DeadlineGroup, now: Date, cal: Calendar) -> some View {
-        MenuBarRow(group: g, now: now, cal: cal, fmt: Fmt(tz: store.timeZone)) { finish(g) }
+        MenuBarRow(group: g, now: now, cal: cal, fmt: Fmt(tz: store.timeZone)) { ticks.tick(g) { finish($0) } }
+            .tickable(g, ticks)
     }
 
     /// "+ 4 MORE", which lists them right here.
     @ViewBuilder private func more(_ rest: Int) -> some View {
         if list == .next, rest > 0 {
-            DashedRule()
+            TicketRule()
             Button { list = .all } label: {
                 HStack(spacing: 6) {
-                    Text("+ \(rest) MORE").font(.receipt(10, weight: .bold))
+                    Text("+ \(rest)" + (style.room == nil ? " MORE" : " more")).font(style.font(10, weight: .bold))
                     Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
                     Spacer(minLength: 0)
                 }
@@ -300,22 +306,25 @@ struct MenuBarPanel: View {
     // MARK: Done
 
     /// Ticked. It can be taken back right here for a few seconds.
-    private func finish(_ g: DeadlineGroup) {
-        guard !completions.isDone(g) else { return }
-        let done = Finished(key: g.taskKey, title: g.title)
-        if let cook = AppModel.shared.cook, cook.ticketKey == done.key { cook.putAway() }
-        completions.toggle(g, cal: store.calendar, spike: AppModel.shared.hasRail)
+    private func finish(_ ticked: [DeadlineGroup]) {
+        let all = TaskFind.still(ticked, engine: engine, completions: completions)
+        guard !all.isEmpty else { return }
+        let done = Finished(keys: all.map(\.taskKey), title: UndoSlip.done(all))
+        for g in all {
+            if let cook = AppModel.shared.cook, cook.ticketKey == g.taskKey { cook.putAway() }
+            completions.toggle(g, cal: store.calendar, spike: AppModel.shared.hasRail)
+        }
         finished = done
         runAfter(6) { if finished == done { finished = nil } }
     }
 
     private func undoLine(_ done: Finished) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(Ink.red).accessibilityLabel("Done")
-            Text(done.title).font(.receipt(11.5)).strikethrough().opacity(0.6).lineLimit(1)
+            Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(style.pen).accessibilityLabel("Done")
+            Text(done.title).font(style.font(11.5)).strikethrough().opacity(0.6).lineLimit(1)
             Spacer(minLength: 0)
             ToolButton(symbol: "arrow.uturn.backward", name: "Undo") {
-                completions.undo(done.key)
+                for key in done.keys { completions.undo(key) }
                 finished = nil
             }
         }
@@ -331,30 +340,34 @@ private struct MenuBarRow: View {
     let done: () -> Void
     @State private var hovering = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.railLook) private var look
 
     var body: some View {
         let due = group.due(cal: cal)
         let when: String = group.undated ? "No due date" : fmt.string(group.start, group.allDay ? "EEE MMM d" : "EEE MMM d, h:mm a")
-        let countdown: String = group.undated ? "ANYTIME" : Countdown.text(to: due, now: now).uppercased()
+        let style = look.ticket
+        let words: String = group.undated ? "Anytime" : Countdown.text(to: due, now: now)
+        let countdown: String = style.room == nil ? words.uppercased() : words
         HStack(alignment: .top, spacing: 4) {
-            HandCheckButton(ink: Ink.print, tickInk: Ink.red, size: 17, help: "Done", action: done)
+            HandCheckButton(ink: style.print, tickInk: style.pen, size: 17, help: "Done", action: done)
                 .padding(EdgeInsets(top: -5, leading: -6, bottom: -6, trailing: 0))
             Button(action: open) {
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(group.title)
-                            .font(.receipt(12, weight: .semibold))
+                            .font(style.font(12, weight: .semibold))
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
+                            .crossedWhenTicked()
                         Spacer(minLength: 0)
                         Text(countdown)
-                            .font(.receipt(9.5, weight: .bold))
-                            .foregroundStyle(PaperDue.ink(due: due, undated: group.undated, now: now))
+                            .font(style.font(9.5, weight: .bold))
+                            .foregroundStyle(style.countdown(due: due, undated: group.undated, now: now))
                             .lineLimit(1)
                             .fixedSize()
                     }
-                    Text(metaLine(group.course, when)).font(.receipt(9.5)).opacity(0.62).lineLimit(1)
+                    Text(metaLine(group.course, when)).font(style.font(9.5)).opacity(style.faint(0.62)).lineLimit(1)
                 }
                 .contentShape(Rectangle())
             }
@@ -363,7 +376,7 @@ private struct MenuBarRow: View {
         }
         .padding(.horizontal, 4)
         .padding(.vertical, 2)
-        .background(Ink.print.opacity(hovering ? 0.06 : 0), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+        .background(style.print.opacity(hovering ? 0.06 : 0), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
         .padding(.horizontal, -4)
         .onHover { hovering = $0 }
     }
@@ -483,13 +496,13 @@ private struct PeekTool: View {
 }
 
 /// Starts the focus timer. While one is going it's on the ticket, with buttons of its own, so this steps aside. (A view of
-/// its own, so the ticking redraws only this.)
+/// its own, so the timer redraws only this.)
 private struct StartTimerTool: View {
     @ObservedObject var cook: CookTimer
 
     var body: some View {
         if cook.isIdle {
-            IconButton(symbol: "timer", name: "Start the focus timer (\(cook.minutes) minutes)", size: 30) { AppModel.shared.startTimer() }
+            IconButton(symbol: "timer", name: "Start the focus timer (" + CookTimer.words(cook.minutes) + ")", size: 30) { AppModel.shared.startTimer() }
         }
     }
 }
@@ -519,6 +532,7 @@ struct MenuBarFrames: View {
         }
         .padding(30)
         .background(back)
+        .modifier(RailLookHere())
         .environment(\.colorScheme, scheme)
     }
 }

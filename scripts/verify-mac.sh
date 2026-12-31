@@ -200,14 +200,15 @@ import Foundation
 // app's windows that aren't on the normal window layer and are at least note-sized (the menu bar icon is much shorter).
 // With an argument, counts one kind, told apart by size: "notes" (tasks on the desktop, 404 x 412 with the room they
 // swing in), "printers" (the receipt printer, 520 x 690), "rails" (wider than 600; "tall" ones hold two rails or more),
-// "spikes" (about 200 wide) and "receipts" (torn-off receipts, Sticky Notes and a task's card: anything in between). With
+// "spikes" (about 200 wide) and "receipts" (torn-off receipts and a task's card: anything in between). With
+// "lists" is the one lined note (446 x 642, with room for its longest list). With
 // the shortcut everything comes in front: "front" counts the paper that did, "bars" the quick bar (680 x 500). "tabs" is the
 // paper tab at the screen's edge (250 x 114). DeskTests keeps the exact sizes honest.
 let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
 var ids = [CGDirectDisplayID](repeating: 0, count: 8), found: UInt32 = 0
 CGGetActiveDisplayList(8, &ids, &found)
 let screens = ids.prefix(Int(found)).map { CGDisplayBounds($0) }
-var notes = 0, rails = 0, tall = 0, spikes = 0, slips = 0, printers = 0, receipts = 0, bars = 0, tabs = 0, front = 0
+var notes = 0, lists = 0, rails = 0, tall = 0, spikes = 0, slips = 0, printers = 0, receipts = 0, bars = 0, tabs = 0, front = 0
 for w in list {
     let owner = w[kCGWindowOwnerName as String] as? String ?? ""
     guard owner == "Listy",
@@ -224,6 +225,7 @@ for w in list {
     if abs(width - 680) < 1, abs(height - 500) < 1 { bars += 1; continue }
     if inFront { front += 1 }
     if abs(width - 404) < 1, abs(height - 412) < 1 { notes += 1 }
+    else if abs(width - 446) < 1, abs(height - 642) < 1 { lists += 1 }
     else if abs(width - 520) < 1, abs(height - 690) < 1 { printers += 1 }
     else if width > 600 {
         rails += 1
@@ -234,6 +236,7 @@ for w in list {
 }
 switch CommandLine.arguments.dropFirst().first ?? "all" {
 case "notes": print(notes)
+case "lists": print(lists)
 case "rails": print(rails)
 case "spikes": print(spikes)
 case "slips": print(slips)
@@ -263,7 +266,6 @@ printer_now() { echo "$("$NOTECOUNT" printers) printer, $("$NOTECOUNT" receipts)
 events_have() { grep -q "$1" "$EVENTS" 2>/dev/null; }
 events_lack() { ! events_have "$1"; }
 events_count() { local n; n="$(grep -c "$1" "$EVENTS" 2>/dev/null)"; echo "${n:-0}"; }
-stickies_are() { [ "$("$NOTECOUNT" receipts 2>/dev/null || echo x)" = "$1" ]; }
 # there_are KIND NUMBER — any other kind of the app's windows.
 there_are() { [ "$("$NOTECOUNT" "$1" 2>/dev/null || echo x)" = "$2" ]; }
 # look_for SECONDS command… — like wait_for, but looks five times a second, for something that's soon over.
@@ -274,7 +276,7 @@ look_for() {
 }
 data_before="$(ls -A "$HOME/Library/Application Support/Listy" 2>/dev/null | sort | tr '\n' ' ')"
 before_crashes="$(crash_reports)"
-for page in today orders calendar prep notes report connections; do
+for page in today orders calendar prep report connections; do
     open -n "$DEST" --args --demo --demo-page "$page"
     t "Screen '$page': app starts" wait_for 30 app_running
     t "Screen '$page': its window appears" wait_for 30 window_shown
@@ -282,12 +284,6 @@ for page in today orders calendar prep notes report connections; do
     t "Screen '$page': still running after 4 seconds" app_running
     t "Screen '$page': quits cleanly" stop_app
 done
-open -n "$DEST" --args --demo --demo-page notes --demo-notes
-t "Sticky notes: app starts" wait_for 30 app_running
-t "Sticky notes: two notes appear on the desktop" wait_for 30 stickies_are 2
-sleep 3
-snap "sticky-notes"
-t "Sticky notes: quits cleanly" stop_app
 # The spike: three Dones fill it to seven, and the lighter must burn it (the app notes it in a demo log).
 EVENTS="$(getconf DARWIN_USER_TEMP_DIR)listy-demo-events.log"
 rm -f "$EVENTS"
@@ -340,6 +336,24 @@ t "Desktop, sticky notes: clicking a note opens it for writing" wait_for 15 even
 sleep 1
 snap "desk-note-writing"
 t "Desktop, sticky notes: quits cleanly (3)" stop_app
+# The other style of notes: one lined list with all of them.
+rm -f "$EVENTS"
+open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-notes-style list --demo-desk-only --demo-finish --demo-undo
+t "Desktop, one list: it appears, in place of the notes" wait_for 30 there_are lists 1
+t "Desktop, one list: no notes, rail or spike" desk_is 0 0 0
+t "Desktop, one list: Done crosses the first task out and takes it off" wait_for 20 events_have "desk list ticked"
+t "Desktop, one list: an Undo slip comes up, and Undo is pressed" wait_for 20 events_have "undo pressed"
+sleep 1
+snap "desk-list"
+t "Desktop, one list: quits cleanly" stop_app
+rm -f "$EVENTS"
+open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-view both --demo-notes-style list --demo-desk-only --demo-write
+t "Desktop, rail + one list: the list, the rail and the spike" wait_for 30 there_are lists 1
+t "Desktop, rail + one list: with the rail and its spike" wait_for 10 desk_is 0 1 1
+t "Desktop, rail + one list: its last line opens for a new task" wait_for 15 events_have "desk list writing"
+sleep 1
+snap "desk-list-writing"
+t "Desktop, rail + one list: quits cleanly" stop_app
 rm -f "$EVENTS"
 open -n "$DEST" --args --demo --demo-page today --demo-desk --demo-desk-view rail --demo-desk-only --demo-finish
 t "Desktop, rail: the rail appears with its spike (no notes)" wait_for 30 desk_is 0 1 1

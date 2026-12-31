@@ -4,12 +4,14 @@ import SwiftUI
 // MARK: - What counts as a task
 
 extension DeadlineGroup {
-    var isTask: Bool { lead.isTask }
+    var isTask: Bool { entries[0].isTask }
 
-    /// Stable across refreshes: the task's link on AnimoSpace when it came from there, else the leading source's id.
+    /// What everything you do with it is saved under. A task of yours goes by its own name, also when it's in your calendar too:
+    /// events come and go and move, and on your other Mac the same event has another name.
     var taskKey: String {
-        if let u = entries.compactMap({ $0.canvasURL }).first { return "url:" + u.absoluteString }
-        return lead.id
+        // (Every ticket, count and list asks for it, so nothing is copied to find it.)
+        for i in entries.indices where entries[i].source == .manual { return entries[i].id }
+        return entries[0].id
     }
 
     /// All-day items are due at the end of their day. One of several days ("Final exams, Dec 14 to 18") is due on its first,
@@ -167,13 +169,16 @@ final class CompletionStore: ObservableObject {
 
     var spike: [SpikeSlip] { extras.spike }
 
-    /// After the lighter has done its work.
-    func burnSpike() {
+    /// After the lighter has done its work: what burned is gone. (Nil: all of it. A ticket done while the others burned
+    /// wasn't in the fire, so it stays.)
+    func burnSpike(_ burnt: Set<String>? = nil) {
         catchUp()
-        guard !extras.spike.isEmpty else { return }
-        if demo { Demo.log("spike burned \(extras.spike.count)") }
-        extras.burned += extras.spike.count
-        extras.spike.removeAll()
+        let left = extras.spike.filter { !(burnt?.contains($0.id) ?? true) }
+        let gone = extras.spike.count - left.count
+        guard gone > 0 else { return }
+        if demo { Demo.log("spike burned \(gone)") }
+        extras.burned += gone
+        extras.spike = left
         saveExtras()
     }
 
@@ -205,7 +210,7 @@ final class CompletionStore: ObservableObject {
 
     // MARK: The same task by another key
 
-    /// What you did with a ticket goes along to the key it goes by from now on. What's written there already stays.
+    /// What you did with a ticket goes along to the key it goes by from now on.
     func carry(from old: String, to new: String) {
         guard old != new else { return }
         catchUp()
@@ -214,22 +219,89 @@ final class CompletionStore: ObservableObject {
         onChange?()
     }
 
-    /// Another email about a task can be the one its ticket goes by from now on: it stays done, on hold or started. (Called
-    /// while the tickets are put together, so nobody's told.)
-    func adopt(_ groups: [DeadlineGroup]) {
+    /// The same for several, of which you may have done nothing with most.
+    func carry(_ moves: [(from: String, to: String)]) {
+        let used = usedKeys
+        take(moves.filter { $0.from != $0.to && used.contains($0.from) })
+    }
+
+    /// A ticket can go by another key from now on: your calendar has your task too, or hasn't any more, or its event moved. It
+    /// stays done, on hold or started, and what you wrote on it stays. (Called while the tickets are put together, so nobody's
+    /// told.) `mine`: the tasks of your own there are, also the ones without a day.
+    func adopt(_ groups: [DeadlineGroup], mine: Set<String>) {
         func isUsed(_ key: String) -> Bool {
             items[key] != nil || fired[key] != nil || extras.steps[key] != nil || extras.notes[key] != nil
                 || extras.held[key] != nil || extras.voided[key] != nil
         }
-        let mail = groups.filter { $0.entries.count > 1 && $0.lead.source == .gmail && !isUsed($0.taskKey) }
-        guard !mail.isEmpty else { return }
-        let keys = Set(groups.map(\.taskKey))
-        let moves = mail.compactMap { g in
-            g.entries.first { $0.source == .gmail && !keys.contains($0.id) && isUsed($0.id) }.map { (from: $0.id, to: g.taskKey) }
+        guard Self.canSave() else { return }
+        let moved = movedEvents(groups).filter { !$0.isMine || !isUsed($0.to) }.map { (from: $0.from, to: $0.to) }
+        let several = groups.filter { $0.entries.count > 1 }
+        guard !(moved.isEmpty && several.isEmpty && together.isEmpty) else { return }
+        let keys = Set(groups.map(\.taskKey)), used = usedKeys.subtracting(moved.map(\.from))
+        // Something you did with an event is with your own task now.
+        let joined = several.filter { !isUsed($0.taskKey) }.compactMap { g in
+            g.entries.first { $0.id != g.taskKey && !keys.contains($0.id) && used.contains($0.id) }.map { (from: $0.id, to: g.taskKey) }
         }
-        guard !moves.isEmpty else { return }
+        // Your own task has gone, and the event it was with is still there.
+        let there = Set(groups.flatMap { $0.entries.map(\.id) })
+        let parted = together.compactMap { key, others in
+            keys.contains(key) || there.contains(key) || mine.contains(ManualTask.seriesID(of: key)) || !used.contains(key) ? nil
+                : others.first { keys.contains($0) && !isUsed($0) }.map { (from: key, to: $0) }
+        }
+        together = Dictionary(several.map { g in (g.taskKey, g.entries.map(\.id).filter { $0 != g.taskKey }) }, uniquingKeysWith: { a, _ in a })
+        take(moved + joined + parted)
+    }
+
+    /// Whether what's saved could be read. (Until then nothing is carried along: it would put a list with nothing on it in its
+    /// place, and it's done as soon as the list is here.)
+    private static func canSave() -> Bool { !["completed.json", "tickets.json"].contains(where: Storage.isUnread) }
+
+    /// Tickets for a task that was found in more than one place, by their key, with what else is in them.
+    private var together: [String: [String]] = [:]
+
+    /// Events that are at another time in your calendar now, or that you did something with when they still went by the name they
+    /// have on this Mac only. (Of one that repeats, each date is a task of its own, so those never count as moved.) `isMine`:
+    /// it's in a task of your own now.
+    private func movedEvents(_ groups: [DeadlineGroup]) -> [(from: String, to: String, isMine: Bool)] {
+        var now: [String: (id: String, key: String)] = [:], renamed: [String: (id: String, key: String)] = [:]
+        var twice = Set<String>()
+        for g in groups {
+            for x in g.entries where x.source == .apple {
+                let there = (id: x.id, key: g.taskKey), here = x.externalID
+                if let here, AppleCalendarService.event(x.id) != here { renamed[AppleCalendarService.entryID(here, x.start)] = there }
+                guard x.repeats == false else { continue }
+                for name in Set([AppleCalendarService.event(x.id), here].compactMap { $0 }) {
+                    // (Twice in your calendars, at two times: which of them it was can't be told.)
+                    if now[name] == nil { now[name] = there } else { twice.insert(name) }
+                }
+            }
+        }
+        guard !(now.isEmpty && renamed.isEmpty) else { return [] }
+        let ids = Set(groups.flatMap { $0.entries.map(\.id) })
+        return usedKeys.sorted().compactMap { key in
+            guard !ids.contains(key), let event = AppleCalendarService.event(key),
+                  let there = renamed[key] ?? (twice.contains(event) ? nil : now[event]) else { return nil }
+            return (from: key, to: there.key, isMine: there.key != there.id)
+        }
+    }
+
+    /// Everything you did something with, by its key.
+    private var usedKeys: Set<String> {
+        var all = Set(items.keys).union(fired.keys).union(extras.steps.keys).union(extras.notes.keys)
+        all.formUnion(extras.held.keys)
+        all.formUnion(extras.voided.keys)
+        all.formUnion(extras.cooked.compactMap(\.key))
+        return all
+    }
+
+    /// Takes along what you did with each, and the timer that's on it.
+    private func take(_ moves: [(from: String, to: String)]) {
+        guard !moves.isEmpty, Self.canSave() else { return }
         catchUp()
-        for m in moves { move(m.from, m.to) }
+        for m in moves {
+            move(m.from, m.to)
+            AppModel.shared.cook?.follow(m.from, to: m.to)
+        }
         saveMoved()
     }
 
@@ -238,8 +310,21 @@ final class CompletionStore: ObservableObject {
             t.id = new
             items[new] = t
         }
-        if let v = extras.steps.removeValue(forKey: old), extras.steps[new] == nil { extras.steps[new] = v }
-        if let v = extras.notes.removeValue(forKey: old), extras.notes[new] == nil { extras.notes[new] = v }
+        // (What you wrote is never thrown away: with something there already, it goes under that.)
+        if let v = extras.steps.removeValue(forKey: old) {
+            var all = extras.steps[new] ?? []
+            for s in v {
+                if let i = all.firstIndex(where: { $0.text == s.text }) { all[i].done = all[i].done || s.done } else { all.append(s) }
+            }
+            extras.steps[new] = all
+        }
+        if let v = extras.notes.removeValue(forKey: old) {
+            if let there = extras.notes[new], there != v, !v.contains(there) {
+                extras.notes[new] = there.contains(v) ? there : there + "\n" + v
+            } else {
+                extras.notes[new] = v
+            }
+        }
         if let v = extras.held.removeValue(forKey: old), extras.held[new] == nil { extras.held[new] = v }
         if let v = extras.voided.removeValue(forKey: old), extras.voided[new] == nil { extras.voided[new] = v }
         if let v = fired.removeValue(forKey: old), fired[new] == nil { fired[new] = v }
@@ -303,6 +388,12 @@ final class CompletionStore: ObservableObject {
         extras.cooked.filter { $0.day >= from && $0.day < to }.reduce(0) { $0 + $1.minutes }
     }
 
+    /// All of that day. (When the clocks change it isn't 24 hours long.)
+    func cookedMinutes(on day: Date, cal: Calendar) -> Int {
+        guard let whole = cal.dateInterval(of: .day, for: day) else { return 0 }
+        return cookedMinutes(from: whole.start, to: whole.end)
+    }
+
     private func saveExtras(notify: Bool = false) {
         Storage.save(extras, to: "tickets.json")
         if notify { onChange?() }
@@ -326,12 +417,8 @@ final class CompletionStore: ObservableObject {
         UserDefaults.standard.set(fired.mapValues { $0.timeIntervalSince1970 }, forKey: firedKey)
     }
 
-    /// Everything on the spike: your own serves plus tasks the source marks as turned in.
-    func servedCount(_ groups: [DeadlineGroup]) -> Int {
-        items.count + groups.filter { $0.isTask && isAutoDone($0) }.count
-    }
 
-    func isDone(_ g: DeadlineGroup) -> Bool { g.done || items[g.taskKey] != nil }
+    func isDone(_ g: DeadlineGroup) -> Bool { items[g.taskKey] != nil }
 
     /// Done by its key, for a task that isn't on the rail right now (a sticky-board note due later than the rail shows).
     func isDone(key: String) -> Bool { items[key] != nil }
@@ -342,14 +429,11 @@ final class CompletionStore: ObservableObject {
         extras.spike = slips + extras.spike
     }
 
-    /// Done because the source says so (turned in, when Listy could still see that).
-    func isAutoDone(_ g: DeadlineGroup) -> Bool { g.done && items[g.taskKey] == nil }
-
     /// Done or not done. `spike: false` is for a ticket that burned away on the board or desktop: it's done,
     /// but it doesn't go on the spike.
     func toggle(_ g: DeadlineGroup, cal: Calendar, spike: Bool = true) {
         let key = g.taskKey
-        if items[key] == nil, !g.done { finishing?(key) }
+        if items[key] == nil { finishing?(key) }
         // (What you see is what changes: a task already done on another Mac stays done.)
         let undoing = items[key] != nil
         catchUp()
@@ -357,7 +441,7 @@ final class CompletionStore: ObservableObject {
             items.removeValue(forKey: key)
             Sounds.play(.undo)
             NotificationCenter.default.post(name: .listyTaskUnfinished, object: nil, userInfo: ["key": key])
-        } else if !g.done, items[key] == nil {
+        } else if items[key] == nil {
             items[key] = CompletedTask(id: key, title: g.title, course: g.course, due: g.start, completedAt: Date(), undated: g.undated ? true : nil)
             if fired.removeValue(forKey: key) != nil { saveFired() }
             if spike {
@@ -438,7 +522,7 @@ enum OverviewRange: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-struct OverviewResult {
+struct OverviewResult: Equatable {
     var completed: [DeadlineGroup] = []
     var pending: [DeadlineGroup] = []
     var missing: [DeadlineGroup] = []
@@ -487,8 +571,6 @@ enum Overview {
 
 struct CheckButton: View {
     let done: Bool
-    /// Its source says it's done, so it can't be unticked here.
-    let locked: Bool
     let action: () -> Void
 
     var body: some View {
@@ -500,8 +582,7 @@ struct CheckButton: View {
                 .contentTransition(.symbolEffect(.replace))
         }
         .buttonStyle(RowStyle(radius: 14))
-        .disabled(locked)
-        .instantName(locked ? "Turned in" : (done ? "Not done after all" : "Done"))
+        .instantName(done ? "Not done after all" : "Done")
         .accessibilityValue(done ? "Done" : "Not done")
     }
 }
@@ -547,6 +628,7 @@ struct TaskListSheet: View {
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var completions: CompletionStore
     @Environment(\.dismiss) private var dismiss
+    @StateObject private var ticks = TickedLines()
     let kind: TaskListKind
 
     var body: some View {
@@ -578,10 +660,9 @@ struct TaskListSheet: View {
         .padding(Space.xl)
         // As tall as what's in it, up to a point (then it scrolls).
         .frame(width: 540, height: min(600, 118 + CGFloat(max(3, n)) * 62))
+        .onDisappear { ticks.goNow() }
     }
 
-    /// The done tasks a source reported by itself.
-    var auto: [DeadlineGroup] { (engine.groups + engine.anytime).filter { $0.isTask && completions.isAutoDone($0) } }
     var parked: [DeadlineGroup] { Self.parked(groups: engine.groups, anytime: engine.anytime, completions: completions) }
 
     /// What you've put aside, with or without a due date. (Kitchen counts it here too, so the number and the list agree.)
@@ -596,7 +677,7 @@ struct TaskListSheet: View {
 
     func count(_ o: OverviewResult, _ cal: Calendar) -> Int {
         switch kind {
-        case .completed: return completions.history.count + auto.count
+        case .completed: return completions.history.count
         case .held: return parked.count
         case .pending: return o.pending.count
         case .missing: return Rail.missed(groups: engine.groups, completions: completions, cal: cal).count
@@ -607,20 +688,16 @@ struct TaskListSheet: View {
     func rows(o: OverviewResult, cal: Calendar, fmt: Fmt) -> some View {
         switch kind {
         case .completed:
-            if completions.history.isEmpty && auto.isEmpty {
+            if completions.history.isEmpty {
                 EmptyState(symbol: "checkmark.circle", title: "Nothing done yet", message: "Tick a task when you finish it.")
             }
             ForEach(completions.history) { t in
-                TaskListRow(symbol: "checkmark.circle.fill", tint: Theme.ink, title: t.title, struck: true,
+                let g = Self.group(t), back = ticks.has(t.id)
+                TaskListRow(symbol: back ? "circle" : "checkmark.circle.fill", tint: back ? Theme.quiet : Theme.ink, title: t.title, struck: !back,
                             meta: metaLine(t.course, t.undated == true ? "No due date" : "Due " + fmt.string(t.due, "MMM d"), "Done " + fmt.string(t.completedAt, "MMM d, h:mm a"))) {
-                    IconButton(symbol: "arrow.uturn.backward", name: "Bring it back", size: 28) { completions.undo(t.id) }
+                    bringBack(g, back) { all in for g in all { completions.undo(g.taskKey) } }
                 }
-            }
-            ForEach(auto) { g in
-                TaskListRow(symbol: "checkmark.circle.fill", tint: Theme.ink, title: g.title, struck: true,
-                            meta: metaLine(g.course, dueWords(g, fmt, "MMM d"), "Turned in on " + g.lead.source.shortLabel)) {
-                    EmptyView()
-                }
+                .tickable(g, ticks)
             }
         case .held:
             let items = parked
@@ -628,11 +705,13 @@ struct TaskListSheet: View {
                 EmptyState(symbol: "pause.circle", title: "Nothing on hold", message: "Tasks you put off, or that aren't for you, wait here.")
             }
             ForEach(items) { g in
-                TaskListRow(symbol: completions.isVoided(g) ? "xmark.circle" : "pause.circle.fill",
-                            tint: completions.isVoided(g) ? Theme.quiet : Theme.gold, title: g.title,
+                let back = ticks.has(g.taskKey)
+                TaskListRow(symbol: back ? "circle" : (completions.isVoided(g) ? "xmark.circle" : "pause.circle.fill"),
+                            tint: back || completions.isVoided(g) ? Theme.quiet : Theme.gold, title: g.title,
                             meta: metaLine(g.course, dueWords(g, fmt, g.allDay ? "EEE MMM d" : "EEE MMM d, h:mm a"), heldNote(g, fmt))) {
-                    IconButton(symbol: "arrow.uturn.backward", name: "Bring it back", size: 28) { completions.release(g.taskKey) }
+                    bringBack(g, back) { all in for g in all { completions.release(g.taskKey) } }
                 }
+                .tickable(g, ticks)
             }
         case .pending, .missing:
             let items = kind == .pending ? o.pending : Rail.missed(groups: engine.groups, completions: completions, cal: cal)
@@ -643,16 +722,40 @@ struct TaskListSheet: View {
                          message: kind == .pending ? "" : "Nice work.")
             }
             ForEach(items) { g in
-                TaskListRow(symbol: kind == .missing ? "exclamationmark.circle.fill" : "circle", tint: kind == .missing ? Theme.late : Theme.quiet,
-                            title: g.title, metaTint: kind == .missing ? Theme.late : nil,
+                let crossed = ticks.has(g.taskKey)
+                TaskListRow(symbol: crossed ? "checkmark.circle.fill" : (kind == .missing ? "exclamationmark.circle.fill" : "circle"),
+                            tint: crossed ? Theme.ink : (kind == .missing ? Theme.late : Theme.quiet),
+                            title: g.title, struck: crossed, metaTint: kind == .missing ? Theme.late : nil,
                             meta: metaLine(g.course, "Due " + fmt.string(g.start, g.allDay ? "EEE MMM d" : "EEE MMM d, h:mm a"))) {
-                    IconButton(symbol: "checkmark", name: "Done", prominent: true, size: 28) {
-                        // (The next one moves up under your pointer, and a second click isn't meant for it.)
+                    IconButton(symbol: crossed ? "arrow.uturn.backward" : "checkmark", name: crossed ? "Bring it back" : "Done", prominent: !crossed, size: 28) {
+                        // (Both are in the same spot: the second half of a double click isn't meant for either.)
                         guard !Self.isSecondClickNow else { return }
-                        completions.toggle(g, cal: cal)
+                        if crossed { ticks.uncross(g.taskKey) } else { ticks.tick(g) { done($0) } }
                     }
+                    .onHover { ticks.point(at: g.taskKey, $0) }
                 }
+                .tickable(g, ticks)
             }
+        }
+    }
+
+    /// Brings one back, together with the others you pick. (`back`: it's on its way, and stays after all when you click again.)
+    private func bringBack(_ g: DeadlineGroup, _ back: Bool, all: @escaping TickedLines.Done) -> some View {
+        IconButton(symbol: back ? "xmark" : "arrow.uturn.backward", name: back ? "Leave it here" : "Bring it back", size: 28) {
+            guard !Self.isSecondClickNow else { return }
+            if back { ticks.uncross(g.taskKey) } else { ticks.tick(g, done: all) }
+        }
+        .onHover { ticks.point(at: g.taskKey, $0) }
+    }
+
+    /// A done task as one you can pick. (It may not be in any calendar any more.)
+    private static func group(_ t: CompletedTask) -> DeadlineGroup {
+        DeadlineGroup(entries: [SourceEntry(id: t.id, source: .manual, title: t.title, start: t.due)])
+    }
+
+    private func done(_ ticked: [DeadlineGroup]) {
+        for g in TaskFind.still(ticked, engine: engine, completions: completions) {
+            completions.toggle(g, cal: store.calendar, spike: store.config.hasRail)
         }
     }
 

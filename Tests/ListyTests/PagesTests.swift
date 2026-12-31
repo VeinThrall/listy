@@ -42,11 +42,11 @@ extension ListyUnitTests {
             #expect(Set(all.map { $0.title }).count == all.count)
             #expect(Set(all.map { $0.short }).count == all.count)
             #expect(Set(all.map { $0.symbol }).count == all.count)
-            #expect(all.map { $0.keys } == ["⌘1", "⌘2", "⌘3", "⌘4", "⌘5", "⌘6", "⌘7"])
+            #expect(all.map { $0.keys } == ["⌘1", "⌘2", "⌘3", "⌘4", "⌘5", "⌘6"])
         }
 
         @Test func testTheEverydayPagesAreCommandOneToSix() {
-            #expect(Page.everyday.map { $0.number } == [1, 2, 3, 4, 5, 6])
+            #expect(Page.everyday.map { $0.number } == [1, 2, 3, 4, 5])
             #expect(!Page.everyday.contains(.connections))
         }
 
@@ -157,6 +157,15 @@ extension ListyUnitTests {
             #expect(february.count == 28, "February 2026 starts on a Sunday: four weeks are enough")
         }
 
+        /// January 2027 has six weeks. In a window as it opens (some 610 points for them) the last one was cut off.
+        @Test func testAMonthWithSixWeeksFits() {
+            let six = MonthGrid.row(in: 610, weeks: 6)
+            #expect(six * 6 + Space.xs * 5 + Space.s <= 610)
+            #expect(six >= 90)
+            #expect(MonthGrid.row(in: 610, weeks: 5) == 104)
+            #expect(MonthGrid.row(in: 200, weeks: 6) == 76, "in a small window it scrolls")
+        }
+
         @Test func testTheTodayButtonIsOnlyThereWhenYouveMovedAway() {
             #expect(CalDays.showsToday(at(20), mode: .week, cal: cal, now: now))
             #expect(!CalDays.showsToday(at(29), mode: .week, cal: cal, now: now))
@@ -187,7 +196,7 @@ extension ListyUnitTests {
         }
 
         @Test func testEveryColorOfferedHasItsOwnName() {
-            for set in [NoteStyle.papers, StationDef.swatches, NoteStyle.inks] {
+            for set in [PostIt.all, StationDef.swatches] {
                 #expect(Set(set.map { StationColor.name($0) }).count == set.count)
             }
             #expect(StationColor.name(0xFF0000) == "Red")
@@ -220,7 +229,7 @@ extension ListyUnitTests {
         @Test func testYourOwnCopyOfASchoolTaskCanBeChanged() {
             let mine = task("manual:essay", at(24, 9), title: "Essay")
             #expect(DetailSheet.sourceCards(mine).isEmpty, "it's all on the sheet already")
-            var school = SourceEntry(id: "canvas:essay", source: .canvas, title: "Essay", start: at(24, 9))
+            var school = SourceEntry(id: "apple:essay", source: .apple, title: "Essay", start: at(24, 9))
             school.kind = "Assignment"
             let both = DeadlineGroup(entries: [school] + mine.entries)
             #expect(DetailSheet.sourceCards(both) == both.entries, "yours is there too, with its own Edit and Delete")
@@ -247,19 +256,28 @@ extension ListyUnitTests {
         }
 
         @Test func testSmallWordsCanBeReadInBothModes() {
-            let before = Theme.school
-            defer { Theme.school = before }
-            for school in SchoolTheme.allCases {
-                Theme.school = school
+            let before = Theme.school, was = Theme.room
+            defer {
+                Theme.school = before
+                Theme.room = was
+            }
+            // The schools' colors, and each room's.
+            let schools: [(name: String, school: SchoolTheme, room: Room?)] = SchoolTheme.allCases.map { ($0.rawValue, $0, nil) }
+            let rooms: [(name: String, school: SchoolTheme, room: Room?)] = RailLook.rooms.map { ($0.title, SchoolTheme.dlsu, $0.room) }
+            for (school, colors, room) in schools + rooms {
+                Theme.school = colors
+                Theme.room = room
                 let words: [(String, Color)] = [("quiet", Theme.quiet), ("late", Theme.late), ("soon", Theme.soon), ("gold", Theme.gold),
                                                 ("ink", Theme.ink), ("second", Theme.second)]
-                for dark in [false, true] {
+                // (In the evening café it's never light.)
+                for dark in room?.night == true ? [true] : [false, true] {
                     for (name, color) in words {
                         #expect(contrast(color, Theme.card, dark: dark) >= 4.5, "\(name) on a card, dark: \(dark), \(school)")
                         #expect(contrast(color, Theme.page, dark: dark) >= 4.5, "\(name) on the page, dark: \(dark), \(school)")
                     }
-                    for (name, fill) in [("accent", Theme.accent), ("late", Theme.lateFill), ("soon", Theme.soonFill)] {
-                        #expect(contrast(Color.white, fill, dark: dark) >= 4.5, "white on \(name), dark: \(dark), \(school)")
+                    #expect(contrast(Theme.onAccent, Theme.accent, dark: dark) >= 4.5, "words on the accent, dark: \(dark), \(school)")
+                    for (name, fill) in [("late", Theme.lateFill), ("soon", Theme.soonFill)] {
+                        #expect(contrast(Theme.onFill, fill, dark: dark) >= 4.5, "the number on \(name), dark: \(dark), \(school)")
                     }
                 }
             }

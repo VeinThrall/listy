@@ -20,7 +20,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         TicketTrip.land()
         NotificationCenter.default.post(name: .listyStopWriting, object: nil)
         AppModel.shared.cook?.putAway()
-        AppModel.shared.notes?.save()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -28,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         Sounds.preload()
         if !Demo.isOn { HTTP.forgetOldReplies() }
         let config = AppModel.shared.store?.config ?? Config.stored()
+        config.scheme.wear()
         // Opened by macOS, when you logged in or for a button on a notice: your paper and the menu bar are enough.
         let byNotice = notification.userInfo?[NSApplication.launchUserNotificationUserInfoKey] != nil
         let quiet = QuietStart.isDue(byMacOS: BackgroundMode.openedAtLogin || byNotice, menuBar: config.keepInMenuBar)
@@ -39,24 +39,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             DockIcon.shared.windowComing()
             NSApp.activate()
         }
-        if Demo.isOn && CommandLine.arguments.contains("--demo-notes") {
-            // Screenshot of the desktop: tuck the main window away so the notes behind it show.
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 1_500_000_000)
-                for w in NSApp.windows where w.styleMask.contains(.titled) && !(w is NSPanel) { w.orderOut(nil) }
-            }
-            return
-        }
         if Demo.isOn { Demo.afterLaunch() }
-        // The main window should be there when you open the app yourself. If macOS didn't open it (for example after the
-        // window was closed when the app last quit), open it, unless you never want Listy in the Dock.
+        // The main window should be there when you open the app yourself. macOS leaves it closed if that's how the app was
+        // quit, so it's always asked for. (There's only the one: asked for twice, it's still one.) Unless you never want
+        // Listy in the Dock.
         guard !quiet, !config.hideDockIcon else { return }
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 800_000_000)
-            let shown = NSApp.windows.contains { $0.isVisible && $0.styleMask.contains(.titled) && !($0 is NSPanel) }
-            // (As it was: Siri may just have opened the timer.)
-            if !shown { AppModel.shared.open() }
-        }
+        DemoSpeed.mark("macOS says it's open")
+        runAfter(0) { AppModel.shared.open() }
     }
 
     /// A click on a notice, or on one of its buttons.
@@ -132,7 +121,9 @@ final class OwnWindows {
     /// A view that belongs in one of them has landed in this window.
     fileprivate func landed(_ w: NSWindow, as kind: Kind) {
         switch kind {
-        case .main: main = w
+        case .main:
+            main = w
+            DemoSpeed.mark("the window has its pages")
         case .settings: settings = w
         }
         QuietStart.shared.cameUp(w)
@@ -344,7 +335,19 @@ enum LoginItem {
     /// Whether to switch it on now: once, when you're set up, for an app in an Applications folder. Never with sample data.
     nonisolated static func isDue(_ c: Config, demo: Bool, app: String, home: String = NSHomeDirectory()) -> Bool {
         guard !demo, c.onboardingDone, !c.loginItemSet else { return false }
-        return app.hasPrefix("/Applications/") || app.hasPrefix(home + "/Applications/")
+        return isInstalled(app, home: home)
+    }
+
+    private nonisolated static func isInstalled(_ app: String, home: String) -> Bool {
+        app.hasPrefix("/Applications/") || app.hasPrefix(home + "/Applications/")
+    }
+
+    /// What to say when the switch didn't do what you asked, or nil when it did. (Once you've turned Listy off in System
+    /// Settings, macOS only lets you turn it on again there.)
+    nonisolated static func trouble(wanted: Bool, isOn: Bool, app: String, home: String = NSHomeDirectory()) -> String? {
+        guard wanted != isOn else { return nil }
+        if wanted, !isInstalled(app, home: home) { return "Couldn't change this. Move the app to your Applications folder and try again." }
+        return "macOS didn't change this. Turn Listy \(wanted ? "on" : "off") in System Settings, under General, Login Items."
     }
 
     /// Straight away if you're set up, or else as soon as you are.
@@ -656,7 +659,32 @@ enum Reminders {
     static func schedule(groups: [DeadlineGroup], anytime: [DeadlineGroup] = [], completions: CompletionStore, config: Config, cal: Calendar, tz: TimeZone,
                          incomplete: Bool = false) {
         guard let center = Notice.center else { return }
-        let now = Date()
+        let batch = list(groups: groups, anytime: anytime, completions: completions, config: config, cal: cal, tz: tz, incomplete: incomplete)
+
+        // What's waiting is replaced, and notices still on the screen go once their task is done.
+        let waits = groups.filter { $0.isTask && !completions.isDone($0) && !completions.isVoided($0) }
+        let open: Set<String>? = groups.isEmpty ? nil : Set(waits.map { $0.taskKey })
+        let finished = Set(groups.filter { completions.isDone($0) }.map { $0.taskKey })
+        rounds += 1
+        let mine = rounds
+        center.getPendingNotificationRequests { pending in
+            let waiting = pending.map { $0.identifier }
+            Task { @MainActor in
+                guard mine == Reminders.rounds else { return }
+                Reminders.replace(Reminders.stale(waiting, open: open), with: batch, in: center)
+            }
+        }
+        guard !finished.isEmpty else { return }
+        center.getDeliveredNotifications { shown in
+            let over = shown.filter { n in (n.request.content.userInfo["task"] as? String).map { finished.contains($0) } ?? false }
+            if !over.isEmpty { center.removeDeliveredNotifications(withIdentifiers: over.map { $0.request.identifier }) }
+        }
+    }
+
+    /// The notices to set, from what's on your list now.
+    @MainActor
+    static func list(groups: [DeadlineGroup], anytime: [DeadlineGroup] = [], completions: CompletionStore, config: Config, cal: Calendar, tz: TimeZone,
+                     incomplete: Bool = false, now: Date = Date()) -> [UNNotificationRequest] {
         let fmt = Fmt(tz: tz)
         var requests: [UNNotificationRequest] = []
 
@@ -699,15 +727,17 @@ enum Reminders {
         }
 
         let stations = Stations.list(config)
+        // (One on hold is only left alone until then. What comes after is set now: Listy may not be open when the hold is over.)
         let tasks = groups
-            .filter { $0.isTask && !completions.isDone($0) && !completions.isParked($0, now: now) && $0.due(cal: cal) > now }
+            .filter { $0.isTask && !completions.isDone($0) && !completions.isVoided($0) && $0.due(cal: cal) > now }
             .sorted { $0.due(cal: cal) < $1.due(cal: cal) }
 
         // Exam heads-up: a reminder to start reviewing a set number of days before. It opens the exam's prep pack.
         if config.examHeadsUpDays > 0 {
             for g in tasks where Stations.isExam(g, in: stations) && requests.count < 20 {
                 guard let d = cal.date(byAdding: .day, value: -config.examHeadsUpDays, to: cal.startOfDay(for: g.start)),
-                      let at = cal.date(bySettingHour: config.examHeadsUpMinute / 60, minute: config.examHeadsUpMinute % 60, second: 0, of: d) else { continue }
+                      let at = cal.date(bySettingHour: config.examHeadsUpMinute / 60, minute: config.examHeadsUpMinute % 60, second: 0, of: d),
+                      !completions.isHeld(g, now: at) else { continue }
                 let n = config.examHeadsUpDays
                 let name: String = metaLine(g.course, g.title)
                 let dayWord: String = n == 1 ? "day" : "days"
@@ -724,31 +754,12 @@ enum Reminders {
             for offset in config.reminderLead.offsets {
                 guard count < 40 else { break }
                 let fire = moment(offset, due: due, allDay: g.allDay, cal: cal)
-                guard fire > now else { continue }
+                guard fire > now, !completions.isHeld(g, now: fire) else { continue }
                 add("due-\(count)-\(Int(fire.timeIntervalSince1970))", content(g, at: fire, cal: cal, fmt: fmt), at: fire)
                 count += 1
             }
         }
-
-        // What's waiting is replaced, and notices still on the screen go once their task is done.
-        let waits = groups.filter { $0.isTask && !completions.isDone($0) && !completions.isVoided($0) }
-        let open: Set<String>? = groups.isEmpty ? nil : Set(waits.map { $0.taskKey })
-        let finished = Set(groups.filter { completions.isDone($0) }.map { $0.taskKey })
-        let batch = requests
-        rounds += 1
-        let mine = rounds
-        center.getPendingNotificationRequests { pending in
-            let waiting = pending.map { $0.identifier }
-            Task { @MainActor in
-                guard mine == Reminders.rounds else { return }
-                Reminders.replace(Reminders.stale(waiting, open: open), with: batch, in: center)
-            }
-        }
-        guard !finished.isEmpty else { return }
-        center.getDeliveredNotifications { shown in
-            let over = shown.filter { n in (n.request.content.userInfo["task"] as? String).map { finished.contains($0) } ?? false }
-            if !over.isEmpty { center.removeDeliveredNotifications(withIdentifiers: over.map { $0.request.identifier }) }
-        }
+        return requests
     }
 
     /// All in one go, so nothing else is scheduled halfway through.
@@ -787,11 +798,7 @@ enum Reminders {
 enum SnapshotBuilder {
     static func hex(_ s: SourceKind) -> UInt32 {
         switch s {
-        case .canvas: return 0xC7451F
-        case .classroom: return 0x007A7F
-        case .google: return 0x2166CC
         case .apple: return 0x6B7078
-        case .gmail: return 0x99388A
         case .manual: return 0x00703C
         }
     }
@@ -828,6 +835,11 @@ struct BackgroundSettingsSection: View {
                 SettingLabel("Open at login", "power")
             }
             .help("Your paper goes up when you log in, without Listy's window")
+            // (You can change it in System Settings too, while this is open.)
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                loginOn = BackgroundMode.opensAtLogin
+                if loginOn { loginError = nil }
+            }
             if let loginError { HelpText(loginError, tint: Theme.gold) }
             Toggle(isOn: $store.config.keepInMenuBar) {
                 SettingLabel("Keep running in the menu bar", "menubar.rectangle")
@@ -850,14 +862,10 @@ struct BackgroundSettingsSection: View {
     }
 
     private func opensAtLogin(_ on: Bool) {
-        do {
-            try BackgroundMode.setOpensAtLogin(on)
-            loginOn = BackgroundMode.opensAtLogin
-            loginError = nil
-            // (From here on it's your choice.)
-            store.config.loginItemSet = true
-        } catch {
-            loginError = "Couldn't change this. Move the app to your Applications folder and try again."
-        }
+        try? BackgroundMode.setOpensAtLogin(on)
+        loginOn = BackgroundMode.opensAtLogin
+        loginError = LoginItem.trouble(wanted: on, isOn: loginOn, app: Bundle.main.bundlePath)
+        // (From here on it's your choice.)
+        if loginError == nil { store.config.loginItemSet = true }
     }
 }

@@ -476,6 +476,13 @@ final class Peek: ObservableObject {
         return true
     }
 
+    /// Where the bar is on the screen, without the air around it.
+    var paper: NSRect? {
+        guard let f = bar?.frame else { return nil }
+        let seen = BarLayout.seen
+        return NSRect(x: f.midX - seen.width / 2, y: f.maxY - seen.height, width: seen.width, height: seen.height)
+    }
+
     private func pick(_ way: Int) {
         guard let store, let kitchen else { return }
         let rows = Self.rows(line.text, kitchen: kitchen, store: store)
@@ -614,15 +621,16 @@ struct PeekBar: View {
     @ObservedObject var line: PeekLine
     @EnvironmentObject var kitchen: Kitchen
     @EnvironmentObject var store: ConfigStore
+    @EnvironmentObject var engine: SyncEngine
+    @EnvironmentObject var completions: CompletionStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.railLook) private var look
     @State private var here = false
+    @StateObject private var ticks = TickedLines()
 
     var body: some View {
         let rows = Peek.rows(line.text, kitchen: kitchen, store: store)
-        VStack(spacing: 0) {
-            rail
-            ticket(rows)
-        }
+        HungPaper(clips: 96, under: 22) { ticket(rows) }
         .frame(width: BarLayout.ticket + 44)
         .opacity(here ? 1 : 0)
         .offset(y: here || reduceMotion ? 0 : -16)
@@ -632,34 +640,20 @@ struct PeekBar: View {
         .accessibilityLabel("Quick bar")
     }
 
-    private var rail: some View {
-        RailBar(inset: 0)
-            .overlay(alignment: .bottom) {
-                HStack {
-                    RailClip()
-                    Spacer()
-                    RailClip()
-                }
-                .padding(.horizontal, 96)
-                .offset(y: 4)
-            }
-            .zIndex(1)
-    }
-
     private func ticket(_ rows: [DeadlineGroup]) -> some View {
         VStack(alignment: .leading, spacing: 11) {
             QuickLine(autofocus: true, words: $line.text, size: 17)
+            // (In a room the line you write on is enough.)
+            if look.room == nil, !rows.isEmpty || line.text.trimmed.isEmpty { TicketRule() }
             if !rows.isEmpty {
-                DashedRule()
                 list(rows)
             } else if line.text.trimmed.isEmpty {
-                DashedRule()
                 PeekNothing()
             }
         }
         .padding(EdgeInsets(top: 24, leading: 20, bottom: 24, trailing: 20))
         .frame(width: BarLayout.ticket, alignment: .topLeading)
-        .background(ReceiptPaper(seed: 23))
+        .background(TicketPaper(seed: 23))
         .padding(.top, -4)
         // Printed paper is light in Dark Mode too.
         .environment(\.colorScheme, .light)
@@ -669,11 +663,17 @@ struct PeekBar: View {
     private func list(_ rows: [DeadlineGroup]) -> some View {
         VStack(spacing: 1) {
             ForEach(rows) { g in
-                PeekRow(group: g, picked: line.picked == g.taskKey).transition(.opacity)
+                PeekRow(group: g, picked: line.picked == g.taskKey) { ticks.tick(g) { done($0) } }
+                    .tickable(g, ticks)
+                    .transition(.opacity)
             }
         }
         // (The boxes line up with the plus above them.)
         .padding(.horizontal, -4)
+    }
+
+    private func done(_ ticked: [DeadlineGroup]) {
+        AppModel.shared.finish(TaskFind.still(ticked, engine: engine, completions: completions), list: Peek.shared.paper)
     }
 }
 
@@ -681,15 +681,17 @@ struct PeekBar: View {
 private struct PeekNothing: View {
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var store: ConfigStore
+    @Environment(\.railLook) private var look
 
     var body: some View {
+        let style = look.ticket
         let why = EmptyReason.now(engine: engine, store: store)
         if why == .clear {
             HStack(spacing: 8) {
-                Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(Ink.red)
-                Text("Kitchen's clean. Nothing cooking.").font(.receipt(12))
+                Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(style.pen)
+                Text("Kitchen's clean. Nothing cooking.").font(style.font(12))
             }
-            .foregroundStyle(Ink.print)
+            .foregroundStyle(style.print)
             .padding(.vertical, 4)
         } else {
             PaperWhy(why: why)
@@ -702,20 +704,23 @@ private struct PeekRow: View {
     let group: DeadlineGroup
     /// Picked with the arrow keys.
     let picked: Bool
+    let onDone: () -> Void
     @EnvironmentObject var store: ConfigStore
     @State private var hovering = false
+    @Environment(\.railLook) private var look
+    private var style: TicketStyle { look.ticket }
 
     var body: some View {
         let shade: Double = picked ? 0.1 : (hovering ? 0.05 : 0)
         HStack(spacing: 2) {
-            HandCheckButton(ink: Ink.print, tickInk: Ink.red, size: 17, help: "Done") { AppModel.shared.finish(group) }
+            HandCheckButton(ink: style.print, tickInk: style.pen, size: 17, help: "Done", action: onDone)
             Button { TaskCard.shared.open(group.taskKey) } label: { words }
                 .buttonStyle(.plain)
                 .help(group.title)
                 .accessibilityAddTraits(picked ? .isSelected : [])
         }
         .padding(.trailing, 8)
-        .background(Ink.print.opacity(shade), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+        .background(style.print.opacity(shade), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
         .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
     }
 
@@ -727,24 +732,29 @@ private struct PeekRow: View {
         return HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(group.title)
-                    .font(.receipt(13, weight: .semibold))
+                    .font(style.font(13, weight: .semibold))
                     .lineLimit(1)
+                    .crossedWhenTicked()
                 HStack(spacing: 6) {
-                    Text(station.name.uppercased())
-                        .font(.receipt(9.5, weight: .bold))
-                        .padding(.horizontal, 3)
-                        .background(HighlighterShape().fill(station.marker))
-                    if let course = group.course { Text(course).font(.receipt(10)).opacity(0.66) }
+                    if style.room == nil {
+                        Text(station.name.uppercased())
+                            .font(.receipt(9.5, weight: .bold))
+                            .padding(.horizontal, 3)
+                            .background(HighlighterShape().fill(station.marker))
+                    } else {
+                        Text(station.name).font(style.font(10, weight: .bold))
+                    }
+                    if let course = group.course { Text(course).font(style.font(10)).opacity(style.faint(0.66)) }
                 }
                 .lineLimit(1)
             }
             Spacer(minLength: 0)
-            Text(countdown.uppercased())
-                .font(.receipt(10.5, weight: .bold))
-                .foregroundStyle(PaperDue.ink(due: due, undated: group.undated, now: now))
+            Text(style.room == nil ? countdown.uppercased() : countdown)
+                .font(style.font(10.5, weight: .bold))
+                .foregroundStyle(style.countdown(due: due, undated: group.undated, now: now))
                 .fixedSize()
         }
-        .foregroundStyle(Ink.print)
+        .foregroundStyle(style.print)
         .frame(height: 40)
         .contentShape(Rectangle())
     }
@@ -1097,6 +1107,9 @@ private struct TabSlip: View {
     let right: Bool
     @EnvironmentObject var store: ConfigStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.railLook) private var look
+    @Environment(\.roomLight) private var light
+    private var style: TicketStyle { look.ticket }
 
     var body: some View {
         let shape = UnevenRoundedRectangle(topLeadingRadius: right ? 7 : 0, bottomLeadingRadius: right ? 7 : 0,
@@ -1108,9 +1121,9 @@ private struct TabSlip: View {
                 .clipped()
             if !right { band }
         }
-        .foregroundStyle(Ink.print)
+        .foregroundStyle(style.print)
         .frame(width: TabLayout.slip.width, height: TabLayout.slip.height)
-        .background(Color(hex: ReceiptPaper.tones(dark: false).top))
+        .background(style.sheet(light))
         .clipShape(shape)
         .overlay(shape.stroke(Color.black.opacity(0.18), lineWidth: 0.7))
         .compositingGroup()
@@ -1126,10 +1139,10 @@ private struct TabSlip: View {
             Rectangle().fill(color)
             if let group {
                 if group.due(cal: store.calendar).timeIntervalSinceNow < 86_400 {
-                    Circle().fill(Ink.red).frame(width: 6, height: 6)
+                    Circle().fill(style.pen).frame(width: 6, height: 6)
                 }
             } else {
-                Image(systemName: mark).font(.system(size: 8.5, weight: .heavy)).foregroundStyle(why == .clear ? Theme.accent : Ink.red)
+                Image(systemName: mark).font(.system(size: 8.5, weight: .heavy)).foregroundStyle(why == .clear ? Theme.accent : style.pen)
             }
         }
         .frame(width: TabLayout.shows)
@@ -1156,7 +1169,7 @@ private struct TabSlip: View {
                 .transition(arrival)
         } else {
             Text(why == .clear ? "Nothing due" : why.title)
-                .font(.receipt(12, weight: .semibold))
+                .font(style.font(12, weight: .semibold))
                 .lineLimit(2)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 6)
@@ -1175,16 +1188,17 @@ private struct TabSlip: View {
     private func task(_ g: DeadlineGroup) -> some View {
         let now = Date()
         let due = g.due(cal: store.calendar)
+        let words: String = Countdown.text(to: due, now: now)
         return HStack(spacing: 3) {
             if right { box(g) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(g.title)
-                    .font(.receipt(11, weight: .semibold))
+                    .font(style.font(11, weight: .semibold))
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
-                Text(Countdown.text(to: due, now: now).uppercased())
-                    .font(.receipt(9.5, weight: .bold))
-                    .foregroundStyle(PaperDue.ink(due: due, undated: false, now: now))
+                Text(style.room == nil ? words.uppercased() : words)
+                    .font(style.font(9.5, weight: .bold))
+                    .foregroundStyle(style.countdown(due: due, undated: false, now: now))
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1196,6 +1210,6 @@ private struct TabSlip: View {
     }
 
     private func box(_ g: DeadlineGroup) -> some View {
-        HandCheckButton(ink: Ink.print, tickInk: Ink.red, size: 17, help: "Done") { AppModel.shared.finish(g) }
+        HandCheckButton(ink: style.print, tickInk: style.pen, size: 17, help: "Done") { AppModel.shared.finish(g) }
     }
 }

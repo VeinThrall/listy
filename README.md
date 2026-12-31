@@ -20,10 +20,9 @@ You need a Mac with macOS 14 Sonoma or later, Apple silicon or Intel.
 | Page | What it's for |
 |---|---|
 | **Today** | What's next, your next seven days, your sticky notes, and work with no due date |
-| **Tasks** | Every task as a ticket on the rail, as a sticky note, or both |
+| **Tasks** | Every task as a ticket on the rail, as a sticky note, on one lined list, or both |
 | **Calendar** | Everything together, by week or month |
 | **Exam Prep** | For each quiz and exam: what it covers and its recordings, on one sheet |
-| **Sticky Notes** | Notes for your desktop that keep themselves up to date: up next, exam countdown, this week, or your own words |
 | **Report** | What you finished today, and a look back or ahead once a week |
 
 There's also a **focus timer**, a **receipt printer** for your day, and a **menu bar ticket** with what's due.
@@ -52,6 +51,14 @@ Your tasks can sit on your Mac's desktop too, behind your windows. Choose what's
 
 **The receipt printer** keeps a receipt of your day: type what you did, pick how long it took or what it cost, and press **Return** to add the line. Tasks you finish print themselves. **PRINT** adds the totals and closes the day. Pull the paper to rip it off, then keep it, spike it or burn it.
 
+**Two kinds of notes.** One note for each task, or every task on one lined list. Pick it in **Settings → Look**, or right-click a note.
+
+![The Tasks page with one note for each task, and with every task on one lined list](docs/notes.jpg)
+
+**Four rooms.** Corner café, Green kitchen, Pastry case and Evening café: each has its own wall, rail, paper, letters and colors.
+
+![The Tasks page in all four rooms](docs/rooms.jpg)
+
 ## Adding a task
 
 Press **+** (⌘N) and type it the way you'd say it. Listy picks out the kind, the day, the time and the course.
@@ -66,7 +73,7 @@ Press **+** (⌘N) and type it the way you'd say it. Listy picks out the kind, t
 
 | | | | |
 |---|---|---|---|
-| ⌘N | New task | ⌘1 to ⌘7 | The pages, in order |
+| ⌘N | New task | ⌘1 to ⌘6 | The pages, in order |
 | ⇧⌘N | New note on your desktop | ⌘K | Focus timer |
 | ⌘R | Refresh | ⌘, | Settings |
 | ⌃⌥Space | All your paper in front, from any app | | |
@@ -86,4 +93,5 @@ Press **+** (⌘N) and type it the way you'd say it. Listy picks out the kind, t
 - [The guide](docs/GUIDE.md): every page and setting, your calendars, widgets and Siri, known limits
 - [For the admin](docs/ADMIN.md): inviting testers, updates and building Listy
 - [Sound credits](Support/Sounds/CREDITS.md): every sound is a real recording, edited for Listy
+- [Room credits](Support/Rooms/CREDITS.md): how the rooms were made, and whose letters are on their tickets
 - [Security](SECURITY.md)

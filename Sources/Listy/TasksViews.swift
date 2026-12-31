@@ -5,7 +5,6 @@ import SwiftUI
 /// The button at the top of the Tasks page: it shows how your tasks look now, and opens the pictures to pick another.
 struct TasksViewPicker: View {
     @EnvironmentObject var store: ConfigStore
-    @EnvironmentObject var notes: NotesStore
     @State private var open = false
 
     var body: some View {
@@ -18,7 +17,6 @@ struct TasksViewPicker: View {
                     .padding(Space.l)
                     .frame(width: 360)
                     .environmentObject(store)
-                    .environmentObject(notes)
             }
             .onAppear {
                 // Screenshots of the small picker.
@@ -35,7 +33,8 @@ struct StickyWall: View {
     let stations: [StationDef]
     let now: Date
     let cal: Calendar
-    let onDone: (DeadlineGroup) -> Void
+    /// Everything that has burned, together.
+    let onDone: ([DeadlineGroup]) -> Void
     let onOpen: (DeadlineGroup) -> Void
     let onFire: (DeadlineGroup) -> Void
     let onHold: (DeadlineGroup) -> Void
@@ -44,14 +43,14 @@ struct StickyWall: View {
     @EnvironmentObject var completions: CompletionStore
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var store: ConfigStore
+    @StateObject private var ticks = TickedLines()
 
     var body: some View {
         if horizontal {
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: Space.l) { cards }
                 .padding(.leading, Space.page)
-                // (So the last one can be scrolled clear of the rail's spike.)
-                .padding(.trailing, Space.page + RailRows.spike)
+                .padding(.trailing, Space.m)
                 .padding(.vertical, Space.m)
             }
         } else {
@@ -72,26 +71,26 @@ struct StickyWall: View {
 
     func card(_ g: DeadlineGroup) -> some View {
         let mine = DeskPick.mine(g, engine)
+        let ticks = self.ticks, onDone = self.onDone
         return StickyTaskCard(group: g, station: Rail.station(g, stations), tilt: BoardLayout.tilts[PaperTone.seed(g.taskKey) % BoardLayout.tilts.count],
                               way: store.config.tapeWay, fired: completions.fired[g.taskKey] != nil, note: mine != nil ? mine?.note : completions.note(g),
                               now: now, cal: cal,
-                              onDone: { onDone(g) }, onOpen: { onOpen(g) }, onFire: { onFire(g) },
+                              // (Its place stays empty until you've stopped ticking, then the others move up.)
+                              onDone: { ticks.tick(g, quietly: true, done: onDone) }, onOpen: { onOpen(g) }, onFire: { onFire(g) },
                               onHold: { onHold(g) }, onVoid: { onVoid(g) },
                               startText: mine.map { BoardText.join(title: $0.title, note: $0.note) } ?? (completions.note(g) ?? ""),
                               writeHint: mine != nil ? "First line is the title" : "Your note on this task",
                               onWrite: { text in write(text, on: g) })
+            .environment(\.tickLine, TickLine(key: g.taskKey, crossed: false, list: ticks))
+            .allowsHitTesting(!ticks.closing && !ticks.has(g.taskKey))
             // (By the time it's gone there's nothing left of it to see.)
             .transition(.opacity)
     }
 
     /// What you wrote on a note: your own task's title and note, or your note on a task from school.
     func write(_ text: String, on g: DeadlineGroup) {
-        if var t = DeskPick.mine(g, engine) {
-            let words = BoardText.words(text)
-            guard !words.title.isEmpty else { return }
-            t.title = words.title
-            t.note = words.note
-            engine.saveManual(t)
+        if let t = DeskPick.mine(g, engine) {
+            if let new = TaskNotes.written(text, on: t, engine: engine, store: store) { engine.saveManual(new) }
         } else if !DeskPick.isMine(g) {
             let n = text.trimmingCharacters(in: .whitespacesAndNewlines)
             completions.setNote(g, n.isEmpty ? nil : n)
@@ -199,109 +198,5 @@ struct StickyTaskCard: View {
             withAnimation(.easeIn(duration: NoteFire.seconds)) { burn = 1 }
         }
         runAfter(NoteFire.all) { onDone() }
-    }
-}
-
-// MARK: - Which courses
-
-/// Courses you can show or hide. Hidden courses' tasks leave the rail, Today, the widgets and reminders.
-struct CourseToggles: View {
-    @EnvironmentObject var engine: SyncEngine
-    @EnvironmentObject var store: ConfigStore
-    var only: [CourseInfo]? = nil
-
-    var body: some View {
-        let list = only ?? engine.courses
-        if list.isEmpty {
-            Text("No courses yet. They show up here when your calendar names one.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-        } else {
-            VStack(alignment: .leading, spacing: Space.s) {
-                ForEach(list) { c in
-                    Toggle(isOn: shown(c.name)) {
-                        HStack(spacing: Space.s) {
-                            Text(c.name).font(.body.weight(.medium))
-                            Text("\(c.count) · \(c.from)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        }
-                    }
-                    .toggleStyle(.checkbox)
-                }
-            }
-        }
-    }
-
-    func shown(_ name: String) -> Binding<Bool> {
-        Binding(
-            get: { !store.config.hiddenCourses.contains(name) },
-            set: { on in
-                var hidden = Set(store.config.hiddenCourses)
-                if on { hidden.remove(name) } else { hidden.insert(name) }
-                store.config.hiddenCourses = hidden.sorted()
-                Sounds.play(on ? .toggleOn : .toggleOff)
-            }
-        )
-    }
-}
-
-/// The Courses menu at the top of the Tasks page.
-struct CoursesMenu: View {
-    @EnvironmentObject var engine: SyncEngine
-    @EnvironmentObject var store: ConfigStore
-
-    var body: some View {
-        let hidden = Set(store.config.hiddenCourses)
-        Menu {
-            if engine.courses.isEmpty {
-                Text("No courses found yet")
-            } else {
-                Button("Show all courses") { store.config.hiddenCourses = [] }
-                Divider()
-                ForEach(engine.courses) { c in
-                    Toggle(c.name, isOn: Binding(
-                        get: { !hidden.contains(c.name) },
-                        set: { on in
-                            var h = hidden
-                            if on { h.remove(c.name) } else { h.insert(c.name) }
-                            store.config.hiddenCourses = h.sorted()
-                        }
-                    ))
-                }
-            }
-        } label: {
-            Label("Courses", systemImage: hidden.isEmpty ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
-        }
-        .fixedSize()
-        .instantName(hidden.isEmpty ? "Courses" : "Courses, \(hidden.count) hidden")
-    }
-}
-
-/// Asked once when Listy finds courses it hasn't asked about (your first sync, or a new term).
-struct CourseAskSheet: View {
-    let courses: [CourseInfo]
-    let done: () -> Void
-    @EnvironmentObject var store: ConfigStore
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Space.l) {
-            HStack(alignment: .top) {
-                Text("Which courses should Listy show?")
-                    .font(.title3.weight(.semibold))
-                Spacer()
-                SheetButtons(save: "Done", onSave: {
-                    var known = Set(store.config.knownCourses)
-                    for c in courses { known.insert(c.name) }
-                    store.config.knownCourses = known.sorted()
-                    done()
-                })
-            }
-            ScrollView {
-                CourseToggles(only: courses)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(maxHeight: 320)
-        }
-        .padding(Space.xl)
-        .frame(width: 420)
     }
 }

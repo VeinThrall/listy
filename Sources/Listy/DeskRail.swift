@@ -18,6 +18,19 @@ private final class RailArrivals {
     var known: Set<String> = []
 }
 
+/// How far down the tickets hang in their window, for keeping the lowest of them on the screen. (Not published either.)
+@MainActor
+private final class RailReach {
+    /// Where each ticket ends, on each rail.
+    var ends: [Int: [String: CGFloat]] = [:]
+    /// The end of the lowest one, when that was last looked at.
+    var down: CGFloat = 0
+    /// It has only just been hung.
+    var new = true
+    /// How often something changed. (It's looked at once that stops.)
+    var turn = 0
+}
+
 // MARK: - The rail
 
 struct DeskRailView: View {
@@ -27,11 +40,15 @@ struct DeskRailView: View {
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var kitchen: Kitchen
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.roomLight) private var light
 
     /// How many rails hang under each other.
     @State private var rows = DeskPlaces.shared.railRows
     /// Tickets on their way to the spike.
     @State private var leaving: Set<String> = []
+    /// Places that stay free for a moment after that: with the others closing up at once, a quick second tick would land on
+    /// the wrong ticket.
+    @StateObject private var places = TickedLines()
     /// The ticket the line was last sent to. (With its turn: it can be sent to the same one again, after you swiped it away.)
     @State private var target: Target?
     private struct Target: Equatable {
@@ -45,6 +62,9 @@ struct DeskRailView: View {
     @State private var near = false
     @State private var spots = TicketSpots()
     @State private var arrivals = RailArrivals()
+    @State private var reach = RailReach()
+    /// It's going up by itself: a click now would be meant for what was there before.
+    @State private var rising = false
     /// Moves the rail and swings the hanging tickets, like paper on a moving line. (Only the swing redraws while
     /// you move it; the tickets themselves don't.)
     @State private var carrier = PaperCarrier(paper: CGSize(width: TicketView.width, height: 300), room: CGSize(width: 200, height: 200), lean: 4.6, curl: 0)
@@ -57,28 +77,24 @@ struct DeskRailView: View {
 
     var body: some View {
         let tickets = DeskWindows.railGroups(kitchen: kitchen, config: store.config)
-        let hung = RailStretch.hung(tickets, rows: rows, per: fits)
-        VStack(alignment: .leading, spacing: Self.between) {
-            ForEach(0..<rows, id: \.self) { row in
-                rail(row, hung[row], empty: tickets.isEmpty)
-                    // The rails above are in front, so a new one drops out from behind.
-                    .zIndex(Double(rows - row))
-                    .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
-            }
-        }
+        let all = places.hung(tickets)
+        let hung = RailStretch.hung(all, rows: rows, per: fits)
+        rails(hung, empty: all.isEmpty)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .overlay(alignment: .topLeading) { blank }
+        .environment(\.railPlace, .desk)
         .onHover { h in withAnimation(.easeOut(duration: 0.14)) { near = h } }
         // (A whole number, so pulling the rail only redraws it when one more ticket fits.)
         .onGeometryChange(for: Int.self) { proxy in RailStretch.fits(proxy.size.width) } action: { n in fits = n }
         .onReceive(NotificationCenter.default.publisher(for: .listyDemoStretch)) { _ in
             if engine.demo, let w = window.window { puller.demo(window: w, carrier: carrier) }
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: tickets.map(\.id))
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: all.map(\.id))
         .onAppear {
             arrivals.known = Set(tickets.map(\.id))
-            // (Fewer fit on this screen than on the one you hung them on.)
-            rows = min(rows, RailStretch.most(on: screen))
+            // (Read again: with another look or other colors all of this starts over, from the number there was when the rail
+            // came up. And fewer may fit on this screen than on the one you hung them on.)
+            rows = min(DeskPlaces.shared.railRows, RailStretch.most(on: screen))
         }
         // A ticket that arrives (or comes back with Undo) prints, with the printer's sound.
         .onChange(of: tickets.map(\.id)) { old, new in
@@ -88,6 +104,9 @@ struct DeskRailView: View {
         .onReceive(NotificationCenter.default.publisher(for: .listyNewTicket)) { _ in write() }
         .onReceive(NotificationCenter.default.publisher(for: .listyRailRows)) { notice in
             if let n = notice.userInfo?["rows"] as? Int { rows = n }
+            // (It's on another screen, or on the same one with less room.)
+            reach.new = true
+            look(after: 0.3)
         }
         .onReceive(NotificationCenter.default.publisher(for: .listyDemoFinish)) { _ in
             if engine.demo, store.config.deskView == .rail, let g = tickets.first { serve(g, cal: store.calendar) }
@@ -100,6 +119,18 @@ struct DeskRailView: View {
 
     /// Between the tickets of one rail and the next rail.
     private static let between: CGFloat = 10
+
+    /// All of them, one under the other.
+    private func rails(_ hung: [[DeadlineGroup]], empty: Bool) -> some View {
+        VStack(alignment: .leading, spacing: Self.between) {
+            ForEach(0..<rows, id: \.self) { row in
+                rail(row, hung[row], empty: empty)
+                    // The rails above are in front, so a new one drops out from behind.
+                    .zIndex(Double(rows - row))
+                    .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+            }
+        }
+    }
 
     // MARK: One rail
 
@@ -114,9 +145,9 @@ struct DeskRailView: View {
                 // An empty rail, waiting for more.
                 Color.clear.frame(height: 44)
             } else if last {
-                sliding(tickets)
+                sliding(tickets, on: row)
             } else {
-                still(tickets)
+                still(tickets, on: row)
             }
         }
         // In front of the tickets, so all of the bar can be caught, and the whole of an end.
@@ -228,26 +259,26 @@ struct DeskRailView: View {
                         .font(.receipt(12, weight: .bold))
                     Text(others ? "The rest is on your notes." : "Nothing cooking.")
                         .font(.hand(15))
-                        .foregroundStyle(Ink.blue)
+                        .foregroundStyle(store.config.railLook.ticket.hand)
                 }
             } else {
                 PaperWhy(why: why).frame(width: 260)
             }
         }
-        .foregroundStyle(Ink.print)
+        .foregroundStyle(store.config.railLook.ticket.print)
         .padding(.horizontal, 22)
         .padding(.vertical, 16)
-        .background(ReceiptPaper(seed: 7))
+        .background(TicketPaper(seed: 7))
         .padding(.top, -9)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.leading, 40)
     }
 
     /// A full rail: as many tickets as fit, side by side.
-    private func still(_ tickets: [DeadlineGroup]) -> some View {
+    private func still(_ tickets: [DeadlineGroup], on row: Int) -> some View {
         let shared = Shared(store)
         return HStack(alignment: .top, spacing: RailStretch.gap) {
-            ForEach(tickets) { g in hanging(g, shared) }
+            ForEach(tickets) { g in hanging(g, shared, on: row) }
         }
         .padding(.horizontal, RailStretch.ends / 2)
         // (It may be narrower than its tickets for a moment: without that they'd hold the window open, and pulling an end in
@@ -258,12 +289,12 @@ struct DeskRailView: View {
     }
 
     /// The last rail: the tickets in a line that slides.
-    private func sliding(_ tickets: [DeadlineGroup]) -> some View {
+    private func sliding(_ tickets: [DeadlineGroup], on row: Int) -> some View {
         let shared = Shared(store)
         return ScrollViewReader { proxy in
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: RailStretch.gap) {
-                    ForEach(tickets) { g in hanging(g, shared).fadesAtTheEnd() }
+                    ForEach(tickets) { g in hanging(g, shared, on: row).fadesAtTheEnd() }
                 }
                 // (Room at the ends for the first and last tickets to swing, and at the top for the hooks.)
                 .padding(.horizontal, RailStretch.ends / 2)
@@ -275,6 +306,7 @@ struct DeskRailView: View {
             }
             // No scroll bar hanging under the tickets: slide with the knobs, a trackpad or Shift-scroll.
             .scrollIndicators(.never)
+            .modifier(FirstClickCounts())
             .onChange(of: target) { _, to in
                 guard let id = to?.id else { return }
                 // Where the first ticket hangs at the start, clear of the end cap.
@@ -317,12 +349,18 @@ struct DeskRailView: View {
     }
 
     /// A ticket on its clip. Each swings a little differently.
-    private func hanging(_ g: DeadlineGroup, _ shared: Shared) -> some View {
+    private func hanging(_ g: DeadlineGroup, _ shared: Shared, on row: Int) -> some View {
         let key = g.taskKey
         let share = 0.75 + Double(PaperTone.seed(key) % 50) / 100
+        let gone = leaving.contains(key) || places.isFree(key)
         return ticket(g, shared)
+            .environment(\.tickLine, TickLine(key: key, crossed: false, list: places))
+            .allowsHitTesting(!gone && !places.closing && !rising)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { spots.frames[key] = $0 }
-            .opacity(leaving.contains(key) ? 0 : 1)
+            // (The ticket itself: the line it hangs in is as tall as the window until its tickets are there.)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY.rounded() } action: { y in ends(key, on: row, at: y) }
+            .opacity(gone ? 0 : 1)
+            .accessibilityHidden(gone)
             .modifier(HeldTurn(carrier: carrier, share: share, anchor: .top))
             // A new ticket prints onto the rail; one that only moves to another rail doesn't.
             .transition(arrivals.known.contains(g.id) || reduceMotion ? .opacity : .feedIn)
@@ -340,11 +378,11 @@ struct DeskRailView: View {
             onServe: { serve(g, cal: shared.cal) },
             onOpen: { AppModel.shared.showTask(g.taskKey) },
             onToggleStep: { completions.toggleStep(g, $0) },
-            onHold: { completions.hold(g, until: $0) },
-            onVoid: { completions.void(g) },
+            onHold: { AppModel.shared.hold(g, until: $0) },
+            onVoid: { AppModel.shared.notForMe(g) },
             note: completions.note(g),
             onNote: { completions.setNote(g, $0) },
-            onBoard: engine.manualTask(for: g).map { $0.board != nil },
+            onBoard: store.config.hasBoard ? engine.manualTask(for: g).map { $0.board != nil } : nil,
             onPin: { pin in
                 guard let t = engine.manualTask(for: g) else { return }
                 let taken = engine.manualTasks.compactMap(\.board)
@@ -389,23 +427,26 @@ struct DeskRailView: View {
         let g = TaskFind.latest(g, in: engine.groups + engine.anytime)
         let key = g.taskKey
         guard !leaving.contains(key), !completions.isDone(g) else { return }
-        guard !reduceMotion, let from = spot(of: key),
-              TicketTrip.fly(key, flying(g), from: from, arrived: { landed(g, cal: cal) }) else {
-            landed(g, cal: cal)
+        let from = spot(of: key)
+        // (Where its box is. The Undo slip comes up there, not over the next box your pointer is on its way to.)
+        let box = from.map { NSPoint(x: $0.minX + 24, y: $0.minY + 33) }
+        guard !reduceMotion, let from, TicketTrip.fly(key, flying(g), from: from, arrived: { landed(g, cal: cal, box: box) }) else {
+            landed(g, cal: cal, box: box)
             return
         }
         Sounds.play(.peel)
-        // (Its place on the rail stays free until it has landed, then the others close up.)
+        // (Its place on the rail stays free until it has landed and you've stopped ticking, then the others close up.)
         leaving.insert(key)
     }
 
-    private func landed(_ g: DeadlineGroup, cal: Calendar) {
+    private func landed(_ g: DeadlineGroup, cal: Calendar, box: NSPoint?) {
         let key = g.taskKey
+        places.leaveFree(g, among: places.hung(DeskWindows.railGroups(kitchen: kitchen, config: store.config)))
         if !completions.isDone(g) { completions.toggle(g, cal: cal, spike: true) }
         // (It's a moment before the rail knows it's done. Until then the ticket would be back on it.)
         runAfter(0.4) { leaving.remove(key) }
         if engine.demo { Demo.log("desk ticket spiked") }
-        DeskUndo.shared.offer(g.title) { [completions] in
+        DeskUndo.shared.offer(g.title, at: box) { [completions] in
             leaving.remove(key)
             completions.undo(key)
         }
@@ -422,6 +463,8 @@ struct DeskRailView: View {
         let paper = ticket(g, Shared(store), hung: false)
             .environment(\.onFire, true)
             .environment(\.railLook, store.config.railLook)
+            .environment(\.roomLight, light)
+            .environment(\.railPlace, .desk)
         // (Its timer, if it has one, is drawn by a part of the ticket that needs the clock.)
         guard let cook = AppModel.shared.cook else { return AnyView(EmptyView()) }
         return AnyView(paper.environmentObject(cook))
@@ -459,6 +502,7 @@ struct DeskRailView: View {
     private func carry() {
         if !carrier.held, let w = window.window {
             w.stopSliding()
+            reach.turn += 1
             // Tickets hang from their clips, at the top.
             carrier.grab(window: w, grip: CGPoint(x: TicketView.width / 2, y: 0))
             Demo.log("drag rail")
@@ -478,10 +522,48 @@ struct DeskRailView: View {
         DeskPlaces.shared.setRail(to)
         if to != w.frame { Demo.log("rail back in reach") }
         w.slide(to: to)
+        // (That's where you want it, whatever shows of it.)
+        reach.down = lowest
+        reach.new = false
     }
 
     private var screen: NSRect { window.window?.screen?.visibleFrame ?? DeskWindows.screen }
     private var most: Int { max(rows, RailStretch.most(on: screen)) }
+
+    /// How far down the lowest ticket ends, of those that hang there now.
+    private var lowest: CGFloat {
+        let hung = RailStretch.hung(places.hung(DeskWindows.railGroups(kitchen: kitchen, config: store.config)), rows: rows, per: fits)
+        return hung.enumerated().flatMap { row, tickets -> [CGFloat] in tickets.compactMap { reach.ends[row]?[$0.taskKey] } }.max() ?? 0
+    }
+
+    private func ends(_ key: String, on row: Int, at y: CGFloat) {
+        guard reach.ends[row]?[key] != y else { return }
+        reach.ends[row, default: [:]][key] = y
+        look(after: reach.new ? 0.15 : 1.5)
+    }
+
+    /// Once nothing changes any more: if the lowest ticket doesn't show, the rail goes up until it does, or you couldn't tick it.
+    /// (Had you put the rail that low yourself, it stays.)
+    private func look(after wait: Double) {
+        reach.turn += 1
+        let turn = reach.turn
+        runAfter(wait) {
+            guard reach.turn == turn, let w = window.window else { return }
+            // (Not out of your hand, and not while you're ticking.)
+            let busy = carrier.held || puller.held != nil || NSEvent.pressedMouseButtons != 0
+            guard !busy, leaving.isEmpty, places.crossed.isEmpty, !places.closing else { return look(after: 0.5) }
+            let was = reach.down, new = reach.new
+            reach.down = lowest
+            reach.new = false
+            guard new || (reach.down > was && w.frame.maxY - was >= screen.minY - 1) else { return }
+            let to = RailStretch.stacked(w.frame, rows: rows, screen: screen, down: reach.down)
+            guard to.maxY > w.frame.maxY + 1 else { return }
+            Demo.log("rail up by \(Int(to.maxY - w.frame.maxY)), the lowest ticket ends at \(Int(reach.down))")
+            rising = true
+            w.slide(to: to)
+            runAfter(0.4) { rising = false }
+        }
+    }
 
     /// Hangs another rail under the last one, or puts one away.
     private func hang(_ n: Int) {
@@ -493,18 +575,20 @@ struct DeskRailView: View {
         }
         let more = to > rows
         let frame = RailStretch.stacked(w.frame, rows: to, screen: screen)
+        if more { reach.new = true }
         Sounds.play(more ? .notch : .peel)
         // The window is taller before a new rail drops into it, and shorter only once one has gone.
         if more { w.setFrame(NSRect(x: w.frame.minX, y: w.frame.maxY - frame.height, width: w.frame.width, height: frame.height), display: true) }
         withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.34, dampingFraction: 0.72)) { rows = to }
         (w as? NotePanel)?.room.bottom = RailStretch.below(rows: to)
-        DeskPlaces.shared.setRail(frame, rows: to)
+        DeskPlaces.shared.hung(frame, rows: to)
         Demo.log("rails: \(to)")
         if more {
             w.slide(to: frame)
+            look(after: 0.4)
         } else {
             // (You may have moved it meanwhile.)
-            runAfter(0.36) { if rows == to { w.slide(to: RailStretch.stacked(w.frame, rows: to, screen: screen)) } }
+            runAfter(0.36) { if rows == to { w.slide(to: RailStretch.stacked(w.frame, rows: to, screen: screen, down: lowest)) } }
         }
     }
 }
@@ -515,15 +599,16 @@ struct DeskRailView: View {
 struct BlankTicket: View {
     let close: () -> Void
     static let width: CGFloat = 300
+    @Environment(\.railLook) private var look
 
     var body: some View {
         VStack(spacing: 0) {
-            RailClip().zIndex(1)
+            TicketClip(width: Self.width).zIndex(1)
             VStack(alignment: .leading, spacing: 9) {
                 HStack {
                     Text("NEW").font(.receipt(10, weight: .bold))
                         .padding(.horizontal, 3)
-                        .background(HighlighterShape().fill(Color(hex: 0xFFE66B)))
+                        .background(HighlighterShape().fill(look.room == nil ? Color(hex: 0xFFE66B) : Color.clear))
                     Spacer(minLength: 0)
                     Button(action: close) {
                         Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
@@ -534,13 +619,13 @@ struct BlankTicket: View {
                     .padding(.vertical, -6)
                     .instantName("Put it back")
                 }
-                DashedRule()
+                TicketRule()
                 QuickLine(autofocus: true) { _ in close() }
             }
             .padding(EdgeInsets(top: 15, leading: 14, bottom: 18, trailing: 14))
             .frame(width: Self.width, alignment: .leading)
-            .foregroundStyle(Ink.print)
-            .background(ReceiptPaper(seed: 5))
+            .foregroundStyle(look.ticket.print)
+            .background(TicketPaper(seed: 5))
             .padding(.top, -6)
         }
         .shadow(color: Color.black.opacity(0.18), radius: 9, y: 6)
@@ -575,7 +660,9 @@ enum TicketTrip {
         p.hidesOnDeactivate = false
         p.isReleasedWhenClosed = false
         p.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
-        p.level = NoteWindows.desktopLevel
+        p.level = DeskLevel.paper
+        // (There's nothing to click on it while it flies, and it passes over the next ticket: a quick second tick has to get there.)
+        p.ignoresMouseEvents = true
         p.title = "Listy ticket"
         p.room = NSEdgeInsets(top: room.height, left: room.width, bottom: room.height, right: room.width)
         let carrier = PaperCarrier(paper: spot.size, room: room, lean: 9, curl: 0)

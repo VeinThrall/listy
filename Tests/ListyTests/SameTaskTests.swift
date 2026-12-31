@@ -3,7 +3,7 @@ import Testing
 @testable import Listy
 
 extension ListyUnitTests {
-    /// A task stays one task, with everything you did with it: found in two places, emailed about twice, or changed by you.
+    /// A task stays one task, with everything you did with it: found in two places, or changed by you.
     @MainActor
     struct SameTaskTests {
         let tz = TimeZone(identifier: "Asia/Manila")!
@@ -55,7 +55,7 @@ extension ListyUnitTests {
         @Test func testAlikeIsntTheSame() {
             let day = at(2026, 12, 18, 23, 59)
             func tickets(_ a: String, _ b: String) -> Int {
-                Grouper.group([entry("canvas:1", .canvas, a, day), entry("gmail:1", .gmail, b, day)], cal: cal).count
+                Grouper.group([entry("apple:1", .apple, a, day), entry("manual:1", .manual, b, day)], cal: cal).count
             }
             #expect(tickets("Module 3 Quiz", "Module 3 Reflection") == 2)
             #expect(tickets("Case study", "Case study outline") == 1, "one says all that the other does")
@@ -66,8 +66,8 @@ extension ListyUnitTests {
         @Test func testTwoInOneCalendarAreTwo() {
             let nine = at(2026, 12, 18, 9)
             func tickets(_ other: String) -> Int {
-                Grouper.group([entry("google:1", .google, "Consultation", nine, kind: "Event", calendar: "school"),
-                               entry("google:2", .google, "Consultation", nine, kind: "Event", calendar: other)], cal: cal).count
+                Grouper.group([entry("apple:1", .apple, "Consultation", nine, kind: "Event", calendar: "school"),
+                               entry("apple:2", .apple, "Consultation", nine, kind: "Event", calendar: other)], cal: cal).count
             }
             #expect(tickets("school") == 2)
             #expect(tickets("family") == 1)
@@ -75,55 +75,18 @@ extension ListyUnitTests {
 
         @Test func testItGoesWithTheOneItsMostLike() throws {
             let day = at(2026, 12, 18, 23, 59)
-            let both = [entry("canvas:1", .canvas, "Reading log", day), entry("canvas:2", .canvas, "Reading log reflection", day)]
+            let both = [entry("apple:1", .apple, "Reading log", day), entry("apple:2", .apple, "Reading log reflection", day)]
             for list in [both, both.reversed()] {
-                let groups = Grouper.group(list + [entry("gmail:1", .gmail, "Reading log reflection", day)], cal: cal)
+                let groups = Grouper.group(list + [entry("manual:1", .manual, "Reading log reflection", day)], cal: cal)
                 #expect(groups.count == 2)
-                let mail = try #require(groups.first { $0.entries.contains { $0.source == .gmail } })
-                #expect(mail.lead.id == "canvas:2")
+                let typed = try #require(groups.first { $0.entries.contains { $0.source == .manual } })
+                #expect(typed.lead.id == "apple:2")
             }
         }
 
-        // MARK: Emailed about twice
+        // MARK: The same task by another key
 
-        /// The ticket goes by the newer email from then on, and what you did with it comes along.
-        @Test func testASecondEmailKeepsWhatYouDid() throws {
-            try withFolder {
-                Sounds.enabled = false
-                defer { Sounds.enabled = true }
-                let day = at(2026, 12, 18, 17)
-                let old = entry("gmail:old", .gmail, "Org fee", day), new = entry("gmail:new", .gmail, "Org fee", day)
-                let done = CompletionStore(demo: true)
-                let before = DeadlineGroup(entries: [old]), after = DeadlineGroup(entries: [new, old])
-                done.addStep(before, "Ask for the receipt")
-                done.setNote(before, "Room 5")
-                done.toggle(before, cal: cal)
-                #expect(!done.isDone(after))
-                done.adopt([after])
-                #expect(done.isDone(after))
-                #expect(done.steps(after).map(\.text) == ["Ask for the receipt"])
-                #expect(done.note(after) == "Room 5")
-                #expect(done.spike.map(\.id) == ["gmail:new"])
-                #expect(done.items.count == 1, "it isn't done twice")
-                // Read again from the folder it's the same.
-                #expect(CompletionStore(demo: true).isDone(after))
-            }
-        }
-
-        /// The older email still has a ticket of its own: then nothing is taken from it.
-        @Test func testAnotherTicketKeepsItsOwn() throws {
-            try withFolder {
-                Sounds.enabled = false
-                defer { Sounds.enabled = true }
-                let old = entry("gmail:old", .gmail, "Org fee", at(2026, 12, 18, 17)), new = entry("gmail:new", .gmail, "Org fee", at(2026, 12, 18, 17))
-                let done = CompletionStore(demo: true)
-                done.toggle(DeadlineGroup(entries: [old]), cal: cal)
-                done.adopt([DeadlineGroup(entries: [new, old]), DeadlineGroup(entries: [old])])
-                #expect(done.isDone(key: "gmail:old"))
-                #expect(!done.isDone(key: "gmail:new"))
-            }
-        }
-
+        /// What's there already stays, and what comes along goes under it: nothing you wrote is thrown away.
         @Test func testWhatsThereAlreadyStays() throws {
             try withFolder {
                 Sounds.enabled = false
@@ -135,7 +98,7 @@ extension ListyUnitTests {
                 done.setNote(b, "New words")
                 done.logCooked(key: "manual:a", minutes: 25)
                 done.carry(from: "manual:a", to: "manual:b")
-                #expect(done.note(b) == "New words")
+                #expect(done.note(b) == "New words\nOld words")
                 #expect(done.note(a) == nil)
                 #expect(done.cookedMinutes("manual:b") == 25)
             }
@@ -262,11 +225,11 @@ extension ListyUnitTests {
 
         // MARK: Updates
 
-        /// With no internet, what's shown is as old as it was.
+        /// When your calendars can't be read, what's shown is as old as it was.
         @Test func testNothingReadIsNoUpdate() {
-            #expect(SyncEngine.isUpdate([.canvas: .ok(3), .gmail: .error("No internet")]))
-            #expect(!SyncEngine.isUpdate([.canvas: .error("No internet"), .gmail: .error("No internet"), .apple: .off]))
-            #expect(SyncEngine.isUpdate([.canvas: .off, .apple: .off]), "only your own tasks")
+            #expect(SyncEngine.isUpdate([.apple: .ok(3)]))
+            #expect(!SyncEngine.isUpdate([.apple: .error("Not allowed")]))
+            #expect(SyncEngine.isUpdate([.apple: .off]), "only your own tasks")
             #expect(SyncEngine.isUpdate([:]))
         }
 

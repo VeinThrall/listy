@@ -66,17 +66,45 @@ extension NSColor {
     }
 }
 
+extension NSAppearance {
+    var isDark: Bool {
+        bestMatch(from: [.darkAqua, .vibrantDark, .accessibilityHighContrastDarkAqua, .accessibilityHighContrastVibrantDark]) != nil
+    }
+}
+
 extension Color {
     /// One color in light mode and another in dark mode.
-    static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
-            appearance.bestMatch(from: [.darkAqua, .vibrantDark, .accessibilityHighContrastDarkAqua,
-                                        .accessibilityHighContrastVibrantDark]) != nil
-                ? NSColor(hex: dark) : NSColor(hex: light)
-        })
+    static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color { adaptive((light, dark), opacity: (1, 1)) }
+
+    static func adaptive(_ pair: (UInt32, UInt32)) -> Color { adaptive(pair, opacity: (1, 1)) }
+
+    /// The same, see-through: a little more or less in Dark Mode.
+    static func adaptive(_ pair: (UInt32, UInt32), opacity: (Double, Double)) -> Color {
+        MixedColors.color(MixedColors.Name(light: pair.0, dark: pair.1, clear: opacity.0, clearInDark: opacity.1))
+    }
+}
+
+/// Every color that's one thing in light mode and another in dark mode is made once and then kept: a new one each time would
+/// be another color to SwiftUI, and all the words in it would be drawn again. (It can be asked from any thread.)
+private enum MixedColors {
+    struct Name: Hashable {
+        let light: UInt32, dark: UInt32
+        let clear: Double, clearInDark: Double
     }
 
-    static func adaptive(_ pair: (UInt32, UInt32)) -> Color { adaptive(pair.0, pair.1) }
+    private static let lock = NSLock()
+    private static var made: [Name: Color] = [:]
+
+    static func color(_ n: Name) -> Color {
+        lock.lock()
+        defer { lock.unlock() }
+        if let c = made[n] { return c }
+        let c = Color(nsColor: NSColor(name: nil) { appearance in
+            appearance.isDark ? NSColor(hex: n.dark, alpha: n.clearInDark) : NSColor(hex: n.light, alpha: n.clear)
+        })
+        made[n] = c
+        return c
+    }
 }
 
 // MARK: - Colors
@@ -84,35 +112,45 @@ extension Color {
 enum Theme {
     /// Set from your settings when the app starts and whenever you change it.
     static var school: SchoolTheme = .dlsu
+    /// The room your tasks hang in, if you've picked one: it brings its own colors (Rooms.swift).
+    static var room: Room?
 
-    /// Buttons, selection, progress: your school's main color.
-    static var accent: Color { .adaptive(school.accentHex) }
-    /// Text and icons in your school's main color.
-    static var ink: Color { .adaptive(school.inkHex) }
+    /// Buttons, selection, progress: your school's main color, or the room's loud one.
+    static var accent: Color { .adaptive(room?.loud ?? school.accentHex) }
+    /// Words and symbols on that color.
+    static var onAccent: Color { room.map { Color.adaptive($0.onLoud) } ?? Color.white }
+    /// Text and icons in your school's main color, or the room's dark one.
+    static var ink: Color { .adaptive(room?.ink ?? school.inkHex) }
     /// A soft wash of the main color, behind selected rows and icons.
-    static var accentSoft: Color { accent.opacity(0.11) }
-    /// Your school's second color: DLSU gold or UP forest green.
-    static var second: Color { .adaptive(school.secondHex) }
+    static var accentSoft: Color { (room == nil ? accent : ink).opacity(0.11) }
+    /// Your school's second color: DLSU gold or UP forest green. (Or the room's.)
+    static var second: Color { .adaptive(room?.second ?? school.secondHex) }
+
+    /// The name of a page, at the top of it.
+    static var title: Color { room == nil ? .primary : ink }
 
     // Status colors, the same for every school, chosen to sit calmly next to green and maroon. Each is dark enough (or in
     // Dark Mode, light enough) for small words on a card, on the page and on a wash of itself: at least 4.5 to 1.
+    // (A room has one loud color, for all that can't wait, and the rest is quiet.)
     /// Late or missed.
-    static let late = Color.adaptive(0xB5341F, 0xFF7A63)
+    static var late: Color { room.map { Color.adaptive($0.pen, $0.penAtNight) } ?? Color.adaptive(0xB5341F, 0xFF7A63) }
     /// Due within a day.
-    static let soon = Color.adaptive(0x9C4D0E, 0xF2A250)
+    static var soon: Color { room == nil ? .adaptive(0x9C4D0E, 0xF2A250) : late }
     /// Due within three days; also "held".
-    static let gold = Color.adaptive(0x7D6215, 0xD9B95E)
-    /// Red and amber with white words on them.
-    static let lateFill = Color.adaptive(0xC23A28, 0xC8402D)
-    static let soonFill = Color.adaptive(0xAD5711, 0xB45A12)
+    static var gold: Color { room == nil ? .adaptive(0x7D6215, 0xD9B95E) : ink }
+    /// Red and amber, and the words on them.
+    static var lateFill: Color { room == nil ? .adaptive(0xC23A28, 0xC8402D) : accent }
+    static var soonFill: Color { room == nil ? .adaptive(0xAD5711, 0xB45A12) : accent }
+    static var onFill: Color { room == nil ? .white : onAccent }
     /// Small print. (macOS's own secondary grey is too light for it in Light Mode.)
-    static let quiet = Color.adaptive(0x5F6368, 0xA6A8AD)
+    static var quiet: Color { .adaptive(room?.quiet ?? (0x5F6368, 0xA6A8AD)) }
 
-    // Surfaces: Apple's soft greys, so the school color is the only color that stands out.
+    // Surfaces: Apple's soft greys, so the school color is the only color that stands out. (A room has its own paper tones.)
     /// Behind every page.
-    static let page = Color.adaptive(0xF5F5F7, 0x161618)
+    static var page: Color { page(in: room) }
+    static func page(in room: Room?) -> Color { .adaptive(room?.page ?? (0xF5F5F7, 0x161618)) }
     /// Cards.
-    static let card = Color.adaptive(0xFFFFFF, 0x1E1E21)
+    static var card: Color { .adaptive(room?.card ?? (0xFFFFFF, 0x1E1E21)) }
     /// A very light fill for rows and secondary buttons.
     static let fill = Color.primary.opacity(0.055)
     /// Hairline borders.
@@ -146,7 +184,11 @@ extension Font {
     static func rounded(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
         .system(size: size, weight: weight)
     }
-    static let pageTitle: Font = .system(size: 26, weight: .bold)
+    /// (A room's own letters, if it has any for titles.)
+    static var pageTitle: Font {
+        if let letters = Theme.room?.letters, letters.titles { return letters.font(26, strong: true) }
+        return .system(size: 26, weight: .bold)
+    }
     static let cardTitle: Font = .system(size: 14, weight: .semibold)
 }
 
@@ -158,20 +200,21 @@ struct CardStyle: ViewModifier {
     var padding: CGFloat = Space.l
 
     func body(content: Content) -> some View {
-        let light = store.config.appearance == .light && store.config.backgroundID == "none"
+        let light = store.config.appearance == .light && !store.config.hasBackdrop
         return content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .topLeading)
-            .background(store.cardFill, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Radius.l, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.75))
+            .pane(RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
             .shadow(color: .black.opacity(light ? 0.035 : 0), radius: 1, y: 1)
             .shadow(color: .black.opacity(light ? 0.045 : 0), radius: 14, y: 6)
     }
 }
 
 extension ConfigStore {
-    /// What cards are made of: plain, near-black in Black mode, or frosted glass over a background of your own.
+    /// What cards are made of: plain, near-black in Black mode, or frosted glass over a background of your own. (In a room
+    /// they're panes of glass, and this is only its tint: see RoomPane.)
     var cardFill: AnyShapeStyle {
+        if let room = config.room { return AnyShapeStyle(room.cardFill) }
         if config.backgroundID != "none" { return AnyShapeStyle(.regularMaterial) }
         switch config.appearance {
         case .light, .dark: return AnyShapeStyle(Theme.card)
@@ -186,15 +229,15 @@ extension View {
     /// always read them.
     func readable() -> some View { modifier(ReadablePlate()) }
     /// The same for a small button that sits straight on the page, in its own shape.
-    func plated<S: Shape>(_ shape: S) -> some View { modifier(ButtonPlate(shape: shape)) }
+    func plated<S: InsettableShape>(_ shape: S) -> some View { modifier(ButtonPlate(shape: shape)) }
 }
 
-private struct ButtonPlate<S: Shape>: ViewModifier {
+private struct ButtonPlate<S: InsettableShape>: ViewModifier {
     let shape: S
     @EnvironmentObject var store: ConfigStore
 
     func body(content: Content) -> some View {
-        content.background { if store.config.backgroundID != "none" { shape.fill(.regularMaterial) } }
+        if store.config.hasBackdrop { content.pane(shape, edge: false) } else { content }
     }
 }
 
@@ -202,13 +245,14 @@ private struct ReadablePlate: ViewModifier {
     @EnvironmentObject var store: ConfigStore
 
     func body(content: Content) -> some View {
-        let plain: Bool = store.config.backgroundID == "none"
-        return content
-            .padding(.horizontal, plain ? 0 : Space.m)
-            .padding(.vertical, plain ? 0 : Space.s)
-            .background {
-                if !plain { RoundedRectangle(cornerRadius: Radius.m, style: .continuous).fill(.regularMaterial) }
-            }
+        if store.config.hasBackdrop {
+            content
+                .padding(.horizontal, Space.m)
+                .padding(.vertical, Space.s)
+                .pane(RoundedRectangle(cornerRadius: Radius.m, style: .continuous), edge: false)
+        } else {
+            content
+        }
     }
 }
 
@@ -241,7 +285,7 @@ extension SectionHeading where Trailing == EmptyView {
     }
 }
 
-/// Title and subtitle at the top of a page.
+/// Title and subtitle at the top of a page. (On a plate of their own when there's something behind the page.)
 struct PageHeader<Trailing: View>: View {
     let title: String
     var subtitle: String?
@@ -250,11 +294,12 @@ struct PageHeader<Trailing: View>: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.l) {
             VStack(alignment: .leading, spacing: Space.xs) {
-                Text(title).font(.pageTitle).lineLimit(2).accessibilityAddTraits(.isHeader)
+                Text(title).font(.pageTitle).foregroundStyle(Theme.title).lineLimit(2).accessibilityAddTraits(.isHeader)
                 if let subtitle {
                     Text(subtitle).font(.callout).foregroundStyle(Theme.quiet)
                 }
             }
+            .readable()
             Spacer(minLength: Space.l)
             trailing()
         }
@@ -362,17 +407,18 @@ struct WhyEmpty: View {
 /// The same, printed small on paper. (What a paper says when there really is nothing is its own.)
 struct PaperWhy: View {
     let why: EmptyReason
+    @Environment(\.railLook) private var look
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 7) {
                 Image(systemName: EmptyFix.symbol(why))
                     .font(.system(size: 11, weight: .heavy))
-                    .foregroundStyle(Ink.red)
+                    .foregroundStyle(look.ticket.pen)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(why.title).font(.receipt(12, weight: .semibold))
-                    if !why.detail.isEmpty { Text(why.detail).font(.receipt(10.5)).opacity(0.7).lineLimit(4) }
+                    Text(why.title).font(look.ticket.font(12, weight: .semibold))
+                    if !why.detail.isEmpty { Text(why.detail).font(look.ticket.font(10.5)).opacity(0.7).lineLimit(4) }
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }
@@ -380,7 +426,7 @@ struct PaperWhy: View {
                 Button(name) { EmptyFix.run(why) }.buttonStyle(PillButtonStyle(prominent: true))
             }
         }
-        .foregroundStyle(Ink.print)
+        .foregroundStyle(look.ticket.print)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 4)
     }
@@ -446,7 +492,7 @@ private struct PillFace: View {
         let pressed: Bool = configuration.isPressed
         configuration.label
             .font(.system(size: 13, weight: prominent ? .semibold : .medium))
-            .foregroundStyle(prominent ? Color.white : color)
+            .foregroundStyle(prominent ? (tint == nil ? Theme.onAccent : Color.white) : color)
             .padding(.horizontal, Space.m + 2)
             .frame(minHeight: 30)
             .background(prominent ? color : wash, in: Capsule())
@@ -532,7 +578,7 @@ private struct RoundIconFace: View {
         let on: Bool = (hovering || lit) && enabled
         let pressed: Bool = configuration.isPressed
         configuration.label
-            .foregroundStyle(prominent ? Color.white : color)
+            .foregroundStyle(prominent ? (tint == nil ? Theme.onAccent : Color.white) : color)
             .background(prominent ? color : color.opacity(on ? 0.14 : 0.065), in: Circle())
             .brightness(prominent && on ? 0.06 : 0)
             .scaleEffect(pressed && !reduceMotion ? 0.96 : 1)
@@ -578,7 +624,8 @@ private struct RowFace: View {
     }
 }
 
-/// The small number on a symbol: amber for what's due today, red for what's late. Nothing at all for zero.
+/// The small number on a symbol: amber for what's due today, red for what's late (a room's loud color for both). Nothing at
+/// all for zero.
 struct CountBadge: View {
     let count: Int
     var late = false
@@ -587,7 +634,7 @@ struct CountBadge: View {
         if count > 0 {
             Text(count > 99 ? "99+" : "\(count)")
                 .font(.system(size: 10, weight: .bold, design: .rounded).monospacedDigit())
-                .foregroundStyle(Color.white)
+                .foregroundStyle(Theme.onFill)
                 .padding(.horizontal, 4)
                 .frame(minWidth: 16, minHeight: 16)
                 .background(late ? Theme.lateFill : Theme.soonFill, in: Capsule())
@@ -595,44 +642,6 @@ struct CountBadge: View {
                 // (The button it sits on says it.)
                 .accessibilityHidden(true)
         }
-    }
-}
-
-/// A row of little pictures to pick one from. The one you've picked is named beside the title; the others say their name
-/// when you point at them.
-struct PictureChoice<Choice: Hashable, Drawing: View>: View {
-    let title: String
-    let choices: [Choice]
-    @Binding var selection: Choice
-    let name: (Choice) -> String
-    @ViewBuilder let drawing: (Choice) -> Drawing
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Space.s) {
-            HStack(spacing: Space.s) {
-                Text(title).font(.system(size: 13, weight: .semibold))
-                Spacer(minLength: Space.s)
-                Text(name(selection)).font(.system(size: 12)).foregroundStyle(Theme.quiet).lineLimit(1)
-            }
-            HStack(spacing: Space.xs + 2) {
-                ForEach(choices, id: \.self) { c in one(c) }
-            }
-        }
-    }
-
-    private func one(_ c: Choice) -> some View {
-        let on: Bool = selection == c
-        let shape = RoundedRectangle(cornerRadius: Radius.s, style: .continuous)
-        return Button { selection = c } label: {
-            drawing(c)
-                .foregroundStyle(on ? Theme.ink : Color.primary)
-                .frame(maxWidth: .infinity, minHeight: 32)
-                .background(on ? Theme.accentSoft : Theme.fill, in: shape)
-                .overlay(shape.strokeBorder(on ? Theme.ink : Color.clear, lineWidth: 1.5))
-        }
-        .buttonStyle(RowStyle(radius: Radius.s))
-        .instantName(name(c))
-        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -695,6 +704,7 @@ enum NamePlace {
 }
 
 /// A control's place on the screen, looked up when its name comes up.
+@MainActor
 final class ScreenSpot {
     weak var view: NSView?
 }
@@ -711,18 +721,31 @@ final class NameTag {
 
     private var panel: NSPanel?
     /// The control you're pointing at.
-    private var owner: UUID?
+    private weak var owner: ScreenSpot?
     private var turn = 0
     private var closedAt = Date.distantPast
     private var monitor: Any?
+    /// A menu is open. A name would lie over its first line.
+    private var menuOpen = false
 
     /// Room around the label for its shadow.
     static let air: CGFloat = 8
 
+    private init() {
+        for (name, open) in [(NSMenu.didBeginTrackingNotification, true), (NSMenu.didEndTrackingNotification, false)] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated {
+                    NameTag.shared.menuOpen = open
+                    if open { NameTag.shared.close() }
+                }
+            }
+        }
+    }
+
     /// You're pointing at a control. Its name comes up after a moment, or straight away if you've just read another one.
-    func point(_ id: UUID, at spot: ScreenSpot, words: Words, side: NameSide, wait: Double) {
+    func point(at spot: ScreenSpot, words: Words, side: NameSide, wait: Double) {
         guard !words.name.isEmpty else { return }
-        owner = id
+        owner = spot
         turn += 1
         let mine = turn
         let reading: Bool = panel?.isVisible == true || Date().timeIntervalSince(closedAt) < 0.35
@@ -730,10 +753,17 @@ final class NameTag {
             guard let self, self.turn == mine else { return }
             self.show(words, at: spot, side: side)
         }
+        watch()
     }
 
-    func leave(_ id: UUID) {
-        guard owner == id else { return }
+    /// The control you're pointing at does something else now ("Skip for now" on one page is "Next" on the following).
+    func rename(at spot: ScreenSpot, words: Words, side: NameSide, wait: Double) {
+        guard owner === spot else { return }
+        point(at: spot, words: words, side: side, wait: wait)
+    }
+
+    func leave(_ spot: ScreenSpot) {
+        guard owner === spot else { return }
         close()
     }
 
@@ -747,8 +777,18 @@ final class NameTag {
         closedAt = Date()
     }
 
-    private func show(_ words: Words, at spot: ScreenSpot, side: NameSide) {
-        guard let view = spot.view, let window = view.window, window.isVisible else { return }
+    private func show(_ words: Words, at spot: ScreenSpot, side: NameSide, tries: Int = 6) {
+        guard !menuOpen else { return }
+        guard let view = spot.view, let window = view.window, window.isVisible else {
+            // (You've only just come over it, and what marks its place takes a moment to get there.)
+            let mine = turn
+            if tries > 0 {
+                runAfter(0.02) { [weak self] in
+                    if let self, self.turn == mine { self.show(words, at: spot, side: side, tries: tries - 1) }
+                }
+            }
+            return
+        }
         let control = window.convertToScreen(view.convert(view.bounds, to: nil))
         let on = NSScreen.screens.first { $0.frame.intersects(control) } ?? window.screen
         guard let screen = on?.visibleFrame, screen.width > 1 else { return }
@@ -761,7 +801,6 @@ final class NameTag {
         p.contentView = label
         p.setFrame(NSRect(x: corner.x - Self.air, y: corner.y - Self.air, width: all.width, height: all.height), display: true)
         p.orderFrontRegardless()
-        watch()
         // (In case nothing tells us you've left: its window closed under the pointer, say.)
         let mine = turn
         runAfter(6) { [weak self] in
@@ -820,44 +859,67 @@ private struct InstantName: ViewModifier {
     let words: NameTag.Words
     let side: NameSide
     let wait: Double
-    @State private var id = UUID()
-    @State private var spot = ScreenSpot()
+    /// Where the control is, for as long as you point at it. (A page can have a hundred of these: there's nothing behind the
+    /// others.)
+    @State private var spot: ScreenSpot?
+
+    /// `--demo-point "Calendar"`: that name comes up by itself, for a picture of it.
+    private static let demo: String? = Demo.isOn ? Demo.argument("--demo-point") : nil
+
+    init(words: NameTag.Words, side: NameSide, wait: Double) {
+        self.words = words
+        self.side = side
+        self.wait = wait
+        _spot = State(initialValue: Self.demo != nil && Self.demo == words.name ? ScreenSpot() : nil)
+    }
 
     func body(content: Content) -> some View {
         content
-            .background(SpotMarker(spot: spot))
-            .onHover { inside in
-                if inside {
-                    NameTag.shared.point(id, at: spot, words: words, side: side, wait: wait)
-                } else {
-                    NameTag.shared.leave(id)
+            .background {
+                if let spot {
+                    SpotMarker(spot: spot)
+                        .onChange(of: words) { _, now in NameTag.shared.rename(at: spot, words: now, side: side, wait: wait) }
+                        .onAppear {
+                            if Self.demo != nil { runAfter(2) { NameTag.shared.point(at: spot, words: words, side: side, wait: 0) } }
+                        }
                 }
             }
-            .onDisappear { NameTag.shared.leave(id) }
-            // (`--demo-point "Calendar"`: that name comes up by itself, for a picture of it.)
-            .onAppear {
-                guard Demo.isOn, Demo.argument("--demo-point") == words.name else { return }
-                runAfter(2) { NameTag.shared.point(id, at: spot, words: words, side: side, wait: 0) }
+            .onHover { inside in
+                if inside {
+                    let here = spot ?? ScreenSpot()
+                    spot = here
+                    NameTag.shared.point(at: here, words: words, side: side, wait: wait)
+                } else if let was = spot {
+                    spot = nil
+                    NameTag.shared.leave(was)
+                }
             }
             .accessibilityLabel(words.name)
     }
 }
 
-/// Nothing to see: it sits behind a control and knows where it is. The mouse goes straight through it.
+/// Sits behind a control to know where it is on the screen. Nothing to see, and the mouse goes straight through it.
 private struct SpotMarker: NSViewRepresentable {
     let spot: ScreenSpot
 
     final class Marker: NSView {
+        weak var spot: ScreenSpot?
+
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        /// (A control that goes from under the pointer doesn't say that you've left it.)
+        override func viewWillMove(toWindow window: NSWindow?) {
+            super.viewWillMove(toWindow: window)
+            if window == nil, let spot { NameTag.shared.leave(spot) }
+        }
     }
 
-    func makeNSView(context: Context) -> NSView {
-        let v = Marker()
-        spot.view = v
-        return v
-    }
+    func makeNSView(context: Context) -> Marker { Marker() }
 
-    func updateNSView(_ view: NSView, context: Context) { spot.view = view }
+    func updateNSView(_ view: Marker, context: Context) {
+        view.spot = spot
+        spot.view = view
+    }
 }
 
 // MARK: - Taking it back
@@ -948,10 +1010,6 @@ enum Countdown {
 extension SourceKind {
     var color: Color {
         switch self {
-        case .canvas: return .adaptive(0xA34A30, 0xE38A6E)
-        case .classroom: return .adaptive(0x26716A, 0x6CC3B8)
-        case .gmail: return .adaptive(0x8A4C86, 0xC58CC1)
-        case .google: return .adaptive(0x3563A0, 0x86AEE3)
         case .apple: return .adaptive(0x5F6269, 0xA4A7AD)
         case .manual: return Theme.ink
         }
@@ -959,10 +1017,6 @@ extension SourceKind {
 
     var symbol: String {
         switch self {
-        case .canvas: return "graduationcap"
-        case .classroom: return "studentdesk"
-        case .gmail: return "envelope"
-        case .google: return "calendar"
         case .apple: return "calendar.badge.clock"
         case .manual: return "square.and.pencil"
         }

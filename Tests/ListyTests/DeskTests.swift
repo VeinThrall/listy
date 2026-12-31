@@ -8,7 +8,7 @@ extension ListyUnitTests {
     @MainActor
     struct DeskTests {
         let school = (1...5).map { i in
-            DeadlineGroup(entries: [SourceEntry(id: "s\(i)", source: .canvas, title: "School \(i)", start: Date())])
+            DeadlineGroup(entries: [SourceEntry(id: "s\(i)", source: .apple, title: "School \(i)", start: Date())])
         }
         let own = (1...2).map { i in
             DeadlineGroup(entries: [SourceEntry(id: "manual:m\(i)", source: .manual, title: "Mine \(i)", start: Date())])
@@ -22,16 +22,6 @@ extension ListyUnitTests {
         }
 
         // MARK: Where things start
-
-        @MainActor
-        @Test func testStickyNotesNeverStartInTheSameSpotEvenOnASmallScreen() {
-            for screen in [NSRect(x: 0, y: 0, width: 1024, height: 743), NSRect(x: 0, y: 0, width: 800, height: 575),
-                           NSRect(x: 0, y: 25, width: 1920, height: 1055)] {
-                let r = (0..<14).map { NoteWindows.defaultRect(index: $0, screen: screen) }
-                #expect(Set(r.map { "\($0.minX),\($0.minY)" }).count == 14, "\(screen.size)")
-                #expect(r.allSatisfy { screen.insetBy(dx: -1, dy: -1).contains($0) }, "\(screen.size)")
-            }
-        }
 
         // MARK: The choice
 
@@ -92,7 +82,7 @@ extension ListyUnitTests {
         /// What's saved is these words, so they can never change; and one from a newer Listy never costs you the rest.
         @Test func testSavedLooksAndKeysKeepTheirNames() throws {
             let looks = RailLook.allCases.map { $0.rawValue }, keys = PeekKey.allCases.map { $0.rawValue }
-            #expect(looks == ["kitchen", "board", "whites"])
+            #expect(looks == ["kitchen", "board", "whites", "cafe", "tiles", "pastry", "evening"])
             #expect(TapeWay.allCases.map { $0.rawValue } == ["together", "right", "left"])
             #expect(keys == ["space", "letter", "shiftSpace", "off"])
             for key in PeekKey.allCases {
@@ -194,6 +184,36 @@ extension ListyUnitTests {
             }
         }
 
+        /// With the rail at the bottom of the screen too: a slip there would lie over the next box you're about to tick.
+        @Test func testTheUndoSlipIsNeverUnderYourPointer() {
+            let screen = NSRect(x: 0, y: 90, width: 1920, height: 960)
+            for x in stride(from: CGFloat(0), through: 1920, by: 60) {
+                for y in stride(from: CGFloat(90), through: 1049, by: 7) {
+                    let mouse = NSPoint(x: x, y: y)
+                    let r = NSRect(origin: DeskUndo.place(size: DeskUndo.size, mouse: mouse, screen: screen, spike: nil), size: DeskUndo.size)
+                    #expect(screen.contains(r), "\(mouse)")
+                    // (A box is 33 high, and your pointer is somewhere on it.)
+                    #expect(r.maxY <= y - 17 || r.minY >= y + 17, "\(mouse) \(r)")
+                }
+            }
+        }
+
+        /// Ticking several lines of the desktop's list: the slip is next to it, not over the line below.
+        @Test func testTheUndoSlipStaysOffTheList() {
+            let screen = NSRect(x: 0, y: 0, width: 1440, height: 875), size = DeskUndo.size
+            func slip(_ list: NSRect, spike: NSRect? = nil) -> NSRect {
+                NSRect(origin: DeskUndo.place(size: size, mouse: NSPoint(x: list.minX + 20, y: list.midY), screen: screen, spike: spike, list: list), size: size)
+            }
+            let left = NSRect(x: 20, y: 300, width: 248, height: 400), right = NSRect(x: 1180, y: 300, width: 248, height: 400)
+            #expect(slip(left).minX == left.maxX)
+            #expect(slip(right).maxX == right.minX)
+            #expect(!slip(left, spike: NSRect(x: 280, y: 420, width: 200, height: 282)).intersects(NSRect(x: 303, y: 420, width: 154, height: 282)))
+            for list in [left, right, NSRect(x: 600, y: -300, width: 248, height: 400)] {
+                #expect(screen.contains(slip(list)))
+                #expect(!slip(list).intersects(list))
+            }
+        }
+
         // MARK: Free spots
 
         @Test func testNewNotesDontStartOnTopOfPaperThatsUp() {
@@ -202,6 +222,19 @@ extension ListyUnitTests {
             #expect(NotePanel.covers(up.offsetBy(dx: 100, dy: 60), [up]))
             #expect(!NotePanel.covers(up.offsetBy(dx: 180, dy: 0), [up]), "a little over the edge is fine, like notes put up by hand")
             #expect(!NotePanel.covers(up, []))
+        }
+
+        /// A full desktop, and a place at the start that something else was in the way of.
+        @Test func testWithNoRoomLeftNotesPileUpButNeverExactlyOnTop() {
+            for skipped in [0, 3] {
+                var up: [NSPoint] = []
+                for i in 0..<30 where i != skipped { up.append(DeskWindows.noteOrigin(index: i)) }
+                for _ in 0..<12 {
+                    let next = DeskWindows.pileOrigin(among: up)
+                    #expect(up.allSatisfy { hypot($0.x - next.x, $0.y - next.y) >= 16 })
+                    up.append(next)
+                }
+            }
         }
 
         /// scripts/verify-mac.sh counts what's on the desktop, and tells the windows apart by these sizes.

@@ -522,10 +522,13 @@ enum RollCurl {
         .init(color: Color.black.opacity(0.01), location: 0.93),
         .init(color: Color.black.opacity(0.04), location: 1)
     ], startPoint: .leading, endPoint: .trailing)
+    /// The same in two layers, a black one and a white one. (PaperPicture)
+    static let black: [(CGFloat, CGFloat)] = [(0, 0.05), (0.06, 0.012), (0.3, 0), (0.62, 0), (0.93, 0.01), (1, 0.04)]
+    static let white: [(CGFloat, CGFloat)] = [(0, 0), (0.06, 0), (0.3, 0.2), (0.62, 0), (1, 0)]
 }
 
-/// Thermal ticket paper, the same as the receipt printer's: clean white, with the slight curl it keeps from the roll,
-/// hanging a few millimetres off the wall.
+/// Thermal paper, fresh from the receipt printer: clean white, with the slight curl it keeps from the roll, hanging a few
+/// millimetres off the wall. It can bend. (Tickets are on the same paper, but they hang still: PaperPicture.)
 struct ReceiptPaper: View {
     var seed: Int = 0
     @Environment(\.colorScheme) private var scheme
@@ -533,7 +536,7 @@ struct ReceiptPaper: View {
     @Environment(\.sheetScrunched) private var scrunched
 
     /// The paper's white, top and bottom (a hair softer in Dark Mode).
-    static func tones(dark: Bool) -> (top: UInt32, bottom: UInt32) {
+    nonisolated static func tones(dark: Bool) -> (top: UInt32, bottom: UInt32) {
         dark ? (0xFDFDFC, 0xF7F7F5) : (0xFFFFFF, 0xFAFAF8)
     }
 
@@ -653,15 +656,24 @@ struct HandCheckButton: View {
     let help: String
     let action: () -> Void
     @State private var ticked = false
+    /// How often it's been ticked.
+    @State private var times = 0
     @State private var hovering = false
     @Environment(\.onFire) private var onFire
+    /// The line of a list it's on: ticked there, it's crossed out until you've stopped ticking.
+    @Environment(\.tickLine) private var line
 
     var body: some View {
-        let drawn = ticked || onFire
+        let drawn = ticked || onFire || line?.crossed == true
         Button {
+            if line?.takeBack() == true { ticked = false }
             guard !drawn else { return }
             withAnimation(.easeOut(duration: 0.22)) { ticked = true }
+            times += 1
+            let this = times
             runAfter(0.28) { action() }
+            // (Still here after that, it wasn't done after all: it can be ticked again.)
+            runAfter(2.5) { if times == this { ticked = false } }
         } label: {
             ZStack {
                 HandBox()
@@ -680,8 +692,13 @@ struct HandCheckButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
+        .onHover { h in
+            withAnimation(.easeOut(duration: 0.12)) { hovering = h }
+            line?.point(h)
+        }
         .instantName(help)
+        // Taken back while its paper was still on its way out: SwiftUI keeps the same box for it, so the tick comes off.
+        .onReceive(NotificationCenter.default.publisher(for: .listyTaskUnfinished)) { _ in ticked = false }
     }
 }
 

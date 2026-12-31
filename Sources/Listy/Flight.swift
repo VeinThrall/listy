@@ -37,6 +37,8 @@ struct PaperMove: Transition {
     /// From one ticket to the next along the rail (0 for notes, which move by themselves).
     var step: CGFloat = 0
     var hop: CGFloat = 54
+    /// The room it's in: there it goes into a jar, a box or onto a card instead.
+    var room: Room?
     /// With Reduce Motion, everything just fades.
     let calm: Bool
 
@@ -45,7 +47,7 @@ struct PaperMove: Transition {
         let back = phase == .willAppear && moves.back == key
         let flies = !calm && (done || back)
         content
-            .modifier(SpikeFlight(progress: flies ? 1 : 0, hop: hop))
+            .modifier(SpikeFlight(progress: flies ? 1 : 0, hop: hop, room: room))
             .offset(x: calm || flies ? 0 : -CGFloat(phase.value) * moves.way * step)
             .opacity(phase.isIdentity || flies ? 1 : 0)
     }
@@ -56,18 +58,23 @@ struct PaperMove: Transition {
 @MainActor
 final class SpikeAside: ObservableObject {
     @Published private(set) var on = false
-    /// The size of the page the spike stands on.
+    /// The size of the page the spike stands on, and the room it's in.
     var page = CGSize.zero
+    var room: Room?
 
     /// The pointer moved on a ticket, or left one.
     func point(_ phase: HoverPhase) {
         var behind = false
-        if case .active(let p) = phase { behind = Self.papers(on: page).contains(p) }
+        if case .active(let p) = phase { behind = Self.papers(on: page, in: room).contains(p) }
         if behind != on { on = behind }
     }
 
-    /// Where the spike's papers and its base are on the page, for a full spike.
-    static func papers(on page: CGSize) -> CGRect {
+    /// Where the spike's papers and its base are on the page, for a full spike. (Or the room's jar, box or card.)
+    static func papers(on page: CGSize, in room: Room? = nil) -> CGRect {
+        if let room, room.done != .spike {
+            let wide = RoomDone.width(room)
+            return CGRect(x: page.width - RoomDone.opening(room).width - wide / 2, y: page.height - room.tall, width: wide, height: room.tall)
+        }
         let top = SpikeView.restY(CompletionStore.spikeHolds - 1) - SpikeView.holeY
         return CGRect(x: page.width - SpikeFlight.corner.width - SpikeView.size.width + SpikeView.rodX - SpikeView.slip.width / 2,
                       y: page.height - SpikeFlight.corner.height - SpikeView.size.height + top,
@@ -75,16 +82,25 @@ final class SpikeAside: ObservableObject {
     }
 }
 
-/// Goes behind the page, to tell how big it is.
+/// Goes behind the page, to tell how big it is, and how big the window is. (Their bottom right corners are the same.)
 struct SpikePage: View {
     let aside: SpikeAside
+    var room: Room?
+    var window: (CGSize) -> Void = { _ in }
 
     var body: some View {
         GeometryReader { geo in
+            let all = geo.frame(in: .global)
             Color.clear
-                .onAppear { aside.page = geo.size }
-                .onChange(of: geo.size) { _, new in aside.page = new }
+                .onAppear { tell(geo.size, all) }
+                .onChange(of: geo.size) { _, new in tell(new, all) }
         }
+    }
+
+    private func tell(_ page: CGSize, _ all: CGRect) {
+        aside.page = page
+        aside.room = room
+        window(CGSize(width: all.maxX, height: all.maxY))
     }
 }
 
@@ -104,6 +120,8 @@ struct SpikeFlight: ViewModifier, Animatable {
     var progress: CGFloat
     /// How far it swings up on the way.
     var hop: CGFloat = 54
+    /// The room it's in: there it's aimed at the jar, the box or the card, and gets small enough to go in.
+    var room: Room?
 
     var animatableData: CGFloat {
         get { progress }
@@ -128,10 +146,13 @@ struct SpikeFlight: ViewModifier, Animatable {
 
     func body(content: Content) -> some View {
         // The point of the rod, from the page's bottom right corner.
-        let point = CGSize(width: Self.corner.width + SpikeView.size.width - SpikeView.rodX,
+        let spike = CGSize(width: Self.corner.width + SpikeView.size.width - SpikeView.rodX,
                            height: Self.corner.height + SpikeView.size.height - SpikeView.tipY)
+        let into = room.flatMap { $0.done == .spike ? nil : $0 }
+        let point = into.map { RoomDone.opening($0) } ?? spike
+        let shrink: CGFloat = into == nil ? 0.46 : 0.8
         content.visualEffect { [progress, hop] view, place in
-            let p = Self.pose(progress, size: place.size, page: progress > 0 ? place.bounds(of: .named(Self.page)) : nil, point: point, hop: hop)
+            let p = Self.pose(progress, size: place.size, page: progress > 0 ? place.bounds(of: .named(Self.page)) : nil, point: point, hop: hop, shrink: shrink)
             return view
                 .scaleEffect(x: p.scale, y: p.scale * Tipped.height(p.tip), anchor: .top)
                 .rotationEffect(.degrees(p.lean), anchor: .top)
@@ -141,7 +162,7 @@ struct SpikeFlight: ViewModifier, Animatable {
     }
 
     /// Where it is and how it's held, part of the way. `page` is in the paper's own coordinates.
-    nonisolated static func pose(_ progress: CGFloat, size: CGSize, page: CGRect?, point: CGSize, hop: CGFloat) -> Pose {
+    nonisolated static func pose(_ progress: CGFloat, size: CGSize, page: CGRect?, point: CGSize, hop: CGFloat, shrink: CGFloat = 0.46) -> Pose {
         let t = min(1, max(0, progress))
         guard t > 0, let page else { return Pose() }
         // The rod goes through the middle of its top edge.
@@ -151,7 +172,7 @@ struct SpikeFlight: ViewModifier, Animatable {
         let push = max(0, (t - 0.84) / 0.16)
         return Pose(move: CGSize(width: (to.x - size.width / 2) * there,
                                  height: to.y * there - hop * 4 * there * (1 - there) + 34 * push),
-                    scale: 1 - 0.46 * there,
+                    scale: 1 - shrink * there,
                     lean: 8 * sin(Double.pi * Double(there)),
                     tip: Double(tip) * 64,
                     fade: Double(1 - max(0, (t - 0.8) / 0.2)))

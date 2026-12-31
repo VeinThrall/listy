@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 import Testing
 @testable import Listy
 
@@ -60,7 +60,7 @@ extension ListyUnitTests {
             let systems = TasksView.allCases.map { $0.short }
             let looks = RailLook.allCases.map { $0.title }
             #expect(systems == ["Rail", "Sticky notes", "Both"])
-            #expect(looks == ["Kitchen", "Chef's board", "Chef's whites"])
+            #expect(looks == ["Kitchen", "Chef's board", "Chef's whites", "Corner café", "Green kitchen", "Pastry case", "Evening café"])
         }
 
         // MARK: The rail's look
@@ -152,6 +152,30 @@ extension ListyUnitTests {
             }
         }
 
+        // MARK: The setup
+
+        /// Whatever you pick there, the setup's title and arrows stay where they are.
+        @Test func testTheSetupFitsItsFullestPage() {
+            defer { _ = ConfigStore(demo: true, initial: Config()) }
+            var tallest: CGFloat = 0
+            for paper in TasksView.allCases {
+                for notes in NotesStyle.allCases {
+                    for look in [RailLook.kitchen, .cafe] {
+                        var c = Config()
+                        c.paper = paper
+                        c.notesStyle = notes
+                        c.railLook = look
+                        let store = ConfigStore(demo: true, initial: c)
+                        let page = LookPicker().padding(.horizontal, Space.xxl).frame(width: OnboardingView.size.width)
+                        let tall = NSHostingView(rootView: page.environmentObject(store)).fittingSize.height
+                        #expect(tall <= OnboardingView.page, "\(paper.short), \(notes.title), \(look.title)")
+                        tallest = max(tallest, tall)
+                    }
+                }
+            }
+            #expect(tallest > OnboardingView.page - 30, "and it's no taller than it has to be")
+        }
+
         // MARK: Settings' tabs
 
         @Test func testSettingsOpensTheTabThatHasThem() {
@@ -183,8 +207,6 @@ extension ListyUnitTests {
             c.appleEnabled = true
             c.appleWriteEnabled = true
             c.appleCalendarIDs = ["b"]
-            c.hiddenCourses = ["NSTP101"]
-            c.knownCourses = ["NSTP101"]
             c.school = .up
             c.paper = .notes
             var want = Config()

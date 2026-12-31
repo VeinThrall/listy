@@ -12,9 +12,9 @@ Send **Listy.dmg** to each tester, with their invite from Listy Admin. The disk 
 
 ## Shipping an update
 
-**A push to `main` publishes by itself.** It builds Listy, checks it, and if everything passes makes a public release straight away, with no draft to look over first. A tag that starts with `v` does the same. To change `main` without that, put `[skip ci]` in the commit message.
+**A tag that starts with `v` publishes by itself.** It builds Listy, checks it, and if everything passes makes a public release straight away, with no draft to look over first. A push to `main` publishes nothing.
 
-To look a release over before anyone else sees it, make these changes with `[skip ci]`, then:
+To look a release over before anyone else sees it, make these changes, then:
 
 1. Raise `ListyRelease` in `Support/Info.plist`, for example to `1.2.0-beta.2`, empty `ListyAlsoOpensWith`, and write what's new in [WHATS-NEW.md](WHATS-NEW.md).
 2. Run the **Build Mac app** workflow on GitHub with **release** and **draft** on. It builds the .dmg, then installs, opens, tests, updates and removes it on real Macs. Nothing is published unless everything passes.
@@ -53,7 +53,7 @@ Without a paid Apple Developer account the app is signed for local use, so macOS
 
 ## Checks
 
-The **UI preview** workflow, started by hand, runs the unit tests and the self-test on GitHub's Macs, opens every screen with sample data, and fails if anything crashes or a moving note is cut off. A release also runs `scripts/verify-mac.sh` on each Mac: it verifies the .dmg and the app inside, installs it, opens it several times, tries every screen, then updates and removes it. The latest results are in [CHECKS.txt](../CHECKS.txt).
+The **UI preview** workflow, started by hand, runs the unit tests and the self-test on GitHub's Macs, opens every screen with sample data, and fails if anything crashes or a moving note is cut off. With `robot` filled in, a script (`scripts/robot`) clicks, types and drags its way through everything in Listy instead, with one line of results for each thing. A release also runs `scripts/verify-mac.sh` on each Mac: it verifies the .dmg and the app inside, installs it, opens it several times, tries every screen, then updates and removes it. The results are on the run's own page, under Actions.
 
 ## What's where
 

@@ -29,9 +29,16 @@ enum CalDays {
         return out
     }
 
+    /// What's on a day.
+    static func things(on day: Date, _ groups: [DeadlineGroup], cal: Calendar) -> [DeadlineGroup] {
+        guard let whole = cal.dateInterval(of: .day, for: day) else { return [] }
+        return groups.filter { $0.occurs(in: whole) }
+    }
+
     /// Whether there's nothing at all on these days.
     static func areBare(_ days: [Date], _ groups: [DeadlineGroup], cal: Calendar) -> Bool {
-        !groups.contains { g in days.contains { g.occurs(on: $0, cal: cal) } }
+        let whole = days.compactMap { cal.dateInterval(of: .day, for: $0) }
+        return !groups.contains { g in whole.contains { g.occurs(in: $0) } }
     }
 
     /// Whether today is among the days being shown.
@@ -40,24 +47,51 @@ enum CalDays {
     }
 }
 
+/// What's on days further off than Listy reads for its lists, kept until something changes. (Reading them takes a moment, and
+/// the page is drawn again each time you point at something.)
+final class FarDays {
+    private struct Key: Equatable {
+        let days: DateInterval
+        let read: Date?
+        let own: [ManualTask]
+        let config: Config
+    }
+    private var key: Key?
+    private var found: [DeadlineGroup]?
+
+    /// Nil when they were read with everything else.
+    @MainActor func groups(_ days: DateInterval, engine: SyncEngine, store: ConfigStore) -> [DeadlineGroup]? {
+        let now = Key(days: days, read: engine.lastSync, own: engine.manualTasks, config: store.config)
+        if now != key {
+            key = now
+            found = engine.further(days)
+        }
+        return found
+    }
+}
+
 struct CalendarPane: View {
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var engine: SyncEngine
     let groups: [DeadlineGroup]
+    /// Whether where a task came from is switched on for this page.
+    let isShown: (DeadlineGroup) -> Bool
     @Binding var selection: DeadlineGroup?
     /// The week or month around this day is showing.
     @Binding var day: Date
     @State private var mode: CalMode = .week
+    @State private var far = FarDays()
 
     var body: some View {
         let cal = store.calendar
         let fmt = Fmt(tz: store.timeZone)
+        let groups = on(days(cal), cal: cal)
         let bare = CalDays.areBare(days(cal), groups, cal: cal)
         VStack(alignment: .leading, spacing: Space.l) {
             top(cal: cal, fmt: fmt)
             // (With nothing on these days, the middle of the page says it.)
             if !bare, !engine.demo, let why = engine.problem { TroubleStrip(why: why) }
-            grid(cal: cal, fmt: fmt)
+            grid(groups, cal: cal, fmt: fmt)
                 .overlay { if bare { nothing } }
         }
         .padding(Space.page)
@@ -68,7 +102,13 @@ struct CalendarPane: View {
         mode == .week ? CalDays.week(of: day, cal: cal) : CalDays.month(of: day, cal: cal)
     }
 
-    @ViewBuilder private func grid(cal: Calendar, fmt: Fmt) -> some View {
+    /// Everything on them, also when they're further off than Listy looks for its lists.
+    private func on(_ days: [Date], cal: Calendar) -> [DeadlineGroup] {
+        guard let first = days.first, let last = days.last, let end = cal.date(byAdding: .day, value: 1, to: last) else { return groups }
+        return far.groups(DateInterval(start: first, end: end), engine: engine, store: store)?.filter(isShown) ?? groups
+    }
+
+    @ViewBuilder private func grid(_ groups: [DeadlineGroup], cal: Calendar, fmt: Fmt) -> some View {
         if mode == .week {
             WeekGrid(days: days(cal), groups: groups, cal: cal, fmt: fmt, selection: $selection)
         } else {
@@ -89,7 +129,7 @@ struct CalendarPane: View {
             // (An empty month speaks for itself.)
             WhyEmpty(why: why, symbol: "cup.and.saucer", title: "A quiet week")
                 .frame(width: why == .clear ? 210 : 280)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
+                .modifier(OverDays())
                 .allowsHitTesting(why != .clear)
         }
     }
@@ -97,7 +137,7 @@ struct CalendarPane: View {
     private func top(cal: Calendar, fmt: Fmt) -> some View {
         HStack(spacing: Space.m) {
             VStack(alignment: .leading, spacing: Space.xxs) {
-                Text(title(cal: cal, fmt: fmt)).font(.pageTitle).lineLimit(1).minimumScaleFactor(0.75).accessibilityAddTraits(.isHeader)
+                Text(title(cal: cal, fmt: fmt)).font(.pageTitle).foregroundStyle(Theme.title).lineLimit(1).minimumScaleFactor(0.75).accessibilityAddTraits(.isHeader)
                 if let elsewhere { Text(elsewhere).font(.caption).foregroundStyle(Theme.quiet) }
             }
             .readable()
@@ -112,12 +152,9 @@ struct CalendarPane: View {
                 IconButton(symbol: "chevron.right", name: "Forward", keys: "⌘→") { step(1) }
                     .keyboardShortcut(.rightArrow, modifiers: [.command])
             }
-            Picker("View", selection: $mode) {
-                ForEach(CalMode.allCases) { m in Text(m.rawValue).tag(m) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
+            .modifier(RoomBar(shape: Capsule(), space: 3))
+            RoomSwitch(name: "View", choices: CalMode.allCases, picked: $mode, title: \.rawValue)
+                .modifier(RoomBar(shape: RoundedRectangle(cornerRadius: 11, style: .continuous), space: 5))
         }
     }
 
@@ -153,11 +190,12 @@ struct WeekGrid: View {
         HStack(alignment: .top, spacing: Space.s) {
             ForEach(days, id: \.self) { day in column(day) }
         }
+        .modifier(RoomBehind())
     }
 
     private func column(_ day: Date) -> some View {
         let today: Bool = cal.isDateInToday(day)
-        let items = groups.filter { $0.occurs(on: day, cal: cal) }
+        let items = CalDays.things(on: day, groups, cal: cal)
         return VStack(alignment: .leading, spacing: Space.s) {
             HStack(spacing: Space.xs) {
                 Text(fmt.string(day, "EEE"))
@@ -181,6 +219,16 @@ struct WeekGrid: View {
         .overlay {
             if today { RoundedRectangle(cornerRadius: Radius.l, style: .continuous).strokeBorder(Theme.ink, lineWidth: 1.5) }
         }
+    }
+}
+
+/// What the words in the middle of empty days are on: something the days don't show through.
+private struct OverDays: ViewModifier {
+    @EnvironmentObject var store: ConfigStore
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Radius.l, style: .continuous)
+        if store.config.room != nil { content.pane(shape) } else { content.background(.regularMaterial, in: shape) }
     }
 }
 
@@ -208,20 +256,31 @@ struct MonthGrid: View {
                 }
             }
             .readable()
-            ScrollView {
-                LazyVGrid(columns: Self.columns, spacing: Space.xs) {
-                    ForEach(days, id: \.self) { day in cell(day) }
+            GeometryReader { room in
+                let tall = Self.row(in: room.size.height, weeks: days.count / 7)
+                ScrollView {
+                    LazyVGrid(columns: Self.columns, spacing: Space.xs) {
+                        ForEach(days, id: \.self) { day in cell(day, tall: tall) }
+                    }
+                    .modifier(RoomBehind())
+                    .padding(.bottom, Space.s)
                 }
-                .padding(.bottom, Space.s)
+                .scrollIndicators(.never)
             }
-            .scrollIndicators(.never)
         }
     }
 
-    private func cell(_ day: Date) -> some View {
+    /// How tall a week is: a little less in a month that has six of them, so its last one isn't cut off.
+    static func row(in room: CGFloat, weeks: Int) -> CGFloat {
+        guard weeks > 0 else { return 104 }
+        let each = (room - Space.s - Space.xs * CGFloat(weeks - 1)) / CGFloat(weeks)
+        return min(104, max(76, each.rounded(.down)))
+    }
+
+    private func cell(_ day: Date, tall: CGFloat) -> some View {
         let inMonth: Bool = cal.component(.month, from: day) == month
         let today: Bool = cal.isDateInToday(day)
-        let items = groups.filter { $0.occurs(on: day, cal: cal) }
+        let items = CalDays.things(on: day, groups, cal: cal)
         return VStack(alignment: .leading, spacing: 3) {
             Button { open(day) } label: {
                 DayNumber(text: fmt.string(day, "d"), size: 12, today: today, faint: !inMonth)
@@ -243,7 +302,7 @@ struct MonthGrid: View {
             Spacer(minLength: 0)
         }
         .padding(Space.xs + 2)
-        .frame(maxWidth: .infinity, minHeight: 104, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: tall, alignment: .topLeading)
         .card(padding: 0)
         .opacity(inMonth ? 1 : 0.62)
     }
@@ -259,7 +318,7 @@ private struct DayNumber: View {
     var body: some View {
         Text(text)
             .font(.system(size: size, weight: .bold).monospacedDigit())
-            .foregroundStyle(today ? Color.white : (faint ? Theme.quiet : Color.primary))
+            .foregroundStyle(today ? Theme.onAccent : (faint ? Theme.quiet : Color.primary))
             .frame(minWidth: size + 11, minHeight: size + 11)
             .background(today ? Theme.accent : Color.clear, in: Circle())
     }
@@ -279,7 +338,6 @@ struct EventChip: View {
     private var time: String? { group.allDay || !begins ? nil : fmt.time(group.start) }
 
     var body: some View {
-        // Turned in at school, or done in Listy: crossed out either way.
         let done: Bool = completions.isDone(group)
         Button(action: open) {
             Group {

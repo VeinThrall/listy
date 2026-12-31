@@ -165,7 +165,7 @@ extension ListyUnitTests {
         /// A school task that you'd also added yourself is a school task: its words aren't yours to change.
         @Test func testWhoseTaskItIs() {
             let mine = task("manual:essay", at(18), note: "a < b")
-            var both = task("canvas:essay", at(18), source: .canvas)
+            var both = task("apple:essay", at(18), source: .apple)
             #expect(DeskPick.isMine(mine))
             both.entries += mine.entries
             #expect(!DeskPick.isMine(both))
@@ -186,7 +186,7 @@ extension ListyUnitTests {
 
         /// Exams from Monday to Wednesday are on all three days.
         @Test func testAnExamWeekIsOnEachOfItsDays() {
-            let exams = task("canvas:exams", at(14), title: "Final exams", allDay: true, end: at(17), kind: "Exam", source: .canvas)
+            let exams = task("apple:exams", at(14), title: "Final exams", allDay: true, end: at(17), kind: "Exam", source: .apple)
             let week = GlanceDay.week(from: now, cal: cal, tasks: [exams], isDone: { _ in false }, isExam: { _ in true })
             #expect(week.map(\.count) == [0, 1, 1, 1, 0, 0, 0])
         }
@@ -216,6 +216,28 @@ extension ListyUnitTests {
         }
 
         // MARK: The timer
+
+        /// The next round isn't for a task that's done, and with nothing cooking the timer isn't for the last one you had on it.
+        @Test func testTheTimerLetsGoOfADoneTask() throws {
+            try withFolder {
+                let done = CompletionStore(demo: true), timer = CookTimer()
+                timer.completions = done
+                let essay = task("essay", now)
+                timer.begin(key: essay.taskKey, title: essay.title)
+                done.toggle(essay, cal: cal)
+                #expect(!timer.running)
+                #expect(timer.ticketKey == nil)
+                #expect(timer.ticketTitle == nil)
+                timer.open(for: essay)
+                #expect(timer.ticketKey == essay.taskKey)
+                timer.open(for: nil)
+                #expect(timer.ticketKey == nil, "it was never started")
+                timer.begin(key: "gym", title: "Gym")
+                timer.open(for: essay)
+                #expect(timer.ticketKey == "gym", "one that's going keeps its task")
+                timer.stop()
+            }
+        }
 
         @Test func testTheTimerHasTheNewTitle() {
             let timer = CookTimer()
@@ -252,42 +274,50 @@ extension ListyUnitTests {
             #expect(there != ReceiptFormat.time(now, tz: tz))
         }
 
-        // MARK: Sticky notes
+        // MARK: The notes of earlier versions
 
-        /// Its place is on a screen that isn't there now: another size leaves it where you see it.
-        @Test func testANoteStaysWhereYouSeeIt() {
-            let saved = NSRect(x: 2_000, y: 500, width: 300, height: 200), shown = NSRect(x: 100, y: 400, width: 220, height: 220)
-            #expect(NoteWindows.place(saved, now: shown, seen: true) == saved)
-            let r = NoteWindows.place(saved, now: shown, seen: false)
-            #expect(r.size == saved.size)
-            #expect(r.minX == shown.minX)
-            #expect(r.maxY == shown.maxY, "by its top-left corner")
-        }
-
-        /// Your notes are there but can't be read (still coming from iCloud Drive): the ones you see meanwhile aren't saved
-        /// in their place, unless you write on them.
-        @Test func testNotesThatCantBeReadArentReplaced() throws {
+        /// Notes you designed had a page and a file of their own. What you wrote on one is a task of yours now, once, and
+        /// what only showed other pages' lists is gone, whatever it was made to look like.
+        @Test func testWordsOnOldNotesBecomeTasks() throws {
             try withFolder {
-                let file = Storage.url("notes.json"), broken = Data("{ half of".utf8)
-                try broken.write(to: file)
-                let store = NotesStore()
-                #expect(!store.notes.isEmpty)
-                store.setFrame(store.notes[0].id, NSRect(x: 10, y: 10, width: 200, height: 200))
-                store.save()
-                #expect(try Data(contentsOf: file) == broken, "only its place changed")
-                // They came in: now they're yours.
-                let mine = StickyNote(content: .text, text: "Bring a calculator")
-                let enc = JSONEncoder()
-                enc.dateEncodingStrategy = .iso8601
-                try enc.encode([mine]).write(to: file)
-                try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(60)], ofItemAtPath: file.path)
-                store.catchUp()
-                #expect(store.notes.map(\.text) == ["Bring a calculator"])
-                store.notes[0].text = "Bring two pens"
-                store.save()
-                #expect(NotesStore().notes.map(\.text) == ["Bring two pens"])
+                func note(_ id: String, _ content: String, _ text: String) -> String {
+                    "{\"id\":\"\(id)\",\"content\":\"\(content)\",\"text\":\"\(text)\",\"onDesktop\":true,\"style\":{\"corner\":24,\"placement\":\"onTop\"}}"
+                }
+                let saved = [note("a", "upNext", ""), note("b", "upNext", "Milk\\nand eggs"), note("c", "focus", ""), note("d", "text", " \\n"),
+                             note("e", "text", "Drink water ☺︎\\nOne ticket at a time."), note("f", "text", "Write anything here."), note("g", "text", "Bring a calculator")]
+                let file = Storage.url(OldNotes.file)
+                try Data("[\(saved.joined(separator: ","))]".utf8).write(to: file)
+                let settings = ConfigStore(demo: true, initial: Config())
+                let engine = SyncEngine(config: settings, apple: AppleCalendarService(), demo: true)
+                OldNotes.bring(into: engine, cal: settings.calendar)
+                #expect(engine.manualTasks.map(\.id) == ["manual:note-b", "manual:note-g"])
+                #expect(engine.manualTasks.map(\.title) == ["Milk", "Bring a calculator"])
+                #expect(engine.manualTasks.map(\.note) == ["and eggs", nil])
+                #expect(engine.manualTasks.allSatisfy { $0.isUndated && $0.board != nil })
+                #expect(ManualTaskFile.load().map(\.id) == ["manual:note-b", "manual:note-g"], "saved")
+                #expect(!FileManager.default.fileExists(atPath: file.path), "and only then the old file goes")
+                // An earlier Listy on another Mac saves it again (iCloud Drive).
+                try Data("[\(saved.joined(separator: ","))]".utf8).write(to: file)
+                OldNotes.bring(into: engine, cal: settings.calendar)
+                #expect(engine.manualTasks.count == 2)
+                #expect(!FileManager.default.fileExists(atPath: file.path))
             }
         }
+
+        /// Half of it came in from iCloud Drive: it's left alone until it can be read.
+        @Test func testOldNotesThatCantBeReadStay() throws {
+            try withFolder {
+                let file = Storage.url(OldNotes.file), broken = Data("[{ half of".utf8)
+                try broken.write(to: file)
+                let settings = ConfigStore(demo: true, initial: Config())
+                let engine = SyncEngine(config: settings, apple: AppleCalendarService(), demo: true)
+                OldNotes.bring(into: engine, cal: settings.calendar)
+                #expect(engine.manualTasks.isEmpty)
+                #expect(try Data(contentsOf: file) == broken)
+            }
+        }
+
+        // MARK: Places
 
         /// "Delete everything" forgets where your papers were, also in memory.
         @Test func testPlacesAreForgotten() {

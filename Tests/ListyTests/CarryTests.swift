@@ -408,8 +408,6 @@ extension ListyUnitTests {
         }
 
         @Test func testANotesSavedFrameIsWithoutTheRoomAroundIt() {
-            let r = NSRect(x: 40, y: 50, width: 260, height: 230)
-            #expect(NoteWindows.noteFrame(for: NoteWindows.windowFrame(for: r)) == r)
             // A task's note: its window grew too, and its saved place didn't change.
             let saved = NSRect(origin: NSPoint(x: 84, y: 184), size: DeskWindows.noteWindow)
             let window = DeskWindows.noteWindowFrame(saved)

@@ -9,14 +9,18 @@ struct SpikeView: View {
     let slips: [SpikeSlip]
     /// The highlighter color of a slip's station.
     let stripe: (SpikeSlip) -> Color
-    /// Called once the flames are out, so the store can clear the spike.
-    let onBurned: () -> Void
+    /// Called once the flames are out with what burned, so the store can take it off the spike.
+    let onBurned: (Set<String>) -> Void
     /// How long a done ticket takes to get here: its slip comes down the rod then.
     var wait: Double = 0
 
     @State private var landed: Set<String> = []
     @State private var ready = false
     @State private var burning = false
+    /// The slips that are burning. One that's done meanwhile isn't in the fire: it comes down once that's out.
+    @State private var fire: Set<String> = []
+    /// Goes up when a fire is out, so the lighter comes back if the spike is full again by then.
+    @State private var fires = 0
     @State private var lighterIn = false
     @State private var lit = false
     @State private var burn: CGFloat = 0
@@ -42,7 +46,7 @@ struct SpikeView: View {
     private var tipY: CGFloat { Self.tipY }
 
     var body: some View {
-        let shown: [SpikeSlip] = Array(slips.suffix(CompletionStore.spikeHolds))
+        let shown: [SpikeSlip] = Array((burning ? slips.filter { fire.contains($0.id) } : slips).suffix(CompletionStore.spikeHolds))
         let full: Bool = slips.count >= CompletionStore.spikeHolds
         ZStack(alignment: .topLeading) {
             ZStack(alignment: .topLeading) {
@@ -71,14 +75,14 @@ struct SpikeView: View {
             landed = Set(slips.map(\.id))
             ready = true
         }
-        .onChange(of: slips.map(\.id)) { _, ids in
-            guard ready else { return }
+        .onChange(of: burning ? nil : slips.map(\.id)) { _, ids in
+            guard ready, let ids else { return }
             dropNew(ids)
         }
         // The burn follows the data: whenever the spike is full (when the page opens, after a Done here,
         // or after Dones on Today, the desktop, Siri or the widget), the lighter comes. It never reads an
         // old copy of the list.
-        .task(id: full) {
+        .task(id: full ? fires : -1) {
             guard full else { return }
             try? await Task.sleep(nanoseconds: 700_000_000)
             // (Undo took one off meanwhile, so it isn't full any more.)
@@ -157,10 +161,7 @@ struct SpikeView: View {
     }
 
     var base: some View {
-        Group {
-            if look == .kitchen { SpikeBase() } else { ChefSpikeBase(look: look) }
-        }
-        .position(x: rodX, y: baseY - 1)
+        SpikeStand(look: look).position(x: rodX, y: baseY - 1)
     }
 
     /// "4/7": how close the stack is to burning.
@@ -237,7 +238,8 @@ struct SpikeView: View {
     func startBurn() {
         guard !burning, !slips.isEmpty else { return }
         burning = true
-        landed = Set(slips.map(\.id))
+        fire = Set(slips.map(\.id))
+        landed = fire
         // The spike on the desktop and the one on the Tasks page burn together: one set of sounds.
         let loud = SpikeView.lastBurn.map { Date().timeIntervalSince($0) > 5 } ?? true
         SpikeView.lastBurn = Date()
@@ -256,11 +258,22 @@ struct SpikeView: View {
             withAnimation(slide.delay(0.25)) { lighterIn = false }
         }
         runAfter(4.1) {
-            onBurned()
+            onBurned(fire)
             burning = false
             burn = 0
             landed = []
+            fire = []
+            fires += 1
         }
+    }
+}
+
+/// The disc the spike stands on: steel in a kitchen, otherwise wood or a white plate.
+struct SpikeStand: View {
+    let look: RailLook
+
+    var body: some View {
+        if look == .kitchen || look == .tiles { SpikeBase() } else { ChefSpikeBase(look: look) }
     }
 }
 
@@ -271,10 +284,14 @@ struct SpikeSlipFace: View {
     let stripe: Color
     let stamped: Bool
     @Environment(\.railLook) private var look
+    @Environment(\.roomLight) private var light
 
     var body: some View {
         let seed = PaperTone.seed(slip.id)
-        let tone = ReceiptPaper.tones(dark: false)
+        // (In a room, the room's own paper and letters.)
+        let tone = look.room.map { (top: light.on($0.paper.0), bottom: light.on($0.paper.1)) } ?? ReceiptPaper.tones(dark: false)
+        let style = look.ticket
+        let chef = look == .board || look == .whites
         ZStack(alignment: .topLeading) {
             // The same thermal paper as the tickets and receipts.
             ReceiptShape(seed: seed, tooth: 3)
@@ -282,26 +299,27 @@ struct SpikeSlipFace: View {
             ReceiptShape(seed: seed, tooth: 3).fill(RollCurl.shade)
             CutEdge(shape: ReceiptShape(seed: seed, tooth: 3), strength: 0.8)
             VStack(alignment: .leading, spacing: 2) {
-                Text((slip.course ?? slip.kind).uppercased())
-                    .font(.receipt(7, weight: .bold))
+                Text(style.room == nil ? (slip.course ?? slip.kind).uppercased() : slip.course ?? slip.kind)
+                    .font(style.font(7, weight: .bold))
                     .padding(.horizontal, 2)
-                    .background(HighlighterShape().fill(stripe))
+                    .background(HighlighterShape().fill(style.room == nil ? stripe : Color.clear))
                     .lineLimit(1)
                     // (The corner is for the stamp.)
                     .frame(maxWidth: 56, alignment: .leading)
                 Line()
-                    .stroke(Ink.print.opacity(0.3), style: StrokeStyle(lineWidth: 0.8, dash: [2, 2]))
+                    .stroke(style.print.opacity(0.3), style: StrokeStyle(lineWidth: 0.8, dash: [2, 2]))
                     .frame(height: 1)
                 Text(slip.title)
-                    .font(.receipt(9, weight: .semibold))
-                    .lineLimit(slip.kind == "Receipt" ? 1 : 2)
+                    .font(style.font(9, weight: .semibold))
+                    // (Under another one, a second line would show below its edge and read as part of it.)
+                    .lineLimit(slip.kind == "Receipt" || !stamped ? 1 : 2)
                     .fixedSize(horizontal: false, vertical: true)
                 if slip.kind == "Receipt" {
                     ReceiptBarcode(seed: seed, height: 8, scale: 0.7)
                         .padding(.top, 1)
                 }
             }
-            .foregroundStyle(Ink.print)
+            .foregroundStyle(style.print)
             .padding(.horizontal, 8)
             .padding(.top, SpikeView.holeY + 5)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -313,8 +331,8 @@ struct SpikeSlipFace: View {
                 .position(x: SpikeView.slip.width / 2, y: SpikeView.holeY)
             if stamped {
                 // (In a chef's kitchen there's only one answer.)
-                RubberStamp(text: look == .kitchen ? "DONE" : "OUI, CHEF", angle: -12, size: look == .kitchen ? 9 : 7.5)
-                    .position(x: SpikeView.slip.width - (look == .kitchen ? 26 : 36), y: SpikeView.holeY + (look == .kitchen ? 5 : 7))
+                RubberStamp(text: chef ? "OUI, CHEF" : "DONE", color: style.pen, angle: -12, size: chef ? 7.5 : 9)
+                    .position(x: SpikeView.slip.width - (chef ? 36 : 26), y: SpikeView.holeY + (chef ? 7 : 5))
             }
         }
         .clipShape(ReceiptShape(seed: seed, tooth: 3))
@@ -348,7 +366,7 @@ func runAfter(_ seconds: Double, _ work: @escaping @MainActor () -> Void) {
 }
 
 /// What the rail hangs in front of: a clean steel shelf (in Dark Mode, heat lamps glow over it), a warm wall behind the
-/// chef's board, or a white one.
+/// chef's board, or a white one. (A room has a whole wall of its own: here there's only its color.)
 struct KitchenPass: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.railLook) private var look
@@ -366,14 +384,23 @@ struct KitchenPass: View {
         case .kitchen: return dark ? [Color(hex: 0x2A2E33), Color(hex: 0x1E2125)] : [Color(hex: 0xF3F4F6), Color(hex: 0xE3E6E9)]
         case .board: return dark ? [Color(hex: 0x332A22), Color(hex: 0x241D17)] : [Color(hex: 0xFAF4EA), Color(hex: 0xF0E5D4)]
         case .whites: return dark ? [Color(hex: 0x2C2F33), Color(hex: 0x212327)] : [Color(hex: 0xFFFFFF), Color(hex: 0xF2F4F6)]
+        case .cafe, .tiles, .pastry, .evening: return [Color(hex: look.room?.wall ?? 0xFFFFFF)]
         }
     }
 
     var body: some View {
+        if let room = look.room {
+            Color(hex: room.wall).roomLight(room, scheme).accessibilityHidden(true)
+        } else {
+            pass
+        }
+    }
+
+    private var pass: some View {
         let dark = scheme == .dark
         let shelf = shelf(dark: dark)
         let sheen: Color = Color.white.opacity(dark ? 0.06 : 0.5)
-        ZStack(alignment: .top) {
+        return ZStack(alignment: .top) {
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .fill(LinearGradient(colors: shelf, startPoint: .top, endPoint: .bottom))
                 .opacity(dark ? 0.75 : 0.6)

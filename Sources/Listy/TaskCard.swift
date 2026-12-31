@@ -74,6 +74,15 @@ enum TaskFind {
         return dates.first(where: isOpen) ?? dates.first
     }
 
+    /// The ones of these that are still to be done, as they are now. (Meanwhile one may have been put on hold or deleted.)
+    @MainActor static func still(_ all: [DeadlineGroup], engine: SyncEngine, completions: CompletionStore) -> [DeadlineGroup] {
+        known(all, in: engine.groups + engine.anytime).filter { !completions.isDone($0) && !completions.isParked($0) }
+    }
+
+    static func known(_ all: [DeadlineGroup], in groups: [DeadlineGroup]) -> [DeadlineGroup] {
+        all.compactMap { g in groups.first { $0.taskKey == g.taskKey } ?? groups.first { $0.entries.contains { $0.id == g.taskKey } } }
+    }
+
     /// The same task as it is now, with what you've just changed on it. (A view keeps the one it was drawn with.)
     static func latest(_ g: DeadlineGroup, in groups: [DeadlineGroup]) -> DeadlineGroup {
         groups.first { $0.taskKey == g.taskKey } ?? g
@@ -197,7 +206,6 @@ final class CardState: ObservableObject {
         if date == nil && t.isUndated { return }
         if let date, !g.undated, date == g.start { return }
         let cal = store.calendar
-        let steps = completions.steps(g), note = completions.note(g)
         let moved = TaskDates.moved(t, to: date, shown: g.start, cal: cal)
         engine.saveManual(moved)
         // Another time on the same day: every date is still there, and so is this one.
@@ -206,15 +214,12 @@ final class CardState: ObservableObject {
         // A timer that's going for it goes on for it.
         app.cook?.follow(g.taskKey, to: name)
         if t.repeatRule != nil { offerBack(t, from: g.taskKey, to: name, undated: date == nil) }
-        guard name != key else { return }
-        // A repeating task on another day has another key. This card follows it, and its steps and note go along.
+        guard name != g.taskKey else { return }
+        // Its sticky note stays where it is.
+        if let place = DeskWindows.place(ofNote: g.taskKey) { DeskPlaces.shared.set("note:" + name, place) }
+        // A repeating task on another day has another key. This card follows it, and what you did with it goes along.
         key = name
-        guard let there = group, completions.steps(there).isEmpty else { return }
-        for s in steps {
-            completions.addStep(there, s.text)
-            if s.done, let copy = completions.steps(there).last { completions.toggleStep(there, copy.id) }
-        }
-        if let note { completions.setNote(there, note) }
+        completions.carry(from: g.taskKey, to: name)
     }
 
     /// All the dates of a repeating task went along, and the ones before are gone: that can be taken back.
@@ -228,7 +233,9 @@ final class CardState: ObservableObject {
             now.noDueDate = t.noDueDate
             now.repeatRule = t.repeatRule
             now.zone = t.zone
+            if let place = DeskWindows.place(ofNote: new) { DeskPlaces.shared.set("note:" + old, place) }
             engine.saveManual(now)
+            app.completions?.carry(from: new, to: old)
             app.cook?.follow(new, to: old)
         }
     }
@@ -308,6 +315,8 @@ final class TaskCard {
         p.hidesOnDeactivate = false
         p.canHide = false
         p.isReleasedWhenClosed = false
+        // Paper is light, whatever your Mac is, and so is the little calendar that opens from its date.
+        p.appearance = NSAppearance(named: .aqua)
         p.isMovableByWindowBackground = true
         p.allowsToolTipsWhenApplicationIsInactive = true
         p.animationBehavior = .none
@@ -481,6 +490,8 @@ struct TaskCardView: View {
     /// (It looks at the clock once a minute, and the countdown on the ticket goes with it.)
     @EnvironmentObject var kitchen: Kitchen
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.railLook) private var look
+    private var style: TicketStyle { look.ticket }
     /// It drops into place.
     @State private var down = false
 
@@ -491,7 +502,7 @@ struct TaskCardView: View {
         }
         .padding(EdgeInsets(top: 16, leading: 16, bottom: 20, trailing: 16))
         .frame(width: CardPlace.width, alignment: .leading)
-        .foregroundStyle(Ink.print)
+        .foregroundStyle(style.print)
         .environment(\.onPaper, true)
         // Printed paper is light in Dark Mode too, and so is everything on it.
         .environment(\.colorScheme, .light)
@@ -513,7 +524,7 @@ struct TaskCardView: View {
 
     /// Its paper, with a deeper shadow than on the rail: it's floating over your windows.
     private var paper: some View {
-        ReceiptPaper(seed: PaperTone.seed(card.key))
+        TicketPaper(seed: PaperTone.seed(card.key))
             .shadow(color: Color.black.opacity(0.22), radius: 13, y: 8)
     }
 
@@ -531,7 +542,7 @@ struct TaskCardView: View {
         let tools = TaskTool.row(TaskTool.moment(g, completions))
         return VStack(alignment: .leading, spacing: 9) {
             head(g, closed: closed)
-            DashedRule()
+            TicketRule()
             VStack(alignment: .leading, spacing: 5) {
                 title(g, closed: closed)
                 when(g, fmt, closed: closed)
@@ -542,7 +553,7 @@ struct TaskCardView: View {
             if let cook = AppModel.shared.cook { TimerStrip(cook: cook, key: g.taskKey) }
             if closed { stamp }
             if !tools.isEmpty {
-                DashedRule()
+                TicketRule()
                 TaskTools(group: g) { [card] tool in TaskCard.shared.use(tool, on: card) }
             }
         }
@@ -553,30 +564,31 @@ struct TaskCardView: View {
     /// Its class in highlighter, what kind of work it is, and how long you have.
     private func head(_ g: DeadlineGroup, closed: Bool) -> some View {
         let station = Rail.station(g, Stations.list(store.config))
-        let kind: String = station.name.uppercased()
+        let kind: String = style.room == nil ? station.name.uppercased() : station.name
         let now = Date()
         let due = g.due(cal: store.calendar)
-        let countdown: String = g.undated ? "ANYTIME" : Countdown.text(to: due, now: now).uppercased()
+        let words: String = g.undated ? "Anytime" : Countdown.text(to: due, now: now)
+        let countdown: String = style.room == nil ? words.uppercased() : words
         return HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(g.course ?? kind)
-                .padding(.horizontal, 4)
+                .padding(.horizontal, style.room == nil ? 4 : 0)
                 .padding(.vertical, 1)
-                .background(HighlighterShape().fill(station.marker))
-            if g.course != nil { Text(kind).fontWeight(.medium).opacity(0.62) }
+                .background { if style.room == nil { HighlighterShape().fill(station.marker) } }
+            if g.course != nil { Text(kind).font(style.font(10.5, weight: .medium)).opacity(style.faint(0.62)) }
             Spacer(minLength: Space.xs)
             if !closed {
                 Text(countdown)
-                    .foregroundStyle(PaperDue.ink(due: due, undated: g.undated, now: now))
+                    .foregroundStyle(style.countdown(due: due, undated: g.undated, now: now))
                     .fixedSize()
             }
         }
-        .font(.receipt(10.5, weight: .bold))
+        .font(style.font(10.5, weight: .bold))
         .lineLimit(1)
     }
 
     /// A task of your own can be renamed right there.
     @ViewBuilder private func title(_ g: DeadlineGroup, closed: Bool) -> some View {
-        let font: Font = .receipt(15.5, weight: .semibold)
+        let font: Font = style.font(15.5, weight: .semibold)
         let words = Text(g.title)
             .font(font)
             .strikethrough(closed)
@@ -584,7 +596,7 @@ struct TaskCardView: View {
             .lineLimit(6)
             .fixedSize(horizontal: false, vertical: true)
         if !closed, OwnWords.task(g) != nil {
-            WriteInPlace(hint: "What do you need to do?", words: g.title, draft: $card.title, font: font, ink: Ink.print, keep: { card.keepTitle() }) { words }
+            WriteInPlace(hint: "What do you need to do?", words: g.title, draft: $card.title, font: font, ink: style.print, keep: { card.keepTitle() }) { words }
                 .help(card.title == nil ? "Click to change it" : "")
         } else {
             words.textSelection(.enabled)
@@ -617,7 +629,7 @@ struct TaskCardView: View {
         let words: String = g.undated ? "No due date" : fmt.string(g.start, g.allDay ? "EEE, MMM d" : "EEE, MMM d 'at' h:mm a")
         return HStack(spacing: 6) {
             Image(systemName: g.undated ? "infinity" : "calendar").font(.system(size: 10.5, weight: .semibold)).opacity(0.6)
-            Text(words).font(.receipt(11.5, weight: .medium))
+            Text(words).font(style.font(11.5, weight: .medium))
             if let rule = g.repeatRule {
                 Image(systemName: "repeat").font(.system(size: 10, weight: .bold)).opacity(0.6).named(rule.label)
             }
@@ -641,29 +653,23 @@ struct TaskCardView: View {
         }
     }
 
-    /// Where it stands, and what the school's side says about it.
+    /// Where it stands, and what your calendar says about it.
     @ViewBuilder private func said(_ g: DeadlineGroup, _ fmt: Fmt, closed: Bool) -> some View {
         if let s = Standing.of(g, completions: completions, fmt: fmt) {
-            Label(s.text, systemImage: s.symbol).font(.receipt(10.5, weight: .semibold)).foregroundStyle(Ink.blue)
-        }
-        if let dates = Standing.dates(g, fmt: fmt) {
-            Label(dates, systemImage: "exclamationmark.triangle")
-                .font(.receipt(10.5, weight: .medium))
-                .foregroundStyle(Ink.soon)
-                .help("Its dates don't agree")
+            Label(s.text, systemImage: s.symbol).font(style.font(10.5, weight: .semibold)).foregroundStyle(style.hand)
         }
         if let from = SourceWords.detail(g) {
-            Text(from).font(.receipt(10.5, weight: .medium)).opacity(0.75).lineLimit(2)
+            Text(from).font(style.font(10.5, weight: .medium)).opacity(0.75).lineLimit(2)
         }
         if !closed, let words = SourceWords.note(g) {
-            Text(words).font(.receipt(10.5)).opacity(0.72).lineLimit(4).fixedSize(horizontal: false, vertical: true).help(words)
+            Text(words).font(style.font(10.5)).opacity(0.72).lineLimit(4).fixedSize(horizontal: false, vertical: true).help(words)
         }
     }
 
     private var stamp: some View {
         HStack {
             Spacer(minLength: 0)
-            RubberStamp(text: "DONE", angle: -8, size: 13).padding(.trailing, 8)
+            RubberStamp(text: "DONE", color: style.pen, angle: -8, size: 13).padding(.trailing, 8)
         }
     }
 
@@ -671,10 +677,10 @@ struct TaskCardView: View {
     private var gone: some View {
         VStack(alignment: .leading, spacing: 9) {
             if let last = card.seen {
-                Text(last.title).font(.receipt(14, weight: .semibold)).strikethrough().opacity(0.55).lineLimit(3)
+                Text(last.title).font(style.font(14, weight: .semibold)).strikethrough().opacity(0.55).lineLimit(3)
             }
             HStack(spacing: Space.s) {
-                Text("Not on your list any more.").font(.hand(15)).foregroundStyle(Ink.blue)
+                Text("Not on your list any more.").font(.hand(15)).foregroundStyle(style.hand)
                 Spacer(minLength: 0)
                 ToolButton(symbol: "checkmark", name: "OK") { TaskCard.shared.close() }
             }

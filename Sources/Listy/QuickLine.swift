@@ -39,6 +39,14 @@ enum NewTask {
         return t
     }
 
+    /// A new note's title that says when it's due, read like a typed line: "Essay outline FDNECON jan 8 5pm". Nil when it
+    /// says nothing about that: then the title stays as you wrote it, and there's no due date.
+    nonisolated static func dated(_ title: String, now: Date, cal: Calendar, stations: [StationDef], courses: [String]) -> ManualTask? {
+        let split = QuickAdd.splitUndated(title)
+        guard split.undated || QuickAdd.parse(split.text, now: now, cal: cal, stations: stations, courses: courses).saysWhen else { return nil }
+        return task(title, now: now, cal: cal, stations: stations, courses: courses)
+    }
+
     /// When it's due, in a few words: "Today, 3:00 PM", "Fri Dec 25, 11:59 PM", "Anytime".
     nonisolated static func when(_ t: ManualTask, cal: Calendar, now: Date = Date()) -> String {
         guard !t.isUndated else { return "Anytime" }
@@ -55,6 +63,17 @@ enum NewTask {
             day = fmt.string(t.due, sameYear ? "EEE MMM d" : "EEE MMM d, yyyy")
         }
         return t.allDay ? day : day + ", " + fmt.time(t.due)
+    }
+
+    /// "On your list from Feb 15", for a task that's further off than you look ahead (Settings → General). Until then it's in
+    /// the calendar, and it would look lost if nothing said so.
+    nonisolated static func later(_ t: ManualTask, daysAhead: Int, cal: Calendar, now: Date = Date()) -> String? {
+        // (The list has the days before the last one you look ahead to, and what's due as that one begins: see Rail.tickets.)
+        let last = cal.startOfDay(for: t.allDay ? t.due : t.due.addingTimeInterval(-1))
+        guard !t.isUndated, let from = cal.date(byAdding: .day, value: 1 - daysAhead, to: last),
+              from > cal.startOfDay(for: now) else { return nil }
+        let sameYear = cal.component(.year, from: from) == cal.component(.year, from: now)
+        return "On your list from " + Fmt(tz: cal.timeZone).string(from, sameYear ? "MMM d" : "MMM d, yyyy")
     }
 }
 
@@ -73,12 +92,18 @@ struct QuickLine: View {
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var store: ConfigStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.railLook) private var look
     @State private var own = ""
     /// What was just added, for a few seconds.
     @State private var added: ManualTask?
+    /// Those seconds are over: it's no longer seen. (Its room stays, or everything under the line would jump up just as you're
+    /// about to click something.)
+    @State private var faded = false
     @FocusState private var focused: Bool
 
     private var text: Binding<String> { words ?? $own }
+    /// It's written with whatever the tickets are.
+    private var style: TicketStyle { look.ticket }
 
     var body: some View {
         let task = NewTask.read(text.wrappedValue, engine: engine, store: store)
@@ -89,17 +114,22 @@ struct QuickLine: View {
             }
             .padding(.bottom, 5)
             .overlay(alignment: .bottom) {
-                Rectangle().fill(Ink.print.opacity(focused ? 0.6 : 0.24)).frame(height: 1)
+                Rectangle().fill(style.print.opacity(focused ? 0.6 : 0.24)).frame(height: 1)
             }
             if let task {
                 meaning(task).transition(.opacity)
             } else if let added {
-                confirmation(added).transition(.opacity)
+                confirmation(added)
+                    .opacity(faded ? 0 : 1)
+                    .allowsHitTesting(!faded)
+                    .accessibilityHidden(faded)
+                    .transition(.opacity)
             }
         }
-        .foregroundStyle(Ink.print)
+        .foregroundStyle(style.print)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: task == nil)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: added?.id)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: faded)
         // Paper is light in Dark Mode too, and so is what's printed on it.
         .environment(\.colorScheme, .light)
         .onAppear {
@@ -114,11 +144,11 @@ struct QuickLine: View {
     /// Lights up when there's something to add.
     private func plus(ready: Bool) -> some View {
         let side: CGFloat = max(24, size * 1.7)
-        let fill: Color = ready ? Theme.accent : Ink.print.opacity(0.07)
+        let fill: Color = ready ? Theme.accent : style.print.opacity(0.07)
         return Button(action: add) {
             Image(systemName: "plus")
                 .font(.system(size: size * 0.85, weight: .bold))
-                .foregroundStyle(ready ? Color.white : Ink.print.opacity(0.55))
+                .foregroundStyle(ready ? Theme.onAccent : style.print.opacity(0.55))
                 .frame(width: side, height: side)
                 .background(fill, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
                 .contentShape(Rectangle())
@@ -128,12 +158,12 @@ struct QuickLine: View {
     }
 
     private var field: some View {
-        TextField("New task", text: text, prompt: Text("Quiz 3 FDNACCT fri 3pm").foregroundStyle(Ink.print.opacity(0.42)))
+        TextField("New task", text: text, prompt: Text("Quiz 3 FDNACCT fri 3pm").foregroundStyle(style.print.opacity(0.42)))
             .textFieldStyle(.plain)
             // (Class codes aren't spelling mistakes.)
             .autocorrectionDisabled()
-            .font(.receipt(size, weight: .semibold))
-            .foregroundStyle(Ink.print)
+            .font(style.font(size, weight: .semibold))
+            .foregroundStyle(style.print)
             .focused($focused)
             .onSubmit(add)
             .accessibilityLabel("New task")
@@ -147,6 +177,7 @@ struct QuickLine: View {
             if let kind { PaperChip(text: kind.name, fill: kind.marker) }
             PaperChip(text: NewTask.when(t, cal: store.calendar), symbol: t.isUndated ? "infinity" : "calendar")
             if let rule = t.repeatRule { PaperChip(text: rule.label, symbol: "repeat") }
+            if let later = later(t) { PaperChip(text: later, symbol: "clock") }
         }
         .accessibilityElement(children: .combine)
     }
@@ -156,13 +187,13 @@ struct QuickLine: View {
         HStack(spacing: 6) {
             Image(systemName: "checkmark")
                 .font(.system(size: 10, weight: .heavy))
-                .foregroundStyle(Ink.red)
+                .foregroundStyle(style.pen)
                 .accessibilityLabel("Added")
             Text(t.title)
-                .font(.receipt(10.5, weight: .bold))
+                .font(style.font(10.5, weight: .bold))
                 .lineLimit(1)
-            Text(NewTask.when(t, cal: store.calendar))
-                .font(.receipt(10.5))
+            Text(later(t) ?? NewTask.when(t, cal: store.calendar))
+                .font(style.font(10.5))
                 .opacity(0.66)
                 .lineLimit(1)
                 .layoutPriority(1)
@@ -179,6 +210,8 @@ struct QuickLine: View {
         .frame(height: 20)
     }
 
+    private func later(_ t: ManualTask) -> String? { NewTask.later(t, daysAhead: store.config.daysAhead, cal: store.calendar) }
+
     // MARK: What it does
 
     private func add() {
@@ -189,9 +222,10 @@ struct QuickLine: View {
         Sounds.play(.serve)
         text.wrappedValue = ""
         added = t
+        faded = false
         // The keyboard stays here, for the next one.
         runAfter(0.03) { focused = true }
-        runAfter(6) { if added?.id == t.id { added = nil } }
+        runAfter(6) { if added?.id == t.id { faded = true } }
         onAdded(t.title)
     }
 
@@ -207,16 +241,18 @@ struct QuickLine: View {
 private struct PaperChip: View {
     let text: String
     var symbol: String? = nil
-    var fill: Color = Ink.print.opacity(0.07)
+    var fill: Color? = nil
+    @Environment(\.railLook) private var look
 
     var body: some View {
+        let style = look.ticket
         HStack(spacing: 4) {
             if let symbol { Image(systemName: symbol).font(.system(size: 9, weight: .bold)).opacity(0.7) }
-            Text(text).font(.receipt(10.5, weight: .bold)).lineLimit(1)
+            Text(text).font(style.font(10.5, weight: .bold)).lineLimit(1)
         }
-        .foregroundStyle(Ink.print)
+        .foregroundStyle(style.print)
         .padding(.horizontal, 6)
         .frame(height: 20)
-        .background(fill, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+        .background(fill ?? style.print.opacity(0.07), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
     }
 }

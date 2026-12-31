@@ -33,8 +33,8 @@ enum TaskNotes {
     }
 
     /// The first of a task's dates that isn't over, or else its last. (An all-day one isn't over before its day is.)
-    static func next(_ dates: [DeadlineGroup], now: Date) -> DeadlineGroup? {
-        dates.first { $0.undated || $0.start.addingTimeInterval($0.allDay ? 86_400 : 0) > now } ?? dates.last
+    static func next(_ dates: [DeadlineGroup], now: Date, cal: Calendar = Countdown.calendar) -> DeadlineGroup? {
+        dates.first { $0.undated || $0.due(cal: cal, now: now) > now } ?? dates.last
     }
 
     /// The task with the day that counts now: a repeating one's next open date.
@@ -69,7 +69,34 @@ enum TaskNotes {
     }
 
     /// A new note nobody has written on: there's nothing on it to do, or to be done with.
-    static func isBlank(_ t: ManualTask) -> Bool { t.title == "New note" && (t.note ?? "").isEmpty }
+    nonisolated static func isBlank(_ t: ManualTask) -> Bool { t.title == "New note" && (t.note ?? "").isEmpty }
+
+    /// The task with what you wrote on its note: the first line is the title, the rest its note. On a new one the title can
+    /// say when it's due too, as anywhere else you type a task. Nil when there are no words to keep.
+    static func written(_ text: String, on t: ManualTask, engine: SyncEngine, store: ConfigStore, now: Date = Date()) -> ManualTask? {
+        let courses = Array(Set(engine.groups.compactMap { $0.course })).sorted()
+        return written(text, on: t, now: now, cal: store.calendar, stations: Stations.list(store.config), courses: courses)
+    }
+
+    nonisolated static func written(_ text: String, on t: ManualTask, now: Date, cal: Calendar, stations: [StationDef], courses: [String]) -> ManualTask? {
+        let words = BoardText.words(text)
+        guard !words.title.isEmpty else { return nil }
+        var t = t
+        let new = t.title.isEmpty || isBlank(t)
+        t.title = words.title
+        t.note = words.note
+        guard new, let said = NewTask.dated(words.title, now: now, cal: cal, stations: stations, courses: courses) else { return t }
+        t.title = said.title
+        t.course = said.course
+        if said.stationID != nil {
+            t.stationID = said.stationID
+            t.kind = said.kind
+        }
+        t.due = said.due
+        t.noDueDate = said.noDueDate
+        t.repeatRule = said.repeatRule
+        return t
+    }
 
     /// A new note, pinned to the board (and so on the desktop, if that's on).
     static func newTask(engine: SyncEngine, cal: Calendar, title: String = "New note", desk: DeskSpot? = nil) -> ManualTask {
@@ -95,6 +122,9 @@ struct NoteTextEditor: View {
     let font: Font
     let onSave: () -> Void
     @FocusState private var focused: Bool
+    /// When it came up, and with what in it.
+    @State private var since = Date()
+    @State private var first = ""
 
     init(text: Binding<String>, ink: Color, bottom: CGFloat, hint: String = "First line is the title",
          font: Font = .system(size: 12.5, weight: .medium, design: .rounded), onSave: @escaping () -> Void) {
@@ -133,9 +163,74 @@ struct NoteTextEditor: View {
             .padding(.horizontal, 10)
             .padding(.bottom, bottom)
         }
-        .onAppear { runAfter(0.05) { focused = true } }
-        .onChange(of: focused) { _, now in if !now { onSave() } }
+        .background(ClickAway(action: onSave))
+        .onAppear {
+            since = Date()
+            first = text
+            runAfter(0.05) { focused = true }
+        }
+        .onChange(of: focused) { _, now in
+            guard !now else { return }
+            if Self.asksAgain(after: Date().timeIntervalSince(since), written: text != first) {
+                runAfter(0.1) { focused = true }
+            } else {
+                onSave()
+            }
+        }
         .onExitCommand(perform: onSave)
+    }
+
+    /// Without the keyboard, what's written is kept. But in its first moment it may just have been refused it (pressed by
+    /// VoiceOver, or on a slow Mac). Then it asks again: kept at once, a new note with nothing on it yet would be thrown away.
+    nonisolated static func asksAgain(after passed: TimeInterval, written: Bool) -> Bool { !written && passed < 1 }
+}
+
+/// Behind what you're writing on in Listy's window: a click anywhere else there keeps it. (An empty part of a page doesn't take
+/// the keyboard by itself.)
+private struct ClickAway: NSViewRepresentable {
+    let action: @MainActor () -> Void
+
+    func makeNSView(context: Context) -> Watcher { Watcher() }
+    func updateNSView(_ view: Watcher, context: Context) { view.action = action }
+    static func dismantleNSView(_ view: Watcher, coordinator: ()) { view.stop() }
+
+    final class Watcher: NSView {
+        var action: @MainActor () -> Void = {}
+        private var monitor: Any?
+        /// Whether the click that's going on began somewhere else. (One that began in the words may end anywhere: you're
+        /// picking some of them.)
+        private var away = false
+        /// What to do about it: for the note as it was then. (The click may put another one in its place.)
+        private var leave: @MainActor () -> Void = {}
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            stop()
+            // (On the desktop it's kept when its window lets go of the keyboard.)
+            guard let window, !(window is NotePanel) else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { [weak self] event in
+                MainActor.assumeIsolated { self?.saw(event) }
+                return event
+            }
+        }
+
+        func stop() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+        }
+
+        private func saw(_ event: NSEvent) {
+            if event.type == .leftMouseDown {
+                away = event.window === window && !convert(bounds, to: nil).insetBy(dx: -4, dy: -4).contains(event.locationInWindow)
+                leave = action
+            } else if away {
+                away = false
+                // (What was clicked has its click first.)
+                runAfter(0.05) { [weak self, leave] in if self != nil { leave() } }
+            }
+        }
     }
 }
 

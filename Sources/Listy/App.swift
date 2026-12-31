@@ -12,7 +12,6 @@ struct Parts {
     let completions: CompletionStore
     let cook: CookTimer
     let kitchen: Kitchen
-    let notes: NotesStore
     let saver: PrepSaver
     let receipts: ReceiptStore
     /// Who may open Listy: nothing loads until an invite is in.
@@ -28,7 +27,6 @@ struct Parts {
             .environmentObject(completions)
             .environmentObject(cook)
             .environmentObject(kitchen)
-            .environmentObject(notes)
             .environmentObject(saver)
             .environmentObject(receipts)
             .environmentObject(gate)
@@ -39,7 +37,6 @@ struct Parts {
 struct ListyApp: App {
     private let parts: Parts
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    private let noteWindows: NoteWindows
     /// Your tasks on the desktop: sticky notes, the rail and the spike.
     private let deskWindows: DeskWindows
     /// The receipt printer on the desktop, and the receipts torn off it.
@@ -52,6 +49,8 @@ struct ListyApp: App {
         if CommandLine.arguments.contains("--self-test") {
             exit(SelfTest.run())
         }
+        DemoSpeed.mark("first line")
+        DemoSpeed.hold()
         Grain.warmUp()
         let demo = Demo.isOn
         self.demo = demo
@@ -59,6 +58,8 @@ struct ListyApp: App {
         if !demo { OldSignIns.clear() }
 
         let s = demo ? ConfigStore(demo: true, initial: Demo.config) : ConfigStore()
+        Kept.warmUp(s.config)
+        DemoYear.fill(cal: s.calendar)
         let a = AppleCalendarService()
         let e = SyncEngine(config: s, apple: a, demo: demo)
         let done = CompletionStore(demo: demo)
@@ -67,7 +68,7 @@ struct ListyApp: App {
         let ck = CookTimer(minutes: s.config.cookMinutes)
         ck.completions = done
         let k = Kitchen(engine: e, completions: done, store: s)
-        let n = NotesStore()
+        DemoSpeed.mark("tasks read")
         let sv = PrepSaver()
         // (`--demo-sign-in` shows the sign-in screens, for screenshots.)
         let gt = AccessGate(bypass: demo && Demo.argument("--demo-sign-in") == nil, defaults: demo ? Demo.defaults : .standard)
@@ -75,55 +76,44 @@ struct ListyApp: App {
         if demo {
             let cal = s.calendar
             let now = Date()
-            e.loadDemo(dated: Demo.dated(cal: cal), undated: [])
-            e.loadDemoBoard(Demo.board(cal: cal, now: now))
+            e.loadDemo(dated: Demo.dated(cal: cal) + DemoYear.dated(cal: cal))
+            e.loadDemoBoard(Demo.board(cal: cal, now: now) + DemoYear.own(cal: cal, now: now))
             done.loadDemoSpike(Demo.spike(now: now))
             // A couple of tasks already served this week, so the counts look lived-in.
             for g in e.groups.filter({ $0.title.hasPrefix("Peer") }) { done.toggle(g, cal: cal) }
             if let first = e.groups.first(where: { $0.title.hasPrefix("Quiz 4") }) { done.addStep(first, "Re-read chapter 5") }
-            if CommandLine.arguments.contains("--demo-notes") {
-                for i in 0...1 { n.update(n.notes[i].id) { $0.onDesktop = true } }
-            }
-            if CommandLine.arguments.contains("--demo-finishes") {
-                // Screenshots of the newer looks: frosted glass with a sticker, and a gradient with a border.
-                n.update(n.notes[0].id) { $0.style.finish = .glass; $0.style.sticker = "📌"; $0.style.bullet = .circle }
-                n.update(n.notes[1].id) { $0.style.finish = .gradient; $0.style.border = true; $0.style.align = .center }
-            }
             k.recompute()
             if let page = Demo.argument("--demo-page") { Demo.defaults.set(page, forKey: "page") }
             if let tab = Demo.argument("--demo-settings") { Demo.defaults.set(tab, forKey: "settingsTab") }
-            if let i = Demo.argument("--demo-note").flatMap(Int.init), n.notes.indices.contains(i) { n.selected = n.notes[i].id }
             if CommandLine.arguments.contains("--demo-cook") { ck.open(for: k.next) }
             Demo.defaults.set(k.exams.first?.taskKey ?? "", forKey: "prepSelection")
         }
 
+        DemoSpeed.mark("sample data in")
         // Made after the demo's sample tasks are marked done, so they don't print.
         let rs = ReceiptStore(demo: demo)
         if demo && CommandLine.arguments.contains("--demo-receipt") { rs.demoFill() }
 
         let parts = Parts(store: s, apple: a, engine: e, completions: done, cook: ck,
-                          kitchen: k, notes: n, saver: sv, receipts: rs, gate: gt)
+                          kitchen: k, saver: sv, receipts: rs, gate: gt)
         self.parts = parts
 
         // The desktop's windows get the same parts as the main window.
         let wrap: (AnyView) -> AnyView = { AnyView(parts.reach($0.modifier(SchoolPaper()))) }
-        noteWindows = NoteWindows(notes: n, store: s, wrap: wrap)
         deskWindows = DeskWindows(engine: e, completions: done, store: s, kitchen: k, wrap: wrap)
         printerWindows = PrinterWindows(store: s, receipts: rs, wrap: wrap)
         // Your paper shows your tasks, so it waits until someone's signed in, and goes away when they sign out. So do the card
         // of one task, the shortcut that brings the paper forward, and the timer.
-        gt.onOpen = { [noteWindows, deskWindows, printerWindows] in
-            noteWindows.start()
+        gt.onOpen = { [deskWindows, printerWindows] in
             deskWindows.start()
             printerWindows.start()
             TaskCard.shared.start(wrap: wrap)
             Peek.shared.start(store: s, kitchen: k, wrap: wrap)
             LoginItem.start(s)
         }
-        gt.onClose = { [noteWindows, deskWindows, printerWindows] in
+        gt.onClose = { [deskWindows, printerWindows] in
             Peek.shared.stop()
             TaskCard.shared.stop()
-            noteWindows.stop()
             deskWindows.stop()
             printerWindows.stop()
             DeskUndo.shared.close()
@@ -146,12 +136,14 @@ struct ListyApp: App {
             runAfter(2.5) { BurnFrames.present(AnyView(parts.reach(CardFrames())), title: "Listy card sheet", event: "card sheet shown") }
         }
 
+        DemoSpeed.start(k, wrap: wrap)
+
+        DemoSpeed.mark("parts made")
         // Siri, Shortcuts, the notices, the menu bar and your paper reach the app through this.
         AppModel.shared.engine = e
         AppModel.shared.completions = done
         AppModel.shared.store = s
         AppModel.shared.cook = ck
-        AppModel.shared.notes = n
         AppModel.shared.receipts = rs
         AppModel.shared.gate = gt
         // Exam Prep: after each read, save the prep sheets of quizzes and exams in their review window.
@@ -228,7 +220,7 @@ private struct MainWindow: View {
     }
 }
 
-/// Your school's colors tint the system controls. `redraw` also draws everything again when you pick the other school.
+/// Your school's colors (or the room's) tint the system controls. `redraw` also draws everything again when they change.
 private struct SchoolColors: ViewModifier {
     var redraw = false
     @EnvironmentObject var store: ConfigStore
@@ -236,22 +228,26 @@ private struct SchoolColors: ViewModifier {
     func body(content: Content) -> some View {
         content
             .tint(Theme.accent)
-            .id(redraw ? store.config.school : nil)
+            .id(redraw ? store.config.colorsID : nil)
     }
 }
 
-/// The paper on the desktop is drawn again when you pick the other school. (Its colors aren't something it watches.)
+/// The paper on the desktop is drawn again when you pick the other school, or a room. (Its colors aren't something it
+/// watches.)
 private struct SchoolPaper: ViewModifier {
     @EnvironmentObject var store: ConfigStore
 
-    func body(content: Content) -> some View { content.id(store.config.school) }
+    func body(content: Content) -> some View { content.id(store.config.colorsID) }
 }
 
 /// The rail's look you picked, for every rail in this window.
-private struct RailLookHere: ViewModifier {
+struct RailLookHere: ViewModifier {
     @EnvironmentObject var store: ConfigStore
+    @Environment(\.colorScheme) private var scheme
 
-    func body(content: Content) -> some View { content.environment(\.railLook, store.config.railLook) }
+    func body(content: Content) -> some View {
+        content.railLook(store.config.lookNow, scheme, black: store.config.appearance == .black)
+    }
 }
 
 /// Does something once Listy is open to you: straight away, or after you've signed in.

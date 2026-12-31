@@ -19,6 +19,17 @@ enum AppearanceMode: String, Codable, CaseIterable, Identifiable {
     var scheme: ColorScheme { self == .light ? .light : .dark }
 }
 
+extension ColorScheme {
+    /// What macOS puts up for Listy (a date's little calendar, menus, questions) is light or dark with Listy, not with the Mac.
+    @MainActor
+    func wear() {
+        let name: NSAppearance.Name = self == .light ? .aqua : .darkAqua
+        // (While Listy is starting there's no app to ask yet, and in the tests there never is.)
+        guard let app = NSApp, app.appearance?.name != name else { return }
+        app.appearance = NSAppearance(named: name)
+    }
+}
+
 extension Color {
     init(hex: UInt32) {
         self.init(red: Double((hex >> 16) & 0xFF) / 255,
@@ -120,27 +131,40 @@ enum Backgrounds {
 
 /// Fills the area behind the calendar with the chosen color, gradient or picture.
 struct DashboardBackground: View {
+    /// Another look than the one that's on, while it opens.
+    var look: RailLook?
+    /// Told how much bigger than painted a room's wall is shown.
+    var onScale: (CGFloat) -> Void = { _ in }
     @EnvironmentObject var store: ConfigStore
 
     var body: some View {
         let c = store.config
+        let room = look.map { $0.room } ?? c.room
         ZStack {
-            if c.appearance == .black {
-                Color.black
+            if let room {
+                RoomWall(room: room, black: c.appearance == .black, onScale: onScale)
             } else {
-                Theme.page
-            }
-            if c.backgroundID == "image", let img = Backgrounds.picture(c.backgroundImageName) {
-                Image(nsImage: img)
-                    .resizable()
-                    .scaledToFill()
-                Color.black.opacity(c.backgroundDim)
-            } else if let p = Backgrounds.preset(c.backgroundID) {
-                Rectangle().fill(p.style)
+                plain(c)
             }
         }
         .clipped()
         .ignoresSafeArea()
+    }
+
+    @ViewBuilder private func plain(_ c: Config) -> some View {
+        if c.appearance == .black {
+            Color.black
+        } else {
+            Theme.page(in: nil)
+        }
+        if c.backgroundID == "image", let img = Backgrounds.picture(c.backgroundImageName) {
+            Image(nsImage: img)
+                .resizable()
+                .scaledToFill()
+            Color.black.opacity(c.backgroundDim)
+        } else if let p = Backgrounds.preset(c.backgroundID) {
+            Rectangle().fill(p.style)
+        }
     }
 }
 
@@ -263,7 +287,7 @@ struct BackgroundPicker: View {
             if on {
                 Image(systemName: "checkmark.circle.fill")
                     .symbolRenderingMode(.palette)
-                    .foregroundStyle(Color.white, Theme.accent)
+                    .foregroundStyle(Theme.onAccent, Theme.accent)
                     .font(.system(size: 13, weight: .semibold))
                     .offset(x: 4, y: 4)
             }

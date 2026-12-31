@@ -111,13 +111,14 @@ struct ReceiptBarcode: View {
     let seed: Int
     var height: CGFloat = 30
     var scale: CGFloat = 1.15
+    var ink = Ink.print
 
     var body: some View {
         let bars = ReceiptFormat.bars(seed)
         HStack(spacing: 0) {
             ForEach(Array(bars.enumerated()), id: \.offset) { i, w in
                 Rectangle()
-                    .fill(i % 2 == 0 ? Ink.print : Color.clear)
+                    .fill(i % 2 == 0 ? ink : Color.clear)
                     .frame(width: CGFloat(w) * scale)
             }
         }
@@ -152,9 +153,11 @@ struct ReceiptLineRow: View {
 
 /// The dots between a line's words and its amount.
 struct DotLeader: View {
+    var ink = Ink.print
+
     var body: some View {
         Line()
-            .stroke(Ink.print.opacity(0.55), style: StrokeStyle(lineWidth: 1.1, lineCap: .round, dash: [0.1, 3.4]))
+            .stroke(ink.opacity(0.55), style: StrokeStyle(lineWidth: 1.1, lineCap: .round, dash: [0.1, 3.4]))
             .frame(height: 1)
             .frame(minWidth: 6)
             .accessibilityHidden(true)
@@ -655,7 +658,7 @@ struct PrinterPanel: View {
                         .textFieldStyle(.plain)
                         .font(.receipt(10))
                         .frame(width: 54)
-                        .onSubmit { log() }
+                        .onSubmit { if log() { typing = true } }
                 }
             }
             HStack(spacing: 4) {
@@ -663,7 +666,8 @@ struct PrinterPanel: View {
                 TextField("amount", text: $money)
                     .textFieldStyle(.plain)
                     .font(.receipt(11))
-                    .onSubmit { log() }
+                    // (Back to the words, for the next line.)
+                    .onSubmit { if log() { typing = true } }
             }
             DashedRule()
             HStack {
@@ -1009,6 +1013,10 @@ struct LooseReceiptView: View {
                 guard note.userInfo?["id"] as? String == id else { return }
                 withAnimation(.easeIn(duration: Skewered.seconds)) { skewering = true }
             }
+            // Listy closes while it burns, crumples or goes down the spike: then it's done.
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+                if burn > 0 { receipts.burn(id) } else if crumple { receipts.throwAway(id) } else if skewering { receipts.spike(id) }
+            }
             .onChange(of: carrier.held) { _, held in
                 withAnimation(.spring(response: 0.26, dampingFraction: 0.72)) { lifted = held }
                 if held {
@@ -1268,7 +1276,7 @@ final class PrinterWindows {
         p.hidesOnDeactivate = false
         p.isReleasedWhenClosed = false
         p.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
-        p.level = NoteWindows.desktopLevel
+        p.level = DeskLevel.paper
         p.title = title
         return p
     }

@@ -3,6 +3,22 @@ import UserNotifications
 
 // MARK: - The Get cooking focus timer
 
+/// The time that's left on the focus timer, by itself: it changes every second, and only what shows it is drawn again then.
+/// (Everything else about the timer is in CookTimer, and changes when you press something.)
+@MainActor
+final class CookSeconds: ObservableObject {
+    @Published fileprivate(set) var left: Int
+
+    fileprivate init(_ left: Int) { self.left = left }
+}
+
+/// The time that's left, counting down.
+struct TimeLeft: View {
+    @ObservedObject var seconds: CookSeconds
+
+    var body: some View { Text(CookTimer.clock(seconds.left)).monospacedDigit() }
+}
+
 /// One focus timer for the whole app, so it keeps running when you go back to the rail or close the window.
 /// It counts down to a fixed end time, so it stays right even if the Mac is busy.
 @MainActor
@@ -14,7 +30,11 @@ final class CookTimer: ObservableObject {
     /// Total seconds for this run (grows with +5 min).
     @Published private(set) var total: Int
     /// Seconds left, kept up to date while running.
-    @Published private(set) var left: Int
+    private(set) var left: Int {
+        get { seconds.left }
+        set { seconds.left = newValue }
+    }
+    let seconds: CookSeconds
     @Published private(set) var running = false
     @Published private(set) var finished = false
     @Published var showing = false
@@ -26,7 +46,10 @@ final class CookTimer: ObservableObject {
             // However a task is finished, its timer stops first: its minutes print on the receipt, and no notice says
             // "Mark it done" about it later.
             completions?.finishing = { [weak self] key in
-                if let self, self.ticketKey == key { self.putAway() }
+                guard let self, self.ticketKey == key else { return }
+                self.putAway()
+                // (The next round isn't for a task that's done.)
+                self.pick(key: nil, title: nil)
             }
         }
     }
@@ -37,17 +60,15 @@ final class CookTimer: ObservableObject {
         let m = max(1, min(240, minutes))
         self.minutes = m
         total = m * 60
-        left = m * 60
+        seconds = CookSeconds(m * 60)
     }
 
     var started: Bool { running || (left < total && !finished) }
     var isIdle: Bool { !started && !finished }
 
-    /// Opens the timer page, for a ticket if given. A timer that's already going keeps its ticket.
+    /// Opens the timer page, for this ticket or for none. A timer that's already going keeps its ticket.
     func open(for g: DeadlineGroup?) {
-        if isIdle {
-            if let g { pick(key: g.taskKey, title: g.title) }
-        }
+        if isIdle { pick(key: g?.taskKey, title: g?.title) }
         showing = true
     }
 
@@ -142,6 +163,15 @@ final class CookTimer: ObservableObject {
         left = total
     }
 
+    /// Everything you saved was deleted: the timer stops, and nothing of its task is kept.
+    func forget() {
+        running = false
+        total = left
+        ticketKey = nil
+        ticketTitle = nil
+        putAway()
+    }
+
     func addMinutes(_ m: Int) {
         total += m * 60
         left += m * 60
@@ -188,7 +218,8 @@ final class CookTimer: ObservableObject {
         ticker = nil
     }
 
-    private func tick() {
+    /// Works out what's left. (The tests do this by hand.)
+    func tick() {
         guard running, let e = endAt else { return }
         let remaining = max(0, Int(ceil(e.timeIntervalSince(now()))))
         if remaining != left { left = remaining }
@@ -210,7 +241,7 @@ final class CookTimer: ObservableObject {
         let content = UNMutableNotificationContent()
         content.title = "Time's up"
         let lead: String = ticketTitle.map { "“\($0)”: " } ?? ""
-        content.body = lead + "\(total / 60) minutes of focus. Mark it done, or take another round."
+        content.body = lead + Self.words(total / 60) + " of focus. Mark it done, or take another round."
         content.sound = .default
         // Its buttons: Done (when it's for a task), and ten minutes more.
         content.categoryIdentifier = ticketKey == nil ? Notice.round : Notice.taskRound
@@ -226,6 +257,9 @@ final class CookTimer: ObservableObject {
         Notice.center?.removePendingNotificationRequests(withIdentifiers: [Notice.timeUp])
     }
 
+    /// "50 minutes", "1 minute".
+    nonisolated static func words(_ minutes: Int) -> String { minutes == 1 ? "1 minute" : "\(minutes) minutes" }
+
     static func clock(_ seconds: Int) -> String {
         let h = seconds / 3600, m = (seconds % 3600) / 60, s = seconds % 60
         return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%02d:%02d", m, s)
@@ -239,6 +273,7 @@ struct TimerStrip: View {
     /// Only the timer on this task. Nil: whichever is going, with the name of its task.
     var key: String? = nil
     @Environment(\.onPaper) private var onPaper
+    @Environment(\.railLook) private var look
 
     /// Whether there's a timer to show for this task (or for any, with nil).
     nonisolated static func shows(_ key: String?, ticket: String?, going: Bool) -> Bool {
@@ -248,7 +283,7 @@ struct TimerStrip: View {
     var body: some View {
         if Self.shows(key, ticket: cook.ticketKey, going: cook.started || cook.finished) {
             VStack(alignment: .leading, spacing: 9) {
-                if onPaper { DashedRule() }
+                if onPaper { TicketRule() }
                 HStack(spacing: onPaper ? 7 : Space.s) {
                     clock
                     Spacer(minLength: 0)
@@ -260,7 +295,7 @@ struct TimerStrip: View {
         }
     }
 
-    private var tint: Color { onPaper ? Ink.soon : Theme.soon }
+    private var tint: Color { onPaper ? look.ticket.soon : Theme.soon }
 
     private var clock: some View {
         HStack(spacing: 7) {
@@ -268,15 +303,15 @@ struct TimerStrip: View {
                 .font(.system(size: 13, weight: .semibold))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
-                Text(cook.finished ? "Time's up" : CookTimer.clock(cook.left))
-                    .font(onPaper ? .receipt(17, weight: .bold) : .system(size: 18, weight: .semibold, design: .rounded))
+                Group { if cook.finished { Text("Time's up") } else { TimeLeft(seconds: cook.seconds) } }
+                    .font(onPaper ? look.ticket.font(17, weight: .bold) : .system(size: 18, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .lineLimit(1)
                     .fixedSize()
                 if key == nil, let title = cook.ticketTitle {
                     Text(title)
-                        .font(onPaper ? .receipt(9.5) : .caption)
-                        .foregroundStyle(onPaper ? Ink.print.opacity(0.65) : Theme.quiet)
+                        .font(onPaper ? look.ticket.font(9.5) : .caption)
+                        .foregroundStyle(onPaper ? look.ticket.print.opacity(0.65) : Theme.quiet)
                         .lineLimit(1)
                 }
             }
@@ -312,8 +347,8 @@ struct CookView: View {
     var body: some View {
         let cal = store.calendar
         let open = Rail.tickets(groups: engine.groups, completions: completions, config: store.config, cal: cal)
-        let today = cal.startOfDay(for: Date())
-        let cookedToday = completions.cookedMinutes(from: today, to: today.addingTimeInterval(86_400))
+            + engine.anytime.filter { !completions.isDone($0) && !completions.isParked($0) }
+        let cookedToday = completions.cookedMinutes(on: Date(), cal: cal)
 
         VStack(spacing: 0) {
             HStack {
@@ -350,27 +385,8 @@ struct CookView: View {
                 .environmentObject(completions)
             }
 
-            ZStack {
-                Circle().stroke(cream.opacity(0.1), lineWidth: 14)
-                Circle()
-                    .trim(from: 0, to: cook.isIdle ? 0 : CGFloat(1 - Double(cook.left) / Double(max(cook.total, 1))))
-                    .stroke(cook.finished ? Color(hex: 0x7BE0A8) : orange, style: StrokeStyle(lineWidth: 14, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                    .animation(.linear(duration: 0.5), value: cook.left)
-                VStack(spacing: 4) {
-                    Text(CookTimer.clock(cook.isIdle ? cook.total : cook.left))
-                        .font(.system(size: 84, weight: .light, design: .rounded).monospacedDigit())
-                        .accessibilityLabel("Time left")
-                    if let stateLine {
-                        Text(stateLine)
-                            .font(.system(size: 14, weight: .semibold))
-                            .tracking(1.5)
-                            .foregroundStyle(cook.finished ? Color(hex: 0x7BE0A8) : orange)
-                    }
-                }
-            }
-            .frame(width: 320, height: 320)
-            .padding(.top, 26)
+            CookDial(cook: cook, seconds: cook.seconds)
+                .padding(.top, 26)
 
             if cook.isIdle { lengthControls.padding(.top, 24) }
 
@@ -422,12 +438,6 @@ struct CookView: View {
         .contentShape(Rectangle())
     }
 
-    /// Only when the clock alone doesn't say it.
-    var stateLine: String? {
-        if cook.finished { return "ORDER UP" }
-        return cook.started && !cook.running ? "PAUSED" : nil
-    }
-
     /// Less, three usual lengths, more.
     var lengthControls: some View {
         HStack(spacing: 10) {
@@ -475,6 +485,53 @@ struct CookView: View {
         } else {
             CookButton(symbol: "play.fill", name: "Start", primary: true) { cook.start() }
         }
+    }
+}
+
+/// The ring, and the clock in the middle of it: all of the timer's page that changes every second.
+struct CookDial: View {
+    @ObservedObject var cook: CookTimer
+    @ObservedObject var seconds: CookSeconds
+
+    private let cream = Color(hex: 0xFBEFDF)
+    private let orange = Color(hex: 0xF29F05)
+
+    /// Whether the ring glides from one second to the next. On a longer timer that's a point or less: nobody sees it, and it
+    /// would keep your Mac drawing half of the time.
+    nonisolated static func glides(_ total: Int) -> Bool { total <= 600 }
+
+    var body: some View {
+        let tint = cook.finished ? Color(hex: 0x7BE0A8) : orange
+        let time = CookTimer.clock(cook.isIdle ? cook.total : seconds.left)
+        ZStack {
+            Circle().stroke(cream.opacity(0.1), lineWidth: 14)
+            Circle()
+                .trim(from: 0, to: cook.isIdle ? 0 : CGFloat(1 - Double(seconds.left) / Double(max(cook.total, 1))))
+                .stroke(tint, style: StrokeStyle(lineWidth: 14, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                // (It always glides when you start over, or make it longer.)
+                .animation(.linear(duration: 0.5), value: [cook.total, cook.isIdle ? 1 : 0, cook.finished ? 1 : 0])
+                .animation(Self.glides(cook.total) ? .linear(duration: 0.5) : nil, value: seconds.left)
+            VStack(spacing: 4) {
+                Text(time)
+                    .font(.system(size: 84, weight: .light, design: .rounded).monospacedDigit())
+                    .accessibilityLabel("Time left")
+                    .accessibilityValue(time)
+                if let stateLine {
+                    Text(stateLine)
+                        .font(.system(size: 14, weight: .semibold))
+                        .tracking(1.5)
+                        .foregroundStyle(tint)
+                }
+            }
+        }
+        .frame(width: 320, height: 320)
+    }
+
+    /// Only when the clock alone doesn't say it.
+    private var stateLine: String? {
+        if cook.finished { return "ORDER UP" }
+        return cook.started && !cook.running ? "PAUSED" : nil
     }
 }
 
@@ -560,7 +617,7 @@ struct TicketSlip: View {
     }
 }
 
-/// The list that opens from the timer's ticket slip: your tickets grouped like the rail.
+/// The list that opens from the timer's ticket slip: your tickets grouped like the rail, the ones with no due date last.
 struct TicketPicker: View {
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var completions: CompletionStore
@@ -576,8 +633,10 @@ struct TicketPicker: View {
         let now = Date()
         let stations = Stations.list(store.config)
         let onFire = open.filter { completions.isFired($0) }
-        let missed = open.filter { !completions.isFired($0) && $0.due(cal: cal) < now }
-        let upNext = open.filter { !completions.isFired($0) && $0.due(cal: cal) >= now }
+        let waiting = open.filter { !completions.isFired($0) }
+        let missed = waiting.filter { !$0.undated && $0.due(cal: cal) < now }
+        let upNext = waiting.filter { !$0.undated && $0.due(cal: cal) >= now }
+        let anytime = waiting.filter(\.undated)
 
         ScrollView {
             VStack(alignment: .leading, spacing: 6) {
@@ -600,8 +659,9 @@ struct TicketPicker: View {
                 .foregroundStyle(cream)
 
                 group("COOKING", orange, onFire, stations, cal)
-                group("UP NEXT", cream.opacity(0.7), upNext, stations, cal)
+                group("NEXT", cream.opacity(0.7), upNext, stations, cal)
                 group("MISSED", Color(hex: 0xFF8A80), missed, stations, cal)
+                group("NO DUE DATE", cream.opacity(0.7), anytime, stations, cal)
             }
             .padding(12)
         }

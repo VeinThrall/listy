@@ -29,7 +29,7 @@ struct SettingsView: View {
             PrivacySettings().tabItem { Label("Privacy", systemImage: "lock.shield") }.tag("privacy")
         }
         .frame(width: 640, height: 620)
-        .preferredColorScheme(store.config.appearance.scheme)
+        .preferredColorScheme(store.config.scheme)
         .onDisappear { Task { await engine.refresh() } }
     }
 }
@@ -55,6 +55,21 @@ struct SettingLabel: View {
                 .foregroundStyle(Theme.ink)
                 .frame(width: 20)
         }
+    }
+}
+
+/// A switch that shares its row with something else, like a slider.
+private struct RowSwitch: View {
+    let name: String
+    @Binding var on: Bool
+
+    var body: some View {
+        Toggle(name, isOn: $on)
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+            .labelsHidden()
+            // (In a form's row that's not all its own, macOS 26 lets VoiceOver press a switch, and nothing happens.)
+            .accessibilityRepresentation { Toggle(name, isOn: $on) }
     }
 }
 
@@ -96,6 +111,8 @@ struct GeneralSettings: View {
         }
         .formStyle(.grouped)
         .environment(\.timeZone, store.timeZone)
+        // (The window would open with the keyboard in the term's month, and any number you typed would change it.)
+        .onAppear { runAfter(0.15) { OwnWindows.shared.settings?.makeFirstResponder(nil) } }
         .onChange(of: store.config.refreshMinutes) { _, _ in engine.scheduleTimer() }
         .onChange(of: store.config.daysBack) { _, _ in Task { await engine.refresh() } }
         .onChange(of: store.config.daysAhead) { _, _ in Task { await engine.refresh() } }
@@ -114,10 +131,7 @@ struct GeneralSettings: View {
                     .help("Volume")
                     .accessibilityLabel("Volume")
                 }
-                Toggle("Sounds", isOn: $store.config.soundEffects)
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
-                    .labelsHidden()
+                RowSwitch(name: "Sounds", on: $store.config.soundEffects)
             }
         } label: { SettingLabel("Sounds", store.config.soundEffects ? "speaker.wave.2" : "speaker.slash") }
     }
@@ -234,40 +248,100 @@ struct LookSettings: View {
     var body: some View {
         Form {
             Section {
-                LookPicker().padding(.vertical, Space.s)
-                if store.config.taskNotesOnDesktop && store.config.deskView == .notes { count }
+                LookPicker().padding(.vertical, Space.s).background(SamePlace())
+                if store.config.taskNotesOnDesktop && store.config.deskView == .notes && store.config.notesStyle == .each { count }
             }
             Section("Also on the desktop") {
                 Toggle(isOn: $store.config.deskPrinter) { SettingLabel("Receipt printer", "printer") }
-                MyNotesSwitch()
             }
             Section("Picking up a sticky note") { tape }
             Section("Colors") {
-                LabeledContent { SchoolPicker() } label: { SettingLabel("School", "building.columns") }
-                LabeledContent { AppearancePicker() } label: { SettingLabel("Appearance", "circle.lefthalf.filled") }
-                LabeledContent { BackgroundPicker() } label: { SettingLabel("Background", "photo") }
+                if let room = store.config.room {
+                    // (The school's colors and your background come back with another rail.)
+                    SettingLabel(room.look.title + (room.night ? " has its own wall and colors, and it's always evening there" : " has its own wall and colors"), "paintpalette")
+                    if !room.night { appearance }
+                } else {
+                    LabeledContent { SchoolPicker { SamePlace.Marker.keep() } } label: { SettingLabel("School", "building.columns") }
+                    appearance
+                    LabeledContent { BackgroundPicker() } label: { SettingLabel("Background", "photo") }
+                }
             }
         }
         .formStyle(.grouped)
     }
 
+    private var appearance: some View {
+        LabeledContent { AppearancePicker() } label: { SettingLabel("Appearance", "circle.lefthalf.filled") }
+    }
+
     private var tape: some View {
-        Picker(selection: $store.config.tapeWay) {
-            ForEach(TapeWay.allCases) { w in Text(w.title).tag(w) }
-        } label: { SettingLabel("Tape comes off", "hand.draw") }
-        .pickerStyle(.segmented)
+        SettingSwitch(text: "Tape comes off", symbol: "hand.draw", choices: TapeWay.allCases, picked: $store.config.tapeWay, title: \.title)
     }
 
     /// Only for sticky notes: a rail holds every task anyway.
     private var count: some View {
-        Picker(selection: $store.config.deskNoteCount) {
-            Text("4").tag(4)
-            Text("8").tag(8)
-            Text("12").tag(12)
-            Text("All").tag(0)
-        } label: { SettingLabel("Calendar tasks on the desktop", "number") }
-        .pickerStyle(.segmented)
+        SettingSwitch(text: "Calendar tasks on the desktop", symbol: "number", choices: [4, 8, 12, 0], picked: $store.config.deskNoteCount) {
+            $0 == 0 ? "All" : "\($0)"
+        }
     }
+}
+
+/// A row with a few things to pick from, side by side.
+private struct SettingSwitch<Choice: Hashable>: View {
+    let text: String
+    let symbol: String
+    let choices: [Choice]
+    @Binding var picked: Choice
+    let title: (Choice) -> String
+    @EnvironmentObject var store: ConfigStore
+
+    var body: some View {
+        if store.config.room == nil {
+            Picker(selection: $picked) {
+                ForEach(choices, id: \.self) { c in Text(title(c)).tag(c) }
+            } label: { SettingLabel(text, symbol) }
+            .pickerStyle(.segmented)
+        } else {
+            LabeledContent {
+                RoomSwitch(name: text, choices: choices, picked: $picked, title: title)
+            } label: { SettingLabel(text, symbol) }
+        }
+    }
+}
+
+/// Nothing to see: it knows how far its page is scrolled. Picking a school or a room draws everything again in its colors, and
+/// the page comes back to where you were.
+struct SamePlace: NSViewRepresentable {
+    final class Marker: NSView {
+        private static weak var page: NSScrollView?
+        private static var place: CGFloat?
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard window != nil, let page = enclosingScrollView else { return }
+            Self.page = page
+            // (Twice: at first it may not be as tall yet as it's going to be.)
+            if Self.place != nil { for wait in [0, 0.05] { runAfter(wait) { Self.back() } } }
+        }
+
+        /// Just before the colors change.
+        static func keep() {
+            place = page?.contentView.bounds.minY
+            runAfter(1) { place = nil }
+        }
+
+        private static func back() {
+            guard let page, let place, let all = page.documentView?.frame.height else { return }
+            let clip = page.contentView
+            clip.scroll(to: NSPoint(x: clip.bounds.minX, y: min(place, max(0, all - clip.bounds.height))))
+            page.reflectScrolledClipView(clip)
+        }
+    }
+
+    func makeNSView(context: Context) -> NSView { Marker() }
+    func updateNSView(_ view: NSView, context: Context) {}
 }
 
 // MARK: - Reminders
@@ -307,9 +381,14 @@ struct NotificationSettings: View {
         }
         .formStyle(.grouped)
         .environment(\.timeZone, store.timeZone)
-        .task {
-            let now = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
-            notAllowed = now == .denied
+        .task { await look() }
+        // (You may be back from System Settings, where you turned them on.)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task {
+                let before = notAllowed
+                await look()
+                if before, !notAllowed { engine.publish() }
+            }
         }
         .onChange(of: store.config.reminderLead) { _, lead in
             Task {
@@ -320,6 +399,10 @@ struct NotificationSettings: View {
                 engine.publish()
             }
         }
+    }
+
+    private func look() async {
+        notAllowed = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
     }
 
     /// How many days before, and at what time, in one row.
@@ -349,9 +432,7 @@ struct NotificationSettings: View {
                 if store.config.dailyReport {
                     DatePicker("Daily report at", selection: minuteBinding(\.dailyReportMinute), displayedComponents: .hourAndMinute)
                 }
-                Toggle("Daily report", isOn: $store.config.dailyReport)
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
+                RowSwitch(name: "Daily report", on: $store.config.dailyReport)
             }
             .labelsHidden()
             .fixedSize()
@@ -387,7 +468,6 @@ struct PrivacySettings: View {
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var completions: CompletionStore
-    @EnvironmentObject var notes: NotesStore
     @State private var problem: String?
     @State private var confirmDelete = false
     @State private var deleteDownloads = false
@@ -476,13 +556,10 @@ struct PrivacySettings: View {
                     return
                 }
                 do {
-                    // (With the last words you typed on a note.)
-                    notes.save()
                     try Storage.move(from: old, to: new)
                     store.config.dataLocation = new
                     problem = nil
                     completions.reload()
-                    notes.reload()
                     AppModel.shared.receipts?.reload()
                     engine.reloadManual()
                 } catch {
@@ -498,6 +575,10 @@ struct PrivacySettings: View {
     /// Keychain goes too.
     private func deleteEverything() {
         store.config = Self.withoutSources(store.config)
+        // (A timer or a card that's still open would write its task down again.)
+        AppModel.shared.cook?.forget()
+        TaskCard.shared.close()
+        DeskUndo.shared.close()
         Storage.deleteAllData(includingPrep: deleteDownloads)
         // (With sample data, what's outside its own folder is yours.)
         if !Demo.isOn {
@@ -507,23 +588,26 @@ struct PrivacySettings: View {
         }
         DeskPlaces.shared.forget()
         completions.reload()
-        notes.notes = StickyNote.starters
         AppModel.shared.receipts?.reload()
         engine.reloadManual()
         engine.forgetEverything()
         guard !Demo.isOn else { return }
-        OldSignIns.forget(in: Keychain.items, codeToo: true)
+        if !OldSignIns.forget(in: Keychain.items, codeToo: true) { problem = OldSignIns.stillThere }
         Task { await engine.refresh() }
     }
 
-    /// The same settings with nothing connected, and no names of your courses or calendars.
+    /// The same settings with nothing connected, and nothing that's about you: no calendars, stations of your own, term or
+    /// picture.
     static func withoutSources(_ old: Config) -> Config {
         var c = old
         c.appleEnabled = false
         c.appleWriteEnabled = false
         c.appleCalendarIDs = []
-        c.hiddenCourses = []
-        c.knownCourses = []
+        c.stations = StationDef.defaults
+        c.termStart = nil
+        c.termEnd = nil
+        c.backgroundImageName = ""
+        if c.backgroundID == "image" { c.backgroundID = "none" }
         return c
     }
 }
@@ -532,6 +616,8 @@ struct PrivacySettings: View {
 
 /// Your school's colors: shown as swatches, picked with one click.
 struct SchoolPicker: View {
+    /// Just before the colors change.
+    var onPick: () -> Void = {}
     @EnvironmentObject var store: ConfigStore
 
     var body: some View {
@@ -543,6 +629,7 @@ struct SchoolPicker: View {
     private func chip(_ t: SchoolTheme) -> some View {
         let on = store.config.school == t
         return Button {
+            if !on { onPick() }
             store.config.school = t
             Sounds.play(.toggleOn)
         } label: {

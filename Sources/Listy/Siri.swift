@@ -12,7 +12,6 @@ final class AppModel {
     weak var completions: CompletionStore?
     weak var store: ConfigStore?
     weak var cook: CookTimer?
-    weak var notes: NotesStore?
     weak var receipts: ReceiptStore?
     weak var gate: AccessGate?
     /// Opens (or brings back) the main window, and Settings. Set by a view that can open windows.
@@ -36,7 +35,9 @@ final class AppModel {
         wantsWindow = false
         let inSettings = OwnWindows.shared.settingsIsKey
         DockIcon.shared.windowComing()
+        DemoSpeed.mark("asking for the window")
         openMain()
+        DemoSpeed.mark("the window is asked for")
         NSApp.activate()
         // (The Dock icon takes a moment to arrive, and the window can lose the keyboard to it.)
         runAfter(0.2) {
@@ -75,12 +76,6 @@ final class AppModel {
     func showPrep(_ key: String?) {
         if let key { (Demo.isOn ? Demo.defaults : UserDefaults.standard).set(key, forKey: "prepSelection") }
         show(.prep)
-    }
-
-    /// Opens Sticky Notes with one note picked, ready to customize.
-    func showNote(_ id: String) {
-        notes?.selected = id
-        show(.notes)
     }
 
     // MARK: One task, from wherever you are
@@ -133,40 +128,77 @@ final class AppModel {
     var hasRail: Bool { store?.config.hasRail ?? true }
 
     /// Done, with a slip by the pointer to take it back.
-    func finish(_ g: DeadlineGroup) {
-        guard let completions, let store, !completions.isDone(g) else { return }
-        let key = g.taskKey
-        // (The timer on it stops first, so its minutes print on the receipt.)
-        if let cook, cook.ticketKey == key { cook.putAway() }
-        completions.toggle(g, cal: store.calendar, spike: hasRail)
-        DeskUndo.shared.offer(g.title) { [weak completions] in completions?.undo(key) }
+    func finish(_ g: DeadlineGroup) { finish([g]) }
+
+    /// The same for everything you've ticked on a `list`. The slip comes up next to that.
+    func finish(_ ticked: [DeadlineGroup], list: NSRect? = nil) {
+        guard let completions, let store else { return }
+        let all = ticked.filter { !completions.isDone($0) }
+        guard !all.isEmpty else { return }
+        let back = all.map { noteBack($0) }
+        for g in all {
+            // (The timer on it stops first, so its minutes print on the receipt.)
+            if let cook, cook.ticketKey == g.taskKey { cook.putAway() }
+            completions.toggle(g, cal: store.calendar, spike: hasRail)
+        }
+        DeskUndo.shared.offer(UndoSlip.done(all), list: list) { [weak completions] in
+            for put in back { put() }
+            for g in all { completions?.undo(g.taskKey) }
+        }
+    }
+
+    /// Puts its sticky note on the desktop back where it is now. (One you never moved has no place of its own: another one
+    /// moves up into it.)
+    private func noteBack(_ g: DeadlineGroup) -> @MainActor () -> Void {
+        guard let place = DeskWindows.place(ofNote: g.taskKey) else { return {} }
+        return { DeskPlaces.shared.set("note:" + g.taskKey, place) }
     }
 
     /// Out of the way until tomorrow morning.
     func putOff(_ g: DeadlineGroup) {
-        guard let completions, let store, let morning = Rail.holdOptions(for: g, cal: store.calendar).first?.date else { return }
-        completions.hold(g, until: morning)
-        offerBack(g, .tomorrow)
+        guard let store, let morning = Rail.holdOptions(for: g, cal: store.calendar).first?.date else { return }
+        let back = noteBack(g)
+        completions?.hold(g, until: morning)
+        offerBack(g, g.title, TaskTool.tomorrow.symbol, TaskTool.tomorrow.name, back)
+    }
+
+    /// Out of the way until a morning you pick.
+    func hold(_ g: DeadlineGroup, until date: Date) {
+        guard let store else { return }
+        let back = noteBack(g)
+        completions?.hold(g, until: date)
+        offerBack(g, UndoSlip.words(g.title, "Until " + Fmt(tz: store.timeZone).string(date, "EEE MMM d").unbroken), "pause", "On hold", back)
     }
 
     /// Off your list. (It's from your calendar, so it isn't deleted.)
     func notForMe(_ g: DeadlineGroup) {
+        let back = noteBack(g)
         completions?.void(g)
-        offerBack(g, .notForMe)
+        offerBack(g, g.title, TaskTool.notForMe.symbol, TaskTool.notForMe.name, back)
     }
 
-    private func offerBack(_ g: DeadlineGroup, _ tool: TaskTool) {
+    private func offerBack(_ g: DeadlineGroup, _ words: String, _ symbol: String, _ label: String, _ back: @escaping @MainActor () -> Void) {
         let key = g.taskKey
-        DeskUndo.shared.offer(g.title, symbol: tool.symbol, label: tool.name) { [weak completions] in completions?.release(key) }
+        DeskUndo.shared.offer(words, symbol: symbol, label: label) { [weak completions] in
+            back()
+            completions?.release(key)
+        }
     }
 
-    /// Deletes a task of your own, with all its dates if it repeats.
-    func delete(_ g: DeadlineGroup) {
+    /// Deletes a task of your own, with all its dates if it repeats. A slip offers it back for a few seconds. (`quietly`: its
+    /// paper has made the sound already.)
+    func delete(_ g: DeadlineGroup, quietly: Bool = false) {
         guard let engine, let t = engine.manualTask(for: g) else { return }
         if let cook, cook.ticketKey == g.taskKey { cook.putAway() }
+        let back = noteBack(g)
         engine.deleteManual(id: t.id)
-        Sounds.play(.crumple)
-        DeskUndo.shared.offer(t.title, symbol: TaskTool.trash.symbol, label: "Deleted") { [weak engine] in engine?.saveManual(t) }
+        if !quietly { Sounds.play(.crumple) }
+        // (A new note nobody wrote on is nothing to bring back.)
+        guard !TaskNotes.isBlank(t) else { return }
+        DeskUndo.shared.offer(t.title, symbol: TaskTool.trash.symbol, label: "Deleted") { [weak engine] in
+            back()
+            engine?.saveManual(t)
+        }
     }
 
     // MARK: From the menus and the Dock
@@ -334,7 +366,7 @@ struct GetCookingIntent: AppIntent {
         if cook.started { cook.start() } else { AppModel.shared.startTimer() }
         let what: String = cook.ticketTitle.map { " on “\($0)”" } ?? ""
         let minutes: Int = max(1, Int((Double(cook.left) / 60).rounded()))
-        let message: String = "Focusing\(what) for \(minutes) minutes. I'll ring when time's up."
+        let message: String = "Focusing\(what) for \(CookTimer.words(minutes)). I'll ring when time's up."
         return .result(dialog: "\(message)")
     }
 }
