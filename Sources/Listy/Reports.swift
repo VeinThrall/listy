@@ -323,6 +323,8 @@ struct ReportView: View {
                              why: why, selection: $selection)
                 }
                 .frame(minWidth: 420, idealWidth: 540, maxWidth: 620)
+                // (In a narrow window today's makes room for it, or both would stick out at the sides.)
+                .layoutPriority(1)
             }
             .padding(Space.page)
             .frame(maxWidth: .infinity)

@@ -170,6 +170,10 @@ diag() {
 for page in today orders calendar prep notes report connections; do
     shot "$page" window --demo-page "$page"
 done
+# The same pages in the smallest window there can be.
+for page in today orders calendar prep notes report connections; do
+    shot "narrow-$page" window --demo-page "$page" --demo-size 900x680
+done
 shot "today-dark" window --demo-page today --demo-appearance dark
 shot "tasks-spike-dark" window --demo-page orders --demo-spike 5 --demo-appearance dark
 # Today when there's nothing to show yet, and a symbol's name.
