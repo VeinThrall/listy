@@ -1050,7 +1050,8 @@ struct DeskNoteView: View {
         // (With the title it has now: you may have just changed it.)
         let g = TaskFind.latest(g, in: engine.groups + engine.anytime)
         let key = g.taskKey
-        let place = home ?? DeskPlaces.shared.spot("note:" + key)
+        // (Its own place, also while it waits on this screen because the other one is unplugged.)
+        let place = DeskPlaces.shared.spot("note:" + key) ?? home
         if !completions.isDone(g) { completions.toggle(g, cal: store.calendar, spike: false) }
         if engine.demo { Demo.log("desk note burned") }
         DeskUndo.shared.offer(g.title) { [completions] in
