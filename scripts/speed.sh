@@ -164,8 +164,8 @@ case "$PART" in
         ;;
     waits)
         # Going to another page: what the window waits for.
-        both tour "few tasks" "pages,pages,finish" --demo-page today
-        both tour "few tasks, café" "pages,finish" --demo-page today --demo-rail-look cafe
+        both tour "few tasks" "pages,pages,finish" --demo-page today --demo-speed-line
+        both tour "few tasks, café" "pages,finish" --demo-page today --demo-rail-look cafe --demo-speed-line
         spots "report-and-connections" 14 10 --demo-speed pages --demo-speed-on report --demo-speed-times 9
         ;;
     finish)
