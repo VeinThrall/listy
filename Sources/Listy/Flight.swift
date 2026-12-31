@@ -82,19 +82,6 @@ final class SpikeAside: ObservableObject {
     }
 }
 
-/// Tells the spike where the pointer is on a ticket. (For measuring only it can be left out.)
-struct PointedAt: ViewModifier {
-    let aside: SpikeAside
-
-    func body(content: Content) -> some View {
-        if DemoSpeed.tries.contains("hover") {
-            content
-        } else {
-            content.onContinuousHover(coordinateSpace: .named(SpikeFlight.page)) { aside.point($0) }
-        }
-    }
-}
-
 /// Goes behind the page, to tell how big it is, and how big the window is. (Their bottom right corners are the same.)
 struct SpikePage: View {
     let aside: SpikeAside
@@ -164,18 +151,13 @@ struct SpikeFlight: ViewModifier, Animatable {
         let into = room.flatMap { $0.done == .spike ? nil : $0 }
         let point = into.map { RoomDone.opening($0) } ?? spike
         let shrink: CGFloat = into == nil ? 0.46 : 0.8
-        // (For measuring only: what it costs a ticket that just hangs there.)
-        if DemoSpeed.tries.contains("flight") {
-            content
-        } else {
-            content.visualEffect { [progress, hop] view, place in
-                let p = Self.pose(progress, size: place.size, page: progress > 0 ? place.bounds(of: .named(Self.page)) : nil, point: point, hop: hop, shrink: shrink)
-                return view
-                    .scaleEffect(x: p.scale, y: p.scale * Tipped.height(p.tip), anchor: .top)
-                    .rotationEffect(.degrees(p.lean), anchor: .top)
-                    .offset(p.move)
-                    .opacity(p.fade)
-            }
+        content.visualEffect { [progress, hop] view, place in
+            let p = Self.pose(progress, size: place.size, page: progress > 0 ? place.bounds(of: .named(Self.page)) : nil, point: point, hop: hop, shrink: shrink)
+            return view
+                .scaleEffect(x: p.scale, y: p.scale * Tipped.height(p.tip), anchor: .top)
+                .rotationEffect(.degrees(p.lean), anchor: .top)
+                .offset(p.move)
+                .opacity(p.fade)
         }
     }
 

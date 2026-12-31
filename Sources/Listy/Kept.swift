@@ -303,9 +303,8 @@ struct TicketPaper: View {
     private func sheet(_ width: CGFloat) -> some View {
         let air = PaperPicture.air
         let paper = PaperPicture(seed: seed, width: width, look: look, light: light, dark: scheme == .dark, scale: scale)
-        // (You can click the paper, but not its shadow. The plain sheet under the picture is for windows you can see through,
-        // like the ones on the desktop: there macOS sends a click on to whatever lies below, unless something is drawn that
-        // can be clicked. Without it a click on bare paper, or on a box to tick, went to the desktop.)
+        // You can click the paper, but not its shadow. So the picture is left out, and there's a plain sheet under it: in a
+        // see-through window, macOS gives a click where there's nothing else to whatever is behind that window.
         return Color(hex: paper.tone)
             .padding(PaperPicture.core)
             .contentShape(Rectangle())

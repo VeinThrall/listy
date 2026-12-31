@@ -696,7 +696,7 @@ struct HandCheckButton: View {
             withAnimation(.easeOut(duration: 0.12)) { hovering = h }
             line?.point(h)
         }
-        .instantName(help, steady: true)
+        .instantName(help)
         // Taken back while its paper was still on its way out: SwiftUI keeps the same box for it, so the tick comes off.
         .onReceive(NotificationCenter.default.publisher(for: .listyTaskUnfinished)) { _ in ticked = false }
     }

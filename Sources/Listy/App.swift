@@ -21,7 +21,6 @@ struct Parts {
     func reach<V: View>(_ view: V) -> some View {
         view
             .modifier(RailLookHere())
-            .modifier(StillWords())
             .environmentObject(store)
             .environmentObject(apple)
             .environmentObject(engine)
@@ -50,7 +49,6 @@ struct ListyApp: App {
         if CommandLine.arguments.contains("--self-test") {
             exit(SelfTest.run())
         }
-        DemoWaits.start()
         DemoSpeed.mark("first line")
         DemoSpeed.hold()
         Grain.warmUp()

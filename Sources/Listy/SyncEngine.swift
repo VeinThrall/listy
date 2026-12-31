@@ -171,33 +171,14 @@ final class SyncEngine: ObservableObject {
 
     // MARK: Refresh
 
-    /// The update that's going on, and the one after it.
-    private var going: Task<Void, Never>?
-    private var next: Task<Void, Never>?
-
-    /// Reads your calendars and puts everything together again. One update at a time: when it's asked for while one is going on,
-    /// there's another after that (something may have changed since it looked), and everybody who asks meanwhile waits for the
-    /// same one.
     func refresh() async {
         if demo { return }
-        if let next { return await next.value }
-        let before = going
-        let mine = Task { @MainActor in
-            await before?.value
-            going = next
-            next = nil
-            await update()
-        }
-        next = mine
-        await mine.value
-    }
-
-    private func update() async {
         guard started else { return }
         let cfg = store.config
         let tz = store.timeZone
+        let cal = store.calendar
         let now = Date()
-        let reach = Self.reach(cfg, cal: store.calendar, now: now)
+        let reach = Self.reach(cfg, cal: cal, now: now)
         var newStatus: [SourceKind: SourceStatus] = [:]
 
         var entries: [SourceEntry] = []
@@ -206,17 +187,13 @@ final class SyncEngine: ObservableObject {
         apple.look()
         if !cfg.appleEnabled {
             newStatus[.apple] = .off
+        } else if apple.isGone(cfg.appleCalendarIDs) {
+            newStatus[.apple] = .error("The calendars you picked aren't on this Mac any more. Pick others in Connections.")
         } else if apple.hasAccess {
             apple.zone = tz
-            if let read = await apple.read(calendarIDs: cfg.appleCalendarIDs, from: reach.start, to: reach.end, writable: cfg.appleWriteEnabled) {
-                entries += read
-                newStatus[.apple] = .ok(read.count)
-            } else {
-                newStatus[.apple] = .error("The calendars you picked aren't on this Mac any more. Pick others in Connections.")
-            }
-            guard started else { return }
-            // (You changed a setting while they were read, such as which calendars or your time zone: read again, the way it is now.)
-            guard cfg == store.config else { return await update() }
+            let e = apple.entries(calendarIDs: cfg.appleCalendarIDs, from: reach.start, to: reach.end, writable: cfg.appleWriteEnabled)
+            entries += e
+            newStatus[.apple] = .ok(e.count)
         } else if !apple.isDenied {
             // (It's only ever on once you've allowed it.) What was on them stays until you've answered.
             entries += Self.lastRead(fetched, since: reach.start)

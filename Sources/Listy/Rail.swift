@@ -198,7 +198,6 @@ struct RailView: View {
                     openMissed: { taskList = .missing }
                 )
             }
-            .transaction { if DemoSpeed.tries.contains("bars") { $0.animation = nil } }
             .padding(.horizontal, Space.page)
             .padding(.top, Space.xl)
             switch view {
@@ -239,7 +238,7 @@ struct RailView: View {
         .coordinateSpace(.named(SpikeFlight.page))
         .background(SpikePage(aside: aside, room: room) { counter = (RoomWall.counter * RoomWall.scale($0)).rounded() })
         .overlay(alignment: .bottomLeading) {
-            if let t = toast, !DemoSpeed.tries.contains("toast") {
+            if let t = toast {
                 UndoSlip(text: t.text, symbol: t.symbol, label: t.label) { undo(t) }
                     .frame(maxWidth: 280, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
@@ -257,12 +256,10 @@ struct RailView: View {
         }
         .overlay(alignment: .bottomTrailing) {
             // The rail's spike: done tickets go here, and at seven the lighter burns them. (Sticky notes burn by themselves.)
-            if view != .notes, !DemoSpeed.tries.contains("spike") { doneSpot(list).modifier(StandAside(aside: aside)) }
+            if view != .notes { doneSpot(list).modifier(StandAside(aside: aside)) }
         }
         .animation(.easeOut(duration: 0.2), value: toast)
-        .background { if DemoSpeed.tries.contains("beats") { Color.clear.modifier(MoveBeats(part: places.closing ? 1 : 0)) } }
-        .animation(DemoSpeed.tries.contains(places.closing ? "close" : "fly") ? nil : Animation.easeInOut(duration: SpikeFlight.seconds).tried(), value: hung.map { places.isFree($0.taskKey) ? "free " + $0.id : $0.id })
-        .allowsHitTesting(!(places.closing && DemoSpeed.tries.contains("quiet")))
+        .animation(.easeInOut(duration: SpikeFlight.seconds), value: hung.map { places.isFree($0.taskKey) ? "free " + $0.id : $0.id })
         // (Another station's tickets, or another style: nothing's left to keep free.)
         .onChange(of: station) { places.goNow() }
         .onChange(of: view) { places.goNow() }
@@ -283,7 +280,8 @@ struct RailView: View {
             RoomDone(room: room, slips: completions.spike, onEmptied: { completions.burnSpike($0) }, wait: wait, black: store.config.appearance == .black)
                 .padding(.trailing, RoomDone.trailing)
         } else {
-            SpikeView(slips: completions.spike, stripe: { Rail.slipStripe($0, engine: engine, list: list) }, onBurned: { completions.burnSpike($0) }, wait: wait)
+            SpikeView(slips: completions.spike, stripe: { Rail.slipStripe($0, engine: engine, list: list) }, onBurned: { completions.burnSpike($0) }, wait: wait,
+                      apart: true)
                 .padding(.trailing, SpikeFlight.corner.width)
                 .padding(.bottom, SpikeFlight.corner.height)
         }
@@ -344,11 +342,12 @@ struct RailView: View {
                                                 ticket(g, list: list, now: now, cal: cal, fmt: fmt)
                                                     .environment(\.tickLine, TickLine(key: g.taskKey, crossed: false, list: places))
                                                     .allowsHitTesting(!places.closing)
-                                                    .modifier(PointedAt(aside: aside))
+                                                    .onContinuousHover(coordinateSpace: .named(SpikeFlight.page)) { aside.point($0) }
                                                     // (A ticket that goes from under the pointer doesn't say that you left it, and
                                                     // the spike would stay see-through.)
                                                     .onDisappear { aside.point(.ended) }
-                                                    .modifier(AsOne())
+                                                    // (It moves as one piece, not letter by letter and line by line.)
+                                                    .compositingGroup()
                                                     .transition(PaperMove(key: g.taskKey, moves: moves, completions: completions,
                                                                           step: TicketView.width + fit.gap, room: room, calm: reduceMotion))
                                                     // (On its way to the spike it passes in front of the ones after it.)
@@ -360,7 +359,6 @@ struct RailView: View {
                                     // (Their balls sit in the rail's groove.)
                                     .padding(.top, -14)
                                 }
-                                .modifier(HeightNoted(row: row.id))
                                 // A done ticket flies to the spike in front of the rails below it.
                                 .zIndex(Double(rows.count - row.order))
                             }
@@ -373,7 +371,7 @@ struct RailView: View {
         }
         .frame(maxHeight: .infinity, alignment: .top)
         // (A room's wall is behind the whole window.)
-        .background { if room == nil, !DemoSpeed.tries.contains("pass") { KitchenPass().padding(.top, Space.m) } }
+        .background { if room == nil { KitchenPass().padding(.top, Space.m) } }
         .padding(.top, Space.s)
     }
 
@@ -648,7 +646,7 @@ private struct OnTheStove: View {
         if cook.ticketKey == key, cook.started {
             HStack(spacing: Space.xs) {
                 if cook.running { FlickerFlame(style: look.ticket, size: 13) } else { Image(systemName: "pause.fill") }
-                TimeLeft(seconds: cook.seconds).contentTransition(DemoSpeed.tries.contains("still") ? .identity : .numericText(countsDown: true))
+                TimeLeft(seconds: cook.seconds).contentTransition(.numericText(countsDown: true))
                 Spacer(minLength: 0)
                 small(cook.running ? "pause.fill" : "play.fill", cook.running ? "Pause" : "Go on") { cook.running ? cook.pause() : cook.start() }
                 small("stop.fill", "Stop the timer") { cook.stop() }
@@ -780,7 +778,7 @@ struct TicketHead: View {
                 Image(systemName: "pin.fill")
                     .font(.system(size: 9, weight: .semibold))
                     .opacity(0.45)
-                    .instantName("On your sticky board on Today", steady: false)
+                    .instantName("On your sticky board on Today")
             }
             Text(style.room == nil ? countdown.uppercased() : countdown)
                 .font(style.font(big ? 13 : (style.room == nil ? 10.5 : 11.5), weight: .bold))
@@ -936,11 +934,11 @@ struct TicketView: View {
                     if fired == nil {
                         Button(action: onFire) { Image(systemName: "frying.pan") }
                             .buttonStyle(PrintedIconStyle(tint: style.print))
-                            .instantName("Start cooking", steady: false)
+                            .instantName("Start cooking")
                     } else {
                         Button(action: onCook) { Image(systemName: "timer") }
                             .buttonStyle(PrintedIconStyle(tint: style.soon))
-                            .instantName("Focus timer", steady: false)
+                            .instantName("Focus timer")
                     }
                     Menu {
                         Button { startWriting() } label: { Label(onRewrite != nil ? "Edit" : "Write on it", systemImage: "pencil") }
@@ -967,7 +965,7 @@ struct TicketView: View {
                     .buttonStyle(.plain)
                     .menuIndicator(.hidden)
                     .fixedSize()
-                    .instantName("More", steady: false)
+                    .instantName("More")
                 }
             }
             .padding(EdgeInsets(top: 15, leading: 14, bottom: 17, trailing: 14))

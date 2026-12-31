@@ -1,7 +1,7 @@
 #!/bin/bash
 # How light Listy is on this Mac, with sample data only: opening it, every page, scrolling, typing, finishing tasks, and what it
 # uses while nobody touches it. (GitHub's Macs are several times slower than yours: compare numbers with each other.)
-#   ./scripts/speed.sh "build/Listy.app" window|desk|cooking|burn|spots|more|waits|finish|pieces|tries|glide|closing|lighter ["before/Listy.app"]
+#   ./scripts/speed.sh "build/Listy.app" window|desk|cooking|burn|spots|more|waits|finish|pieces ["before/Listy.app"]
 # With an earlier app as well the two take turns on the same Mac, so what's different is Listy and not the Mac.
 set -uo pipefail
 APP="${1:?app}"; PART="${2:-window}"; BEFORE="${3:-}"
@@ -183,57 +183,6 @@ case "$PART" in
         both tour "a year, café" "finish" --demo-page orders --demo-year --demo-rail-look cafe --demo-speed-times 4 --demo-speed-line
         spots "finish-few" 13 8 --demo-speed finish --demo-speed-times 5
         spots "finish-a-year" 13 9 --demo-year --demo-speed finish --demo-speed-times 5
-        ;;
-    tries)
-        # Finishing a task, and then with something left out each time.
-        tour now "$APP" "few tasks" "finish" --demo-page orders --demo-speed-times 3 --demo-speed-line
-        tour now "$APP" "a year, café" "finish" --demo-page orders --demo-year --demo-rail-look cafe --demo-speed-times 3 --demo-speed-line
-        for t in nothing spike toast bars close fly drop shiver pass still flight hover nothing; do
-            tour now "$APP" "without $t" "finish" --demo-page orders --demo-year --demo-speed-times 3 --demo-speed-line --demo-try "$t"
-        done
-        ;;
-    lighter)
-        # Finishing a task, with one thing made lighter each time.
-        for t in beats beats,calm beats,rodgroup beats,calm,rodgroup beats,group beats,whole beats,group,whole beats,quiet \
-                 beats,calm,rodgroup,group,whole beats,calm,rodgroup,group,whole,quiet,sixty beats,close beats,spike beats; do
-            tour now "$APP" "a year, $t" "finish" --demo-page orders --demo-year --demo-speed-times 5 --demo-speed-line --demo-try "$t"
-        done
-        for t in beats beats,calm,rodgroup,group,whole; do
-            tour now "$APP" "few, $t" "finish" --demo-page orders --demo-speed-times 4 --demo-speed-line --demo-try "$t"
-        done
-        for t in nothing group whole group,whole nothing; do
-            tour now "$APP" "a year, $t" "scroll" --demo-page orders --demo-speed-on orders --demo-year --demo-speed-times 3 --demo-try "$t"
-        done
-        ;;
-    closing)
-        # Only the moment when the others close up after a finished task: in how many pictures they move, and what each time
-        # went to. (Every finish by itself: one is often much slower than the next.)
-        for t in beats beats,group beats,group,rails beats,whole beats,close beats; do
-            tour now "$APP" "a year, $t" "closing" --demo-page orders --demo-year --demo-speed-times 5 --demo-speed-line --demo-try "$t"
-        done
-        tour now "$APP" "few, beats" "closing" --demo-page orders --demo-speed-times 5 --demo-speed-line --demo-try beats
-        tour now "$APP" "few, beats,group" "closing" --demo-page orders --demo-speed-times 5 --demo-speed-line --demo-try beats,group
-        for t in beats beats,group; do
-            begin "$APP" --demo-speed closing --demo-page orders --demo-year --demo-speed-times 3 --demo-speed-line --demo-try "$t"
-            for n in 1 2 3; do
-                for _ in $(seq 1 1500); do grep -q "closing $n: look now" "$EVENTS" 2>/dev/null && break; sleep 0.02; done
-                sample "$PID" 2 1 -mayDie -file "$OUT/closing-$t-$n.txt" >/dev/null 2>&1
-            done
-            over 60
-            grep "^SPEED" "$EVENTS" | grep -v "over$" | sed "s/^SPEED /looked at | $t | /"
-            for n in 1 2 3; do
-                echo "=== closing $n, $t"
-                xcrun swift-demangle --simplified < "$OUT/closing-$t-$n.txt" | python3 "$HERE/hotspots.py"
-            done
-        done
-        ;;
-    glide)
-        # Scrolling, without something on each ticket: with a year of tasks, where new ones come in all the time, and with few,
-        # where they only move.
-        for t in nothing flight hover names flight,hover,names nothing; do
-            tour now "$APP" "a year, without $t" "scroll" --demo-page orders --demo-speed-on orders --demo-year --demo-speed-times 3 --demo-try "$t"
-            tour now "$APP" "few, without $t" "scroll" --demo-page orders --demo-speed-on orders,today --demo-speed-times 3 --demo-try "$t"
-        done
         ;;
     pieces)
         # What each thing on a page costs.

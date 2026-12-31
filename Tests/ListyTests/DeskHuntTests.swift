@@ -130,6 +130,37 @@ extension ListyUnitTests {
             #expect(empty)
         }
 
+        /// The spike as it stands on the Tasks page.
+        private struct PageSpike: View {
+            @EnvironmentObject private var completions: CompletionStore
+            var body: some View { SpikeView(slips: completions.spike, stripe: { _ in .yellow }, onBurned: { completions.burnSpike($0) }, apart: true) }
+        }
+
+        /// There it's in a view of its own, which has to hear of every done ticket. Nothing in that view takes a click.
+        @Test func testTheSpikeOnThePageBurnsAsWell() async throws {
+            let desk = try Desk(.off)
+            defer { desk.clear() }
+            desk.done.loadDemoSpike(slips(6))
+            let (panel, _) = desk.show(size: SpikeView.size) { _ in PageSpike() }
+            defer {
+                panel.orderOut(nil)
+                panel.contentView = nil
+            }
+            await wait(1.5)
+            #expect(desk.done.spike.count == 6, "it isn't full")
+            let own = try #require(panel.contentView.flatMap { Self.apart(in: $0) })
+            #expect(own.frame.size == SpikeView.size)
+            #expect(own.hitTest(NSPoint(x: SpikeView.rodX, y: SpikeView.baseY - 40)) == nil)
+            desk.done.spikeReceipt(id: "seventh", title: "Seventh")
+            let empty = await soon { desk.done.spike.isEmpty }
+            #expect(empty)
+        }
+
+        /// What's in a view of its own somewhere in this one.
+        private static func apart(in view: NSView) -> ApartView? {
+            (view as? ApartView) ?? view.subviews.lazy.compactMap { apart(in: $0) }.first
+        }
+
         // MARK: Places
 
         /// Listy opens its paper before your tasks are read. With many places saved, all of the notes' were forgotten then.

@@ -14,6 +14,68 @@ struct RoomDone: View {
     var wait: Double = 0
     var black = false
 
+    @State private var filling = true
+    /// Goes up when you press the button.
+    @State private var presses = 0
+
+    static let size = CGSize(width: 199.5, height: 235.5)
+    /// How far it stands from the window's right edge. (It's on the counter, down to the window's bottom.)
+    static let trailing: CGFloat = 18
+    /// Where a done ticket goes in, from the page's bottom right corner.
+    static func opening(_ room: Room) -> CGSize { CGSize(width: trailing + size.width / 2, height: room.open) }
+    /// How wide it is itself. (Its picture has air around it.)
+    static func width(_ room: Room) -> CGFloat { room.done == .jar ? 112 : (room.done == .box ? 142 : 156) }
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            // It stands in front of the rail but never blocks a ticket's buttons. (In a view of its own: nothing on the page
+            // is gone through again for what moves in here.)
+            Apart {
+                RoomDoneScene(room: room, slips: slips, onEmptied: onEmptied, wait: wait, black: black, presses: presses) { filling = $0 }
+            }
+            .allowsHitTesting(false)
+            if !slips.isEmpty && filling { nowButton }
+        }
+        .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(name), \(min(slips.count, CompletionStore.spikeHolds)) of \(CompletionStore.spikeHolds) done tickets")
+    }
+
+    private var name: String {
+        switch room.done {
+        case .spike, .jar: return "Coffee jar"
+        case .box: return "Pastry box"
+        case .card: return "Coffee card"
+        }
+    }
+
+    /// Finish it now, without waiting for seven.
+    private var nowButton: some View {
+        Button { presses += 1 } label: {
+            Image(systemName: room.done == .box ? "gift.fill" : "cup.and.saucer.fill")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(Theme.ink)
+                .frame(width: 24, height: 24)
+                .background(Color.adaptive(room.glass).opacity(0.72), in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .instantName(room.done == .jar ? "Make the coffee now" : (room.done == .box ? "Tie up the box now" : "Hand in the card now"))
+        .position(x: Self.size.width - 13, y: Self.size.height - 22)
+    }
+}
+
+/// The jar, the box or the card, and everything that happens with it. It's only to look at.
+private struct RoomDoneScene: View {
+    let room: Room
+    let slips: [SpikeSlip]
+    let onEmptied: (Set<String>) -> Void
+    let wait: Double
+    let black: Bool
+    let presses: Int
+    /// Told when it's being finished, and when it takes more again.
+    let fills: (Bool) -> Void
+
     private enum Act { case filling, finished, gone }
 
     @State private var landed: Set<String> = []
@@ -23,7 +85,7 @@ struct RoomDone: View {
     @State private var batch: Set<String> = []
     /// Goes up when it's empty again, so it's finished once more if it's full again by then.
     @State private var rounds = 0
-    /// It gives a little when something lands in it.
+    /// It gives a little when something lands in it, for as long as you can see that.
     @State private var press: CGFloat = 0
     /// A bean on its way down into the jar.
     @State private var falling = false
@@ -31,60 +93,39 @@ struct RoomDone: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
 
-    static let size = CGSize(width: 199.5, height: 235.5)
-    /// How far it stands from the window's right edge. (It's on the counter, down to the window's bottom.)
-    static let trailing: CGFloat = 18
-    /// Where a done ticket goes in, from the page's bottom right corner.
-    static func opening(_ room: Room) -> CGSize { CGSize(width: trailing + size.width / 2, height: room.open) }
-    /// How wide it is itself. (Its picture has air around it.)
-    static func width(_ room: Room) -> CGFloat { room.done == .jar ? 112 : (room.done == .box ? 142 : 156) }
-    /// The box is shown a little smaller than it was painted, so that it covers less of the ticket behind it.
-    static func scale(_ room: Room) -> CGFloat { room.done == .box ? 0.82 : 1 }
-
+    private var size: CGSize { RoomDone.size }
     private var holds: Int { CompletionStore.spikeHolds }
 
     var body: some View {
         let full = slips.count >= holds
         let n = act == .filling ? min(slips.filter { landed.contains($0.id) }.count, holds) : holds
-        let k = Self.scale(room)
-        ZStack(alignment: .topLeading) {
-            thing(n)
-                .scaleEffect(x: k * (1 + press * 0.012), y: k * (1 - press * 0.03), anchor: UnitPoint(x: 0.5, y: 0.9))
-                // (The coffee card is paper, like the tickets: as light as they are.)
-                .roomLight(room, scheme, black: black && !room.night)
-                // It stands in front of the rail but never blocks a ticket's buttons.
-                .allowsHitTesting(false)
-            nowButton
-        }
-        .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(name), \(min(slips.count, holds)) of \(holds) done tickets")
-        .onAppear {
-            // What's already in it when the page opens just is there.
-            landed = Set(slips.map(\.id))
-            ready = true
-        }
-        .onChange(of: act == .filling ? slips.map(\.id) : nil) { _, ids in
-            guard ready, let ids else { return }
-            dropNew(ids)
-        }
-        // (It follows the data, like the spike: wherever you did the seventh.)
-        .task(id: full ? rounds : -1) {
-            guard full else { return }
-            try? await Task.sleep(nanoseconds: 1_100_000_000)
-            // (Undo took one out meanwhile, so it isn't full any more.)
-            guard !Task.isCancelled else { return }
-            finish()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .listyBurnSpike)) { _ in finish() }
-    }
-
-    private var name: String {
-        switch room.done {
-        case .spike, .jar: return "Coffee jar"
-        case .box: return "Pastry box"
-        case .card: return "Coffee card"
-        }
+        // (The box is shown a little smaller than it was painted, so that it covers less of the ticket behind it.)
+        let k: CGFloat = room.done == .box ? 0.82 : 1
+        thing(n)
+            .scaleEffect(x: k * (1 + press * 0.012), y: k * (1 - press * 0.03), anchor: UnitPoint(x: 0.5, y: 0.9))
+            // (The coffee card is paper, like the tickets: as light as they are.)
+            .roomLight(room, scheme, black: black && !room.night)
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
+            .onAppear {
+                // What's already in it when the page opens just is there.
+                landed = Set(slips.map(\.id))
+                ready = true
+            }
+            .onChange(of: act == .filling ? slips.map(\.id) : nil) { _, ids in
+                guard ready, let ids else { return }
+                dropNew(ids)
+            }
+            .onChange(of: act) { _, now in fills(now == .filling) }
+            .onChange(of: presses) { finish() }
+            // (It follows the data, like the spike: wherever you did the seventh.)
+            .task(id: full ? rounds : -1) {
+                guard full else { return }
+                try? await Task.sleep(nanoseconds: 1_100_000_000)
+                // (Undo took one out meanwhile, so it isn't full any more.)
+                guard !Task.isCancelled else { return }
+                finish()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .listyBurnSpike)) { _ in finish() }
     }
 
     // MARK: What stands there
@@ -100,7 +141,7 @@ struct RoomDone: View {
 
     @ViewBuilder private func picture(_ name: String) -> some View {
         if let p = RoomArt.picture(name, room.look) {
-            Image(decorative: p, scale: 2).frame(width: Self.size.width, height: Self.size.height)
+            Image(decorative: p, scale: 2).frame(width: size.width, height: size.height)
         }
     }
 
@@ -111,7 +152,7 @@ struct RoomDone: View {
                 if falling {
                     CoffeeBean()
                         .rotationEffect(.degrees(fallen ? 150 : 20))
-                        .position(x: Self.size.width / 2, y: fallen ? 184 : Self.size.height - room.open + 8)
+                        .position(x: size.width / 2, y: fallen ? 184 : size.height - room.open + 8)
                 }
                 label(n, on: CGPoint(x: 100, y: 122))
             }
@@ -173,23 +214,6 @@ struct RoomDone: View {
         .position(p)
     }
 
-    /// Finish it now, without waiting for seven.
-    @ViewBuilder private var nowButton: some View {
-        if !slips.isEmpty && act == .filling {
-            Button(action: finish) {
-                Image(systemName: room.done == .box ? "gift.fill" : "cup.and.saucer.fill")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Theme.ink)
-                    .frame(width: 24, height: 24)
-                    .background(Color.adaptive(room.glass).opacity(0.72), in: Circle())
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .instantName(room.done == .jar ? "Make the coffee now" : (room.done == .box ? "Tie up the box now" : "Hand in the card now"))
-            .position(x: Self.size.width - 13, y: Self.size.height - 22)
-        }
-    }
-
     // MARK: What happens
 
     private func dropNew(_ ids: [String]) {
@@ -216,7 +240,7 @@ struct RoomDone: View {
         withAnimation(reduceMotion || room.done != .card ? nil : .easeIn(duration: 0.12)) { _ = landed.insert(id) }
         if !reduceMotion {
             press = 1
-            withAnimation(.interpolatingSpring(stiffness: 420, damping: 12)) { press = 0 }
+            withAnimation(.interpolatingSpring(stiffness: 420, damping: 12).over(after: 0.6)) { press = 0 }
         }
         // With one here and a spike on the desktop, each ticket is heard once.
         let now = Date()
@@ -237,7 +261,7 @@ struct RoomDone: View {
         withAnimation(room.done == .box ? nil : .easeInOut(duration: 0.35)) { act = .finished }
         if room.done != .jar, !reduceMotion {
             press = 1.6
-            withAnimation(.interpolatingSpring(stiffness: 380, damping: 11)) { press = 0 }
+            withAnimation(.interpolatingSpring(stiffness: 380, damping: 11).over(after: 0.75)) { press = 0 }
         }
         if loud { Sounds.play(.allDone) }
         runAfter(3.2) { withAnimation(.easeIn(duration: room.done == .box ? 0.45 : 0.35)) { act = .gone } }

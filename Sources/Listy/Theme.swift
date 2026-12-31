@@ -663,10 +663,9 @@ enum NameSide: CaseIterable {
 
 extension View {
     /// Says what a symbol does the moment you point at it, on a small dark label that no edge cuts off, and to VoiceOver.
-    /// Use it instead of `.help` and `.accessibilityLabel` (with `.help` too, two labels would come up). `steady: false` is lighter,
-    /// for what a page has dozens of.
-    func instantName(_ name: String, keys: String? = nil, side: NameSide = .below, wait: Double = 0.1, steady: Bool = true) -> some View {
-        modifier(InstantName(words: NameTag.Words(name: name, keys: keys), side: side, wait: wait, steady: steady))
+    /// Use it instead of `.help` and `.accessibilityLabel` (with `.help` too, two labels would come up).
+    func instantName(_ name: String, keys: String? = nil, side: NameSide = .below, wait: Double = 0.1) -> some View {
+        modifier(InstantName(words: NameTag.Words(name: name, keys: keys), side: side, wait: wait))
     }
 }
 
@@ -860,46 +859,38 @@ private struct InstantName: ViewModifier {
     let words: NameTag.Words
     let side: NameSide
     let wait: Double
-    /// What tells where it is stays behind it. When your Mac is busy for a moment, your pointer's arrival, the press and letting
-    /// go come through all at once, and a click is lost when something is put behind the control in the middle of that.
-    let steady: Bool
-    /// Where the control is. (When it isn't steady, only for as long as you point at it.)
+    /// Where the control is, for as long as you point at it. (A page can have a hundred of these: there's nothing behind the
+    /// others.)
     @State private var spot: ScreenSpot?
 
     /// `--demo-point "Calendar"`: that name comes up by itself, for a picture of it.
     private static let demo: String? = Demo.isOn ? Demo.argument("--demo-point") : nil
 
-    init(words: NameTag.Words, side: NameSide, wait: Double, steady: Bool) {
+    init(words: NameTag.Words, side: NameSide, wait: Double) {
         self.words = words
         self.side = side
         self.wait = wait
-        self.steady = steady
-        _spot = State(initialValue: steady || Self.demo == words.name ? ScreenSpot() : nil)
+        _spot = State(initialValue: Self.demo != nil && Self.demo == words.name ? ScreenSpot() : nil)
     }
 
-    // (For measuring only: what the names cost a page that only moves.)
     func body(content: Content) -> some View {
-        if DemoSpeed.tries.contains("names") { content.accessibilityLabel(words.name) } else { named(content) }
-    }
-
-    private func named(_ content: Content) -> some View {
         content
             .background {
                 if let spot {
                     SpotMarker(spot: spot)
                         .onChange(of: words) { _, now in NameTag.shared.rename(at: spot, words: now, side: side, wait: wait) }
                         .onAppear {
-                            if Self.demo == words.name { runAfter(2) { NameTag.shared.point(at: spot, words: words, side: side, wait: 0) } }
+                            if Self.demo != nil { runAfter(2) { NameTag.shared.point(at: spot, words: words, side: side, wait: 0) } }
                         }
                 }
             }
             .onHover { inside in
                 if inside {
                     let here = spot ?? ScreenSpot()
-                    if spot == nil { spot = here }
+                    spot = here
                     NameTag.shared.point(at: here, words: words, side: side, wait: wait)
                 } else if let was = spot {
-                    if !steady { spot = nil }
+                    spot = nil
                     NameTag.shared.leave(was)
                 }
             }

@@ -25,19 +25,7 @@ echo "::endgroup::"
 # MARK: What the parts use
 
 passed=0; failed=0
-say() { echo "$*" | tee -a "$OUT/results.txt"; waits; }
-# With "waits" among the parts Listy says what its window waited for, and that's printed under each thing that was tried. Then
-# everything's pressed with the pointer, the way a person does it. (For measuring only.)
-WAITS=""; heard=0
-if [[ " $PARTS " == *" waits "* ]]; then WAITS="--demo-waits"; export HAND_POINTS=1; fi
-if [[ " $PARTS " == *" still "* ]]; then WAITS="--demo-waits --demo-try still"; fi
-waits() {
-    [ -n "$WAITS" ] || return 0
-    local now; now="$(cat "$EVENTS" 2>/dev/null | wc -l | tr -d ' ')"
-    [ "$now" -ge "$heard" ] || heard=0
-    tail -n "+$((heard + 1))" "$EVENTS" | grep "^SLOW" | cut -c1-1600 | sed 's/^/        /' | tee -a "$OUT/results.txt"
-    heard="$now"
-}
+say() { echo "$*" | tee -a "$OUT/results.txt"; }
 # good LINE WHAT: it worked.   bad LINE WHAT: it didn't, with a picture of the screen and what's on it.
 good() { passed=$((passed + 1)); say "  ok   [$1] $2${why:+ $why}"; }
 bad() {
@@ -80,9 +68,8 @@ quit() {
 # start ARGS…: Listy with sample tasks, and its window in front.
 start() {
     quit
-    waits; heard=0
     : > "$EVENTS"
-    open -n "$APP" --args -ApplePersistenceIgnoreState YES --demo ${WAITS} "$@"
+    open -n "$APP" --args -ApplePersistenceIgnoreState YES --demo "$@"
     for _ in $(seq 1 40); do PID="$(pgrep -n -x Listy)" && break; sleep 0.25; done
     sleep 3
     alive || return 1

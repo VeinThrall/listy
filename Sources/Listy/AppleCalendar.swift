@@ -108,7 +108,7 @@ final class AppleCalendarService: ObservableObject {
     }
 
     /// When an event is, for Listy, and back again for the Mac's calendar.
-    nonisolated static func here(_ date: Date, allDay: Bool, in zone: TimeZone) -> Date { allDay ? sameClock(date, from: .current, in: zone) : date }
+    private func here(_ date: Date, allDay: Bool) -> Date { allDay ? Self.sameClock(date, from: .current, in: zone) : date }
     private func onTheMac(_ date: Date, allDay: Bool) -> Date { allDay ? Self.sameClock(date, from: zone, in: .current) : date }
 
     func requestAccess() async {
@@ -128,31 +128,35 @@ final class AppleCalendarService: ObservableObject {
         return store.calendars(for: .event).sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
     }
 
-    /// What's on your calendars on these days, right away.
     func entries(calendarIDs: [String], from: Date, to: Date, writable: Bool) -> [SourceEntry] {
         look()
         guard hasAccess else { return [] }
-        return ask(calendarIDs, from, to, writable).answer() ?? []
-    }
-
-    /// The same, away from the main thread: a term of classes takes a moment, and your window would stand still for it. Nil when
-    /// the calendars you picked are all gone.
-    func read(calendarIDs: [String], from: Date, to: Date, writable: Bool) async -> [SourceEntry]? {
-        look()
-        guard hasAccess else { return [] }
-        let wanted = ask(calendarIDs, from, to, writable), reader = self.reader
-        // (For measuring only: answered right here, the way it was before.)
-        if DemoSpeed.tries.contains("here") { return wanted.answer() }
-        return await withCheckedContinuation { done in
-            DispatchQueue.global(qos: .userInitiated).async { done.resume(returning: reader(wanted)) }
+        let cals = calendars().filter { calendarIDs.isEmpty || calendarIDs.contains($0.calendarIdentifier) }
+        guard !cals.isEmpty else { return [] }
+        let pred = store.predicateForEvents(withStart: from, end: to, calendars: cals)
+        let events = store.events(matching: pred)
+        let found = events.map { ev in
+            let start: Date = here(ev.startDate ?? from, allDay: ev.isAllDay)
+            let evCal: EKCalendar? = ev.calendar
+            var e = SourceEntry(id: Self.entryID(ev.calendarItemIdentifier, start),
+                                source: .apple, title: ev.title ?? "(No title)", start: start)
+            e.end = ev.endDate.map { here($0, allDay: ev.isAllDay) }
+            e.allDay = ev.isAllDay
+            e.detail = evCal?.title
+            e.note = ev.notes
+            e.calendarID = evCal?.calendarIdentifier
+            e.externalID = ev.calendarItemIdentifier
+            // (A birthday is there every year.)
+            e.repeats = ev.hasRecurrenceRules || ev.isDetached || evCal?.type == .birthday
+            e.writable = writable && (evCal?.allowsContentModifications ?? false)
+            if evCal?.type == .birthday {
+                e.kind = "Birthday"
+            } else if Stations.saysExam(e.title) {
+                e.kind = "Exam"
+            }
+            return e
         }
-    }
-
-    /// Reads them. (The tests have calendars of their own.)
-    var reader: @Sendable (CalendarAsk) -> [SourceEntry]? = { $0.answer() }
-
-    private func ask(_ ids: [String], _ from: Date, _ to: Date, _ writable: Bool) -> CalendarAsk {
-        CalendarAsk(store: store, ids: ids, from: from, to: to, writable: writable, zone: zone)
+        return Self.named(found, shared: events.map { $0.calendarItemExternalIdentifier })
     }
 
     func findEvent(id: String, near date: Date?) -> EKEvent? {
@@ -160,7 +164,7 @@ final class AppleCalendarService: ObservableObject {
             let pred = store.predicateForEvents(withStart: date.addingTimeInterval(-86_400),
                                                 end: date.addingTimeInterval(86_400), calendars: nil)
             if let m = store.events(matching: pred).first(where: { ev in
-                ev.calendarItemIdentifier == id && ev.startDate.map { Self.here($0, allDay: ev.isAllDay, in: zone) } == date
+                ev.calendarItemIdentifier == id && ev.startDate.map { here($0, allDay: ev.isAllDay) } == date
             }) {
                 return m
             }
@@ -206,50 +210,5 @@ final class AppleCalendarService: ObservableObject {
         if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {
             NSWorkspace.shared.open(u)
         }
-    }
-}
-
-/// What Listy wants to know from the Mac's calendars: what's on these ones (none named: on all of them) between two days. It can
-/// be answered on any thread. (macOS answers when it has everything, so its own advice is not to wait for it on the main one.)
-struct CalendarAsk: @unchecked Sendable {
-    let store: EKEventStore
-    let ids: [String]
-    let from: Date
-    let to: Date
-    let writable: Bool
-    /// Your time zone in Listy.
-    let zone: TimeZone
-
-    /// Nil when the calendars you picked are all gone.
-    func answer() -> [SourceEntry]? {
-        let there = store.calendars(for: .event)
-        guard !AppleCalendarService.isGone(ids, there: there.map(\.calendarIdentifier)) else { return nil }
-        let cals = there.filter { ids.isEmpty || ids.contains($0.calendarIdentifier) }
-        guard !cals.isEmpty else { return [] }
-        let events = store.events(matching: store.predicateForEvents(withStart: from, end: to, calendars: cals))
-        return AppleCalendarService.named(events.map(entry), shared: events.map { $0.calendarItemExternalIdentifier })
-    }
-
-    private func entry(_ ev: EKEvent) -> SourceEntry {
-        func here(_ date: Date) -> Date { AppleCalendarService.here(date, allDay: ev.isAllDay, in: zone) }
-        let start: Date = here(ev.startDate ?? from)
-        let on: EKCalendar? = ev.calendar
-        var e = SourceEntry(id: AppleCalendarService.entryID(ev.calendarItemIdentifier, start),
-                            source: .apple, title: ev.title ?? "(No title)", start: start)
-        e.end = ev.endDate.map(here)
-        e.allDay = ev.isAllDay
-        e.detail = on?.title
-        e.note = ev.notes
-        e.calendarID = on?.calendarIdentifier
-        e.externalID = ev.calendarItemIdentifier
-        // (A birthday is there every year.)
-        e.repeats = ev.hasRecurrenceRules || ev.isDetached || on?.type == .birthday
-        e.writable = writable && (on?.allowsContentModifications ?? false)
-        if on?.type == .birthday {
-            e.kind = "Birthday"
-        } else if Stations.saysExam(e.title) {
-            e.kind = "Exam"
-        }
-        return e
     }
 }

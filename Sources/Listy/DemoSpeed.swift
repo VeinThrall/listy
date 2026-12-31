@@ -64,10 +64,6 @@ enum DemoSpeed {
     /// How often each thing is done (`--demo-speed-times 5`).
     private static let times = Demo.argument("--demo-speed-times").flatMap(Int.init) ?? 2
 
-    /// Leaves something out, to see what it costs (`--demo-try spike,toast`).
-    nonisolated static let tries: Set<String> = Demo.isOn || CommandLine.arguments.contains("--demo-waits")
-        ? Set((Demo.argument("--demo-try") ?? "").split(separator: ",").map(String.init)) : []
-
     private static var began: UInt64 = 0
     private static var turns: [Double] = []
     /// When each of those began, counted from what was just done, and how much of it was waiting for somebody else.
@@ -162,7 +158,6 @@ enum DemoSpeed {
                         name, processor() - before, turns.reduce(0, +), turns.max() ?? 0, late, felt, turns.count, longest.joined(separator: ", ")))
         guard line else { return }
         if let beat { Demo.log("SPEED \(name), pictures: \(beat.words)") }
-        if tries.contains("beats") { Demo.log("SPEED \(name), \(MoveBeats.words(since: asked))") }
         // How busy it was in each tenth of a second, and how long it waited.
         func tenths(_ what: [Double]) -> String {
             var all = [Double](repeating: 0, count: Int(settle * 10) + 1)
@@ -200,17 +195,6 @@ enum DemoSpeed {
                 go(.orders)
                 await wait(1)
                 for n in 1...times { await time("finish \(n)", settle: 2.5) { NotificationCenter.default.post(name: .listyDemoServe, object: nil) } }
-            case "closing":
-                // Only the moment when the others close up after a finished task. (scripts/speed.sh looks at each one.)
-                go(.orders)
-                await wait(1)
-                for n in 1...times {
-                    NotificationCenter.default.post(name: .listyDemoServe, object: nil)
-                    await wait(1)
-                    Demo.log("SPEED closing \(n): look now")
-                    await time("closing \(n)", settle: 2.4) {}
-                    await wait(0.6)
-                }
             case "burn":
                 go(.orders)
                 for n in 1...times {
@@ -383,101 +367,4 @@ private final class ScreenBeats: NSObject {
         return String(format: "%d, one every %.1f ms, late %d, stood still for %.0f ms in all, the longest at %@", gaps.count, usual * 1000, late.count,
                       late.reduce(0) { $0 + ($1.long - usual) * 1000 }, worst.isEmpty ? "none" : worst.joined(separator: ", "))
     }
-}
-
-/// For measuring only: notes each picture SwiftUI works out while the tickets move, to see whether they move or stand still.
-struct MoveBeats: ViewModifier, Animatable {
-    var part: CGFloat
-
-    var animatableData: CGFloat {
-        get { part }
-        set {
-            part = newValue
-            Self.note(newValue)
-        }
-    }
-
-    func body(content: Content) -> some View { content }
-
-    private nonisolated(unsafe) static var beats: [(at: UInt64, part: CGFloat)] = []
-    private nonisolated(unsafe) static var heights: [String] = []
-    private static let lock = NSLock()
-
-    static func note(_ part: CGFloat) {
-        lock.lock()
-        defer { lock.unlock() }
-        if beats.last?.part != part { beats.append((DispatchTime.now().uptimeNanoseconds, part)) }
-    }
-
-    static func height(_ row: String, _ high: CGFloat) {
-        lock.lock()
-        defer { lock.unlock() }
-        heights.append(String(format: "%@ %.0f", row, high))
-    }
-
-    static func words(since: UInt64) -> String {
-        lock.lock()
-        defer { lock.unlock() }
-        let at = beats.filter { $0.at >= since }.map { Double($0.at - since) / 1_000_000 }
-        let steps = zip(at.dropFirst(), at).map { $0 - $1 }
-        let seen = heights.joined(separator: ", ")
-        beats = []
-        heights = []
-        return String(format: "moved in %d steps from %.0f to %.0f ms, the longest between two %.0f, in the middle %.0f; new heights: %@",
-                      at.count, at.first ?? 0, at.last ?? 0, steps.max() ?? 0, steps.sorted()[safe: steps.count / 2] ?? 0, seen.isEmpty ? "none" : seen)
-    }
-}
-
-/// For measuring only: how high a rail is, each time that changes.
-struct HeightNoted: ViewModifier {
-    let row: String
-
-    func body(content: Content) -> some View {
-        if DemoSpeed.tries.contains("rails") {
-            noted(content).geometryGroup()
-        } else {
-            noted(content)
-        }
-    }
-
-    @ViewBuilder private func noted(_ content: Content) -> some View {
-        if DemoSpeed.tries.contains("beats") {
-            content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { MoveBeats.height(row, $0) }
-        } else {
-            content
-        }
-    }
-}
-
-extension Animation {
-    /// For measuring only: the same motion in sixty steps a second, however fast the screen is.
-    func tried() -> Animation { DemoSpeed.tries.contains("sixty") ? Animation(InSteps(of: self, perSecond: 60)) : self }
-}
-
-/// For measuring only: something that's one piece for macOS when `--demo-try` names it.
-struct TriedAsOne: ViewModifier {
-    let name: String
-
-    func body(content: Content) -> some View {
-        if DemoSpeed.tries.contains(name) { content.compositingGroup() } else { content }
-    }
-}
-
-/// For measuring only: whether a ticket that moves is lighter as one piece.
-struct AsOne: ViewModifier {
-    func body(content: Content) -> some View {
-        if DemoSpeed.tries.contains("group"), DemoSpeed.tries.contains("whole") {
-            content.compositingGroup().geometryGroup()
-        } else if DemoSpeed.tries.contains("group") {
-            content.geometryGroup()
-        } else if DemoSpeed.tries.contains("whole") {
-            content.compositingGroup()
-        } else {
-            content
-        }
-    }
-}
-
-private extension Array {
-    subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
 }

@@ -113,6 +113,17 @@ extension ListyUnitTests {
             return (CGFloat(bytes[h / 2 * w + w / 2]) / 255, CGFloat((across + down).max() ?? 0) / 255)
         }
 
+        /// A high pile takes longer than one paper. It catches right away as well, and in the end all of it has burned.
+        @Test func testAPileBurnsFromBottomToTop() {
+            for sheets in 1...CompletionStore.spikeHolds {
+                let way = (0...100).map { SpikeView.climbed(CGFloat($0) / 100, sheets: sheets) }
+                #expect(way.first == 0 && way.last == 1, "\(sheets) papers")
+                #expect(way == way.sorted(), "\(sheets) papers: it never goes back down")
+                #expect(way[1] > 0.01, "\(sheets) papers: \(way[1]) at the start")
+            }
+            #expect(SpikeView.climbed(0.5, sheets: 7) < SpikeView.climbed(0.5, sheets: 1))
+        }
+
         /// However fast the screen is, fire moves on thirty times a second, and it gets to the end.
         @Test func testFireMovesOnThirtyTimesASecond() async throws {
             let seen = try await climbing(.fire(1))
