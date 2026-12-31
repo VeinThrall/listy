@@ -508,7 +508,11 @@ final class DeskWindows {
         let wanted = Self.noteGroups(kitchen: kitchen, config: cfg)
         Self.firstNoteKey = wanted.first?.taskKey
         let keys = Set(wanted.map(\.taskKey))
-        DeskPlaces.shared.prune(keeping: Set((kitchen.open + kitchen.anytime).map { "note:" + $0.taskKey }))
+        // (Only once all your tasks have been read: before that, or while a calendar can't be, they'd look gone. Those on hold
+        // aren't gone either.)
+        if engine.lastSync != nil, engine.problem == nil {
+            DeskPlaces.shared.prune(keeping: Set((engine.groups + engine.anytime).map { "note:" + $0.taskKey }))
+        }
         for (key, panel) in notes where !keys.contains(key) {
             throwAway(panel)
             notes[key] = nil
