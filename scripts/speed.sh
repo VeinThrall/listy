@@ -226,6 +226,11 @@ case "$PART" in
             tour now "$APP" "a year, $t" "days" --demo-page calendar --demo-year --demo-speed-times 2 --demo-try "$t"
         done
         ;;
+    calspots)
+        # Where the time goes when you go from month to month and week to week.
+        spots "days" 16 10 --demo-page calendar --demo-year --demo-speed days --demo-speed-times 9
+        spots "days-few" 14 8 --demo-page calendar --demo-speed days --demo-speed-times 9
+        ;;
     flat)
         # A month whose days stay where they are when you go on to the next ("byplace"), and with flatter strips ("flat").
         for t in nothing byplace flat byplace,flat nothing byplace,flat; do
