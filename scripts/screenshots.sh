@@ -223,6 +223,17 @@ BEHIND=9 shot "room-cafe-calendar-behind-long" window --demo-page calendar --dem
 BEHIND=3 shot "room-cafe-calendar-behind-screen" screen --demo-page calendar --demo-rail-look cafe
 BEHIND=2 shot "calendar-behind" window --demo-page calendar
 BEHIND=2 shot "calendar-behind-dark" window --demo-page calendar --demo-appearance dark
+# (In the smallest window there can be; with the forms, a list and the timer over a page; and with nothing to show yet.)
+for room in cafe tiles pastry evening; do
+    for page in orders today calendar report; do shot "room-$room-$page-narrow" window --demo-page "$page" --demo-rail-look "$room" --demo-spike 5 --demo-size 900x680; done
+done
+for room in cafe evening; do
+    SHOT_WAIT=6 shot "room-$room-new-task" screen --demo-page orders --demo-rail-look "$room" --demo-newtask --demo-more
+    shot "room-$room-details" screen --demo-page orders --demo-rail-look "$room" --demo-details
+    shot "room-$room-completed" screen --demo-page orders --demo-rail-look "$room" --demo-list completed
+    shot "room-$room-cook" window --demo-page today --demo-rail-look "$room" --demo-cook
+    for day in setup reading trouble allow clear; do shot "room-$room-today-$day" window --demo-page today --demo-rail-look "$room" --demo-today "$day"; done
+done
 SHOT_WAIT=5 shot "room-popover" screen --demo-page orders --demo-rail-look cafe --demo-look-popover
 shot "room-settings" screen --demo-page today --demo-rail-look pastry --demo-settings look
 SHOT_WAIT=5 shot "room-menu-bar" screen --demo-page today --demo-desk-only --demo-panel-sheet --demo-rail-look cafe
