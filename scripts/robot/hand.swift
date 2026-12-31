@@ -1,0 +1,361 @@
+// A pretend hand for GitHub's Macs: finds what's on Listy's screen the way VoiceOver does, and clicks, drags and types with
+// real events. scripts/robot/try.sh uses it to try everything a person can do in Listy.
+//
+//   hand tree                       what's on the screen, one line each: role, frame, names
+//   hand find NAME                  its frame
+//   hand wait NAME [SECONDS]        until it's there          hand gone NAME [SECONDS]   until it isn't
+//   hand count NAME                 how many there are        hand value NAME            what it says or holds
+//   hand press NAME                 presses it (or clicks it, when it can't be pressed)
+//   hand click|double|right|hover NAME [DX DY]                with the pointer, in its middle (or that far from it)
+//   hand clickat|rightat|hoverat X Y
+//   hand drag NAME DX DY [SECONDS]  hand dragat X Y X2 Y2 [SECONDS]
+//   hand type TEXT                  hand key cmd+shift+n      hand set NAME TEXT
+//   hand menu File "New Task"       hand choose ITEM          in a menu that's open
+//   hand status                     clicks the menu bar's ticket
+//   hand windows                    every window: layer, frame, name
+//   hand may                        whether macOS lets it
+//
+// NAME is the whole name; "~word" is a part of it; "a|b" is either. Before the command:
+//   --app NAME (another app), --role button, --by NAME (the one nearest to that), --nth 2, --in NAME (inside that window)
+import AppKit
+import ApplicationServices
+
+struct Node {
+    let e: AXUIElement
+    let role: String
+    let sub: String
+    let names: [String]
+    let frame: CGRect
+    let depth: Int
+    let on: Bool
+    let enabled: Bool
+}
+
+var args = Array(CommandLine.arguments.dropFirst())
+func option(_ name: String) -> String? {
+    guard let i = args.firstIndex(of: name), i + 1 < args.count else { return nil }
+    let v = args[i + 1]
+    args.removeSubrange(i...(i + 1))
+    return v
+}
+let appName = option("--app"), roleWanted = option("--role"), near = option("--by"), within = option("--in")
+let nth = option("--nth").flatMap(Int.init) ?? 1
+
+func fail(_ why: String) -> Never {
+    FileHandle.standardError.write(Data((why + "\n").utf8))
+    exit(1)
+}
+
+func processID() -> pid_t? {
+    if let appName {
+        return NSWorkspace.shared.runningApplications.last {
+            $0.localizedName == appName || $0.bundleIdentifier == appName || $0.executableURL?.lastPathComponent == appName
+        }?.processIdentifier
+    }
+    let p = Process(), out = Pipe()
+    p.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
+    p.arguments = ["-n", "-x", "Listy"]
+    p.standardOutput = out
+    try? p.run()
+    p.waitUntilExit()
+    let said = String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+    return pid_t(said.trimmingCharacters(in: .whitespacesAndNewlines))
+}
+
+let wanted: [String] = [kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute, kAXHelpAttribute,
+                        kAXPlaceholderValueAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXChildrenAttribute, kAXSelectedAttribute, kAXEnabledAttribute]
+
+func words(_ v: AnyObject) -> String? {
+    if let s = v as? String { return s }
+    if let s = v as? NSAttributedString { return s.string }
+    if CFGetTypeID(v) == CFBooleanGetTypeID() || CFGetTypeID(v) == CFNumberGetTypeID() { return (v as? NSNumber)?.stringValue }
+    return nil
+}
+
+func look(_ e: AXUIElement, _ depth: Int) -> (Node, [AXUIElement])? {
+    var out: CFArray?
+    guard AXUIElementCopyMultipleAttributeValues(e, wanted as CFArray, AXCopyMultipleAttributeOptions(rawValue: 0), &out) == .success,
+          let got = out as? [AnyObject], got.count == wanted.count else { return nil }
+    var at = CGPoint.zero, size = CGSize.zero
+    if CFGetTypeID(got[7]) == AXValueGetTypeID() { _ = AXValueGetValue(got[7] as! AXValue, .cgPoint, &at) }
+    if CFGetTypeID(got[8]) == AXValueGetTypeID() { _ = AXValueGetValue(got[8] as! AXValue, .cgSize, &size) }
+    let names = [2, 3, 4, 5, 6].compactMap { words(got[$0]) }.filter { !$0.isEmpty }
+    let kids = got[9] as? [AXUIElement] ?? []
+    let node = Node(e: e, role: words(got[0]) ?? "", sub: words(got[1]) ?? "", names: names, frame: CGRect(origin: at, size: size), depth: depth,
+                    on: words(got[10]) == "1", enabled: words(got[11]) != "0")
+    return (node, kids)
+}
+
+/// Everything in the app, windows from front to back. (Without the menus at the top of the screen, unless one is asked for.)
+func everything() -> [Node] {
+    guard let pid = processID() else { return [] }
+    let app = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(app, 5)
+    var roots: [AXUIElement] = []
+    for name in [kAXWindowsAttribute, kAXChildrenAttribute, "AXExtrasMenuBar"] {
+        var v: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, name as CFString, &v) == .success, let v else { continue }
+        let more: [AXUIElement] = CFGetTypeID(v) == AXUIElementGetTypeID() ? [v as! AXUIElement] : (v as? [AXUIElement] ?? [])
+        for e in more where !roots.contains(where: { CFEqual($0, e) }) { roots.append(e) }
+    }
+    var all: [Node] = []
+    func walk(_ e: AXUIElement, _ depth: Int) {
+        guard all.count < 9000, depth < 60, let (n, kids) = look(e, depth) else { return }
+        if n.role == "AXMenuBar", depth == 0, !(kids.count == 1) { return }
+        all.append(n)
+        for k in kids { walk(k, depth + 1) }
+    }
+    for r in roots { walk(r, 0) }
+    return all
+}
+
+func says(_ n: Node, _ name: String) -> Bool {
+    name.split(separator: "|").map(String.init).contains { one in
+        one.hasPrefix("~") ? n.names.contains { $0.localizedCaseInsensitiveContains(String(one.dropFirst())) }
+            : n.names.contains { $0.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(one) == .orderedSame }
+    }
+}
+
+func matches(_ name: String, in all: [Node]? = nil) -> [Node] {
+    var all = all ?? everything()
+    if let within {
+        // The window with that name, and all that's in it.
+        guard let i = all.firstIndex(where: { ["AXWindow", "AXSheet", "AXPopover", "AXDialog"].contains($0.role) && says($0, within) }) else { return [] }
+        let end = all[(i + 1)...].firstIndex { $0.depth <= all[i].depth } ?? all.endIndex
+        all = Array(all[i..<end])
+    }
+    var found = all.filter { says($0, name) && $0.frame.width > 0 && $0.frame.height > 0 }
+    if let roleWanted { found = found.filter { $0.role.lowercased() == "ax" + roleWanted.lowercased() } }
+    if let near, let spot = all.first(where: { says($0, near) && $0.frame.width > 0 && $0.frame.height < 400 }) {
+        func far(_ n: Node) -> CGFloat { hypot(n.frame.midX - spot.frame.midX, n.frame.midY - spot.frame.midY) }
+        found.sort { far($0) < far($1) }
+    }
+    return found
+}
+
+func one(_ name: String) -> Node {
+    let found = matches(name)
+    guard found.count >= nth else { fail("not there: \(name) (\(found.count) found)") }
+    return found[nth - 1]
+}
+
+// MARK: The hand
+
+let source = CGEventSource(stateID: .hidSystemState)
+func rest(_ s: Double) { usleep(useconds_t(s * 1_000_000)) }
+func mouse(_ type: CGEventType, _ p: CGPoint, _ button: CGMouseButton = .left, clicks: Int64 = 1) {
+    guard let e = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: p, mouseButton: button) else { return }
+    e.setIntegerValueField(.mouseEventClickState, value: clicks)
+    e.post(tap: .cghidEventTap)
+}
+func move(_ p: CGPoint) {
+    let from = CGEvent(source: nil)?.location ?? p
+    for i in 1...8 {
+        let f = CGFloat(i) / 8
+        mouse(.mouseMoved, CGPoint(x: from.x + (p.x - from.x) * f, y: from.y + (p.y - from.y) * f))
+        rest(0.012)
+    }
+    rest(0.12)
+}
+func click(_ p: CGPoint, _ button: CGMouseButton = .left, times: Int = 1) {
+    move(p)
+    for i in 1...times {
+        mouse(button == .left ? .leftMouseDown : .rightMouseDown, p, button, clicks: Int64(i))
+        rest(0.06)
+        mouse(button == .left ? .leftMouseUp : .rightMouseUp, p, button, clicks: Int64(i))
+        rest(0.07)
+    }
+}
+func drag(_ a: CGPoint, _ b: CGPoint, _ seconds: Double) {
+    move(a)
+    mouse(.leftMouseDown, a)
+    rest(0.15)
+    let steps = max(12, Int(seconds * 60))
+    for i in 1...steps {
+        let t = Double(i) / Double(steps), f = CGFloat(t * t * (3 - 2 * t))
+        mouse(.leftMouseDragged, CGPoint(x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f))
+        rest(seconds / Double(steps))
+    }
+    rest(0.25)
+    mouse(.leftMouseUp, b)
+    rest(0.1)
+}
+func type(_ text: String) {
+    for ch in text {
+        let units = Array(String(ch).utf16)
+        for down in [true, false] {
+            guard let e = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down) else { continue }
+            e.flags = []
+            units.withUnsafeBufferPointer { e.keyboardSetUnicodeString(stringLength: units.count, unicodeString: $0.baseAddress) }
+            e.post(tap: .cghidEventTap)
+            rest(0.008)
+        }
+        rest(0.014)
+    }
+}
+let codes: [String: CGKeyCode] = [
+    "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9, "b": 11, "q": 12, "w": 13, "e": 14, "r": 15, "y": 16, "t": 17,
+    "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23, "9": 25, "7": 26, "8": 28, "0": 29, "o": 31, "u": 32, "i": 34, "p": 35, "l": 37, "j": 38,
+    "k": 40, ",": 43, "n": 45, "m": 46, ".": 47, "return": 36, "tab": 48, "space": 49, "delete": 51, "esc": 53, "left": 123, "right": 124,
+    "down": 125, "up": 126,
+]
+func key(_ combo: String) {
+    var parts = combo.lowercased().split(separator: "+").map(String.init)
+    guard let last = parts.popLast(), let code = codes[last] else { fail("no such key: \(combo)") }
+    var flags: CGEventFlags = []
+    let held: [(String, CGEventFlags, CGKeyCode)] = [("cmd", .maskCommand, 55), ("shift", .maskShift, 56), ("alt", .maskAlternate, 58), ("ctrl", .maskControl, 59)]
+    let down = held.filter { parts.contains($0.0) }
+    for (_, f, c) in down {
+        flags.insert(f)
+        let e = CGEvent(keyboardEventSource: source, virtualKey: c, keyDown: true)
+        e?.flags = flags
+        e?.post(tap: .cghidEventTap)
+        rest(0.02)
+    }
+    for d in [true, false] {
+        let e = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: d)
+        e?.flags = flags
+        e?.post(tap: .cghidEventTap)
+        rest(0.03)
+    }
+    for (_, f, c) in down.reversed() {
+        flags.remove(f)
+        let e = CGEvent(keyboardEventSource: source, virtualKey: c, keyDown: false)
+        e?.flags = flags
+        e?.post(tap: .cghidEventTap)
+        rest(0.02)
+    }
+}
+func press(_ n: Node) {
+    if AXUIElementPerformAction(n.e, kAXPressAction as CFString) == .success { return }
+    click(CGPoint(x: n.frame.midX, y: n.frame.midY))
+}
+func number(_ i: Int) -> CGFloat? { i < args.count ? Double(args[i]).map { CGFloat($0) } : nil }
+func spot(_ n: Node, _ i: Int) -> CGPoint { CGPoint(x: n.frame.midX + (number(i) ?? 0), y: n.frame.midY + (number(i + 1) ?? 0)) }
+func line(_ n: Node) -> String {
+    let f = n.frame
+    return "\(n.role.replacingOccurrences(of: "AX", with: ""))\(n.sub.isEmpty ? "" : "/" + n.sub.replacingOccurrences(of: "AX", with: "")) "
+        + "\(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))x\(Int(f.height))\(n.on ? " ON" : "")\(n.enabled ? "" : " OFF") "
+        + n.names.map { "“" + $0.replacingOccurrences(of: "\n", with: "⏎").prefix(160) + "”" }.joined(separator: " ")
+}
+
+// MARK: Commands
+
+guard let command = args.first else { fail("what?") }
+let name = args.count > 1 ? args[1] : ""
+switch command {
+case "may":
+    print("look and press: \(AXIsProcessTrusted()), click and type: \(CGPreflightPostEventAccess()), pictures: \(CGPreflightScreenCaptureAccess())")
+case "tree":
+    for n in everything() where !n.names.isEmpty || n.depth < 2 || args.contains("all") {
+        print(String(repeating: " ", count: min(n.depth, 24)) + line(n))
+    }
+case "find":
+    let f = one(name).frame
+    print(Int(f.minX), Int(f.minY), Int(f.width), Int(f.height))
+case "names":
+    for n in matches(name) { print(line(n)) }
+case "count":
+    print(matches(name).count)
+case "value":
+    print(one(name).names.joined(separator: " | "))
+case "wait", "gone":
+    let end = Date().addingTimeInterval(Double(number(2) ?? 6))
+    repeat {
+        if matches(name).count >= nth, command == "wait" { exit(0) }
+        if command == "gone", matches(name).isEmpty { exit(0) }
+        rest(0.25)
+    } while Date() < end
+    fail(command == "wait" ? "didn't come: \(name)" : "still there: \(name)")
+case "press":
+    press(one(name))
+case "click":
+    click(spot(one(name), 2))
+case "double":
+    click(spot(one(name), 2), times: 2)
+case "right":
+    click(spot(one(name), 2), .right)
+case "hover":
+    move(spot(one(name), 2))
+case "clickat", "rightat", "hoverat":
+    guard let x = number(1), let y = number(2) else { fail("where?") }
+    let p = CGPoint(x: x, y: y)
+    if command == "hoverat" { move(p) } else { click(p, command == "clickat" ? .left : .right) }
+case "drag":
+    guard let dx = number(2), let dy = number(3) else { fail("where to?") }
+    let f = one(name).frame, a = CGPoint(x: f.midX, y: f.midY)
+    drag(a, CGPoint(x: a.x + dx, y: a.y + dy), Double(number(4) ?? 0.7))
+case "dragat":
+    guard let x = number(1), let y = number(2), let x2 = number(3), let y2 = number(4) else { fail("where to?") }
+    drag(CGPoint(x: x, y: y), CGPoint(x: x2, y: y2), Double(number(5) ?? 0.7))
+case "type":
+    type(name)
+case "key":
+    for k in args.dropFirst() {
+        key(k)
+        rest(0.08)
+    }
+case "set":
+    let n = one(name)
+    guard AXUIElementSetAttributeValue(n.e, kAXValueAttribute as CFString, (args.count > 2 ? args[2] : "") as CFString) == .success else { fail("can't be set") }
+case "menu":
+    guard let pid = processID() else { fail("no app") }
+    var v: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(AXUIElementCreateApplication(pid), kAXMenuBarAttribute as CFString, &v) == .success, let v else { fail("no menu bar") }
+    var at = v as! AXUIElement
+    for (i, step) in args.dropFirst().enumerated() {
+        func inside(_ e: AXUIElement) -> (Node, [AXUIElement])? {
+            var kids = look(e, 0)?.1 ?? []
+            // (An item's own menu is one step further in.)
+            if kids.count == 1, look(kids[0], 0)?.0.role == "AXMenu" { kids = look(kids[0], 0)?.1 ?? [] }
+            return kids.lazy.compactMap { look($0, 0) }.first { says($0.0, step) }
+        }
+        var next = inside(at)
+        if next == nil, i > 0 {
+            // (Some menus are only filled in once they're opened.)
+            AXUIElementPerformAction(at, kAXPressAction as CFString)
+            rest(0.5)
+            next = inside(at)
+        }
+        guard let next else { fail("no menu item: \(step)") }
+        at = next.0.e
+        if i == args.count - 2 {
+            if args.count == 2 || AXUIElementPerformAction(at, kAXPressAction as CFString) == .success { break }
+            fail("can't be chosen: \(step)")
+        }
+    }
+case "menuhas":
+    guard let pid = processID() else { fail("no app") }
+    var v: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(AXUIElementCreateApplication(pid), kAXMenuBarAttribute as CFString, &v) == .success, let v else { fail("no menu bar") }
+    func show(_ e: AXUIElement, _ depth: Int) {
+        guard depth < 8, let (n, kids) = look(e, depth) else { return }
+        if n.role == "AXMenuItem" || n.role == "AXMenuBarItem" {
+            print(String(repeating: "  ", count: depth) + n.names.joined(separator: " | ") + (n.enabled ? "" : " (off)"))
+        }
+        for k in kids { show(k, depth + 1) }
+    }
+    show(v as! AXUIElement, 0)
+case "choose":
+    // In a menu that's open: it's pressed if it can be found, or picked with the keyboard.
+    if let item = matches(name).first(where: { $0.role == "AXMenuItem" }) {
+        press(item)
+    } else {
+        type(name)
+        rest(0.3)
+        key("return")
+    }
+case "status":
+    guard let n = everything().first(where: { $0.role == "AXMenuBarItem" && $0.sub == "AXMenuExtra" }) else { fail("nothing in the menu bar") }
+    click(CGPoint(x: n.frame.midX, y: n.frame.midY))
+case "windows":
+    let pid = processID() ?? 0
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    for w in list where (w[kCGWindowOwnerPID as String] as? Int32) == pid {
+        guard let b = w[kCGWindowBounds as String] as? [String: Any], let x = b["X"] as? Double, let y = b["Y"] as? Double,
+              let width = b["Width"] as? Double, let height = b["Height"] as? Double else { continue }
+        print(w[kCGWindowLayer as String] as? Int ?? 0, Int(x), Int(y), Int(width), Int(height), w[kCGWindowName as String] as? String ?? "")
+    }
+default:
+    fail("what's \(command)?")
+}

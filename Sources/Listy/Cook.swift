@@ -143,6 +143,15 @@ final class CookTimer: ObservableObject {
         left = total
     }
 
+    /// Everything you saved was deleted: the timer stops, and nothing of its task is kept.
+    func forget() {
+        running = false
+        total = left
+        ticketKey = nil
+        ticketTitle = nil
+        putAway()
+    }
+
     func addMinutes(_ m: Int) {
         total += m * 60
         left += m * 60
@@ -315,8 +324,7 @@ struct CookView: View {
         let cal = store.calendar
         let open = Rail.tickets(groups: engine.groups, completions: completions, config: store.config, cal: cal)
             + engine.anytime.filter { !completions.isDone($0) && !completions.isParked($0) }
-        let today = cal.startOfDay(for: Date())
-        let cookedToday = completions.cookedMinutes(from: today, to: today.addingTimeInterval(86_400))
+        let cookedToday = completions.cookedMinutes(on: Date(), cal: cal)
 
         VStack(spacing: 0) {
             HStack {

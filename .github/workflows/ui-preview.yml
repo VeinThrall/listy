@@ -32,6 +32,9 @@ on:
       parts:
         description: "Which parts to measure, each on a Mac of its own"
         default: '["window", "desk", "spots"]'
+      robot:
+        description: "Only try everything by hand: which parts (look, all, or their names)"
+        default: ""
 
 permissions:
   contents: read
@@ -40,7 +43,7 @@ permissions:
 jobs:
   # (On a Mac of its own, next to the pictures: neither waits for the other.)
   tests:
-    if: ${{ inputs.tests && !inputs.speed }}
+    if: ${{ inputs.tests && !inputs.speed && !inputs.robot }}
     runs-on: ${{ inputs.mac || 'macos-26-intel' }}
     timeout-minutes: 30
     steps:
@@ -88,7 +91,7 @@ jobs:
   # The same app on three Macs, each taking a third of the pictures.
   preview:
     needs: build
-    if: ${{ !cancelled() && !inputs.speed && (inputs.from || needs.build.result == 'success') }}
+    if: ${{ !cancelled() && !inputs.speed && !inputs.robot && (inputs.from || needs.build.result == 'success') }}
     strategy:
       fail-fast: false
       matrix:
@@ -143,7 +146,7 @@ jobs:
 
   screens:
     needs: build
-    if: ${{ !inputs.speed }}
+    if: ${{ !inputs.speed && !inputs.robot }}
     runs-on: ${{ inputs.mac || 'macos-26-intel' }}
     timeout-minutes: 30
     steps:
@@ -208,3 +211,29 @@ jobs:
           if pgrep -x Listy >/dev/null; then echo "RUNNING normal launch"; else echo "STOPPED normal launch"; bad=1; python3 scripts/crashdump.py; fi
           pkill -x Listy
           exit $bad
+
+  # A pretend hand goes through everything a person can do in Listy, with real clicks and keys.
+  robot:
+    needs: build
+    if: ${{ !cancelled() && inputs.robot && (inputs.from || needs.build.result == 'success') }}
+    runs-on: ${{ inputs.mac || 'macos-26-intel' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: Listy to look at
+          run-id: ${{ inputs.from || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: Unpack it
+        run: mkdir -p build && tar -C build -xzf Listy.tgz
+      - name: Try everything
+        env:
+          PARTS: ${{ inputs.robot }}
+        run: ./scripts/robot/try.sh build/Listy.app "$PARTS"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: robot
+          path: robot-results
+          retention-days: 5

@@ -85,9 +85,11 @@ enum Storage {
     static var folder: URL { folder(for: current) }
 
     /// Where Exam Prep sheets go: Documents (this Mac) or iCloud Drive.
-    static var prepFolder: URL {
+    static var prepFolder: URL { prepFolder(for: current) }
+
+    private static func prepFolder(for location: DataLocation) -> URL {
         if let demoFolder { return demoFolder.appendingPathComponent("Prep packs", isDirectory: true) }
-        if current == .iCloud, let drive = iCloudDrive {
+        if location == .iCloud, let drive = iCloudDrive {
             return drive.appendingPathComponent("Listy/Prep packs", isDirectory: true)
         }
         guard isTheApp else { return home.appendingPathComponent("Documents/Listy Prep", isDirectory: true) }
@@ -310,7 +312,25 @@ enum Storage {
         unread = []
         troubles = [:]
         tellTrouble()
-        if includingPrep { try? fm.removeItem(at: prepFolder) }
+        // (Sheets stay where they were saved when you change where your data is kept.)
+        if includingPrep { for loc in DataLocation.allCases { discard(prepFolder(for: loc)) } }
+        // Your background picture. (With sample data, what's outside its own folder is yours.)
+        guard demoFolder == nil else { return }
+        for name in (try? fm.contentsOfDirectory(atPath: applicationSupport.path)) ?? [] where name.hasPrefix("background-") {
+            try? fm.removeItem(at: applicationSupport.appendingPathComponent(name))
+        }
+    }
+
+    /// Puts something in the Trash. (The tests use another place.)
+    static var trash: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
+
+    /// A folder that may have files of your own in it goes to the Trash, and is only deleted when macOS can't do that.
+    private static func discard(_ folder: URL) {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: folder.path) else { return }
+        // (Sample data is thrown away as it is.)
+        if demoFolder == nil, (try? trash(folder)) != nil { return }
+        try? fm.removeItem(at: folder)
     }
 
     static func reveal(_ url: URL) {

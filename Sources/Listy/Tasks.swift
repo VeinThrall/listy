@@ -214,6 +214,72 @@ final class CompletionStore: ObservableObject {
         onChange?()
     }
 
+    /// The same for several, of which you may have done nothing with most.
+    func carry(_ moves: [(from: String, to: String)]) {
+        let used = usedKeys
+        take(moves.filter { $0.from != $0.to && used.contains($0.from) })
+    }
+
+    /// A ticket can go by another key from now on: your calendar has your task too, or hasn't any more, or its event moved. It
+    /// stays done, on hold or started, and what you wrote on it stays. (Called while the tickets are put together, so nobody's
+    /// told.)
+    func adopt(_ groups: [DeadlineGroup]) {
+        func isUsed(_ key: String) -> Bool {
+            items[key] != nil || fired[key] != nil || extras.steps[key] != nil || extras.notes[key] != nil
+                || extras.held[key] != nil || extras.voided[key] != nil
+        }
+        let moved = movedEvents(groups), several = groups.filter { $0.entries.count > 1 }
+        guard !(moved.isEmpty && several.isEmpty && together.isEmpty) else { return }
+        let keys = Set(groups.map(\.taskKey)), used = usedKeys.subtracting(moved.map(\.from))
+        // Found in another place too, and that one leads now.
+        let joined = several.filter { !isUsed($0.taskKey) }.compactMap { g in
+            g.entries.first { $0.id != g.taskKey && !keys.contains($0.id) && used.contains($0.id) }.map { (from: $0.id, to: g.taskKey) }
+        }
+        // The one that led has gone, and what went with it is still there.
+        let there = Set(groups.flatMap { $0.entries.map(\.id) })
+        let parted = together.compactMap { key, others in
+            keys.contains(key) || there.contains(key) || !used.contains(key) ? nil
+                : others.first { keys.contains($0) && !isUsed($0) }.map { (from: key, to: $0) }
+        }
+        together = Dictionary(several.map { g in (g.taskKey, g.entries.map(\.id).filter { $0 != g.taskKey }) }, uniquingKeysWith: { a, _ in a })
+        take(moved + joined + parted)
+    }
+
+    /// Tickets for a task that was found in more than one place, by their key, with what else is in them.
+    private var together: [String: [String]] = [:]
+
+    /// Events that are at another time in your calendar now. (The time is in the key they go by. Of one that repeats, each date
+    /// is a task of its own, so those never count as moved.)
+    private func movedEvents(_ groups: [DeadlineGroup]) -> [(from: String, to: String)] {
+        func event(_ key: String) -> Substring? { key.hasPrefix("apple:") ? key.lastIndex(of: ":").map { key[..<$0] } : nil }
+        var now: [Substring: String] = [:]
+        for g in groups where g.lead.source == .apple && g.lead.repeats == false {
+            if let e = event(g.taskKey) { now[e] = g.taskKey }
+        }
+        guard !now.isEmpty else { return [] }
+        return usedKeys.sorted().compactMap { key in event(key).flatMap { now[$0] }.flatMap { $0 == key ? nil : (from: key, to: $0) } }
+    }
+
+    /// Everything you did something with, by its key.
+    private var usedKeys: Set<String> {
+        var all = Set(items.keys).union(fired.keys).union(extras.steps.keys).union(extras.notes.keys)
+        all.formUnion(extras.held.keys)
+        all.formUnion(extras.voided.keys)
+        all.formUnion(extras.cooked.compactMap(\.key))
+        return all
+    }
+
+    /// Takes along what you did with each, and the timer that's on it.
+    private func take(_ moves: [(from: String, to: String)]) {
+        guard !moves.isEmpty else { return }
+        catchUp()
+        for m in moves {
+            move(m.from, m.to)
+            AppModel.shared.cook?.follow(m.from, to: m.to)
+        }
+        saveMoved()
+    }
+
     private func move(_ old: String, _ new: String) {
         if var t = items.removeValue(forKey: old), items[new] == nil {
             t.id = new
@@ -282,6 +348,12 @@ final class CompletionStore: ObservableObject {
 
     func cookedMinutes(from: Date, to: Date) -> Int {
         extras.cooked.filter { $0.day >= from && $0.day < to }.reduce(0) { $0 + $1.minutes }
+    }
+
+    /// All of that day. (When the clocks change it isn't 24 hours long.)
+    func cookedMinutes(on day: Date, cal: Calendar) -> Int {
+        guard let whole = cal.dateInterval(of: .day, for: day) else { return 0 }
+        return cookedMinutes(from: whole.start, to: whole.end)
     }
 
     private func saveExtras(notify: Bool = false) {

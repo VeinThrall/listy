@@ -209,18 +209,10 @@ struct CalendarsRow: View {
         }
     }
 
-    /// The first click hides just that calendar; later clicks add or remove. All of them is the same as no choice.
     private func toggle(_ id: String, all: [EKCalendar]) {
-        var ids = store.config.appleCalendarIDs
-        if ids.isEmpty {
-            ids = all.map(\.calendarIdentifier).filter { $0 != id }
-        } else if let i = ids.firstIndex(of: id) {
-            ids.remove(at: i)
-        } else {
-            ids.append(id)
-        }
-        if ids.count == all.count { ids = [] }
-        store.config.appleCalendarIDs = ids
+        let now = AppleCalendarService.picking(id, picked: store.config.appleCalendarIDs, there: all.map(\.calendarIdentifier))
+        store.config.appleCalendarIDs = now.ids
+        if !now.on { store.config.appleEnabled = false }
     }
 }
 

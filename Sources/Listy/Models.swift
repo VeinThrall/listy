@@ -44,6 +44,8 @@ struct SourceEntry: Identifiable, Hashable {
     var apart: Bool?
     /// The station you picked for a task of your own. (Optional so older caches still load.)
     var station: String?
+    /// Whether an event in your calendar is one date of several. (Optional so older caches still load: those don't say.)
+    var repeats: Bool?
 
     init(id: String, source: SourceKind, title: String, start: Date) {
         self.id = id

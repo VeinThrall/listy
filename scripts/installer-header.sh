@@ -63,17 +63,24 @@ remove_from_dock() {
 uninstall() {
     bold "Removing ${APP_NAME}…"
     quit_app
-    rm -rf "/Applications/$APP_NAME.app" "$HOME/Applications/$APP_NAME.app"
+    rm -rf "/Applications/$APP_NAME.app" "$HOME/Applications/$APP_NAME.app" 2>/dev/null
+    # (Another account on this Mac may have put it there, or macOS may keep Terminal from removing apps.)
+    local left
+    left="$(installed_app)" && fail "macOS didn't let this remove $left. Drag it to the Trash in Finder, then run this again. Nothing you saved was deleted."
     [ -L "$HOME/Desktop/$APP_NAME" ] && rm -f "$HOME/Desktop/$APP_NAME"
     remove_from_dock
     rm -rf "$HOME/Library/Application Support/Listy"
     defaults delete local.listy.app >/dev/null 2>&1 || true
     # What macOS keeps for Listy: its web cache, and what earlier versions kept of the AnimoSpace sign-in.
     rm -rf "$HOME/Library/Caches/local.listy.app" "$HOME/Library/WebKit/local.listy.app" \
-        "$HOME/Library/HTTPStorages/local.listy.app" "$HOME/Library/HTTPStorages/local.listy.app.binarycookies"
+        "$HOME/Library/HTTPStorages/local.listy.app" "$HOME/Library/HTTPStorages/local.listy.app.binarycookies" \
+        "$HOME/Library/Saved Application State/local.listy.app.savedState"
     for item in sign-ins sign-ins-saving accessCode canvasSession canvasToken canvasFeedURL googleClientSecret googleRefreshToken googleICSURL; do
         security delete-generic-password -s "Listy" -a "$item" >/dev/null 2>&1 || true
         security delete-generic-password -s "AnimoDeadlines" -a "$item" >/dev/null 2>&1 || true
+    done
+    for left in "$HOME/Library/Mobile Documents/com~apple~CloudDocs/Listy" "$HOME/Documents/Listy Prep"; do
+        [ -d "$left" ] && echo "  Still there, in case you need it: $left"
     done
     ok "Removed the app, its settings and everything it saved on this Mac."
     echo "  If you had connected Google to an earlier Listy, you can end that at myaccount.google.com/permissions."

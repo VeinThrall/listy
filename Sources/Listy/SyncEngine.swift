@@ -26,6 +26,7 @@ final class SyncEngine: ObservableObject {
     private var started = false
     weak var completions: CompletionStore?
     private var configWatch: AnyCancellable?
+    private var accessWatch: AnyCancellable?
 
     init(config: ConfigStore, apple: AppleCalendarService, demo: Bool = false) {
         self.store = config
@@ -69,6 +70,7 @@ final class SyncEngine: ObservableObject {
         loadCache()
         drainWidgetInbox()
         watchForReturns()
+        watchAccess()
         scheduleTimer()
         // Dones from the desktop widget arrive through a small inbox file in the App Group. The widget says so when it
         // writes one; this looks now and then in case that was missed.
@@ -90,6 +92,7 @@ final class SyncEngine: ObservableObject {
     /// here for when you're back.)
     func stop() {
         started = false
+        accessWatch = nil
         for t in [timer, inboxTimer] { t?.invalidate() }
         timer = nil
         inboxTimer = nil
@@ -327,11 +330,14 @@ final class SyncEngine: ObservableObject {
         return true
     }
 
-    /// Another time zone in Settings: your all-day tasks stay on their day. (They're saved as the moment it begins, which is
-    /// the day before in a zone further west.) One that repeats at a time goes on counting its days where it was made, so
-    /// what you ticked stays ticked: 11:59 PM can be the next day in the new zone.
+    /// Another time zone in Settings: what's for a whole day stays on its day, yours and your calendars'. (It's saved as the
+    /// moment the day begins, which is the day before in a zone further west.) One that repeats at a time goes on counting its
+    /// days where it was made, so what you ticked stays ticked: 11:59 PM can be the next day in the new zone.
     func keepAllDay(from old: TimeZone, to new: TimeZone) {
         guard old != new else { return }
+        // (Your term is from one day to another too.)
+        if let start = store.config.termStart { store.config.termStart = AppleCalendarService.sameClock(start, from: old, in: new) }
+        if let end = store.config.termEnd { store.config.termEnd = AppleCalendarService.sameClock(end, from: old, in: new) }
         catchUp()
         var before = Calendar(identifier: .gregorian), after = Calendar(identifier: .gregorian)
         before.timeZone = old
@@ -348,9 +354,35 @@ final class SyncEngine: ObservableObject {
             manualTasks[i].zone = old.identifier
             moved = true
         }
-        guard moved else { return }
-        ManualTaskFile.save(manualTasks)
-        regroup()
+        if moved { ManualTaskFile.save(manualTasks) }
+        let read = keepReadDays(from: old, to: new)
+        if moved || read { regroup() }
+    }
+
+    /// The same for what was read from your calendars. An event goes by its time, so what you did with it goes along. Says
+    /// whether any moved.
+    private func keepReadDays(from old: TimeZone, to new: TimeZone) -> Bool {
+        apple.zone = new
+        var before = Calendar(identifier: .gregorian)
+        before.timeZone = old
+        var keys: [(from: String, to: String)] = [], moved = false
+        fetched = fetched.map { e in
+            guard e.allDay, e.start == before.startOfDay(for: e.start) else { return e }
+            var e = e
+            e.start = AppleCalendarService.sameClock(e.start, from: old, in: new)
+            e.end = e.end.map { AppleCalendarService.sameClock($0, from: old, in: new) }
+            if let event = e.externalID {
+                let id = AppleCalendarService.entryID(event, e.start)
+                keys.append((from: e.id, to: id))
+                e.id = id
+            }
+            moved = true
+            return e
+        }
+        guard moved else { return false }
+        completions?.carry(keys)
+        if !demo, let lastSync { SourceCache.save(SourceCache(dated: fetched, saved: lastSync)) }
+        return true
     }
 
     func saveManual(_ t: ManualTask) {
@@ -438,6 +470,7 @@ final class SyncEngine: ObservableObject {
         if dated != groups { groups = dated }
         let whenever = Self.anytimeGroups(manual.filter(\.undated))
         if whenever != anytime { anytime = whenever }
+        completions?.adopt(groups)
         publish()
     }
 
@@ -452,6 +485,15 @@ final class SyncEngine: ObservableObject {
         fetched = c.dated
         lastSync = lastSync ?? c.saved
         rebuild()
+    }
+
+    /// You allowed your calendars in System Settings, or took that back: they're read again straight away.
+    private func watchAccess() {
+        accessWatch = apple.$status
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in Task { @MainActor in await self?.refresh() } }
     }
 
     /// Syncs again when the Mac wakes up, and when you come back to Listy after a while.
