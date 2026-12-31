@@ -6,6 +6,8 @@
 //   hand wait NAME [SECONDS]        until it's there          hand gone NAME [SECONDS]   until it isn't
 //   hand count NAME                 how many there are        hand value NAME            what it says or holds
 //   hand press NAME                 presses it (or clicks it, when it can't be pressed)
+//   (NAME can be ~words, for a part of it, or ~ alone for anything, with --role and --by)
+//   hand more|less NAME             turns a stepper or a slider up or down, the way VoiceOver does it
 //   hand click|double|right|hover NAME [DX DY]                with the pointer, in its middle (or that far from it)
 //   hand clickat|rightat|hoverat X Y
 //   hand drag NAME DX DY [SECONDS]  hand dragat X Y X2 Y2 [SECONDS]
@@ -141,7 +143,7 @@ func openMenus() -> [Node] {
 }
 func says(_ n: Node, _ name: String) -> Bool {
     name.split(separator: "|").map(String.init).contains { one in
-        one.hasPrefix("~") ? n.names.contains { $0.localizedCaseInsensitiveContains(String(one.dropFirst())) }
+        one == "~" ? true : one.hasPrefix("~") ? n.names.contains { $0.localizedCaseInsensitiveContains(String(one.dropFirst())) }
             : n.names.contains { $0.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(one) == .orderedSame }
     }
 }
@@ -372,6 +374,10 @@ case "show":
     }
     let f = shown(name).frame
     print(Int(f.minX), Int(f.minY), Int(f.width), Int(f.height))
+case "more", "less":
+    // The way VoiceOver turns a stepper, a slider or a date up or down.
+    let n = one(name)
+    guard AXUIElementPerformAction(n.e, (command == "more" ? kAXIncrementAction : kAXDecrementAction) as CFString) == .success else { fail("can't be turned: \(name)") }
 case "click":
     click(spot(shown(name), 2))
 case "double":
