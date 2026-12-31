@@ -149,21 +149,25 @@ enum DemoSpeed {
         begins = []
         waited = []
         asked = DispatchTime.now().uptimeNanoseconds
+        let line = CommandLine.arguments.contains("--demo-speed-line"), beat = line ? ScreenBeats() : nil
         let before = processor()
+        beat?.start()
         await work()
         await wait(settle)
+        beat?.stop()
         let late = turns.filter { $0 > 16.7 }.count, felt = turns.filter { $0 > 100 }.count
         let longest: [String] = turns.indices.sorted { turns[$0] > turns[$1] }.prefix(4).map { String(format: "%.0f (%.0f)", begins[$0], turns[$0]) }
         Demo.log(String(format: "SPEED %@: processor %.0f ms, main thread %.0f ms, longest %.0f ms, late %d, felt %d, turns %d, the longest at %@",
                         name, processor() - before, turns.reduce(0, +), turns.max() ?? 0, late, felt, turns.count, longest.joined(separator: ", ")))
-        guard CommandLine.arguments.contains("--demo-speed-line") else { return }
+        guard line else { return }
+        if let beat { Demo.log("SPEED \(name), pictures: \(beat.words)") }
         // How busy it was in each tenth of a second, and how long it waited.
-        func line(_ what: [Double]) -> String {
+        func tenths(_ what: [Double]) -> String {
             var all = [Double](repeating: 0, count: Int(settle * 10) + 1)
             for (at, long) in zip(begins, what) { all[min(all.count - 1, Int(at / 100))] += long }
             return all.map { String(format: "%.0f", $0) }.joined(separator: " ")
         }
-        Demo.log("SPEED \(name), each tenth of a second: \(line(turns)), waited: \(line(waited))")
+        Demo.log("SPEED \(name), each tenth of a second: \(tenths(turns)), waited: \(tenths(waited))")
     }
 
     private static func go(_ page: Page) { Demo.defaults.set(page.rawValue, forKey: "page") }
@@ -321,5 +325,42 @@ enum DemoSpeed {
             s.reflectScrolledClipView(s.contentView)
             await wait(0.016)
         }
+    }
+}
+
+/// Asks to be told each time the screen can show a new picture. When Listy is too busy to answer, that's a hitch you can see.
+@MainActor
+private final class ScreenBeats: NSObject {
+    private var link: CADisplayLink?
+    private var began = 0.0, last = 0.0, usual = 1.0 / 60
+    private var gaps: [(at: Double, long: Double)] = []
+
+    func start() {
+        guard let view = OwnWindows.shared.main?.contentView else { return }
+        began = CACurrentMediaTime()
+        last = began
+        let l = view.displayLink(target: self, selector: #selector(beat(_:)))
+        l.add(to: .main, forMode: .common)
+        link = l
+    }
+
+    func stop() {
+        link?.invalidate()
+        link = nil
+    }
+
+    @objc private func beat(_ link: CADisplayLink) {
+        let now = CACurrentMediaTime()
+        if link.duration > 0 { usual = link.duration }
+        gaps.append((last - began, now - last))
+        last = now
+    }
+
+    /// How many it could answer, how many came late, and how long the screen stood still for them.
+    var words: String {
+        let late = gaps.filter { $0.long > usual * 1.5 }
+        let worst: [String] = late.sorted { $0.long > $1.long }.prefix(5).map { String(format: "%.0f (%.0f)", $0.at * 1000, $0.long * 1000) }
+        return String(format: "%d, one every %.1f ms, late %d, stood still for %.0f ms in all, the longest at %@", gaps.count, usual * 1000, late.count,
+                      late.reduce(0) { $0 + ($1.long - usual) * 1000 }, worst.isEmpty ? "none" : worst.joined(separator: ", "))
     }
 }
