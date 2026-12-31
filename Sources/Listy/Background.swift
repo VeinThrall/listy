@@ -344,7 +344,19 @@ enum LoginItem {
     /// Whether to switch it on now: once, when you're set up, for an app in an Applications folder. Never with sample data.
     nonisolated static func isDue(_ c: Config, demo: Bool, app: String, home: String = NSHomeDirectory()) -> Bool {
         guard !demo, c.onboardingDone, !c.loginItemSet else { return false }
-        return app.hasPrefix("/Applications/") || app.hasPrefix(home + "/Applications/")
+        return isInstalled(app, home: home)
+    }
+
+    private nonisolated static func isInstalled(_ app: String, home: String) -> Bool {
+        app.hasPrefix("/Applications/") || app.hasPrefix(home + "/Applications/")
+    }
+
+    /// What to say when the switch didn't do what you asked, or nil when it did. (Once you've turned Listy off in System
+    /// Settings, macOS only lets you turn it on again there.)
+    nonisolated static func trouble(wanted: Bool, isOn: Bool, app: String, home: String = NSHomeDirectory()) -> String? {
+        guard wanted != isOn else { return nil }
+        if wanted, !isInstalled(app, home: home) { return "Couldn't change this. Move the app to your Applications folder and try again." }
+        return "macOS didn't change this. Turn Listy \(wanted ? "on" : "off") in System Settings, under General, Login Items."
     }
 
     /// Straight away if you're set up, or else as soon as you are.
@@ -828,6 +840,11 @@ struct BackgroundSettingsSection: View {
                 SettingLabel("Open at login", "power")
             }
             .help("Your paper goes up when you log in, without Listy's window")
+            // (You can change it in System Settings too, while this is open.)
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                loginOn = BackgroundMode.opensAtLogin
+                if loginOn { loginError = nil }
+            }
             if let loginError { HelpText(loginError, tint: Theme.gold) }
             Toggle(isOn: $store.config.keepInMenuBar) {
                 SettingLabel("Keep running in the menu bar", "menubar.rectangle")
@@ -850,14 +867,10 @@ struct BackgroundSettingsSection: View {
     }
 
     private func opensAtLogin(_ on: Bool) {
-        do {
-            try BackgroundMode.setOpensAtLogin(on)
-            loginOn = BackgroundMode.opensAtLogin
-            loginError = nil
-            // (From here on it's your choice.)
-            store.config.loginItemSet = true
-        } catch {
-            loginError = "Couldn't change this. Move the app to your Applications folder and try again."
-        }
+        try? BackgroundMode.setOpensAtLogin(on)
+        loginOn = BackgroundMode.opensAtLogin
+        loginError = LoginItem.trouble(wanted: on, isOn: loginOn, app: Bundle.main.bundlePath)
+        // (From here on it's your choice.)
+        if loginError == nil { store.config.loginItemSet = true }
     }
 }

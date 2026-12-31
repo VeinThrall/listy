@@ -189,5 +189,20 @@ extension ListyUnitTests {
             #expect(timer.left == 50 * 60)
             #expect(done.extras.cooked.isEmpty)
         }
+
+        // MARK: Open at login
+
+        /// Turned off in System Settings, Listy said to move the app to Applications, where it already was.
+        @Test func testOpenAtLoginSaysWhatToDo() {
+            func words(_ wanted: Bool, _ isOn: Bool, _ app: String) -> String? {
+                LoginItem.trouble(wanted: wanted, isOn: isOn, app: app, home: "/Users/juan")
+            }
+            #expect(words(true, true, "/Applications/Listy.app") == nil)
+            #expect(words(false, false, "/Applications/Listy.app") == nil)
+            #expect(words(true, false, "/Applications/Listy.app")?.contains("System Settings") == true)
+            #expect(words(true, false, "/Users/juan/Applications/Listy.app")?.contains("System Settings") == true)
+            #expect(words(true, false, "/Users/juan/Downloads/Listy.app")?.contains("Move the app") == true)
+            #expect(words(false, true, "/Applications/Listy.app")?.contains("Turn Listy off") == true)
+        }
     }
 }
