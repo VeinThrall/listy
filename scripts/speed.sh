@@ -43,20 +43,30 @@ if a.count > 2, let seconds = Double(a[2]) {
 SWIFT
 swiftc -O "$OUT/cost.swift" -o "$OUT/cost" 2>&1 | grep "error" | head -5
 
-quit() { pkill -x Listy >/dev/null 2>&1; for _ in $(seq 1 30); do pgrep -x Listy >/dev/null || break; sleep 0.2; done; }
+# (On GitHub's Macs any Listy may be closed. On your own, yours stays open: only the one that was opened here is closed.)
+PID=""
+quit() {
+    if [ "${GITHUB_ACTIONS:-}" = "true" ]; then pkill -x Listy; elif [ -n "$PID" ]; then kill "$PID"; fi >/dev/null 2>&1
+    for _ in $(seq 1 30); do [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null || break; sleep 0.2; done
+    PID=""
+}
 begin() { # begin APP args…: opens it as if for the first time, and leaves its number in PID
-    local app="$1"; shift
+    local app="$1" there p; shift
     quit; sleep 1; rm -f "$EVENTS"
     [ "${GITHUB_ACTIONS:-}" != "true" ] || { defaults delete "$ID"; defaults delete local.listy.demo; } >/dev/null 2>&1
+    there=" $(pgrep -x Listy | tr '\n' ' ')"
     open -n "$app" --args --demo "$@"
-    PID=""
-    for _ in $(seq 1 100); do PID="$(pgrep -x Listy | head -1)"; [ -n "$PID" ] && return 0; sleep 0.1; done
+    for _ in $(seq 1 100); do
+        for p in $(pgrep -x Listy); do [[ "$there" == *" $p "* ]] || PID="$p"; done
+        [ -n "$PID" ] && return 0
+        sleep 0.1
+    done
     echo "It didn't open."
 }
 over() { # waits until the tour is over
     for _ in $(seq 1 "${1:-400}"); do
         grep -q "SPEED over" "$EVENTS" 2>/dev/null && return 0
-        pgrep -x Listy >/dev/null || { echo "STOPPED"; python3 "$HERE/crashdump.py"; return 1; }
+        kill -0 "$PID" 2>/dev/null || { echo "STOPPED"; python3 "$HERE/crashdump.py"; return 1; }
         sleep 1
     done
     echo "It took too long."
