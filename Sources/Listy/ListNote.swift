@@ -431,7 +431,7 @@ struct DeskListView: View {
     /// A task that's far off isn't on the list yet: a slip says from when it is.
     private func say(_ t: ManualTask) {
         guard let later = NewTask.later(t, daysAhead: store.config.daysAhead, cal: store.calendar) else { return }
-        DeskUndo.shared.offer(t.title + ". " + later, symbol: "clock", label: "Added") { [engine] in engine.deleteManual(id: t.id) }
+        DeskUndo.shared.offer(UndoSlip.words(t.title, later), symbol: "clock", label: "Added") { [engine] in engine.deleteManual(id: t.id) }
     }
 
     // MARK: Moving it

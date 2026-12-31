@@ -254,7 +254,7 @@ struct RailView: View {
             if let title = note.userInfo?["title"] as? String, let key = note.userInfo?["id"] as? String {
                 // (One that's far off isn't on the rail yet, so it says from when.)
                 let later = engine.manualTask(id: key).flatMap { NewTask.later($0, daysAhead: store.config.daysAhead, cal: store.calendar) }
-                show(RailToast(kind: .added, key: key, text: later.map { title + ". " + $0 } ?? title))
+                show(RailToast(kind: .added, key: key, text: UndoSlip.words(title, later)))
             }
         }
     }

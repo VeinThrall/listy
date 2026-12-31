@@ -173,6 +173,9 @@ extension ListyUnitTests {
             #expect(!SaysAdded.words(exam, daysAhead: 30, cal: cal, now: now).contains("On your list"))
             exam.noDueDate = true
             #expect(SaysAdded.words(exam, daysAhead: 30, cal: cal, now: now) == "Algebra exam. Anytime")
+            exam.title = "Read chapters nine to fourteen of the big book"
+            #expect(SaysAdded.words(exam, daysAhead: 30, cal: cal, now: now) == "Read chapters nine to fourteen… Anytime")
+            #expect(UndoSlip.words(exam.title, nil) == exam.title, "with nothing after it, it isn't cut")
             #expect(CookTimer.words(1) == "1 minute")
             #expect(CookTimer.words(50) == "50 minutes")
         }
