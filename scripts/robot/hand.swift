@@ -6,7 +6,9 @@
 //   hand wait NAME [SECONDS]        until it's there          hand gone NAME [SECONDS]   until it isn't
 //   hand count NAME                 how many there are        hand value NAME            what it says or holds
 //   hand press NAME                 presses it (or clicks it, when it can't be pressed)
+//   hand voice NAME                 presses it the way VoiceOver does, and never clicks
 //   (NAME can be ~words, for a part of it, or ~ alone for anything, with --role and --by)
+//   hand act NAME ACTION            one of its other actions, such as a button of a notice
 //   hand more|less NAME             turns a stepper or a slider up or down, the way VoiceOver does it
 //   hand click|double|right|hover NAME [DX DY]                with the pointer, in its middle (or that far from it)
 //   hand clickat|rightat|hoverat X Y
@@ -321,8 +323,9 @@ func press(_ n: Node) {
         return
     }
     let said = AXUIElementPerformAction(n.e, kAXPressAction as CFString)
-    if ProcessInfo.processInfo.environment["WHY"] != nil { print("the press said \(said.rawValue)") }
     if said == .success { return }
+    // (It can say that it failed and do it all the same. Where that matters, use "voice", which never clicks.)
+    FileHandle.standardError.write(Data("(the press said \(said.rawValue), so it's clicked too)\n".utf8))
     click(CGPoint(x: n.frame.midX, y: n.frame.midY))
 }
 func number(_ i: Int) -> CGFloat? { i < args.count ? Double(args[i]).map { CGFloat($0) } : nil }
@@ -362,6 +365,10 @@ case "wait", "gone":
         rest(0.25)
     } while Date() < end
     fail(command == "wait" ? "didn't come: \(name)" : "still there: \(name)")
+case "voice":
+    // (As VoiceOver does it, and nothing else. It says so when macOS says it failed; what came of it is for the script to see.)
+    let said = AXUIElementPerformAction(one(name).e, kAXPressAction as CFString)
+    if said != .success { FileHandle.standardError.write(Data("(the press said \(said.rawValue))\n".utf8)) }
 case "press":
     let n = one(name)
     guard n.enabled else { fail("it's greyed out: \(name)") }
@@ -378,6 +385,14 @@ case "more", "less":
     // The way VoiceOver turns a stepper, a slider or a date up or down.
     let n = one(name)
     guard AXUIElementPerformAction(n.e, (command == "more" ? kAXIncrementAction : kAXDecrementAction) as CFString) == .success else { fail("can't be turned: \(name)") }
+case "act":
+    // One of the actions something offers besides being pressed, such as a notice's buttons.
+    let n = one(name), wish = args.count > 2 ? args[2] : ""
+    var list: CFArray?
+    AXUIElementCopyActionNames(n.e, &list)
+    let all = list as? [String] ?? []
+    guard let it = all.first(where: { $0 == wish || $0.hasPrefix("Name:" + wish + "\n") }) else { fail("it can't “\(wish)”, only: \(all)") }
+    AXUIElementPerformAction(n.e, it as CFString)
 case "click":
     click(spot(shown(name), 2))
 case "double":

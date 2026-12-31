@@ -27,7 +27,7 @@ echo "::endgroup::"
 passed=0; failed=0
 say() { echo "$*" | tee -a "$OUT/results.txt"; }
 # good LINE WHAT: it worked.   bad LINE WHAT: it didn't, with a picture of the screen and what's on it.
-good() { passed=$((passed + 1)); say "  ok   [$1] $2"; }
+good() { passed=$((passed + 1)); say "  ok   [$1] $2${why:+ $why}"; }
 bad() {
     failed=$((failed + 1)); say "  FAIL [$1] $2${why:+ ($why)}"
     shot "fail-$failed-$1" 1100
