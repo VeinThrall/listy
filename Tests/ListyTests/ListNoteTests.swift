@@ -1,0 +1,137 @@
+import AppKit
+import Foundation
+import SwiftUI
+import Testing
+@testable import Listy
+
+extension ListyUnitTests {
+    /// Your sticky notes as one lined list, in place of a note for each task.
+    @MainActor
+    struct ListNoteTests {
+        let dated = (1...5).map { i in
+            DeadlineGroup(entries: [SourceEntry(id: "s\(i)", source: .apple, title: "Calendar \(i)", start: Date())])
+        }
+        let own = (1...2).map { i in
+            DeadlineGroup(entries: [SourceEntry(id: "manual:m\(i)", source: .manual, title: "Mine \(i)", start: Date())])
+        }
+
+        func config(_ choice: DeskChoice, _ style: NotesStyle) -> Config {
+            var c = Config()
+            c.deskChoice = choice
+            c.notesStyle = style
+            return c
+        }
+
+        // MARK: The choice
+
+        @Test func testANoteForEachTaskUntilYouPickTheList() throws {
+            #expect(Config().notesStyle == .each)
+            let old = try JSONDecoder().decode(Config.self, from: Data("{\"deskView\":\"notes\"}".utf8))
+            #expect(old.notesStyle == .each)
+            #expect(old.listPaper == PostIt.canary)
+        }
+
+        /// What's saved is these words, so they can never change; and one from a newer Listy never costs you the rest.
+        @Test func testTheChoiceIsSaved() throws {
+            #expect(NotesStyle.allCases.map(\.rawValue) == ["each", "list"])
+            var c = Config()
+            c.notesStyle = .list
+            c.listPaper = PostIt.pink
+            #expect(try JSONDecoder().decode(Config.self, from: JSONEncoder().encode(c)) == c)
+            let newer = try JSONDecoder().decode(Config.self, from: Data("{\"notesStyle\":\"wheel\",\"listPaper\":\"red\",\"deskNoteCount\":3}".utf8))
+            #expect(newer.notesStyle == .each)
+            #expect(newer.listPaper == PostIt.canary)
+            #expect(newer.deskNoteCount == 3)
+        }
+
+        @Test func testYouAreAskedOnlyWhereThereAreNotes() {
+            var c = Config()
+            c.paper = .rail
+            #expect(!c.hasNotes)
+            c.paper = .both
+            #expect(c.hasNotes)
+            c.paper = .notes
+            c.taskNotesOnDesktop = false
+            #expect(c.hasNotes, "on the Tasks page alone")
+            c.tasksView = .rail
+            #expect(!c.hasNotes, "notes on a desktop that's off don't show")
+            c.taskNotesOnDesktop = true
+            #expect(c.hasNotes, "on the desktop alone")
+        }
+
+        // MARK: What's on it
+
+        @Test func testTheListHasEveryTaskAndTheNotesGo() {
+            let c = config(.notes, .list)
+            #expect(DeskPick.list(dated + own, config: c).map(\.id) == (dated + own).map(\.id), "all of them, in the same order")
+            #expect(DeskPick.notes(dated + own, config: c).isEmpty)
+            #expect(DeskPick.rail(dated + own, config: c).isEmpty)
+        }
+
+        @Test func testBesideTheRailItHasOnlyYourOwn() {
+            let c = config(.both, .list)
+            #expect(DeskPick.list(dated + own, config: c).map(\.id) == ["manual:m1", "manual:m2"])
+            #expect(DeskPick.notes(dated + own, config: c).isEmpty)
+            #expect(DeskPick.rail(dated + own, config: c).count == 5, "every task is still somewhere, and only once")
+        }
+
+        @Test func testThereIsNoListWithoutIt() {
+            for c in [config(.notes, .each), config(.both, .each), config(.rail, .list), config(.off, .list)] {
+                #expect(!c.hasDeskList)
+                #expect(DeskPick.list(dated + own, config: c).isEmpty)
+            }
+        }
+
+        // MARK: Its size
+
+        @Test func testItGrowsWithYourTasksUpToAPoint() {
+            #expect(ListLayout.height(0) == ListLayout.height(3), "never a scrap of paper")
+            #expect(ListLayout.height(5) - ListLayout.height(4) == ListLayout.row)
+            #expect(ListLayout.height(40) == ListLayout.tallest)
+        }
+
+        @Test func testAClickFindsItsTask() {
+            let top = ListLayout.heading
+            #expect(ListLayout.index(at: top - 1, top: top, count: 3) == nil, "the heading")
+            #expect(ListLayout.index(at: top, top: top, count: 3) == 0)
+            #expect(ListLayout.index(at: top + ListLayout.row, top: top, count: 3) == 1)
+            #expect(ListLayout.index(at: top + ListLayout.row * 3 - 1, top: top, count: 3) == 2)
+            #expect(ListLayout.index(at: top + ListLayout.row * 3, top: top, count: 3) == nil, "the line for a new one")
+            #expect(ListLayout.index(at: top + 1, top: top, count: 0) == nil)
+        }
+
+        /// A line that came out taller than it should would put your click on the wrong task.
+        @Test func testALineIsExactlyAsHighAsAClickCounts() {
+            var long = dated[0]
+            long.entries[0].title = String(repeating: "A very long title ", count: 12)
+            for g in [dated[0], long] {
+                let line = ListLine(group: g, now: Date(), cal: Calendar.current, cooking: true, onTick: {}, onOpen: {})
+                #expect(NSHostingView(rootView: line.frame(width: ListLayout.width)).fittingSize.height == ListLayout.row)
+            }
+        }
+
+        @Test func testSheetsOnTheTasksPageHaveEveryTaskOnce() {
+            let all = dated + own
+            #expect(ListLayout.sheets(all, of: 3).map(\.count) == [3, 3, 1])
+            #expect(ListLayout.sheets(all, of: 3).flatMap { $0 }.map(\.id) == all.map(\.id))
+            #expect(ListLayout.sheets(all, of: 7).count == 1)
+            #expect(ListLayout.sheets([], of: 3).isEmpty)
+        }
+
+        // MARK: Where it is
+
+        @Test func testItsPlaceIsItsTopLeftCorner() {
+            let spot = DeskSpot(x: 300, y: 700)
+            let window = DeskWindows.listFrame(spot)
+            #expect(DeskWindows.spot(ofList: window) == spot)
+            // (scripts/verify-mac.sh finds it by this size.)
+            #expect(window.size == NSSize(width: 446, height: 642))
+        }
+
+        @Test func testAPlaceOffEveryScreenIsNotUsed() {
+            #expect(!DeskWindows.isOnScreen(list: DeskSpot(x: -9000, y: -9000)))
+            guard let s = NSScreen.screens.first?.visibleFrame else { return }
+            #expect(DeskWindows.isOnScreen(list: DeskSpot(x: Double(s.minX + 40), y: Double(s.maxY - 40))))
+        }
+    }
+}

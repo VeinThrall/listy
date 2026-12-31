@@ -235,7 +235,7 @@ struct LookSettings: View {
         Form {
             Section {
                 LookPicker().padding(.vertical, Space.s)
-                if store.config.taskNotesOnDesktop && store.config.deskView == .notes { count }
+                if store.config.taskNotesOnDesktop && store.config.deskView == .notes && store.config.notesStyle == .each { count }
             }
             Section("Also on the desktop") {
                 Toggle(isOn: $store.config.deskPrinter) { SettingLabel("Receipt printer", "printer") }
