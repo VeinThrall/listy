@@ -157,7 +157,8 @@ final class DeskPlaces {
 
     /// Another rail hung under the others, or one taken off.
     func hung(_ frame: NSRect, rows: Int) {
-        setRail(frame, rows: rows)
+        guard DeskWindows.railIsHome == false else { return setRail(frame, rows: rows) }
+        set("rail:rows", DeskSpot(x: Double(rows), y: 0))
     }
 
     /// How many rails you've hung. (`--demo-rails 2`: in the demo, this many.)
