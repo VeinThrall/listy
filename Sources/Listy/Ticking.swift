@@ -35,15 +35,13 @@ final class TickedLines: ObservableObject {
             // (Not before it's back on the list, or the others would start to close up.)
             runAfter(0.1) { self?.uncross(key) }
         })
-        // (Listy is closing: what's crossed out is done.)
-        watch.append(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification).sink { [weak self] _ in
-            self?.over = true
-            self?.goNow()
-        })
+        watch.append(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification).sink { [weak self] _ in self?.finish() })
     }
 
     /// They go this long after the last tick. While you're pointing at the next box they stay a little longer.
     nonisolated static let wait: TimeInterval = 1.5, longest: TimeInterval = 6
+    /// How long clicks don't count while the list closes up: until it has come to rest, and a moment to see that.
+    nonisolated static let settles: TimeInterval = 0.8
 
     nonisolated static func mayGo(after passed: TimeInterval, pointing: Bool, pressed: Bool) -> Bool {
         !pressed && passed >= (pointing ? longest : wait)
@@ -112,17 +110,23 @@ final class TickedLines: ObservableObject {
         }
     }
 
+    /// Listy is closing: what's crossed out is done, and so is anything that still comes (a note that was burning).
+    func finish() {
+        over = true
+        goNow()
+    }
+
     /// What's crossed out is done.
     func goNow() {
         guard waiting else { return }
         waiting = false
-        let all = crossed, finish = done
+        let all = crossed, tell = done
         done = nil
         guard !all.isEmpty else { return }
         closing = true
-        finish?(all)
+        tell?(all)
         // (They're off the list by then. One that's still there wasn't done after all, and can be ticked again.)
-        runAfter(0.4) {
+        runAfter(Self.settles) {
             self.closing = false
             for g in all { self.uncross(g.taskKey) }
         }

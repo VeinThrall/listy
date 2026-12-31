@@ -155,8 +155,19 @@ extension ListyUnitTests {
             lines.goNow()
             #expect(gone == [[all[0].taskKey, all[2].taskKey]], "once, without the one you took back")
             #expect(lines.closing, "a click while the lines move isn't for what comes under it")
-            try await Task.sleep(nanoseconds: 900_000_000)
+            try await Task.sleep(nanoseconds: 1_500_000_000)
             #expect(!lines.closing && lines.crossed.isEmpty)
+        }
+
+        @Test func testWhatYouTickedIsDoneWhenListyCloses() {
+            let lines = TickedLines()
+            var gone: [String] = []
+            lines.tick(own[0]) { gone += $0.map(\.taskKey) }
+            #expect(gone.isEmpty)
+            lines.finish()
+            #expect(gone == [own[0].taskKey], "at once")
+            lines.tick(own[1], quietly: true) { gone += $0.map(\.taskKey) }
+            #expect(gone == own.map(\.taskKey), "and a note that was still burning too")
         }
 
         /// On a rail, a done ticket's place stays free, and nothing slides under your pointer.
