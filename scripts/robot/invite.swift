@@ -2,6 +2,7 @@
 // there for that run and thrown away with the Mac, so they open that copy and no other.
 //   invite new KEYFILE                          makes the key, prints its public half
 //   invite make KEYFILE RELEASE DAYS [MAC]      prints an invite that ends in that many days (less than 0: it has ended)
+//   invite notice KEYFILE NEWEST OLDEST [ID]    prints the update notice, with that invite switched off
 import CryptoKit
 import Foundation
 
@@ -15,6 +16,14 @@ if a[1] == "new" {
     let key = Curve25519.Signing.PrivateKey()
     try key.rawRepresentation.write(to: file)
     print(key.publicKey.rawRepresentation.base64EncodedString())
+} else if a[1] == "notice" {
+    let key = try Curve25519.Signing.PrivateKey(rawRepresentation: Data(contentsOf: file))
+    let off = a.count > 5 && !a[5].isEmpty ? [a[5]] : []
+    let say: [String: Any] = ["latest": a[3], "minimum": a[4], "download": "https://github.com/VeinThrall/listy/releases",
+                              "revoked": off, "issued": Int(Date().timeIntervalSince1970)]
+    let status = try JSONSerialization.data(withJSONObject: say)
+    let both = ["status": status.base64EncodedString(), "sig": try key.signature(for: status).base64EncodedString()]
+    print(String(decoding: try JSONSerialization.data(withJSONObject: both), as: UTF8.self))
 } else {
     let key = try Curve25519.Signing.PrivateKey(rawRepresentation: Data(contentsOf: file))
     let now = Int(Date().timeIntervalSince1970)

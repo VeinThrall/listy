@@ -29,9 +29,16 @@ enum CalDays {
         return out
     }
 
+    /// What's on a day.
+    static func things(on day: Date, _ groups: [DeadlineGroup], cal: Calendar) -> [DeadlineGroup] {
+        guard let whole = cal.dateInterval(of: .day, for: day) else { return [] }
+        return groups.filter { $0.occurs(in: whole) }
+    }
+
     /// Whether there's nothing at all on these days.
     static func areBare(_ days: [Date], _ groups: [DeadlineGroup], cal: Calendar) -> Bool {
-        !groups.contains { g in days.contains { g.occurs(on: $0, cal: cal) } }
+        let whole = days.compactMap { cal.dateInterval(of: .day, for: $0) }
+        return !groups.contains { g in whole.contains { g.occurs(in: $0) } }
     }
 
     /// Whether today is among the days being shown.
@@ -122,7 +129,7 @@ struct CalendarPane: View {
             // (An empty month speaks for itself.)
             WhyEmpty(why: why, symbol: "cup.and.saucer", title: "A quiet week")
                 .frame(width: why == .clear ? 210 : 280)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
+                .modifier(OverDays())
                 .allowsHitTesting(why != .clear)
         }
     }
@@ -130,7 +137,7 @@ struct CalendarPane: View {
     private func top(cal: Calendar, fmt: Fmt) -> some View {
         HStack(spacing: Space.m) {
             VStack(alignment: .leading, spacing: Space.xxs) {
-                Text(title(cal: cal, fmt: fmt)).font(.pageTitle).lineLimit(1).minimumScaleFactor(0.75).accessibilityAddTraits(.isHeader)
+                Text(title(cal: cal, fmt: fmt)).font(.pageTitle).foregroundStyle(Theme.title).lineLimit(1).minimumScaleFactor(0.75).accessibilityAddTraits(.isHeader)
                 if let elsewhere { Text(elsewhere).font(.caption).foregroundStyle(Theme.quiet) }
             }
             .readable()
@@ -145,12 +152,14 @@ struct CalendarPane: View {
                 IconButton(symbol: "chevron.right", name: "Forward", keys: "⌘→") { step(1) }
                     .keyboardShortcut(.rightArrow, modifiers: [.command])
             }
+            .modifier(RoomBar(shape: Capsule(), space: 3))
             Picker("View", selection: $mode) {
                 ForEach(CalMode.allCases) { m in Text(m.rawValue).tag(m) }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
             .fixedSize()
+            .modifier(RoomBar(shape: RoundedRectangle(cornerRadius: 11, style: .continuous), space: 5))
         }
     }
 
@@ -190,7 +199,7 @@ struct WeekGrid: View {
 
     private func column(_ day: Date) -> some View {
         let today: Bool = cal.isDateInToday(day)
-        let items = groups.filter { $0.occurs(on: day, cal: cal) }
+        let items = CalDays.things(on: day, groups, cal: cal)
         return VStack(alignment: .leading, spacing: Space.s) {
             HStack(spacing: Space.xs) {
                 Text(fmt.string(day, "EEE"))
@@ -214,6 +223,16 @@ struct WeekGrid: View {
         .overlay {
             if today { RoundedRectangle(cornerRadius: Radius.l, style: .continuous).strokeBorder(Theme.ink, lineWidth: 1.5) }
         }
+    }
+}
+
+/// What the words in the middle of empty days are on: something the days don't show through.
+private struct OverDays: ViewModifier {
+    @EnvironmentObject var store: ConfigStore
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Radius.l, style: .continuous)
+        if store.config.room != nil { content.pane(shape) } else { content.background(.regularMaterial, in: shape) }
     }
 }
 
@@ -264,7 +283,7 @@ struct MonthGrid: View {
     private func cell(_ day: Date, tall: CGFloat) -> some View {
         let inMonth: Bool = cal.component(.month, from: day) == month
         let today: Bool = cal.isDateInToday(day)
-        let items = groups.filter { $0.occurs(on: day, cal: cal) }
+        let items = CalDays.things(on: day, groups, cal: cal)
         return VStack(alignment: .leading, spacing: 3) {
             Button { open(day) } label: {
                 DayNumber(text: fmt.string(day, "d"), size: 12, today: today, faint: !inMonth)
@@ -302,7 +321,7 @@ private struct DayNumber: View {
     var body: some View {
         Text(text)
             .font(.system(size: size, weight: .bold).monospacedDigit())
-            .foregroundStyle(today ? Color.white : (faint ? Theme.quiet : Color.primary))
+            .foregroundStyle(today ? Theme.onAccent : (faint ? Theme.quiet : Color.primary))
             .frame(minWidth: size + 11, minHeight: size + 11)
             .background(today ? Theme.accent : Color.clear, in: Circle())
     }

@@ -76,9 +76,9 @@ struct GlanceDay: Identifiable {
                      isExam: (DeadlineGroup) -> Bool) -> [GlanceDay] {
         let start = cal.startOfDay(for: now)
         return (0..<7).compactMap { n in
-            guard let day = cal.date(byAdding: .day, value: n, to: start) else { return nil }
+            guard let day = cal.date(byAdding: .day, value: n, to: start), let whole = cal.dateInterval(of: .day, for: day) else { return nil }
             // (Exams from Monday to Friday are on every day of it.)
-            let due = tasks.filter { $0.occurs(on: day, cal: cal) }
+            let due = tasks.filter { $0.occurs(in: whole) }
             let open = due.filter { !isDone($0) }
             return GlanceDay(date: day, open: open, done: due.count - open.count, exam: open.contains(where: isExam))
         }
@@ -169,14 +169,15 @@ struct TodayView: View {
         let plan = self.plan
         ScrollView {
             VStack(alignment: .leading, spacing: Space.xl) {
-                header
+                // (A room's rail is thicker than the kitchen's, and stands up closer to it.)
+                header.padding(.bottom, store.config.room == nil ? 0 : Space.s)
                 notice
                 rail(plan)
                 QuickLine()
                     .padding(.horizontal, Space.l)
                     .padding(.top, Space.m)
                     .padding(.bottom, Space.l)
-                    .background(ReceiptPaper(seed: 21))
+                    .background(TicketPaper(seed: 21))
                     .environment(\.colorScheme, .light)
                 lists(plan)
                 if store.config.hasBoard { TodayBoard(selection: $selection) }
@@ -203,7 +204,6 @@ struct TodayView: View {
         PageHeader(title: greeting, subtitle: Fmt(tz: store.timeZone).string(Date(), "EEEE, MMMM d")) {
             WeekTally(taskList: $taskList)
         }
-        .readable()
     }
 
     private var greeting: String {
@@ -260,18 +260,14 @@ struct TodayView: View {
         let fmt = Fmt(tz: store.timeZone)
         return VStack(alignment: .leading, spacing: 0) {
             RailBar(inset: 0)
-            HStack(alignment: .top, spacing: Space.xl) {
-                front
-                    .frame(minWidth: 290, idealWidth: 380, maxWidth: 420)
-                HStack(alignment: .top, spacing: Space.s) {
-                    ForEach(week(now: now, cal: cal)) { d in
-                        DayTicket(day: d, today: cal.isDate(d.date, inSameDayAs: now), fmt: fmt) {
-                            day = d.date
-                            page = .calendar
-                        }
+            FrontAndDays {
+                front.frame(maxWidth: .infinity, alignment: .top)
+                ForEach(week(now: now, cal: cal)) { d in
+                    DayTicket(day: d, today: cal.isDate(d.date, inSameDayAs: now), fmt: fmt) {
+                        day = d.date
+                        page = .calendar
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, 18)
             // (What they hang by sits in the rail's groove.)
@@ -313,7 +309,7 @@ struct TodayView: View {
         case .clear:
             FrontPaper(seed: 7) {
                 SlipWords(title: "Kitchen's clean", detail: "Nothing cooking.", hand: true)
-                RubberStamp(text: "DONE", angle: -7, size: 13)
+                RubberStamp(text: "DONE", color: store.config.lookNow.ticket.pen, angle: -7, size: 13)
             }
         }
     }
@@ -342,7 +338,7 @@ struct TodayView: View {
     @ViewBuilder private func lists(_ plan: TodayPlan) -> some View {
         let due: Bool = !plan.today.isEmpty || !plan.tomorrow.isEmpty
         if due || !plan.anytime.isEmpty {
-            HStack(alignment: .top, spacing: Space.l) {
+            SideBySide(spacing: Space.l) {
                 if due {
                     VStack(alignment: .leading, spacing: Space.m) {
                         if !plan.today.isEmpty { rows("Today", "sun.max", plan.today, most: 6) }
@@ -396,6 +392,57 @@ struct TodayView: View {
     }
 }
 
+// MARK: - Side by side
+
+/// The front ticket, and the days beside it on the same rail. (Two rows inside each other would ask every line of print how
+/// wide it could be nine times over for each new width. This works it out and asks once.)
+struct FrontAndDays: Layout {
+    /// How wide the front ticket and a day are, on a rail this long.
+    static func widths(_ rail: CGFloat, days: Int) -> (front: CGFloat, day: CGFloat) {
+        let front = min(max((rail - Space.xl) / 2, 290), 420)
+        guard days > 0 else { return (front, 0) }
+        let rest = rail - Space.xl - front - Space.s * CGFloat(days - 1)
+        return (front, min(max(rest / CGFloat(days), 0), 74))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rail = proposal.replacingUnspecifiedDimensions(by: CGSize(width: 1040, height: 0)).width
+        let w = Self.widths(min(rail, 4000), days: subviews.count - 1)
+        let tall = subviews.indices.map { subviews[$0].sizeThatFits(ProposedViewSize(width: $0 == 0 ? w.front : w.day, height: nil)).height }
+        return CGSize(width: rail, height: tall.max() ?? 0)
+    }
+
+    func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let w = Self.widths(b.width, days: subviews.count - 1)
+        var x = b.minX
+        for i in subviews.indices {
+            let wide = i == 0 ? w.front : w.day
+            subviews[i].place(at: CGPoint(x: x, y: b.minY), proposal: ProposedViewSize(width: wide, height: nil))
+            x += wide + (i == 0 ? Space.xl : Space.s)
+        }
+    }
+}
+
+/// Next to each other from the top, each as wide as the others.
+struct SideBySide: Layout {
+    let spacing: CGFloat
+
+    private func wide(_ all: CGFloat, _ n: Int) -> CGFloat { max(0, (min(all, 4000) - spacing * CGFloat(n - 1)) / CGFloat(max(n, 1))) }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let all = proposal.replacingUnspecifiedDimensions(by: CGSize(width: 1040, height: 0)).width
+        let each = ProposedViewSize(width: wide(all, subviews.count), height: nil)
+        return CGSize(width: all, height: subviews.map { $0.sizeThatFits(each).height }.max() ?? 0)
+    }
+
+    func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let w = wide(b.width, subviews.count)
+        for i in subviews.indices {
+            subviews[i].place(at: CGPoint(x: b.minX + CGFloat(i) * (w + spacing), y: b.minY), proposal: ProposedViewSize(width: w, height: nil))
+        }
+    }
+}
+
 // MARK: - This week in numbers
 
 /// Done, still to do, and missed: three numbers with their symbols, and each opens its list. The words in front change
@@ -437,8 +484,8 @@ struct WeekTally: View {
             }
         }
         .padding(.horizontal, Space.xs)
-        .background(store.cardFill, in: Capsule())
-        .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 0.75))
+        .bar(store.config.room, Capsule(), else: store.cardFill)
+        .overlay { if store.config.room == nil { Capsule().strokeBorder(Theme.hairline, lineWidth: 0.75) } }
         .fixedSize()
     }
 
@@ -462,6 +509,8 @@ struct WeekTally: View {
 private struct FrontPaper<Words: View>: View {
     let seed: Int
     @ViewBuilder let words: () -> Words
+    @Environment(\.railLook) private var look
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         VStack(spacing: 0) {
@@ -471,12 +520,14 @@ private struct FrontPaper<Words: View>: View {
                 RailClip()
             }
             .padding(.horizontal, 44)
+            // (A room's clips are as dark as its rail.)
+            .environment(\.colorScheme, look.room == nil ? .light : scheme)
             .zIndex(1)
             VStack(alignment: .leading, spacing: 10) { words() }
                 .padding(EdgeInsets(top: 18, leading: 18, bottom: 20, trailing: 18))
                 .frame(maxWidth: .infinity, minHeight: 150, alignment: .topLeading)
-                .foregroundStyle(Ink.print)
-                .background(ReceiptPaper(seed: seed))
+                .foregroundStyle(look.ticket.print)
+                .background(TicketPaper(seed: seed))
                 .padding(.top, -6)
         }
         .environment(\.colorScheme, .light)
@@ -489,13 +540,15 @@ private struct SlipWords: View {
     let detail: String
     /// The second line is written by hand.
     var hand = false
+    @Environment(\.railLook) private var look
 
     var body: some View {
+        let style = look.ticket
         VStack(alignment: .leading, spacing: Space.xs) {
-            Text(title).font(.receipt(19, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+            Text(title).font(style.font(19, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
             Text(detail)
-                .font(hand ? .hand(18) : .receipt(12))
-                .foregroundStyle(hand ? Ink.blue : Ink.print.opacity(0.72))
+                .font(hand ? .hand(18) : style.font(12))
+                .foregroundStyle(hand ? style.hand : style.print.opacity(style.faint(0.72)))
                 .lineLimit(4)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -512,68 +565,53 @@ private struct NextTicket: View {
     let onPrep: () -> Void
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var completions: CompletionStore
+    @Environment(\.railLook) private var look
 
     var body: some View {
         let now = Date()
         let due = group.due(cal: store.calendar)
         let seed = PaperTone.seed(group.taskKey)
+        let style = look.ticket
         FrontPaper(seed: seed) {
-            top(seed: seed, due: due, now: now)
-            DashedRule()
+            TicketHead(number: Rail.number(seed), station: Rail.station(group, Stations.list(store.config)), countdown: Countdown.text(to: due, now: now),
+                       ink: style.countdown(due: due, undated: false, now: now), style: style, big: true)
+            TicketRule()
             Button(action: onOpen) { words(due: due, now: now) }
                 .buttonStyle(RowStyle(radius: Radius.s))
                 .help("Details")
             if let since = completions.fired[group.taskKey] {
                 HStack(spacing: Space.xs) {
                     FlickerFlame()
-                    Text("COOKING · " + Fmt(tz: store.timeZone).time(since).uppercased())
+                    let time: String = Fmt(tz: store.timeZone).time(since)
+                    Text(look.room == nil ? "COOKING · " + time.uppercased() : "Cooking since " + time)
                 }
-                .font(.receipt(11, weight: .bold))
-                .foregroundStyle(Ink.soon)
+                .font(style.font(11, weight: .bold))
+                .foregroundStyle(style.soon)
             }
-            DashedRule()
+            TicketRule()
             bottom
-        }
-    }
-
-    private func top(seed: Int, due: Date, now: Date) -> some View {
-        let station = Rail.station(group, Stations.list(store.config))
-        return HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(Rail.number(seed))
-                .font(.receipt(11, weight: .semibold))
-                .foregroundStyle(Ink.print.opacity(0.68))
-            Text(station.name.uppercased())
-                .font(.receipt(11, weight: .bold))
-                .lineLimit(1)
-                .padding(.horizontal, 3)
-                .background(HighlighterShape().fill(station.marker))
-            Spacer(minLength: Space.s)
-            Text(Countdown.text(to: due, now: now).uppercased())
-                .font(.receipt(13, weight: .bold))
-                .foregroundStyle(PaperDue.ink(due: due, undated: false, now: now))
-                .lineLimit(1)
-                .fixedSize()
         }
     }
 
     private func words(due: Date, now: Date) -> some View {
         let when: String = Fmt(tz: store.timeZone).string(group.start, group.allDay ? "EEE MMM d" : "EEE MMM d, h:mm a")
+        let style = look.ticket
         return HStack(alignment: .bottom, spacing: Space.s) {
             VStack(alignment: .leading, spacing: 5) {
                 Text(group.title)
-                    .font(.receipt(21, weight: .semibold))
+                    .font(style.font(21, weight: .semibold))
                     .multilineTextAlignment(.leading)
                     .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
                     .crossedWhenTicked()
                 Text(metaLine(group.course, when))
-                    .font(.receipt(11.5))
-                    .foregroundStyle(Ink.print.opacity(0.72))
+                    .font(style.font(11.5))
+                    .foregroundStyle(style.print.opacity(style.faint(0.72)))
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
             if let stamp = PaperDue.stamp(due: due, undated: false, now: now) {
-                RubberStamp(text: stamp, angle: stamp == "LATE" ? -8 : 6, size: 12)
+                RubberStamp(text: stamp, color: style.pen, angle: stamp == "LATE" ? -8 : 6, size: 12)
             }
         }
         .padding(.vertical, 2)
@@ -581,17 +619,18 @@ private struct NextTicket: View {
     }
 
     private var bottom: some View {
-        HStack(spacing: Space.s) {
-            HandCheckButton(ink: Ink.print, tickInk: Ink.red, size: 24, help: "Done", action: onDone)
+        let style = look.ticket
+        return HStack(spacing: Space.s) {
+            HandCheckButton(ink: style.print, tickInk: style.pen, size: 24, help: "Done", action: onDone)
                 .padding(.leading, -6)
             Spacer(minLength: 0)
             if exam {
                 Button(action: onPrep) { Image(systemName: "graduationcap") }
-                    .buttonStyle(PrintedIconStyle(tint: Ink.blue))
+                    .buttonStyle(PrintedIconStyle(tint: style.hand))
                     .instantName("Its prep pack")
             }
             Button { AppModel.shared.focus(on: group) } label: { Image(systemName: "timer") }
-                .buttonStyle(PrintedIconStyle())
+                .buttonStyle(PrintedIconStyle(tint: style.print))
                 .instantName("Focus on this")
         }
     }
@@ -605,27 +644,32 @@ private struct DayTicket: View {
     let fmt: Fmt
     let open: () -> Void
     @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.railLook) private var look
+    @Environment(\.colorScheme) private var scheme
     @State private var hovering = false
 
     static let most = 5
 
     var body: some View {
+        let style = look.ticket
+        let name: String = today ? "Today" : fmt.string(day.date, "EEE")
         Button(action: open) {
             VStack(spacing: 0) {
-                RailClip().zIndex(1)
+                // (A room's clips are as dark as its rail.)
+                RailClip().environment(\.colorScheme, look.room == nil ? .light : scheme).zIndex(1)
                 VStack(spacing: 3) {
-                    Text(today ? "TODAY" : fmt.string(day.date, "EEE").uppercased())
-                        .font(.receipt(9.5, weight: .bold))
-                        .foregroundStyle(today ? Ink.red : Ink.print.opacity(0.7))
+                    Text(style.room == nil ? name.uppercased() : name)
+                        .font(style.font(style.room == nil ? 9.5 : 11, weight: .bold))
+                        .foregroundStyle(today ? style.pen : style.print.opacity(style.faint(0.7)))
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
-                    Text(fmt.string(day.date, "d")).font(.receipt(18, weight: .bold))
+                    Text(fmt.string(day.date, "d")).font(style.font(18, weight: .bold))
                     if day.count > 0 { boxes }
                 }
                 .padding(EdgeInsets(top: 14, leading: 6, bottom: 14, trailing: 6))
                 .frame(maxWidth: .infinity)
-                .foregroundStyle(Ink.print)
-                .background(ReceiptPaper(seed: 40 + Int(day.date.timeIntervalSince1970 / 86_400) % 60))
+                .foregroundStyle(style.print)
+                .background(TicketPaper(seed: 40 + Int(day.date.timeIntervalSince1970 / 86_400) % 60))
                 .padding(.top, -6)
             }
             .environment(\.colorScheme, .light)
@@ -640,21 +684,21 @@ private struct DayTicket: View {
 
     private var boxes: some View {
         VStack(spacing: 4) {
-            DashedRule().padding(.vertical, 3)
+            TicketRule().padding(.vertical, 3)
             if day.exam {
-                Image(systemName: "graduationcap.fill").font(.system(size: 10)).foregroundStyle(Ink.blue)
+                Image(systemName: "graduationcap.fill").font(.system(size: 10)).foregroundStyle(look.ticket.hand)
             }
             ForEach(0..<min(day.count, Self.most), id: \.self) { i in box(ticked: i < day.done) }
             if day.count > Self.most {
-                Text("+\(day.count - Self.most)").font(.receipt(10, weight: .bold))
+                Text("+\(day.count - Self.most)").font(look.ticket.font(10, weight: .bold))
             }
         }
     }
 
     private func box(ticked: Bool) -> some View {
         ZStack {
-            HandBox().stroke(Ink.print.opacity(0.6), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
-            if ticked { HandTick().stroke(Ink.red, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round)) }
+            HandBox().stroke(look.ticket.print.opacity(0.6), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
+            if ticked { HandTick().stroke(look.ticket.pen, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round)) }
         }
         .frame(width: 11, height: 11)
     }

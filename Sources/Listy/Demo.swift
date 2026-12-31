@@ -38,6 +38,11 @@ enum Demo {
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             // `--demo-wait 8`: time to get ready before anything moves.
             if let more = argument("--demo-wait").flatMap(Double.init) { try? await Task.sleep(nanoseconds: UInt64(max(0, min(60, more)) * 1_000_000_000)) }
+            // Screenshots of the window at another size: `--demo-size 1700x1000`.
+            if let size = argument("--demo-size")?.split(separator: "x").compactMap({ Double($0) }), size.count == 2, let w = OwnWindows.shared.main {
+                w.setContentSize(NSSize(width: size[0], height: size[1]))
+                w.center()
+            }
             if CommandLine.arguments.contains("--demo-newtask") {
                 NotificationCenter.default.post(name: .listyNewTask, object: nil)
                 // "More" is pressed once the sheet is there: it grows, and nothing of it is cut off.
@@ -45,6 +50,10 @@ enum Demo {
                     try? await Task.sleep(nanoseconds: 1_200_000_000)
                     NotificationCenter.default.post(name: .listyDemoMore, object: nil)
                 }
+            }
+            // Screenshots of a room opening over the page (`--demo-open-room pastry`, with `--demo-slow` to catch it halfway).
+            if let look = argument("--demo-open-room").flatMap(RailLook.init(rawValue:)), let store = AppModel.shared.store {
+                RoomChange.shared.go(to: look, in: store)
             }
             // Screenshots of the spike: press Done on the next ticket a few times, like a person would.
             if let n = argument("--demo-serve").flatMap(Int.init), n > 0 {

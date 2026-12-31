@@ -476,8 +476,12 @@ final class SyncEngine: ObservableObject {
     /// The one place the rail, Today, widgets and reminders get their tasks from: what's on your calendars, and your own tasks.
     func rebuild() {
         let manual = manualEntries()
-        groups = Grouper.group(fetched + manual.filter { !$0.undated }, cal: store.calendar)
-        anytime = Self.anytimeGroups(manual.filter(\.undated))
+        // (The same as before is the usual thing: after a sync, or a setting that has nothing to do with it. Then nothing needs
+        // to be drawn again.)
+        let dated = Grouper.group(fetched + manual.filter { !$0.undated }, cal: store.calendar)
+        if dated != groups { groups = dated }
+        let whenever = Self.anytimeGroups(manual.filter(\.undated))
+        if whenever != anytime { anytime = whenever }
         completions?.adopt(groups, mine: Set(manualTasks.map(\.id)))
         publish()
     }

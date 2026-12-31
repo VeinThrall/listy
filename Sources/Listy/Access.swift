@@ -581,10 +581,10 @@ struct AccessBadge: View {
         Text(text)
             .font(.system(size: 10, weight: .bold))
             .tracking(0.8)
-            .foregroundStyle(.white)
+            .foregroundStyle(Theme.onFill)
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
-            .background(Theme.soon, in: Capsule())
+            .background(Theme.soonFill, in: Capsule())
     }
 }
 

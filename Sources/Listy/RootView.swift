@@ -151,25 +151,31 @@ struct RootView: View {
             let why = EmptyReason.now(engine: engine, store: store)
             if why != .clear { return why.title }
         }
+        // (In a room the bar on the page says how many there are.)
+        if store.config.room != nil { return "" }
         let cooking = (kitchen.open + kitchen.anytime).filter { completions.fired[$0.taskKey] != nil }.count
         let orders = hanging == 1 ? "1 order" : "\(hanging) orders"
         return cooking > 0 ? orders + " · \(cooking) cooking" : orders
     }
 
     var body: some View {
-        HStack(spacing: 0) {
-            SideRail(page: $page)
-            detail
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .modifier(SaysAdded(page: page))
-                // The calendar opens on today again once you've left it, and on a new day. (A day you click on Today is set
-                // together with the page, so it stays.)
-                .onChange(of: page) { was, _ in if was == .calendar { day = Date() } }
-                .onChange(of: date) { _, _ in day = Date() }
+        // (In a stack, so that what's drawn again when the colors change is the pages, and not what's in front of them.)
+        ZStack {
+            HStack(spacing: 0) {
+                SideRail(page: $page)
+                detail
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .modifier(SaysAdded(page: page))
+                    // The calendar opens on today again once you've left it, and on a new day. (A day you click on Today is set
+                    // together with the page, so it stays.)
+                    .onChange(of: page) { was, _ in if was == .calendar { day = Date() } }
+                    .onChange(of: date) { _, _ in day = Date() }
+            }
+            .modifier(BeforeTheWall())
+            // Your school's colors, or the room's: redraw the window's content when they change (open sheets stay as they are).
+            .id(store.config.colorsID)
+            RoomOpening()
         }
-        .background(DashboardBackground())
-        // Your school's colors: redraw the window's content when they change (open sheets stay as they are).
-        .id(store.config.school)
         // (What's under the timer isn't there for VoiceOver either.)
         .accessibilityHidden(timerUp)
         .overlay {
@@ -181,9 +187,11 @@ struct RootView: View {
         .frame(minWidth: 900, minHeight: 680)
         .navigationTitle(timerUp ? "" : page.title)
         .navigationSubtitle(timerUp ? "" : underTitle)
-        .preferredColorScheme(store.config.appearance.scheme)
+        .preferredColorScheme(store.config.scheme)
         .toolbar { toolbar }
         .toolbar(timerUp ? .hidden : .visible, for: .windowToolbar)
+        // (A room's wall goes all the way up.)
+        .toolbarBackground(store.config.room == nil ? Visibility.automatic : Visibility.hidden, for: .windowToolbar)
         .background(BareTitleBar(on: timerUp))
         .background(TimerWatch(up: $timerUp))
         .sheet(item: $taskList) { k in
@@ -194,7 +202,6 @@ struct RootView: View {
         }
         .sheet(isPresented: onboardingBinding) {
             OnboardingView()
-                .id(store.config.school)
                 .environmentObject(completions)
                 .environmentObject(store)
                 .environmentObject(engine)
@@ -443,7 +450,7 @@ struct SideRail: View {
         .padding(.vertical, Space.s)
         .frame(width: Self.width)
         .frame(maxHeight: .infinity)
-        .background(store.cardFill, in: tray)
+        .modifier(RoomGlass(shape: tray))
         .overlay(tray.strokeBorder(Theme.hairline, lineWidth: 0.75))
         // The mark slides to the page you go to.
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: page)
@@ -474,7 +481,7 @@ struct SideRail: View {
     }
 }
 
-/// A symbol on the rail: white on your school's color for the page you're on.
+/// A symbol on the rail: white on your school's color for the page you're on. (In a room, in the room's colors.)
 private struct SideSymbol: View {
     let symbol: String
     var on = false
@@ -482,7 +489,7 @@ private struct SideSymbol: View {
     var body: some View {
         Image(systemName: symbol)
             .font(.system(size: 17, weight: on ? .semibold : .medium))
-            .foregroundStyle(on ? Color.white : Color.primary.opacity(0.78))
+            .foregroundStyle(on ? Theme.onAccent : (Theme.room == nil ? Color.primary.opacity(0.78) : Theme.ink))
             .frame(width: 40, height: 40)
     }
 }
@@ -621,7 +628,7 @@ private struct ConnectionButton: View {
     private func sign(_ symbol: String, _ color: Color) -> some View {
         Image(systemName: symbol)
             .font(.system(size: 8, weight: .black))
-            .foregroundStyle(Color.white)
+            .foregroundStyle(Theme.onFill)
             .frame(width: 16, height: 16)
             .background(color, in: Circle())
             .offset(x: 3, y: -2)
@@ -647,7 +654,7 @@ private struct WhoButton: View {
                         .frame(height: 22)
                     Text(release)
                         .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(Theme.soon)
+                        .foregroundStyle(Theme.room == nil ? Theme.soon : Theme.quiet)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                 }

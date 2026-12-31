@@ -111,13 +111,14 @@ struct ReceiptBarcode: View {
     let seed: Int
     var height: CGFloat = 30
     var scale: CGFloat = 1.15
+    var ink = Ink.print
 
     var body: some View {
         let bars = ReceiptFormat.bars(seed)
         HStack(spacing: 0) {
             ForEach(Array(bars.enumerated()), id: \.offset) { i, w in
                 Rectangle()
-                    .fill(i % 2 == 0 ? Ink.print : Color.clear)
+                    .fill(i % 2 == 0 ? ink : Color.clear)
                     .frame(width: CGFloat(w) * scale)
             }
         }
@@ -152,9 +153,11 @@ struct ReceiptLineRow: View {
 
 /// The dots between a line's words and its amount.
 struct DotLeader: View {
+    var ink = Ink.print
+
     var body: some View {
         Line()
-            .stroke(Ink.print.opacity(0.55), style: StrokeStyle(lineWidth: 1.1, lineCap: .round, dash: [0.1, 3.4]))
+            .stroke(ink.opacity(0.55), style: StrokeStyle(lineWidth: 1.1, lineCap: .round, dash: [0.1, 3.4]))
             .frame(height: 1)
             .frame(minWidth: 6)
             .accessibilityHidden(true)

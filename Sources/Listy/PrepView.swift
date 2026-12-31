@@ -50,8 +50,7 @@ struct PrepView: View {
             .padding(Space.s)
         }
         .scrollIndicators(.never)
-        .background(store.cardFill, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Radius.l, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.75))
+        .pane(RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
         .padding(Space.s)
     }
 }
@@ -109,7 +108,7 @@ struct PrepPackView: View {
                 Text(metaLine(g.course, g.kind)).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.quiet).lineLimit(1)
                 Chip(text: Countdown.text(to: g.due(cal: store.calendar)), color: Countdown.color(to: g.due(cal: store.calendar))).fixedSize()
             }
-            Text(g.title).font(.pageTitle).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+            Text(g.title).font(.pageTitle).foregroundStyle(Theme.title).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             HStack(spacing: Space.l) {
                 Label(fmt.string(g.start, g.allDay ? "EEE, MMM d" : "EEE, MMM d, h:mm a"), systemImage: "calendar")
                 if let from = pack.reviewFrom { Label("Review from " + fmt.string(from, "EEE, MMM d"), systemImage: "book") }

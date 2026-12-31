@@ -1,0 +1,89 @@
+# Every setting in the real app: it's kept, and it's still there when Listy opens again.
+. "$HERE/real.sh"
+fresh
+new_task "Robot homework tomorrow 5pm"
+flip() { # LINE NAME KEY: there and back
+    local was; was="$(setting "$3")"
+    local other=true; [ "$was" = true ] && other=false
+    try "$1" "$2" switch "$2"
+    try "$1" "$2 is kept" saved "$3" $other
+}
+settings_page General
+items() { sudo -n true 2>/dev/null && sudo perl -e 'alarm 15; exec @ARGV' sfltool dumpbtm 2>/dev/null | grep -B4 -A8 "local.listy.app" | grep -iE "name|disposition|identifier|url" | head; }
+echo "before:"; items; shot login-before
+hand value --role checkbox --by "Open at login" "0|1"
+try 139 "Open at login" switch "Open at login"
+sleep 2; echo "after a click:"; items; shot login-after; hand value --role checkbox --by "Open at login" "0|1"
+switch "Open at login"; sleep 2; echo "after another:"; items; hand value --role checkbox --by "Open at login" "0|1"
+flip 129 "Tab at the edge of the screen" peekTab
+flip 129 "Never in the Dock" hideDockIcon
+flip 129 "Never in the Dock" hideDockIcon
+flip 129 "Keep running in the menu bar" keepInMenuBar
+flip 129 "Keep running in the menu bar" keepInMenuBar
+hand names --role checkbox "Sounds"
+try 127 "Sounds off" hand press --role checkbox "Sounds"
+shot sounds; hand names --role checkbox "Sounds"
+try 127 "Sounds off is kept" saved soundEffects false
+hand press --role popupbutton "Asia/Manila"; sleep 0.8
+try 128 "another time zone" hand press --role menuitem "~Honolulu"
+sleep 1; shot time-zone
+try 128 "is kept" saved timeZoneID "Pacific/Honolulu"
+grep -rh "Robot homework" "$DATA" | head -c 600; echo
+for n in "Look ahead 30 days:daysAhead:37" "Look back 14 days:daysBack:21" "Refresh every 15 minutes:refreshMinutes:20"; do
+    IFS=: read -r label key next <<< "$n"
+    at="$(hand find --role incrementor --by "$label" "30|14|15")"; read -r x y w h <<< "$at"
+    hand clickat $((x + w / 2)) $((y + h / 4)); sleep 0.6
+    try 129 "$label, one more" saved "$key" "$next"
+done
+settings_page Look
+for a in Dark Black Light; do
+    hand press --role button "$a"; sleep 1; shot "look-$a" 800
+    try 131 "$a is kept" saved appearance "$(echo "$a" | tr '[:upper:]' '[:lower:]')"
+done
+hand press --role button "UP colors"
+try 131 "UP colors are kept" saved school up
+hand press --role button "Both"
+try 131 "how tasks look is kept" saved tasksView both
+settings_page Stations
+hand press "Add a station"; sleep 0.8; shot station-new
+setting stations | head -c 1500; echo
+hand press --role button --nth 1 "Delete"; sleep 0.8
+hand tree | grep -c "Move up"
+try 133 "Restore the default stations" hand press "Restore the default stations"
+sleep 0.8; frozen 5; shot stations-ask; hand press --role button "Restore|Restore them" 2>/dev/null; sleep 0.6; shot stations-restored
+try 133 "Exam is back" there "exam, midterm, finals"
+settings_page Privacy
+hand press "Show my data in Finder"; sleep 2; windows_of_macos | grep Finder | head -4
+osascript -e 'tell application "Finder" to get name of window 1' | tee "$WORK/finder.txt"
+try 135 "Finder opens on Listy's folder" has "$(cat "$WORK/finder.txt")" Listy
+osascript -e 'tell application "Finder" to close every window' >/dev/null 2>&1
+
+before="$(for k in hideDockIcon soundEffects timeZoneID daysAhead daysBack refreshMinutes appearance school tasksView peekTab; do setting $k; done | tr '\n' ' ')"
+quit; real
+after="$(for k in hideDockIcon soundEffects timeZoneID daysAhead daysBack refreshMinutes appearance school tasksView peekTab; do setting $k; done | tr '\n' ' ')"
+try 129 "all of them are there after opening again ($after)" is "$after" "$before"
+settings_page General
+try 129 "and shown" there "Look ahead 37 days"
+
+settings_page Reminders; shot reminders
+try 117 "Remind me" hand press --role popupbutton "Off"
+sleep 0.8; hand tree | grep MenuItem | head -12
+hand press --role menuitem --nth 2 "~before"; sleep 1.5; setting reminderLead; shot reminders-on
+hand tree | grep -i "notifications are off"
+
+mkdir -p "$HOME/Documents/Listy Prep"
+settings_page Privacy
+try 136 "Delete all my data" hand press "~Delete all my data"
+sleep 1; shot delete-ask; frozen 5; shot delete-ask-later
+try 136 "it asks first" there "~can't be undone"
+hand press --role button "Cancel"; sleep 0.8
+try 136 "Cancel keeps it" kept_task "Robot homework"
+hand press "~Delete all my data"; sleep 1
+try 136 "Delete everything" hand press --role button "Delete everything"
+sleep 2.5; shot deleted
+echo "left:"; find "$DATA" "$HOME/Documents" -type f | head; defaults read "$ID" | cut -c1-160 | head -40
+try 136 "the task is gone from the files" bash -c "! grep -rqs 'Robot homework' '$DATA'"
+try 136 "and from the screen" gone "~Robot homework" 3
+quit; real
+try 136 "and it stays gone" gone "~Robot homework" 2
+offline

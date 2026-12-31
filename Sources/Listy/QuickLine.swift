@@ -92,6 +92,7 @@ struct QuickLine: View {
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var store: ConfigStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.railLook) private var look
     @State private var own = ""
     /// What was just added, for a few seconds.
     @State private var added: ManualTask?
@@ -101,6 +102,8 @@ struct QuickLine: View {
     @FocusState private var focused: Bool
 
     private var text: Binding<String> { words ?? $own }
+    /// It's written with whatever the tickets are.
+    private var style: TicketStyle { look.ticket }
 
     var body: some View {
         let task = NewTask.read(text.wrappedValue, engine: engine, store: store)
@@ -111,7 +114,7 @@ struct QuickLine: View {
             }
             .padding(.bottom, 5)
             .overlay(alignment: .bottom) {
-                Rectangle().fill(Ink.print.opacity(focused ? 0.6 : 0.24)).frame(height: 1)
+                Rectangle().fill(style.print.opacity(focused ? 0.6 : 0.24)).frame(height: 1)
             }
             if let task {
                 meaning(task).transition(.opacity)
@@ -123,7 +126,7 @@ struct QuickLine: View {
                     .transition(.opacity)
             }
         }
-        .foregroundStyle(Ink.print)
+        .foregroundStyle(style.print)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: task == nil)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: added?.id)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: faded)
@@ -141,11 +144,11 @@ struct QuickLine: View {
     /// Lights up when there's something to add.
     private func plus(ready: Bool) -> some View {
         let side: CGFloat = max(24, size * 1.7)
-        let fill: Color = ready ? Theme.accent : Ink.print.opacity(0.07)
+        let fill: Color = ready ? Theme.accent : style.print.opacity(0.07)
         return Button(action: add) {
             Image(systemName: "plus")
                 .font(.system(size: size * 0.85, weight: .bold))
-                .foregroundStyle(ready ? Color.white : Ink.print.opacity(0.55))
+                .foregroundStyle(ready ? Theme.onAccent : style.print.opacity(0.55))
                 .frame(width: side, height: side)
                 .background(fill, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
                 .contentShape(Rectangle())
@@ -155,12 +158,12 @@ struct QuickLine: View {
     }
 
     private var field: some View {
-        TextField("New task", text: text, prompt: Text("Quiz 3 FDNACCT fri 3pm").foregroundStyle(Ink.print.opacity(0.42)))
+        TextField("New task", text: text, prompt: Text("Quiz 3 FDNACCT fri 3pm").foregroundStyle(style.print.opacity(0.42)))
             .textFieldStyle(.plain)
             // (Class codes aren't spelling mistakes.)
             .autocorrectionDisabled()
-            .font(.receipt(size, weight: .semibold))
-            .foregroundStyle(Ink.print)
+            .font(style.font(size, weight: .semibold))
+            .foregroundStyle(style.print)
             .focused($focused)
             .onSubmit(add)
             .accessibilityLabel("New task")
@@ -184,13 +187,13 @@ struct QuickLine: View {
         HStack(spacing: 6) {
             Image(systemName: "checkmark")
                 .font(.system(size: 10, weight: .heavy))
-                .foregroundStyle(Ink.red)
+                .foregroundStyle(style.pen)
                 .accessibilityLabel("Added")
             Text(t.title)
-                .font(.receipt(10.5, weight: .bold))
+                .font(style.font(10.5, weight: .bold))
                 .lineLimit(1)
             Text(later(t) ?? NewTask.when(t, cal: store.calendar))
-                .font(.receipt(10.5))
+                .font(style.font(10.5))
                 .opacity(0.66)
                 .lineLimit(1)
                 .layoutPriority(1)
@@ -238,16 +241,18 @@ struct QuickLine: View {
 private struct PaperChip: View {
     let text: String
     var symbol: String? = nil
-    var fill: Color = Ink.print.opacity(0.07)
+    var fill: Color? = nil
+    @Environment(\.railLook) private var look
 
     var body: some View {
+        let style = look.ticket
         HStack(spacing: 4) {
             if let symbol { Image(systemName: symbol).font(.system(size: 9, weight: .bold)).opacity(0.7) }
-            Text(text).font(.receipt(10.5, weight: .bold)).lineLimit(1)
+            Text(text).font(style.font(10.5, weight: .bold)).lineLimit(1)
         }
-        .foregroundStyle(Ink.print)
+        .foregroundStyle(style.print)
         .padding(.horizontal, 6)
         .frame(height: 20)
-        .background(fill, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+        .background(fill ?? style.print.opacity(0.07), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
     }
 }

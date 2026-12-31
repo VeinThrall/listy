@@ -60,6 +60,10 @@ extension ListyUnitTests {
                 #expect(project.contains("\(name): \"\(version)\""), "\(name)")
             }
             #expect(project.contains("- target: ListyAccess"))
+            let builder = try String(contentsOf: Self.root.appendingPathComponent("scripts/build-app.sh"), encoding: .utf8)
+            for part in ["Support/Sounds", "Support/Rooms", "Support/Guide.html", "Support/PrivacyInfo.xcprivacy"] {
+                #expect(project.contains("- path: " + part) && builder.contains(part), "\(part)")
+            }
         }
 
         /// The shared one keeps copies of replies on disk. HTTP.session doesn't.

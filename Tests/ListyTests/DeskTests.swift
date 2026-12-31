@@ -82,7 +82,7 @@ extension ListyUnitTests {
         /// What's saved is these words, so they can never change; and one from a newer Listy never costs you the rest.
         @Test func testSavedLooksAndKeysKeepTheirNames() throws {
             let looks = RailLook.allCases.map { $0.rawValue }, keys = PeekKey.allCases.map { $0.rawValue }
-            #expect(looks == ["kitchen", "board", "whites"])
+            #expect(looks == ["kitchen", "board", "whites", "cafe", "tiles", "pastry", "evening"])
             #expect(TapeWay.allCases.map { $0.rawValue } == ["together", "right", "left"])
             #expect(keys == ["space", "letter", "shiftSpace", "off"])
             for key in PeekKey.allCases {

@@ -4,11 +4,15 @@ import SwiftUI
 // MARK: - What counts as a task
 
 extension DeadlineGroup {
-    var isTask: Bool { lead.isTask }
+    var isTask: Bool { entries[0].isTask }
 
     /// What everything you do with it is saved under. A task of yours goes by its own name, also when it's in your calendar too:
     /// events come and go and move, and on your other Mac the same event has another name.
-    var taskKey: String { entries.first { $0.source == .manual }?.id ?? lead.id }
+    var taskKey: String {
+        // (Every ticket, count and list asks for it, so nothing is copied to find it.)
+        for i in entries.indices where entries[i].source == .manual { return entries[i].id }
+        return entries[0].id
+    }
 
     /// All-day items are due at the end of their day. One of several days ("Final exams, Dec 14 to 18") is due on its first,
     /// and once that's over, on its last.
@@ -518,7 +522,7 @@ enum OverviewRange: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-struct OverviewResult {
+struct OverviewResult: Equatable {
     var completed: [DeadlineGroup] = []
     var pending: [DeadlineGroup] = []
     var missing: [DeadlineGroup] = []

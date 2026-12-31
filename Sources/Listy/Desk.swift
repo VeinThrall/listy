@@ -1221,7 +1221,7 @@ struct DeskNoteView: View {
         }
         .padding(Space.m)
         // (The note's window has no light or dark of its own, and would have the Mac's.)
-        .preferredColorScheme(store.config.appearance.scheme)
+        .preferredColorScheme(store.config.scheme)
     }
 }
 
@@ -1333,7 +1333,8 @@ final class DeskUndo {
             undo()
             self?.close()
         // (A size of its own: a slip that may choose is one line high, and what doesn't fit on that isn't seen.)
-        }).frame(width: size.width, height: size.height, alignment: .top))
+        }).frame(width: size.width, height: size.height, alignment: .top)
+            .environment(\.railLook, AppModel.shared.store?.config.lookNow ?? .kitchen))
         p.orderFrontRegardless()
         panel = p
         let id = UUID()
@@ -1392,25 +1393,27 @@ struct UndoSlip: View {
     /// It drops into place, a little crooked for a moment, like a slip someone has just put down.
     @State private var down = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.railLook) private var look
 
     var body: some View {
+        let style = look.ticket
         HStack(spacing: 9) {
             Image(systemName: symbol)
                 .font(.system(size: 11, weight: .heavy))
-                .foregroundStyle(Ink.red)
+                .foregroundStyle(style.pen)
                 .accessibilityLabel(label)
             Text(text)
-                .font(.receipt(11, weight: .semibold))
-                .foregroundStyle(Ink.print)
+                .font(style.font(11, weight: .semibold))
+                .foregroundStyle(style.print)
                 .lineLimit(3)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button(action: undo) { Image(systemName: "arrow.uturn.backward").font(.system(size: 12, weight: .bold)) }
-                .buttonStyle(PrintedButtonStyle(tint: Ink.print))
+                .buttonStyle(PrintedButtonStyle(tint: style.print))
                 .instantName("Undo")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
-        .background(ReceiptPaper(seed: 3))
+        .background(TicketPaper(seed: 3))
         .rotationEffect(.degrees(down || reduceMotion ? 0 : -3.5))
         .offset(y: down || reduceMotion ? 0 : -9)
         .opacity(down ? 1 : 0)

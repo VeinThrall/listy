@@ -58,8 +58,51 @@ enum Stations {
     }
 
     /// The one you picked for it, if it's still there. Otherwise the first that catches it.
-    static func station(for g: DeadlineGroup, in list: [StationDef]) -> StationDef {
+    static func station(for g: DeadlineGroup, in list: [StationDef]) -> StationDef { found(g, in: list).station }
+
+    private static func find(_ g: DeadlineGroup, in list: [StationDef]) -> StationDef {
         picked(g, in: list) ?? list.first { $0.catches(g) } ?? list.last ?? StationDef.defaults.last!
+    }
+
+    // MARK: Found before
+
+    /// What decides where a task goes.
+    private struct Asked: Hashable {
+        let picked: String?
+        let kind: String
+        let title: String
+    }
+
+    private typealias Found = (station: StationDef, exam: Bool)
+
+    /// Every page asks for the same tasks' stations over and over, and each time all the stations' words would be looked for in
+    /// the title. So what was found is kept, until you change your stations.
+    private final class Memory: @unchecked Sendable {
+        private let lock = NSLock()
+        private var list: [StationDef] = []
+        private var known: [Asked: Found] = [:]
+
+        func found(_ asked: Asked, in list: [StationDef], find: () -> Found) -> Found {
+            lock.lock()
+            defer { lock.unlock() }
+            if list != self.list || known.count > 4000 {
+                self.list = list
+                known = [:]
+            }
+            if let f = known[asked] { return f }
+            let f = find()
+            known[asked] = f
+            return f
+        }
+    }
+
+    private static let memory = Memory()
+
+    private static func found(_ g: DeadlineGroup, in list: [StationDef]) -> Found {
+        memory.found(Asked(picked: g.first { $0.station }, kind: g.kind, title: g.title), in: list) {
+            let station = find(g, in: list)
+            return (station, looksLikeExam(g, in: list, station: station))
+        }
     }
 
     /// Whether a station's word is in a title. (In small letters already.)
@@ -92,17 +135,19 @@ enum Stations {
     }
 
     private static func picked(_ g: DeadlineGroup, in list: [StationDef]) -> StationDef? {
-        guard let id = g.entries.compactMap({ $0.station }).first else { return nil }
+        guard let id = g.first({ $0.station }) else { return nil }
         return list.first { $0.id == id }
     }
 
     /// Exams get the review heads-up: a task of type Exam, one in a station named like "Exam",
     /// or one with exam, midterm or finals in its title.
-    static func isExam(_ g: DeadlineGroup, in list: [StationDef]) -> Bool {
+    static func isExam(_ g: DeadlineGroup, in list: [StationDef]) -> Bool { found(g, in: list).exam }
+
+    private static func looksLikeExam(_ g: DeadlineGroup, in list: [StationDef], station: StationDef) -> Bool {
         if g.kind == "Exam" { return true }
         // ("Print exam permit", which you've put with the deadlines, is no exam.)
         if let picked = picked(g, in: list) { return picked.name.lowercased().contains("exam") }
-        if station(for: g, in: list).name.lowercased().contains("exam") { return true }
+        if station.name.lowercased().contains("exam") { return true }
         let t = g.title.lowercased()
         return saysExam(t) || ["midterm", "finals", "final test"].contains { says($0, in: t) }
     }

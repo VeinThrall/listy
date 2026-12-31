@@ -28,7 +28,9 @@ struct DeskMenuItems: View {
             if store.config.hasRail {
                 Menu {
                     Picker("Rail look", selection: $store.config.railLook) {
-                        ForEach(RailLook.allCases) { l in Text(l.title).tag(l) }
+                        ForEach(RailLook.bars) { l in Text(l.title).tag(l) }
+                        Divider()
+                        ForEach(RailLook.rooms) { l in Text(l.title).tag(l) }
                     }
                     .pickerStyle(.inline)
                     .labelsHidden()

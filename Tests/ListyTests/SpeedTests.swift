@@ -1,4 +1,6 @@
 import AppKit
+import Combine
+import SwiftUI
 import Testing
 @testable import Listy
 
@@ -35,6 +37,79 @@ extension ListyUnitTests {
             #expect(Grouper.group([a, b], cal: cal).count == 1)
             let next = SourceEntry(id: "manual:2", source: .manual, title: "Reflection journal", start: last.addingTimeInterval(120))
             #expect(Grouper.group([a, next], cal: cal).count == 2)
+        }
+
+        /// In Cairo the clocks jump at midnight, so that day starts at one. What's on it for the whole day isn't on the next one.
+        @Test func testAWholeDayWhenTheClocksJumpAtMidnight() throws {
+            var cal = Calendar(identifier: .gregorian)
+            cal.timeZone = try #require(TimeZone(identifier: "Africa/Cairo"))
+            let day = try #require(cal.date(from: DateComponents(year: 2026, month: 4, day: 24, hour: 12)))
+            var trip = SourceEntry(id: "apple:1", source: .apple, title: "Field trip", start: cal.startOfDay(for: day))
+            trip.allDay = true
+            let g = DeadlineGroup(entries: [trip])
+            #expect((-1...1).map { g.occurs(on: day.addingTimeInterval(Double($0) * 86_400), cal: cal) } == [false, true, false])
+        }
+
+        /// Where a task goes is only looked up once, until you change your stations.
+        @Test func testStationsAreLookedUpAgainAfterAChange() throws {
+            let quiz = DeadlineGroup(entries: [SourceEntry(id: "manual:1", source: .manual, title: "Quiz 4", start: Date())])
+            var list = StationDef.defaults
+            let first = Stations.station(for: quiz, in: list)
+            #expect(Stations.station(for: quiz, in: list) == first)
+            let i = try #require(list.firstIndex { $0.id == first.id })
+            list[i].name = "Short exams"
+            #expect(Stations.station(for: quiz, in: list).name == "Short exams")
+            #expect(Stations.isExam(quiz, in: list) && !Stations.isExam(quiz, in: StationDef.defaults))
+        }
+
+        /// A color that's another one in Dark Mode is made once. (A new one each time would be another color to SwiftUI, and
+        /// every word in it would be drawn again.)
+        @Test func testAColorStaysTheSameColor() {
+            let was = Theme.room
+            defer { Theme.room = was }
+            let places: [Room?] = [nil] + RailLook.rooms.map(\.room)
+            for room in places {
+                Theme.room = room
+                #expect([Theme.accent, Theme.ink, Theme.quiet, Theme.late, Theme.card] == [Theme.accent, Theme.ink, Theme.quiet, Theme.late, Theme.card])
+            }
+            #expect(Color.adaptive(0x112233, 0x445566) != Color.adaptive(0x112233, 0x445567), "only the same two make the same one")
+            #expect(Color.adaptive((0x112233, 0x445566), opacity: (1, 0.5)) != Color.adaptive(0x112233, 0x445566))
+        }
+
+        /// Pages are only drawn again when something on them is different, and once a minute for the times.
+        @Test func testOnlyWhatsDifferentIsAnnounced() throws {
+            let before = Storage.demoFolder
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("listy-quiet-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            Storage.demoFolder = dir
+            defer {
+                Storage.demoFolder = before
+                Sounds.enabled = true
+                try? FileManager.default.removeItem(at: dir)
+            }
+            var c = Config()
+            c.soundEffects = false
+            let store = ConfigStore(demo: true, initial: c)
+            let engine = SyncEngine(config: store, apple: AppleCalendarService(), demo: true)
+            let done = CompletionStore(demo: true)
+            engine.loadDemoBoard(["Essay", "Lab report"].enumerated().map { i, title in
+                var t = ManualTask(due: Date().addingTimeInterval(Double(i + 1) * 86_400))
+                t.title = title
+                return t
+            })
+            let kitchen = Kitchen(engine: engine, completions: done, store: store)
+            #expect(kitchen.open.count == 2)
+            var told = 0
+            let watch = [kitchen.objectWillChange.sink { _ in told += 1 }, engine.objectWillChange.sink { _ in told += 1 }]
+            kitchen.recompute()
+            engine.regroup()
+            #expect(told == 0)
+            kitchen.tick()
+            #expect(told == 1)
+            done.toggle(try #require(kitchen.open.first), cal: store.calendar)
+            kitchen.recompute()
+            #expect(told > 1 && kitchen.open.count == 1)
+            withExtendedLifetime(watch) {}
         }
     }
 }

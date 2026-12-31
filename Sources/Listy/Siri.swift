@@ -35,7 +35,9 @@ final class AppModel {
         wantsWindow = false
         let inSettings = OwnWindows.shared.settingsIsKey
         DockIcon.shared.windowComing()
+        DemoSpeed.mark("asking for the window")
         openMain()
+        DemoSpeed.mark("the window is asked for")
         NSApp.activate()
         // (The Dock icon takes a moment to arrive, and the window can lose the keyboard to it.)
         runAfter(0.2) {

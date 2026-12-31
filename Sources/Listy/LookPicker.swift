@@ -64,27 +64,50 @@ extension TasksView {
     }
 }
 
+extension RailLook {
+    /// What it is, for when you point at it.
+    var tip: String {
+        switch self {
+        case .kitchen: return "A steel order rail, with a spike for done tickets."
+        case .board: return "A maple board with copper hooks."
+        case .whites: return "A chef's jacket, in your school's color."
+        case .cafe: return "Birch, brass and morning light. Done tickets become coffee beans in a jar."
+        case .tiles: return "Green tiles and a steel rail. Done tickets go on the spike."
+        case .pastry: return "A pastry for every kind of task. Done ones go into a box."
+        case .evening: return "Walnut and lamplight, always dark. Done tickets are stamps on a coffee card."
+        }
+    }
+}
+
 // MARK: - The picker
 
-/// Short rows of pictures you simply click: how your tasks look, and then which notes and which rail. Then a switch for the desktop. A click applies at once.
+/// Short rows of pictures you simply click: how your tasks look, and then which notes and which rail (or a whole room around
+/// it). Then a switch for the desktop. A click applies at once.
 struct LookPicker: View {
     enum Size { case full, compact }
 
     var size: Size = .full
     @EnvironmentObject var store: ConfigStore
+    @ObservedObject private var change = RoomChange.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
 
     private var compact: Bool { size == .compact }
 
     var body: some View {
         let rail = store.config.hasRail, notes = store.config.hasNotes
-        VStack(alignment: .leading, spacing: compact ? Space.m : Space.l) {
+        VStack(alignment: .leading, spacing: Space.m) {
             systems
             if notes { styles.transition(slide) }
             if rail { looks.transition(slide) }
             DeskSwitch()
         }
         .animation(.easeOut(duration: 0.2), value: [rail, notes])
+        .environment(\.railPlace, .small)
+        // (The ring and the check mark are in the room's color.)
+        .id(store.config.colorsID)
+        // (The other rooms' pictures are only needed here.)
+        .onDisappear { RoomArt.keepOnly(store.config.room?.look) }
     }
 
     /// The rails slide out from under the first row.
@@ -95,36 +118,49 @@ struct LookPicker: View {
     private var systems: some View {
         row("How your tasks look") {
             ForEach(TasksView.allCases) { v in
-                LookCard(name: v.short, symbol: v.symbol, tip: v.tip, chosen: store.config.paper == v, height: compact ? 66 : 112,
+                LookCard(name: v.short, symbol: v.symbol, tip: v.tip, chosen: store.config.paper == v, height: compact ? 66 : 96,
                          compact: compact, action: { pick { $0.paper = v } }) {
                     SystemPicture(system: v, notes: store.config.notesStyle, listPaper: store.config.listPaper)
                 }
             }
         }
-        .environment(\.railLook, store.config.railLook)
+        .railLook(store.config.railLook, scheme, black: store.config.appearance == .black)
     }
 
     private var styles: some View {
         row("Your notes") {
             ForEach(NotesStyle.allCases) { s in
-                LookCard(name: s.title, symbol: s.symbol, tip: s.tip, chosen: store.config.notesStyle == s, height: compact ? 62 : 100,
+                LookCard(name: s.title, symbol: s.symbol, tip: s.tip, chosen: store.config.notesStyle == s, height: compact ? 62 : 72,
                          compact: compact, action: { pick { $0.notesStyle = s } }) {
                     NotesPicture(style: s, listPaper: store.config.listPaper)
                 }
             }
         }
+        .railLook(store.config.railLook, scheme, black: store.config.appearance == .black)
     }
 
+    /// Another rail, or a whole room around it.
     private var looks: some View {
-        row("The rail's look") {
-            ForEach(RailLook.allCases) { l in
-                LookCard(name: l.title, tip: l.title, chosen: store.config.railLook == l, height: compact ? 56 : 92,
-                         compact: compact, action: { pick { $0.railLook = l } }) {
-                    RailPicture()
-                }
-                .environment(\.railLook, l)
+        VStack(alignment: .leading, spacing: Space.m) {
+            row("The rail's look") { ForEach(RailLook.bars) { look($0) } }
+            // (Four next to each other would be too narrow for the small picker.)
+            ForEach(compact ? [Array(RailLook.rooms.prefix(2)), Array(RailLook.rooms.dropFirst(2))] : [RailLook.rooms], id: \.self) { few in
+                row("A room for your tasks") { ForEach(few) { look($0) } }
             }
         }
+    }
+
+    private func look(_ l: RailLook) -> some View {
+        LookCard(name: l.title, tip: l.tip, chosen: (change.next ?? store.config.railLook) == l, height: compact ? 56 : 80,
+                 compact: compact, action: { open(l) }) {
+            RailPicture()
+        }
+        .railLook(l, scheme, black: store.config.appearance == .black)
+    }
+
+    private func open(_ l: RailLook) {
+        Sounds.play(.toggleOn)
+        change.go(to: l, in: store)
     }
 
     private func row<Cards: View>(_ name: String, @ViewBuilder _ cards: () -> Cards) -> some View {
@@ -172,6 +208,7 @@ private struct LookCard<Art: View>: View {
     @ViewBuilder let art: () -> Art
     @State private var hovering = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.railLook) private var look
 
     var body: some View {
         Button(action: action) {
@@ -196,7 +233,13 @@ private struct LookCard<Art: View>: View {
         let lifted = hovering && !chosen
         return shape.fill(Theme.page)
             // The same wall the rail hangs on, on the Tasks page. (Its own rounded corners are out of sight.)
-            .overlay(KitchenPass().padding(.horizontal, -Space.l - Space.m).padding(.vertical, -Space.m))
+            .overlay {
+                if let room = look.room {
+                    RoomSmall(room: room)
+                } else {
+                    KitchenPass().padding(.horizontal, -Space.l - Space.m).padding(.vertical, -Space.m)
+                }
+            }
             .overlay { art() }
             .clipShape(shape)
             .overlay(shape.strokeBorder(Color.primary.opacity(lifted ? 0.22 : 0.1), lineWidth: 0.8))
@@ -217,7 +260,7 @@ private struct LookCard<Art: View>: View {
     private var check: some View {
         Image(systemName: "checkmark.circle.fill")
             .symbolRenderingMode(.palette)
-            .foregroundStyle(Color.white, Theme.accent)
+            .foregroundStyle(Theme.onAccent, Theme.accent)
             .font(.system(size: compact ? 15 : 18, weight: .semibold))
             .padding(1.5)
             .background(Theme.card, in: Circle())
@@ -273,7 +316,7 @@ private struct SystemPicture: View {
         Miniature(size: CGSize(width: 250, height: 140)) {
             switch system {
             case .rail:
-                rail { MiniSpike().position(x: 213, y: 89) }
+                rail { MiniDone().position(x: 213, y: 89) }
             case .notes:
                 ZStack {
                     if notes == .list {
@@ -326,13 +369,26 @@ private struct NotesPicture: View {
     }
 }
 
-/// A real piece of a rail, with a ticket on it.
+/// A real piece of a rail, with a ticket on it. (In a room the ticket hangs more to the left, so you can see what stands on
+/// the counter.)
 private struct RailPicture: View {
+    @Environment(\.railLook) private var look
+
     var body: some View {
-        Miniature(size: CGSize(width: 210, height: 112)) {
-            ZStack {
-                RailBar(inset: 5).frame(width: 210, height: 24).position(x: 105, y: 26)
-                HungTicket(x: 105, rail: 26, size: CGSize(width: 92, height: 74), station: 0xFAF8F3, seed: 17, lines: 1)
+        if let room = look.room {
+            let y: CGFloat = room.treats ? 42 : 26
+            Miniature(size: CGSize(width: 160, height: 112)) {
+                ZStack {
+                    RailBar(inset: 5).frame(width: 160, height: 24).position(x: 80, y: y)
+                    HungTicket(x: 54, rail: y, size: CGSize(width: 84, height: 66), station: 0xFAF8F3, seed: 17, lines: 1, treat: "exam")
+                }
+            }
+        } else {
+            Miniature(size: CGSize(width: 210, height: 112)) {
+                ZStack {
+                    RailBar(inset: 5).frame(width: 210, height: 24).position(x: 105, y: 26)
+                    HungTicket(x: 105, rail: 26, size: CGSize(width: 92, height: 74), station: 0xFAF8F3, seed: 17, lines: 1)
+                }
             }
         }
     }
@@ -346,11 +402,13 @@ private struct HungTicket: View {
     let station: UInt32
     let seed: Int
     var lines = 2
+    /// What stands over it, where there's room for it.
+    var treat: String?
 
     var body: some View {
         ZStack {
             MiniTicket(size: size, station: station, seed: seed, lines: lines).position(x: x, y: rail + 4 + size.height / 2)
-            RailClip().position(x: x, y: rail + 4)
+            TicketClip(station: treat, width: size.width).position(x: x, y: rail + 4)
         }
     }
 }
@@ -362,26 +420,28 @@ private struct MiniTicket: View {
     let station: UInt32
     let seed: Int
     let lines: Int
+    @Environment(\.railLook) private var look
 
     var body: some View {
+        let style = look.ticket
         VStack(alignment: .leading, spacing: 5.5) {
             HStack(spacing: 0) {
-                mark(size.width * 0.34, 3.4, Ink.print.opacity(0.8))
+                mark(size.width * 0.34, 3.4, style.print.opacity(0.8))
                     .padding(3)
-                    .background(HighlighterShape().fill(Color(hex: StationColor.marker(station))))
+                    .background(HighlighterShape().fill(style.room == nil ? Color(hex: StationColor.marker(station)) : Color.clear))
                 Spacer(minLength: 0)
-                mark(size.width * 0.18, 3.4, Ink.red.opacity(0.75))
+                mark(size.width * 0.18, 3.4, style.pen.opacity(0.75))
             }
-            DashedRule()
+            TicketRule()
             ForEach(0..<lines, id: \.self) { i in
-                mark((size.width - 16) * (i == 0 ? 0.92 : 0.58), 5, Ink.print.opacity(i == 0 ? 0.82 : 0.3))
+                mark((size.width - 16) * (i == 0 ? 0.92 : 0.58), 5, style.print.opacity(i == 0 ? 0.82 : 0.3))
             }
             Spacer(minLength: 0)
             box
         }
         .padding(EdgeInsets(top: 11, leading: 8, bottom: 11, trailing: 8))
         .frame(width: size.width, height: size.height, alignment: .topLeading)
-        .background(ReceiptPaper(seed: seed))
+        .background(TicketPaper(seed: seed))
     }
 
     private func mark(_ width: CGFloat, _ height: CGFloat, _ color: Color) -> some View {
@@ -390,10 +450,33 @@ private struct MiniTicket: View {
 
     private var box: some View {
         ZStack {
-            HandBox().stroke(Ink.print.opacity(0.6), style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
-            HandTick().stroke(Ink.print.opacity(0.28), style: StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
+            HandBox().stroke(look.ticket.print.opacity(0.6), style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
+            HandTick().stroke(look.ticket.print.opacity(0.28), style: StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
         }
         .frame(width: 12, height: 12)
+    }
+}
+
+/// Where done tickets go: the spike, or the room's jar, box or card.
+private struct MiniDone: View {
+    @Environment(\.railLook) private var look
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        if let room = look.room, room.done != .spike {
+            ZStack {
+                if let p = RoomArt.picture(room.done == .card ? "done0" : "done4", look) { Image(decorative: p, scale: 2).fixedSize() }
+                if room.done == .card {
+                    StampCard(room: room, count: 4).position(StampCard.middle)
+                }
+            }
+            .frame(width: RoomDone.size.width, height: RoomDone.size.height)
+            .roomLight(room, scheme)
+            .scaleEffect(0.5)
+            .frame(width: 72, height: 98)
+        } else {
+            MiniSpike()
+        }
     }
 }
 
@@ -405,11 +488,9 @@ private struct MiniSpike: View {
 
     var body: some View {
         ZStack {
-            Group {
-                if look == .kitchen { SpikeBase() } else { ChefSpikeBase(look: look) }
-            }
-            .scaleEffect(0.62)
-            .position(x: Self.x, y: 84)
+            SpikeStand(look: look)
+                .scaleEffect(0.62)
+                .position(x: Self.x, y: 84)
             rod(to: 82)
             slip(seed: 5, station: 0xF6DDE0, turn: -6).position(x: Self.x, y: 64)
             slip(seed: 9, station: 0xDDEEDF, turn: 5).position(x: Self.x, y: 56)
@@ -426,10 +507,10 @@ private struct MiniSpike: View {
 
     private func slip(seed: Int, station: UInt32, turn: Double) -> some View {
         let paper = ReceiptShape(seed: seed, tooth: 3)
-        return paper.fill(Color.white)
+        return paper.fill(Color(hex: look.room?.paper.0 ?? 0xFFFFFF))
             .overlay(paper.fill(RollCurl.shade))
             .overlay(alignment: .topLeading) {
-                Capsule().fill(Ink.print.opacity(0.75)).frame(width: 20, height: 3)
+                Capsule().fill(look.ticket.print.opacity(0.75)).frame(width: 20, height: 3)
                     .padding(2.5)
                     .background(HighlighterShape().fill(Color(hex: StationColor.marker(station))))
                     .padding(EdgeInsets(top: 13, leading: 6, bottom: 0, trailing: 0))
@@ -618,6 +699,7 @@ struct DeskChooserSheet: View {
         }
         .padding(Space.xl)
         .frame(width: 680)
+        .id(store.config.colorsID)
         .onExitCommand(perform: finish)
     }
 
