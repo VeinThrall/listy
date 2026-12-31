@@ -71,7 +71,7 @@ extension ListyUnitTests {
             let c = Config()
             #expect(c.tasksView == .rail)
             #expect(!c.tasksViewAsked, "asked the first time you open Tasks")
-            let old = try JSONDecoder().decode(Config.self, from: Data("{\"notesOnDesktop\":true}".utf8))
+            let old = try JSONDecoder().decode(Config.self, from: Data("{\"cookMinutes\":30}".utf8))
             #expect(old.tasksView == .rail)
             var changed = Config()
             changed.tasksView = .both

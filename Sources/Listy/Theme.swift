@@ -598,44 +598,6 @@ struct CountBadge: View {
     }
 }
 
-/// A row of little pictures to pick one from. The one you've picked is named beside the title; the others say their name
-/// when you point at them.
-struct PictureChoice<Choice: Hashable, Drawing: View>: View {
-    let title: String
-    let choices: [Choice]
-    @Binding var selection: Choice
-    let name: (Choice) -> String
-    @ViewBuilder let drawing: (Choice) -> Drawing
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Space.s) {
-            HStack(spacing: Space.s) {
-                Text(title).font(.system(size: 13, weight: .semibold))
-                Spacer(minLength: Space.s)
-                Text(name(selection)).font(.system(size: 12)).foregroundStyle(Theme.quiet).lineLimit(1)
-            }
-            HStack(spacing: Space.xs + 2) {
-                ForEach(choices, id: \.self) { c in one(c) }
-            }
-        }
-    }
-
-    private func one(_ c: Choice) -> some View {
-        let on: Bool = selection == c
-        let shape = RoundedRectangle(cornerRadius: Radius.s, style: .continuous)
-        return Button { selection = c } label: {
-            drawing(c)
-                .foregroundStyle(on ? Theme.ink : Color.primary)
-                .frame(maxWidth: .infinity, minHeight: 32)
-                .background(on ? Theme.accentSoft : Theme.fill, in: shape)
-                .overlay(shape.strokeBorder(on ? Theme.ink : Color.clear, lineWidth: 1.5))
-        }
-        .buttonStyle(RowStyle(radius: Radius.s))
-        .instantName(name(c))
-        .accessibilityAddTraits(on ? .isSelected : [])
-    }
-}
-
 // MARK: - Names of symbols
 
 /// Which side of a control its name comes up on.

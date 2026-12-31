@@ -23,16 +23,6 @@ extension ListyUnitTests {
 
         // MARK: Where things start
 
-        @MainActor
-        @Test func testStickyNotesNeverStartInTheSameSpotEvenOnASmallScreen() {
-            for screen in [NSRect(x: 0, y: 0, width: 1024, height: 743), NSRect(x: 0, y: 0, width: 800, height: 575),
-                           NSRect(x: 0, y: 25, width: 1920, height: 1055)] {
-                let r = (0..<14).map { NoteWindows.defaultRect(index: $0, screen: screen) }
-                #expect(Set(r.map { "\($0.minX),\($0.minY)" }).count == 14, "\(screen.size)")
-                #expect(r.allSatisfy { screen.insetBy(dx: -1, dy: -1).contains($0) }, "\(screen.size)")
-            }
-        }
-
         // MARK: The choice
 
         @Test func testChoiceRoundTrip() {

@@ -20,7 +20,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         TicketTrip.land()
         NotificationCenter.default.post(name: .listyStopWriting, object: nil)
         AppModel.shared.cook?.putAway()
-        AppModel.shared.notes?.save()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -38,14 +37,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         } else {
             DockIcon.shared.windowComing()
             NSApp.activate()
-        }
-        if Demo.isOn && CommandLine.arguments.contains("--demo-notes") {
-            // Screenshot of the desktop: tuck the main window away so the notes behind it show.
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 1_500_000_000)
-                for w in NSApp.windows where w.styleMask.contains(.titled) && !(w is NSPanel) { w.orderOut(nil) }
-            }
-            return
         }
         if Demo.isOn { Demo.afterLaunch() }
         // The main window should be there when you open the app yourself. If macOS didn't open it (for example after the

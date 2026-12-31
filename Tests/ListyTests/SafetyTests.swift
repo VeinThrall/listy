@@ -59,16 +59,16 @@ extension ListyUnitTests {
         @Test func testAFileThatCantBeReadIsSaidOutLoud() throws {
             try withFolder { dir in
                 defer { Storage.deleteAllData(includingPrep: false) }
-                #expect(Storage.load([StickyNote].self, from: "notes.json") == nil)
+                #expect(Storage.load([ManualTask].self, from: ManualTaskFile.name) == nil)
                 #expect(Storage.trouble == nil, "no file yet is nothing wrong")
-                try Data("not a list".utf8).write(to: dir.appendingPathComponent("notes.json"))
-                #expect(Storage.load([StickyNote].self, from: "notes.json") == nil)
-                #expect(Storage.trouble?.contains("couldn't read your sticky notes") == true)
-                #expect(Storage.save([StickyNote](), to: "notes.json"))
+                try Data("not a list".utf8).write(to: dir.appendingPathComponent(ManualTaskFile.name))
+                #expect(Storage.load([ManualTask].self, from: ManualTaskFile.name) == nil)
+                #expect(Storage.trouble?.contains("couldn't read the tasks you added") == true)
+                #expect(Storage.save([ManualTask](), to: ManualTaskFile.name))
                 #expect(Storage.trouble?.contains(".kept") == true, "the old one was set aside, which is still said")
-                #expect(Storage.save([StickyNote](), to: "notes.json"))
+                #expect(Storage.save([ManualTask](), to: ManualTaskFile.name))
                 #expect(Storage.trouble?.contains(".kept") == true)
-                #expect(Storage.load([StickyNote].self, from: "notes.json") != nil)
+                #expect(Storage.load([ManualTask].self, from: ManualTaskFile.name) != nil)
                 #expect(Storage.trouble == nil)
                 try Data("junk".utf8).write(to: dir.appendingPathComponent(SourceCache.file))
                 #expect(Storage.load(SourceCache.self, from: SourceCache.file) == nil)
@@ -191,49 +191,6 @@ extension ListyUnitTests {
                 let saved = (Storage.load([CompletedTask].self, from: "completed.json") ?? []).map { $0.id }
                 #expect(saved == ["there"])
             }
-        }
-
-        @Test func testNotesFromTwoMacsComeTogether() {
-            func note(_ id: String, _ text: String) -> StickyNote {
-                var n = StickyNote(content: .text, style: NoteStyle(paper: 0xFFF1B8), text: text)
-                n.id = id
-                return n
-            }
-            let base = [note("a", "a"), note("b", "b"), note("c", "c"), note("d", "d")]
-            // Here: a is rewritten, b thrown away, e is new. There: c is rewritten, d thrown away, f is new.
-            let mine = [note("a", "a here"), note("c", "c"), note("d", "d"), note("e", "e")]
-            let theirs = [note("a", "a"), note("b", "b"), note("c", "c there"), note("f", "f")]
-            let both = StickyNote.merged(base: base, mine: mine, theirs: theirs).map { $0.text }
-            #expect(both == ["a here", "c there", "f", "e"])
-            let same = StickyNote.merged(base: base, mine: base, theirs: base)
-            #expect(same == base)
-        }
-
-        /// A note you throw away here stays away, unless words were written on it on your other Mac.
-        @Test func testWordsWrittenOnAnotherMacAreNotThrownAway() {
-            let note = StickyNote(content: .text, style: NoteStyle(paper: 0xFFF1B8), text: "old words")
-            var moved = note, written = note
-            moved.frame = NoteFrame(NSRect(x: 500, y: 300, width: 260, height: 230))
-            written.text = "new words"
-            #expect(StickyNote.merged(base: [note], mine: [], theirs: [moved]).isEmpty)
-            #expect(StickyNote.merged(base: [note], mine: [], theirs: [written]) == [written])
-        }
-
-        /// Moving a note on one Mac doesn't take back what you wrote on it on the other.
-        @Test func testANotesPartsComeTogether() {
-            var note = StickyNote(content: .text, style: NoteStyle(paper: 0xFFF1B8), text: "old words")
-            note.frame = NoteFrame(NSRect(x: 0, y: 0, width: 260, height: 230))
-            var moved = note, written = note
-            moved.frame = NoteFrame(NSRect(x: 500, y: 300, width: 260, height: 230))
-            moved.style.tilt = 2
-            written.text = "new words"
-            written.onDesktop = false
-            let both = StickyNote.merged(base: [note], mine: [moved], theirs: [written])
-            #expect(both.count == 1)
-            #expect(both.first?.text == "new words")
-            #expect(both.first?.onDesktop == false)
-            #expect(both.first?.frame == moved.frame)
-            #expect(both.first?.style == moved.style)
         }
 
         /// Two Macs with one iCloud Drive: what you add on one is still there after you change something on the other.

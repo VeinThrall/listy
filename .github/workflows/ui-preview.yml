@@ -57,9 +57,7 @@ jobs:
           APP="build/Listy.app"
           bad=0
           for args in \
-            "--demo --demo-page notes" \
-            "--demo --demo-page notes --demo-notes" \
-            "--demo --demo-page notes --demo-note 1" \
+            "--demo --demo-page report" \
             "--demo --demo-page today" \
             "--demo --demo-page today --demo-today trouble" \
             "--demo --demo-page orders --demo-tasks-view both --demo-rail-look board" \
@@ -93,7 +91,7 @@ jobs:
             if grep -q "cut off" "$(getconf DARWIN_USER_TEMP_DIR)listy-demo-events.log" 2>/dev/null; then echo "CUT OFF with $args"; bad=1; fi
           done
           "$APP/Contents/MacOS/Listy" --self-test >/dev/null 2>&1; echo "self-test exit $?"
-          # A normal first launch: setup sheet plus the starter note on the desktop.
+          # A normal first launch: setup sheet.
           open -n "$APP"; sleep 15
           if pgrep -x Listy >/dev/null; then echo "RUNNING normal launch"; else echo "STOPPED normal launch"; bad=1; python3 scripts/crashdump.py; fi
           pkill -x Listy

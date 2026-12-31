@@ -3,7 +3,7 @@ import AppKit
 
 /// The pages of the main window.
 enum Page: String, CaseIterable, Identifiable {
-    case today, orders, calendar, prep, notes, report, connections
+    case today, orders, calendar, prep, report, connections
 
     var id: String { rawValue }
 
@@ -13,7 +13,6 @@ enum Page: String, CaseIterable, Identifiable {
         case .orders: return "Tasks"
         case .calendar: return "Calendar"
         case .prep: return "Exam Prep"
-        case .notes: return "Sticky Notes"
         case .report: return "Report"
         case .connections: return "Connections"
         }
@@ -23,7 +22,6 @@ enum Page: String, CaseIterable, Identifiable {
     var short: String {
         switch self {
         case .prep: return "Prep"
-        case .notes: return "Notes"
         case .connections: return "Connect"
         case .today, .orders, .calendar, .report: return title
         }
@@ -35,14 +33,13 @@ enum Page: String, CaseIterable, Identifiable {
         case .orders: return "checklist"
         case .calendar: return "calendar"
         case .prep: return "graduationcap"
-        case .notes: return "note.text"
         case .report: return "chart.bar.xaxis"
         case .connections: return "link"
         }
     }
 
     /// The ones for every day, from the top of the rail down. (Connections has its place at the foot.)
-    static let everyday: [Page] = [.today, .orders, .calendar, .prep, .notes, .report]
+    static let everyday: [Page] = [.today, .orders, .calendar, .prep, .report]
 
     /// Command and this number open it.
     var number: Int { (Page.allCases.firstIndex(of: self) ?? 0) + 1 }
@@ -70,7 +67,7 @@ struct PageBadge: Equatable {
         switch page {
         case .today: return dueToday > 0 ? PageBadge(count: dueToday, late: false) : nil
         case .orders: return late > 0 ? PageBadge(count: late, late: true) : nil
-        case .calendar, .prep, .notes, .report, .connections: return nil
+        case .calendar, .prep, .report, .connections: return nil
         }
     }
 
@@ -269,8 +266,6 @@ struct RootView: View {
             CalendarPane(groups: visibleGroups, selection: $selection, day: $day)
         case .prep:
             PrepView(selection: $selection)
-        case .notes:
-            StickyNotesView()
         case .report:
             ReportView(selection: $selection)
         case .connections:

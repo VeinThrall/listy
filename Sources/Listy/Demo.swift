@@ -126,7 +126,6 @@ enum Demo {
         c.onboardingDone = !CommandLine.arguments.contains("--demo-onboarding")
         c.appleEnabled = true
         c.overviewRange = .week
-        c.notesOnDesktop = CommandLine.arguments.contains("--demo-notes")
         c.taskNotesOnDesktop = CommandLine.arguments.contains("--demo-desk")
         if let v = argument("--demo-tasks-view"), let view = TasksView(rawValue: v) { c.tasksView = view }
         if let v = argument("--demo-desk-view"), let view = TasksView(rawValue: v) { c.deskView = view }

@@ -177,7 +177,7 @@ final class SyncEngine: ObservableObject {
         // Changed on another Mac meanwhile (iCloud Drive)? On this one you may never open the window.
         catchUp()
         completions?.catchUp()
-        AppModel.shared.notes?.catchUp()
+        OldNotes.bring(into: self, cal: store.calendar)
 
         fetched = entries
         status = newStatus
@@ -336,6 +336,22 @@ final class SyncEngine: ObservableObject {
             regroup()
         }
         if isNew { Sounds.play(.add) }
+    }
+
+    /// Puts tasks on your list quietly, at the end and each only once. Says whether they're in the saved file.
+    func bring(_ tasks: [ManualTask]) -> Bool {
+        let fresh = tasks.filter { t in !manualTasks.contains { $0.id == t.id } }
+        guard !fresh.isEmpty else { return true }
+        let before = manualTasks
+        for var t in fresh {
+            t.board = BoardLayout.free(among: manualTasks.compactMap(\.board), seed: manualTasks.count)
+            manualTasks.append(t)
+        }
+        guard ManualTaskFile.save(manualTasks) else {
+            manualTasks = before
+            return false
+        }
+        return true
     }
 
     /// Whether your own task went with another that's done, which would hide it.

@@ -110,7 +110,7 @@ diag() {
 }
 [ -n "${LISTY_DIAG:-}" ] && diag
 
-for page in today orders calendar prep notes report connections; do
+for page in today orders calendar prep report connections; do
     shot "$page" window --demo-page "$page"
 done
 shot "today-dark" window --demo-page today --demo-appearance dark
@@ -175,20 +175,17 @@ SHOT_WAIT=5 shot "menu-bar" screen --demo-page today --demo-desk-only --demo-pan
 # (Paper on the move is checked on a real Mac with the Demo menu, where each motion starts on command.)
 SHOT_WAIT=3 shot "today-note-burning" window --demo-page today --demo-finish --demo-slow 3
 shot "today-up" window --demo-page today --demo-school up
-shot "desktop-notes" screen --demo-page notes --demo-notes
 # The first run: signing in with an invite, then the three setup screens.
 shot "sign-in" window --demo-page today --demo-sign-in tester
 shot "onboarding" screen --demo-page today --demo-onboarding
 shot "onboarding-look" screen --demo-page today --demo-onboarding look
 shot "onboarding-ready" screen --demo-page today --demo-onboarding ready
-shot "notes-exams" window --demo-page notes --demo-note 1
 shot "new-task" screen --demo-page orders --demo-newtask
 SHOT_WAIT=6 shot "new-task-more" screen --demo-page orders --demo-newtask --demo-more
 shot "cook" window --demo-page today --demo-cook
 for tab in general look notifications stations privacy; do
     shot "settings-$tab" screen --demo-page today --demo-settings "$tab"
 done
-shot "notes-finishes" screen --demo-page notes --demo-notes --demo-finishes
 shot "details" screen --demo-page orders --demo-details
 shot "list-completed" screen --demo-page orders --demo-list completed
 shot "list-missing" screen --demo-page orders --demo-list missing

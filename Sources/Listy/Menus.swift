@@ -103,7 +103,6 @@ private struct PeekCommand: View {
 @MainActor
 enum DemoMotion: String, CaseIterable {
     case carryNote = "Carry a note"
-    case carryDesigned = "Carry a note from the Sticky Notes page"
     case finish = "Done: burn a note, or spike a ticket"
     case newTicket = "Drop a blank ticket on the rail"
     case print = "Print the receipt"
@@ -115,11 +114,6 @@ enum DemoMotion: String, CaseIterable {
         let post = NotificationCenter.default.post(name:object:userInfo:)
         switch self {
         case .carryNote: post(.listyDemoCarry, nil, nil)
-        case .carryDesigned:
-            AppModel.shared.store?.config.notesOnDesktop = true
-            // (There may be none on the desktop yet.)
-            if let n = AppModel.shared.notes, n.deskNames == nil, let first = n.notes.first { n.update(first.id) { $0.onDesktop = true } }
-            runAfter(0.8) { post(.listyDemoCarryDesigned, nil, nil) }
         case .finish: post(.listyDemoFinish, nil, nil)
         case .newTicket: post(.listyNewTicket, nil, nil)
         case .print: AppModel.shared.receipts?.printReceipt()

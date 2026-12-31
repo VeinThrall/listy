@@ -49,7 +49,7 @@ look() { # look args…   (FRONT=640: the window in front has to be that wide, a
     [ -n "$pid" ] && kill "$pid"
     sleep 0.7
 }
-for page in today orders calendar prep notes report connections; do look --demo-page "$page"; done
+for page in today orders calendar prep report connections; do look --demo-page "$page"; done
 look --demo-page orders --demo-tasks-view notes
 look --demo-page orders --demo-tasks-view both
 for rail in board whites; do look --demo-page orders --demo-tasks-view both --demo-rail-look "$rail"; done
