@@ -83,6 +83,13 @@ try 96 "a click on a ticket" hand click --in "$r" "Business Case Analysis"
 try 96 "starts writing" event "ticket writing"
 sleep 0.5; hand type "Ask about the appendix"; sleep 0.3; shot rail-writing; bare
 try 96 "it's kept" there "Ask about the appendix"
+open -a Finder; sleep 1
+try 96 "with another app in front" is "$(hand front)" "Finder"
+before="$(events "ticket writing")"
+try 96 "one click on a ticket" hand click --in "$r" "Business Case Analysis"
+sleep 1
+try 96 "starts writing at once" is "$(events "ticket writing")" "$((before + 1))"
+shot rail-first-click; hand key cmd+return; sleep 0.6
 try 96 "the round + knob" hand click --in "$r" --role button "New task"
 try 96 "a blank ticket" event "blank ticket"
 sleep 0.8; hand type "Lab safety quiz tomorrow 9am"; sleep 0.4; shot rail-blank; hand key return; sleep 1
@@ -91,6 +98,6 @@ try 96 "the new task is on the rail" there "~Lab safety quiz"
 i=0
 for look in $(grep -A8 "^enum RailLook" Sources/Listy/RailLook.swift | grep -m1 -E "^ +case [a-z]" | sed 's/^ *case //; s/,//g'); do
     desk --demo-desk --demo-desk-view rail --demo-rail-look "$look"
-    try 97 "the look “$look” hangs" up "$r"
+    try 97 "the look “${look}” hangs" up "$r"
     shot "rail-look-$look"
 done
