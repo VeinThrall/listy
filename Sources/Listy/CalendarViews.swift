@@ -47,24 +47,51 @@ enum CalDays {
     }
 }
 
+/// What's on days further off than Listy reads for its lists, kept until something changes. (Reading them takes a moment, and
+/// the page is drawn again each time you point at something.)
+final class FarDays {
+    private struct Key: Equatable {
+        let days: DateInterval
+        let read: Date?
+        let own: [ManualTask]
+        let config: Config
+    }
+    private var key: Key?
+    private var found: [DeadlineGroup]?
+
+    /// Nil when they were read with everything else.
+    @MainActor func groups(_ days: DateInterval, engine: SyncEngine, store: ConfigStore) -> [DeadlineGroup]? {
+        let now = Key(days: days, read: engine.lastSync, own: engine.manualTasks, config: store.config)
+        if now != key {
+            key = now
+            found = engine.further(days)
+        }
+        return found
+    }
+}
+
 struct CalendarPane: View {
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var engine: SyncEngine
     let groups: [DeadlineGroup]
+    /// Whether where a task came from is switched on for this page.
+    let isShown: (DeadlineGroup) -> Bool
     @Binding var selection: DeadlineGroup?
     /// The week or month around this day is showing.
     @Binding var day: Date
     @State private var mode: CalMode = .week
+    @State private var far = FarDays()
 
     var body: some View {
         let cal = store.calendar
         let fmt = Fmt(tz: store.timeZone)
+        let groups = on(days(cal), cal: cal)
         let bare = CalDays.areBare(days(cal), groups, cal: cal)
         VStack(alignment: .leading, spacing: Space.l) {
             top(cal: cal, fmt: fmt)
             // (With nothing on these days, the middle of the page says it.)
             if !bare, !engine.demo, let why = engine.problem { TroubleStrip(why: why) }
-            grid(cal: cal, fmt: fmt)
+            grid(groups, cal: cal, fmt: fmt)
                 .overlay { if bare { nothing } }
         }
         .padding(Space.page)
@@ -75,7 +102,13 @@ struct CalendarPane: View {
         mode == .week ? CalDays.week(of: day, cal: cal) : CalDays.month(of: day, cal: cal)
     }
 
-    @ViewBuilder private func grid(cal: Calendar, fmt: Fmt) -> some View {
+    /// Everything on them, also when they're further off than Listy looks for its lists.
+    private func on(_ days: [Date], cal: Calendar) -> [DeadlineGroup] {
+        guard let first = days.first, let last = days.last, let end = cal.date(byAdding: .day, value: 1, to: last) else { return groups }
+        return far.groups(DateInterval(start: first, end: end), engine: engine, store: store)?.filter(isShown) ?? groups
+    }
+
+    @ViewBuilder private func grid(_ groups: [DeadlineGroup], cal: Calendar, fmt: Fmt) -> some View {
         if mode == .week {
             WeekGrid(days: days(cal), groups: groups, cal: cal, fmt: fmt, selection: $selection)
         } else {

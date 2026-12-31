@@ -346,7 +346,7 @@ struct DeskRailView: View {
             onVoid: { completions.void(g) },
             note: completions.note(g),
             onNote: { completions.setNote(g, $0) },
-            onBoard: engine.manualTask(for: g).map { $0.board != nil },
+            onBoard: store.config.hasBoard ? engine.manualTask(for: g).map { $0.board != nil } : nil,
             onPin: { pin in
                 guard let t = engine.manualTask(for: g) else { return }
                 let taken = engine.manualTasks.compactMap(\.board)

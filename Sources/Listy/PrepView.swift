@@ -172,7 +172,7 @@ struct PrepPackView: View {
 
     private var nothingYet: some View {
         EmptyState(symbol: "tray", title: "Nothing yet",
-                   message: "It looks in the notes on your calendar.")
+                   message: "What it covers and links to recordings are read from its notes.")
             .card()
     }
 

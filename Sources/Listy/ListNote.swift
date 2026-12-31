@@ -25,6 +25,9 @@ extension Config {
     /// Whether there are sticky notes anywhere, so their style matters.
     var hasNotes: Bool { paper != .rail || (taskNotesOnDesktop && deskView != .rail) }
 
+    /// Whether Today has the board with your own notes. (Not when you've picked one list instead of notes.)
+    var hasBoard: Bool { !(hasNotes && notesStyle == .list) }
+
     /// Whether the desktop has your tasks as one list.
     var hasDeskList: Bool { taskNotesOnDesktop && deskView != .rail && notesStyle == .list }
 }
@@ -412,7 +415,8 @@ struct DeskListView: View {
 
     /// Return: it's on the list, and the line is free for the next one.
     private func add() {
-        guard NewTask.add(text, engine: engine, store: store) != nil else { return keep() }
+        guard let t = NewTask.add(text, engine: engine, store: store) else { return keep() }
+        say(t)
         text = ""
         runAfter(0.05) { focused = true }
     }
@@ -420,8 +424,14 @@ struct DeskListView: View {
     private func keep() {
         guard writing else { return }
         writing = false
-        NewTask.add(text, engine: engine, store: store)
+        if let t = NewTask.add(text, engine: engine, store: store) { say(t) }
         text = ""
+    }
+
+    /// A task that's far off isn't on the list yet: a slip says from when it is.
+    private func say(_ t: ManualTask) {
+        guard let later = NewTask.later(t, daysAhead: store.config.daysAhead, cal: store.calendar) else { return }
+        DeskUndo.shared.offer(t.title + ". " + later, symbol: "clock", label: "Added") { [engine] in engine.deleteManual(id: t.id) }
     }
 
     // MARK: Moving it
