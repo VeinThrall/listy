@@ -20,10 +20,14 @@ flip 129 "Never in the Dock" hideDockIcon
 flip 129 "Never in the Dock" hideDockIcon
 flip 129 "Keep running in the menu bar" keepInMenuBar
 flip 129 "Keep running in the menu bar" keepInMenuBar
-hand names --role checkbox "Sounds"
-try 127 "Sounds off" hand press --role checkbox "Sounds"
-shot sounds; hand names --role checkbox "Sounds"
-try 127 "Sounds off is kept" saved soundEffects false
+# By a click, and the way VoiceOver does it.
+for how in click press; do
+    was="$(setting soundEffects)"; other=true; [ "$was" = true ] && other=false
+    try 127 "Sounds, by a $how" hand $how --role checkbox "Sounds"
+    try 127 "is kept" saved soundEffects $other
+    hand names --role checkbox "Sounds"; shot "sounds-$how"
+    [ "$(setting soundEffects)" = true ] || { hand click --role checkbox "Sounds"; sleep 0.6; }
+done
 hand press --role popupbutton "Asia/Manila"; sleep 0.8
 try 128 "another time zone" hand press --role menuitem "~Honolulu"
 sleep 1; shot time-zone
@@ -66,6 +70,11 @@ settings_page General
 try 129 "and shown" there "Look ahead 37 days"
 
 settings_page Reminders; shot reminders
+for how in click press; do
+    was="$(setting dailyReport)"; other=true; [ "$was" = true ] && other=false
+    try 120 "Daily report, by a $how" hand $how --role checkbox "Daily report"
+    try 120 "is kept" saved dailyReport $other
+done
 try 117 "Remind me" hand press --role popupbutton "Off"
 sleep 0.8; hand tree | grep MenuItem | head -12
 hand press --role menuitem --nth 2 "~before"; sleep 1.5; setting reminderLead; shot reminders-on
