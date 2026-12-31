@@ -217,9 +217,9 @@ final class CompletionStore: ObservableObject {
         take(moves.filter { $0.from != $0.to && used.contains($0.from) })
     }
 
-    /// A ticket can go by another key from now on: your calendar has your task too, or hasn't any more, or
-    /// its event moved. It stays done, on hold or started, and what you wrote on it stays. (Called while the tickets are put
-    /// together, so nobody's told.)
+    /// A ticket can go by another key from now on: your calendar has your task too, or hasn't any more, or its event moved. It
+    /// stays done, on hold or started, and what you wrote on it stays. (Called while the tickets are put together, so nobody's
+    /// told.)
     func adopt(_ groups: [DeadlineGroup]) {
         func isUsed(_ key: String) -> Bool {
             items[key] != nil || fired[key] != nil || extras.steps[key] != nil || extras.notes[key] != nil

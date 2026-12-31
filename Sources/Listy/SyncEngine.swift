@@ -293,9 +293,9 @@ final class SyncEngine: ObservableObject {
         return true
     }
 
-    /// Another time zone in Settings: what's for a whole day stays on its day, yours and your calendars'. (It's saved as the moment it begins, which is
-    /// the day before in a zone further west.) One that repeats at a time goes on counting its days where it was made, so
-    /// what you ticked stays ticked: 11:59 PM can be the next day in the new zone.
+    /// Another time zone in Settings: what's for a whole day stays on its day, yours and your calendars'. (It's saved as the
+    /// moment the day begins, which is the day before in a zone further west.) One that repeats at a time goes on counting its
+    /// days where it was made, so what you ticked stays ticked: 11:59 PM can be the next day in the new zone.
     func keepAllDay(from old: TimeZone, to new: TimeZone) {
         guard old != new else { return }
         catchUp()

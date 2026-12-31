@@ -111,6 +111,17 @@ extension ListyUnitTests {
             }
         }
 
+        /// Whether it repeats is kept with what was read last. A list from before Listy knew still loads, and doesn't say.
+        @Test func testWhatWasReadLastSaysWhetherItRepeats() throws {
+            let read = SourceCache(dated: [event("a", at(2027, 3, 10)), event("b", at(2027, 3, 10), repeats: true)], saved: at(2027, 3, 9))
+            let saved = try JSONEncoder().encode(read.bare)
+            #expect(try JSONDecoder().decode(SourceCache.self, from: saved).dated.map(\.repeats) == [false, true])
+            let old = String(decoding: saved, as: UTF8.self).replacingOccurrences(of: #""repeats":(true|false),?"#, with: "", options: .regularExpression)
+                .replacingOccurrences(of: ",}", with: "}")
+            #expect(!old.contains("repeats"))
+            #expect(try JSONDecoder().decode(SourceCache.self, from: Data(old.utf8)).dated.map(\.repeats) == [nil, nil])
+        }
+
         // MARK: Your own task that's also in your calendar
 
         /// You connect your calendar and it has the quiz you'd typed in: one ticket, with what you did on yours. The event goes
