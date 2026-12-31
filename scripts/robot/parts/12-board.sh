@@ -40,6 +40,8 @@ sleep 0.8
 try 21 "Due… once more" pick "Print NSTP waiver" "Due…"
 sleep 1; hand key up; sleep 0.4; board
 try 21 "a day that's picked is kept by just clicking away" there "~Feb "
+# (That's weeks away, and what's that far off isn't on the list yet.)
+pick "Print NSTP waiver" "Due…"; sleep 1; hand press "No due date"; sleep 0.8
 try 20 "Take off the board" pick "Print NSTP waiver" "Take off the board"
 try 20 "it's off the board" gone "Task note: Print NSTP waiver"
 hand key cmd+2; sleep 1
