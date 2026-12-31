@@ -20,7 +20,15 @@ sleep 1
 try 9 "goes back" there "Open System Settings"
 hand press "Next|Skip for now"; sleep 1
 try 10 "Sticky notes is picked" hand press --role button "Sticky notes"
-sleep 0.5; hand press "Next"; sleep 1
+sleep 0.5
+hand press --role button "Both"; sleep 0.6; shot setup-both
+for look in "Corner café:cafe" "Green kitchen:tiles" "Pastry case:pastry" "Evening café:evening" "Kitchen:kitchen"; do
+    try 10 "${look%:*} in the setup" hand press --role button "${look%:*}"
+    try 10 "${look%:*} is kept" saved railLook "${look#*:}"
+    sleep 0.6; shot "setup-${look#*:}" 800
+    try 10 "still on the step for looks" there "Step 2 of 3" 3
+done
+hand press --role button "Sticky notes"; sleep 0.6; hand press "Next"; sleep 1
 try 9 "the last step" there "Step 3 of 3"
 try 9 "Start closes the setup" hand press "Start"
 sleep 1.5
