@@ -131,6 +131,7 @@ enum Storage {
     private static var seen: [String: Date] = [:]
     /// Files that are there but couldn't be read: damaged, or not here from iCloud yet.
     private static var unread: Set<String> = []
+    static func isUnread(_ file: String) -> Bool { unread.contains(file) }
 
     // MARK: Saying what went wrong
 

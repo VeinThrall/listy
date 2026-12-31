@@ -6,8 +6,9 @@ import SwiftUI
 extension DeadlineGroup {
     var isTask: Bool { lead.isTask }
 
-    /// Stable across refreshes: the leading source's id.
-    var taskKey: String { lead.id }
+    /// What everything you do with it is saved under. A task of yours goes by its own name, also when it's in your calendar too:
+    /// events come and go and move, and on your other Mac the same event has another name.
+    var taskKey: String { entries.first { $0.source == .manual }?.id ?? lead.id }
 
     /// All-day items are due at the end of their day. One of several days ("Final exams, Dec 14 to 18") is due on its first,
     /// and once that's over, on its last.
@@ -219,42 +220,54 @@ final class CompletionStore: ObservableObject {
 
     /// A ticket can go by another key from now on: your calendar has your task too, or hasn't any more, or its event moved. It
     /// stays done, on hold or started, and what you wrote on it stays. (Called while the tickets are put together, so nobody's
-    /// told.)
-    func adopt(_ groups: [DeadlineGroup]) {
+    /// told.) `mine`: the tasks of your own there are, also the ones without a day.
+    func adopt(_ groups: [DeadlineGroup], mine: Set<String>) {
         func isUsed(_ key: String) -> Bool {
             items[key] != nil || fired[key] != nil || extras.steps[key] != nil || extras.notes[key] != nil
                 || extras.held[key] != nil || extras.voided[key] != nil
         }
-        let moved = movedEvents(groups), several = groups.filter { $0.entries.count > 1 }
+        guard Self.canSave() else { return }
+        let moved = movedEvents(groups).filter { !$0.isMine || !isUsed($0.to) }.map { (from: $0.from, to: $0.to) }
+        let several = groups.filter { $0.entries.count > 1 }
         guard !(moved.isEmpty && several.isEmpty && together.isEmpty) else { return }
         let keys = Set(groups.map(\.taskKey)), used = usedKeys.subtracting(moved.map(\.from))
-        // Found in another place too, and that one leads now.
+        // Something you did with an event is with your own task now.
         let joined = several.filter { !isUsed($0.taskKey) }.compactMap { g in
             g.entries.first { $0.id != g.taskKey && !keys.contains($0.id) && used.contains($0.id) }.map { (from: $0.id, to: g.taskKey) }
         }
-        // The one that led has gone, and what went with it is still there.
+        // Your own task has gone, and the event it was with is still there.
         let there = Set(groups.flatMap { $0.entries.map(\.id) })
         let parted = together.compactMap { key, others in
-            keys.contains(key) || there.contains(key) || !used.contains(key) ? nil
+            keys.contains(key) || there.contains(key) || mine.contains(ManualTask.seriesID(of: key)) || !used.contains(key) ? nil
                 : others.first { keys.contains($0) && !isUsed($0) }.map { (from: key, to: $0) }
         }
         together = Dictionary(several.map { g in (g.taskKey, g.entries.map(\.id).filter { $0 != g.taskKey }) }, uniquingKeysWith: { a, _ in a })
         take(moved + joined + parted)
     }
 
+    /// Whether what's saved could be read. (Until then nothing is carried along: it would put a list with nothing on it in its
+    /// place, and it's done as soon as the list is here.)
+    private static func canSave() -> Bool { !["completed.json", "tickets.json"].contains(where: Storage.isUnread) }
+
     /// Tickets for a task that was found in more than one place, by their key, with what else is in them.
     private var together: [String: [String]] = [:]
 
     /// Events that are at another time in your calendar now. (The time is in the key they go by. Of one that repeats, each date
     /// is a task of its own, so those never count as moved.)
-    private func movedEvents(_ groups: [DeadlineGroup]) -> [(from: String, to: String)] {
+    /// `isMine`: it's in a task of your own now.
+    private func movedEvents(_ groups: [DeadlineGroup]) -> [(from: String, to: String, isMine: Bool)] {
         func event(_ key: String) -> Substring? { key.hasPrefix("apple:") ? key.lastIndex(of: ":").map { key[..<$0] } : nil }
-        var now: [Substring: String] = [:]
-        for g in groups where g.lead.source == .apple && g.lead.repeats == false {
-            if let e = event(g.taskKey) { now[e] = g.taskKey }
+        var now: [Substring: (id: String, key: String)] = [:]
+        for g in groups {
+            for x in g.entries where x.source == .apple && x.repeats == false {
+                if let e = event(x.id) { now[e] = (x.id, g.taskKey) }
+            }
         }
         guard !now.isEmpty else { return [] }
-        return usedKeys.sorted().compactMap { key in event(key).flatMap { now[$0] }.flatMap { $0 == key ? nil : (from: key, to: $0) } }
+        return usedKeys.sorted().compactMap { key in
+            guard let e = event(key), let there = now[e], there.id != key else { return nil }
+            return (from: key, to: there.key, isMine: there.key != there.id)
+        }
     }
 
     /// Everything you did something with, by its key.
