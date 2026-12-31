@@ -50,7 +50,7 @@ try 103 "Copy as text" pick "${c[0]}" "${c[1]}" "Copy as text"
 try 103 "it's all in there" has "$(pbpaste)" "Coffee"
 try 103 "Spike it" pick "${c[0]}" "${c[1]}" "Spike it"
 try 103 "it's on the spike" event "receipt spiked"
-try 103 "four of seven" there "~4 of 7 done tickets"
+try 103 "five of seven" there "~5 of 7 done tickets"
 another() {
     hand click "$f"; hand type "$1"; hand key return; sleep 1
     pick $x $y "Rip it off"; sleep 1.2

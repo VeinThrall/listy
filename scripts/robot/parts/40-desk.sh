@@ -5,7 +5,7 @@ try 84 "four calendar tasks and your own four are notes" is "$(papers "Listy not
 shot desk-notes
 n="Listy note: Buy index cards"
 before="$(win "$n")"
-hand rightat 900 1000; sleep 0.5; hand key esc
+hand rightat 600 900; sleep 0.5; hand key esc
 try 78 "right-click a note, On your desktop, Off" on "$n" "Buy index cards" "On your desktop" "Off"
 try 78 "the notes go" away "~Listy note:"
 try 78 "the printer stays" up "Listy receipt printer"
@@ -13,12 +13,14 @@ try 78 "and the printer's menu brings them back" pick 130 90 "On your desktop" "
 try 78 "the notes are up" up "$n"
 sleep 1
 try 78 "where they were" near "$before" "$(win "$n")"
-try 78 "both: the rail comes" on "$n" "Buy index cards" "On your desktop" "Rail + notes"
+try 78 "both: the rail comes" on "$n" "Buy index cards" "On your desktop" "Both"
 try 78 "the rail is up" up "Listy rail"
 try 78 "with the spike" up "Listy spike"
 sleep 1
 try 78 "and only your own are notes" is "$(papers "Listy note:")" 4
 shot desk-both
+hand drag --in "$n" "Buy index cards" -500 60 0.9; sleep 1
+before="$(win "$n")"
 try 85 "the notes as one list, from the menu" on "$n" "Buy index cards" "On your desktop" "Notes" "One list"
 try 85 "the list is up" up "Listy list"
 try 85 "the notes are gone" away "~Listy note:"

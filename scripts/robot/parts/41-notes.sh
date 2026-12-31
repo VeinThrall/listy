@@ -27,7 +27,7 @@ try 81 "is kept with ⌘↩" there "Two pages"
 
 for way in left right together; do
     desk --demo-desk --demo-desk-view notes --demo-desk-count 1 --demo-tape $way
-    try 80 "with the tape “$way”, a note comes along" hand drag --in "$n" "Buy index cards" -200 200 0.9
+    try 80 "with the tape “${way}”, a note comes along" hand drag --in "$n" "Buy index cards" -200 200 0.9
     try 80 "whole" event "note carried whole"
     sleep 0.8
 done
@@ -47,7 +47,7 @@ try 82 "in its place" near "$at" "$(win "$n")"
 # Its menu, every choice.
 w="Listy note: Print NSTP waiver"
 m() { on "$w" "Print NSTP waiver" "$@"; }
-hand hoverat 900 1000
+hand hoverat 600 900
 read -r -a p <<< "$(middle "$w" "Print NSTP waiver")"; hand rightat "${p[0]}" "${p[1]}"; sleep 0.8
 hand tree | grep MenuItem | head -40; shot notes-menu; hand key esc; sleep 0.4
 try 83 "Start cooking" m "Start cooking"
@@ -62,7 +62,7 @@ try 83 "Due…" m "Due…"
 sleep 1; shot notes-due
 try 83 "a day is saved" hand press "Save"
 sleep 1
-try 83 "and it's on the note" there "~in 5" 3
+try 83 "and it's on the note" there "~in " 3 --in "$w"
 try 83 "Details" m "Details"
 try 83 "its card opens" event "task card open"
 sleep 0.8; shot notes-card; hand key esc

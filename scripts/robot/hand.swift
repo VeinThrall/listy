@@ -111,6 +111,34 @@ func everything() -> [Node] {
     return all
 }
 
+/// The menu under the pointer and the ones it hangs from. (A right-click menu on the desktop's paper isn't in Listy's own tree.)
+func openMenus() -> [Node] {
+    guard let pid = processID(), let at = CGEvent(source: nil)?.location else { return [] }
+    let app = AXUIElementCreateApplication(pid)
+    for d in [CGPoint(x: 0, y: 0), CGPoint(x: 12, y: 14), CGPoint(x: 12, y: -14), CGPoint(x: -12, y: 14), CGPoint(x: -12, y: -14)] {
+        var hit: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(app, Float(at.x + d.x), Float(at.y + d.y), &hit) == .success, var e = hit else { continue }
+        var top: AXUIElement?
+        for _ in 0..<12 {
+            guard let (n, _) = look(e, 0) else { break }
+            if n.role == "AXMenu" { top = e } else if n.role != "AXMenuItem" { break }
+            var up: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(e, kAXParentAttribute as CFString, &up) == .success, let up,
+                  CFGetTypeID(up) == AXUIElementGetTypeID() else { break }
+            e = up as! AXUIElement
+        }
+        guard let top else { continue }
+        var all: [Node] = []
+        func walk(_ e: AXUIElement, _ depth: Int) {
+            guard all.count < 600, depth < 12, let (n, kids) = look(e, depth) else { return }
+            all.append(n)
+            for k in kids { walk(k, depth + 1) }
+        }
+        walk(top, 0)
+        return all
+    }
+    return []
+}
 func says(_ n: Node, _ name: String) -> Bool {
     name.split(separator: "|").map(String.init).contains { one in
         one.hasPrefix("~") ? n.names.contains { $0.localizedCaseInsensitiveContains(String(one.dropFirst())) }
@@ -416,13 +444,17 @@ case "choose":
         let last = i == args.count - 2
         var item: Node?
         for _ in 0..<8 {
-            item = matches(step).first { $0.role == "AXMenuItem" && $0.frame.width > 0 }
+            // (The last one first: what a submenu has comes after the menu it's in.)
+            item = openMenus().last { $0.role == "AXMenuItem" && $0.frame.width > 0 && $0.frame.height > 0 && says($0, step) }
+                ?? matches(step).first { $0.role == "AXMenuItem" && $0.frame.width > 0 }
             if item != nil { break }
             rest(0.2)
         }
         if let item {
             guard item.enabled else { key("esc"); fail("it's greyed out: \(step)") }
             let p = CGPoint(x: item.frame.midX, y: item.frame.midY)
+            // (Straight across into a submenu first, so no other item is passed on the way.)
+            if i > 0, let now = CGEvent(source: nil)?.location { move(CGPoint(x: p.x, y: now.y)) }
             if last { click(p) } else { move(p); rest(0.6) }
         } else {
             print("(with the keyboard: \(step))")
