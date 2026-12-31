@@ -349,7 +349,7 @@ enum SelfTest {
         arrow.clockwise arrow.counterclockwise arrow.down.circle arrow.down.circle.fill arrow.down.to.line arrow.left.and.right
         arrow.right arrow.up.right arrow.uturn.backward bell.badge bell.fill bell.slash book building.columns calendar
         calendar.badge.clock calendar.badge.plus chart.bar.xaxis checklist checkmark checkmark.circle checkmark.circle.fill
-        checkmark.seal checkmark.square.fill chevron.down chevron.left chevron.right chevron.up circle.dashed
+        checkmark.seal checkmark.square.fill chevron.down chevron.left chevron.right chevron.up circle circle.dashed
         circle.lefthalf.filled circle.slash clock clock.arrow.circlepath cup.and.saucer cursorarrow doc.on.doc dock.rectangle
         exclamationmark.arrow.circlepath exclamationmark.circle.fill exclamationmark.triangle
         externaldrive.badge.exclamationmark eye.slash flame flame.fill folder frying.pan frying.pan.fill gearshape graduationcap
