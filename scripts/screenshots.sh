@@ -174,7 +174,7 @@ done
 for page in today orders calendar prep report connections; do
     shot "narrow-$page" window --demo-page "$page" --demo-size 900x680
 done
-shot "today-dark" window --demo-page today --demo-appearance dark
+for page in today calendar prep report connections; do shot "$page-dark" window --demo-page "$page" --demo-appearance dark; done
 shot "tasks-spike-dark" window --demo-page orders --demo-spike 5 --demo-appearance dark
 # Today when there's nothing to show yet, and a symbol's name.
 for day in setup reading trouble allow clear; do shot "today-$day" window --demo-page today --demo-today "$day"; done
@@ -196,6 +196,9 @@ for room in cafe tiles pastry evening; do
 done
 for room in cafe tiles pastry; do shot "room-$room-dark" window --demo-page orders --demo-rail-look "$room" --demo-spike 5 --demo-appearance dark; done
 shot "room-tiles-today-dark" window --demo-page today --demo-rail-look tiles --demo-appearance dark
+shot "room-tiles-report-dark" window --demo-page report --demo-rail-look tiles --demo-appearance dark
+shot "room-cafe-calendar-dark" window --demo-page calendar --demo-rail-look cafe --demo-appearance dark
+shot "room-pastry-prep-dark" window --demo-page prep --demo-rail-look pastry --demo-appearance dark
 shot "room-cafe-black" window --demo-page orders --demo-rail-look cafe --demo-spike 5 --demo-appearance black
 for room in cafe tiles pastry evening; do SHOT_WAIT=6.5 shot "room-$room-seven" window --demo-page orders --demo-rail-look "$room" --demo-serve 4 --demo-size 1220x960; done
 shot "room-evening-black" window --demo-page orders --demo-rail-look evening --demo-appearance black --demo-spike 5
@@ -283,6 +286,7 @@ shot "onboarding-look" screen --demo-page today --demo-onboarding look
 shot "onboarding-both" screen --demo-page today --demo-onboarding look --demo-tasks-view both --demo-rail-look cafe
 # (A room picked there: the setup is in its colors, and still at the same step.)
 SHOT_WAIT=6 shot "onboarding-room" screen --demo-page today --demo-onboarding look --demo-open-room pastry
+shot "onboarding-dark" screen --demo-page today --demo-onboarding look --demo-appearance dark
 shot "onboarding-ready" screen --demo-page today --demo-onboarding ready
 shot "onboarding-ready-room" screen --demo-page today --demo-onboarding ready --demo-rail-look tiles
 # A normal first launch, without sample data: one window, in front, with the setup in it. (Only on GitHub's Macs. On yours
@@ -300,6 +304,7 @@ shot "cook" window --demo-page today --demo-cook
 for tab in general look notifications stations privacy; do
     shot "settings-$tab" screen --demo-page today --demo-settings "$tab"
 done
+shot "settings-dark" screen --demo-page today --demo-settings look --demo-appearance dark
 shot "details" screen --demo-page orders --demo-details
 shot "list-completed" screen --demo-page orders --demo-list completed
 shot "list-missing" screen --demo-page orders --demo-list missing
