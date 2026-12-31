@@ -18,6 +18,7 @@
 //   hand show NAME                  scrolls until it can be seen (clicks and drags do that by themselves)
 //   hand status                     clicks the menu bar's ticket
 //   hand windows                    every window: layer, frame, name
+//   hand holes [PAPER]              what can be clicked on the desktop's paper, but a click there goes to another app
 //   hand may                        whether macOS lets it
 //
 // NAME is the whole name; "~word" is a part of it; "a|b" is either. Before the command:
@@ -520,6 +521,34 @@ case "windows":
               let width = b["Width"] as? Double, let height = b["Height"] as? Double else { continue }
         print(w[kCGWindowLayer as String] as? Int ?? 0, Int(x), Int(y), Int(width), Int(height), w[kCGWindowName as String] as? String ?? "")
     }
+case "holes":
+    // Listy's paper is in windows you can see through. There macOS sends a click on to whatever lies below, unless something is
+    // drawn at that very place that can be clicked. (Move the pointer away first: what you point at is often drawn bolder.)
+    // PAPER: a sheet with a name like that has to catch a click anywhere on it, not only on its buttons.
+    guard let pid = processID() else { fail("not open") }
+    _ = NSApplication.shared
+    let top = NSScreen.screens.first?.frame.maxY ?? 0
+    func goesTo(_ p: CGPoint) -> String? {
+        let n = NSWindow.windowNumber(at: NSPoint(x: p.x, y: top - p.y), belowWindowWithWindowNumber: 0)
+        let w = (CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(max(0, n))) as? [[String: Any]])?.first
+        return (w?[kCGWindowOwnerPID as String] as? Int32) == pid ? nil : w?[kCGWindowOwnerName as String] as? String ?? "nobody"
+    }
+    let clicked: Set<String> = ["AXButton", "AXMenuButton", "AXPopUpButton", "AXCheckBox", "AXTextField", "AXTextArea", "AXSlider", "AXLink"]
+    var window = "", looked = 0
+    for n in everything() {
+        if n.role == "AXWindow" { window = n.sub == "AXSystemDialog" ? n.names.first ?? "no name" : "" } else if n.depth == 0 { window = "" }
+        guard !window.isEmpty, n.role != "AXWindow", n.frame.width > 4, n.frame.height > 4 else { continue }
+        var places: [CGPoint] = []
+        if clicked.contains(n.role) { places = [CGPoint(x: n.frame.midX, y: n.frame.midY)] }
+        if n.role == "AXGroup", let paper = args.dropFirst().first, says(n, paper) {
+            // (Its clip is above it, and its lower edge is torn.)
+            let r = CGRect(x: n.frame.minX + 8, y: n.frame.minY + 22, width: n.frame.width - 16, height: n.frame.height - 36)
+            for x in 0...4 { for y in 0...6 { places.append(CGPoint(x: r.minX + r.width * CGFloat(x) / 4, y: r.minY + r.height * CGFloat(y) / 6)) } }
+        }
+        looked += places.count
+        for p in places { if let to = goesTo(p) { print("\(window): \(n.role.dropFirst(2)) “\(n.names.first ?? "")” at \(Int(p.x)),\(Int(p.y)) goes to \(to)") } }
+    }
+    FileHandle.standardError.write(Data("looked at \(looked) places\n".utf8))
 default:
     fail("what's \(command)?")
 }
