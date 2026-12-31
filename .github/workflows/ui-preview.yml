@@ -20,7 +20,14 @@ on:
         description: "Only the unit tests with this in their name (RoomTests); empty for all of them"
         default: ""
       from:
-        description: "Only take pictures, of the app that an earlier run built today (that run's number)"
+        description: "Don't build: use the app that an earlier run built today (that run's number)"
+        default: ""
+      speed:
+        description: "Measure how light it is, instead of taking pictures (scripts/speed.sh)"
+        type: boolean
+        default: false
+      against:
+        description: "Compare that with the app that this earlier run built today (its number)"
         default: ""
 
 permissions:
@@ -30,7 +37,7 @@ permissions:
 jobs:
   # (On a Mac of its own, next to the pictures: neither waits for the other.)
   tests:
-    if: ${{ inputs.tests }}
+    if: ${{ inputs.tests && !inputs.speed }}
     runs-on: ${{ inputs.mac || 'macos-26-intel' }}
     timeout-minutes: 30
     steps:
@@ -59,6 +66,8 @@ jobs:
       - name: No data files, sign-ins or keys in the repository
         run: ./scripts/check-private.sh
       - name: Build the app
+        env:
+          KEEP_NAMES: ${{ inputs.speed && '1' || '' }}
         run: ./scripts/build-app.sh
       - name: Nothing of Listy Admin is in the app
         run: ./scripts/check-separate.sh build/Listy.app
@@ -76,7 +85,7 @@ jobs:
   # The same app on three Macs, each taking a third of the pictures.
   preview:
     needs: build
-    if: ${{ !cancelled() && (inputs.from || needs.build.result == 'success') }}
+    if: ${{ !cancelled() && !inputs.speed && (inputs.from || needs.build.result == 'success') }}
     strategy:
       fail-fast: false
       matrix:
@@ -98,8 +107,40 @@ jobs:
           PART: ${{ matrix.part }}
         run: ./scripts/screenshots.sh "build/Listy.app"
 
+  # How light it is: opening, every page, scrolling, typing, finishing tasks, and at rest. Three Macs, a part each.
+  speed:
+    needs: build
+    if: ${{ !cancelled() && inputs.speed && (inputs.from || needs.build.result == 'success') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [window, desk, spots]
+    runs-on: ${{ inputs.mac || 'macos-26-intel' }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: Listy to look at
+          run-id: ${{ inputs.from || github.run_id }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: ${{ inputs.against }}
+        with:
+          name: Listy to look at
+          path: before
+          run-id: ${{ inputs.against }}
+          github-token: ${{ github.token }}
+      - name: Unpack it
+        run: |
+          mkdir -p build && tar -C build -xzf Listy.tgz
+          if [ -f before/Listy.tgz ]; then tar -C before -xzf before/Listy.tgz; fi
+      - name: Measure
+        run: ./scripts/speed.sh "build/Listy.app" "${{ matrix.part }}" ${{ inputs.against && '"before/Listy.app"' || '' }}
+
   screens:
     needs: build
+    if: ${{ !inputs.speed }}
     runs-on: ${{ inputs.mac || 'macos-26-intel' }}
     timeout-minutes: 30
     steps:

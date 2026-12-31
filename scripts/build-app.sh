@@ -38,8 +38,9 @@ if [ -s Support/access-public-key.txt ]; then
 else
     echo "note: Support/access-public-key.txt is missing, so this build can't be unlocked (sample-data mode still works)." >&2
 fi
-# Leave out the internal names that make the program easier to take apart.
-strip -x "$APP/Contents/MacOS/Listy" 2>/dev/null || true
+# Leave out the internal names that make the program easier to take apart. (KEEP_NAMES=1, for scripts/speed.sh only: leaves them in,
+# so that what takes long has a name.)
+[ -n "${KEEP_NAMES:-}" ] || strip -x "$APP/Contents/MacOS/Listy" 2>/dev/null || true
 
 # Check the bundle before signing: Info.plist must be valid and the program must run on this Mac.
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
@@ -56,7 +57,8 @@ if [ -n "${SIGN_IDENTITY:-}" ]; then
 else
     # Ad-hoc signature so macOS can remember Calendar permission and Keychain access. With the hardened runtime, so other
     # programs can't load their code into Listy, or read its memory, to get at your sign-ins.
-    codesign --force --options runtime --entitlements Support/Release.entitlements --sign - "$APP"
+    if [ -n "${KEEP_NAMES:-}" ]; then codesign --force --sign - "$APP"
+    else codesign --force --options runtime --entitlements Support/Release.entitlements --sign - "$APP"; fi
 fi
 codesign --verify --strict "$APP"
 

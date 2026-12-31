@@ -59,6 +59,7 @@ struct ListyApp: App {
         if !demo { OldSignIns.clear() }
 
         let s = demo ? ConfigStore(demo: true, initial: Demo.config) : ConfigStore()
+        DemoYear.fill(cal: s.calendar)
         let a = AppleCalendarService()
         let e = SyncEngine(config: s, apple: a, demo: demo)
         let done = CompletionStore(demo: demo)
@@ -75,8 +76,8 @@ struct ListyApp: App {
         if demo {
             let cal = s.calendar
             let now = Date()
-            e.loadDemo(dated: Demo.dated(cal: cal), undated: [])
-            e.loadDemoBoard(Demo.board(cal: cal, now: now))
+            e.loadDemo(dated: Demo.dated(cal: cal) + DemoYear.dated(cal: cal), undated: [])
+            e.loadDemoBoard(Demo.board(cal: cal, now: now) + DemoYear.own(cal: cal, now: now))
             done.loadDemoSpike(Demo.spike(now: now))
             // A couple of tasks already served this week, so the counts look lived-in.
             for g in e.groups.filter({ $0.title.hasPrefix("Peer") }) { done.toggle(g, cal: cal) }
@@ -145,6 +146,8 @@ struct ListyApp: App {
         if demo && CommandLine.arguments.contains("--demo-card-sheet") {
             runAfter(2.5) { BurnFrames.present(AnyView(parts.reach(CardFrames())), title: "Listy card sheet", event: "card sheet shown") }
         }
+
+        DemoSpeed.start(k)
 
         // Siri, Shortcuts, the notices, the menu bar and your paper reach the app through this.
         AppModel.shared.engine = e
