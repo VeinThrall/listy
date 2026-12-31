@@ -42,7 +42,6 @@ enum Recordings {
         if host == "drive.google.com" && (path.contains("/file/") || path.contains("/open")) {
             return url.absoluteString.lowercased().contains("video") ? "Google Drive video" : nil
         }
-        if path.contains("/media_objects/") || path.contains("/media_attachments/") { return "AnimoSpace media" }
         if [".mp4", ".mov", ".m4v", ".webm"].contains(where: { path.hasSuffix($0) }) { return "Video file" }
         return nil
     }

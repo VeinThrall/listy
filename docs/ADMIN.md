@@ -14,7 +14,7 @@ Send **Listy.dmg** to each tester, with their invite from Listy Admin. The disk 
 
 **A tag that starts with `v` publishes by itself.** It builds Listy, checks it, and if everything passes makes a public release straight away, with no draft to look over first. A push to `main` publishes nothing.
 
-To look a release over before anyone else sees it, make these changes with `[skip ci]`, then:
+To look a release over before anyone else sees it, make these changes, then:
 
 1. Raise `ListyRelease` in `Support/Info.plist`, for example to `1.2.0-beta.2`, empty `ListyAlsoOpensWith`, and write what's new in [WHATS-NEW.md](WHATS-NEW.md).
 2. Run the **Build Mac app** workflow on GitHub with **release** and **draft** on. It builds the .dmg, then installs, opens, tests, updates and removes it on real Macs. Nothing is published unless everything passes.
