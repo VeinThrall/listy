@@ -49,7 +49,7 @@ final class Kitchen: ObservableObject {
         missed = Rail.missed(groups: groups, completions: completions, cal: cal, now: now)
         heldCount = TaskListSheet.parked(groups: groups, anytime: engine.anytime, completions: completions, now: now).count
         next = open.first { $0.due(cal: cal, now: now) >= now }
-        let horizon = now.addingTimeInterval(45 * 86_400)
+        let horizon = now.addingTimeInterval(Double(SyncEngine.examDays) * 86_400)
         exams = groups.filter { g in
             guard g.isTask, !completions.isDone(g), !completions.isVoided(g) else { return false }
             let isTest = Stations.isExam(g, in: stations) || g.kind == "Quiz"

@@ -74,6 +74,9 @@ final class AppleCalendarService: ObservableObject {
         status = EKEventStore.authorizationStatus(for: .event)
     }
 
+    /// The calendar new events go to, as chosen in the Mac's Calendar app.
+    var usual: String? { hasAccess ? store.defaultCalendarForNewEvents?.calendarIdentifier : nil }
+
     func calendars() -> [EKCalendar] {
         guard hasAccess else { return [] }
         return store.calendars(for: .event).sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }

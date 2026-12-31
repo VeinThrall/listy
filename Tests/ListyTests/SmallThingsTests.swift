@@ -217,6 +217,28 @@ extension ListyUnitTests {
 
         // MARK: The timer
 
+        /// The next round isn't for a task that's done, and with nothing cooking the timer isn't for the last one you had on it.
+        @Test func testTheTimerLetsGoOfADoneTask() throws {
+            try withFolder {
+                let done = CompletionStore(demo: true), timer = CookTimer()
+                timer.completions = done
+                let essay = task("essay", now)
+                timer.begin(key: essay.taskKey, title: essay.title)
+                done.toggle(essay, cal: cal)
+                #expect(!timer.running)
+                #expect(timer.ticketKey == nil)
+                #expect(timer.ticketTitle == nil)
+                timer.open(for: essay)
+                #expect(timer.ticketKey == essay.taskKey)
+                timer.open(for: nil)
+                #expect(timer.ticketKey == nil, "it was never started")
+                timer.begin(key: "gym", title: "Gym")
+                timer.open(for: essay)
+                #expect(timer.ticketKey == "gym", "one that's going keeps its task")
+                timer.stop()
+            }
+        }
+
         @Test func testTheTimerHasTheNewTitle() {
             let timer = CookTimer()
             timer.pick(key: "manual:a", title: "Essay")

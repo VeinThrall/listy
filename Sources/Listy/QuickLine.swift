@@ -56,6 +56,15 @@ enum NewTask {
         }
         return t.allDay ? day : day + ", " + fmt.time(t.due)
     }
+
+    /// "On your list from Feb 14", for a task that's further off than you look ahead (Settings → General). Until then it's in
+    /// the calendar, and it would look lost if nothing said so.
+    nonisolated static func later(_ t: ManualTask, daysAhead: Int, cal: Calendar, now: Date = Date()) -> String? {
+        guard !t.isUndated, let from = cal.date(byAdding: .day, value: -daysAhead, to: cal.startOfDay(for: t.due)),
+              from > cal.startOfDay(for: now) else { return nil }
+        let sameYear = cal.component(.year, from: from) == cal.component(.year, from: now)
+        return "On your list from " + Fmt(tz: cal.timeZone).string(from, sameYear ? "MMM d" : "MMM d, yyyy")
+    }
 }
 
 // MARK: - The line
@@ -147,6 +156,7 @@ struct QuickLine: View {
             if let kind { PaperChip(text: kind.name, fill: kind.marker) }
             PaperChip(text: NewTask.when(t, cal: store.calendar), symbol: t.isUndated ? "infinity" : "calendar")
             if let rule = t.repeatRule { PaperChip(text: rule.label, symbol: "repeat") }
+            if let later = later(t) { PaperChip(text: later, symbol: "clock") }
         }
         .accessibilityElement(children: .combine)
     }
@@ -161,7 +171,7 @@ struct QuickLine: View {
             Text(t.title)
                 .font(.receipt(10.5, weight: .bold))
                 .lineLimit(1)
-            Text(NewTask.when(t, cal: store.calendar))
+            Text(later(t) ?? NewTask.when(t, cal: store.calendar))
                 .font(.receipt(10.5))
                 .opacity(0.66)
                 .lineLimit(1)
@@ -178,6 +188,8 @@ struct QuickLine: View {
         }
         .frame(height: 20)
     }
+
+    private func later(_ t: ManualTask) -> String? { NewTask.later(t, daysAhead: store.config.daysAhead, cal: store.calendar) }
 
     // MARK: What it does
 

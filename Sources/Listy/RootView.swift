@@ -129,8 +129,11 @@ struct RootView: View {
     private var date: Date { store.calendar.startOfDay(for: Date()) }
 
     var visibleGroups: [DeadlineGroup] {
-        engine.groups.filter { g in g.entries.contains { shown.contains($0.source) } }
+        engine.groups.filter(isShown)
     }
+
+    /// Whether where it came from is switched on for the calendar.
+    private func isShown(_ g: DeadlineGroup) -> Bool { g.entries.contains { shown.contains($0.source) } }
 
     var onboardingBinding: Binding<Bool> {
         Binding(
@@ -263,7 +266,7 @@ struct RootView: View {
         case .orders:
             RailView(selection: $selection, taskList: $taskList) { g in AppModel.shared.cook?.open(for: g) }
         case .calendar:
-            CalendarPane(groups: visibleGroups, selection: $selection, day: $day)
+            CalendarPane(groups: visibleGroups, isShown: isShown, selection: $selection, day: $day)
         case .prep:
             PrepView(selection: $selection)
         case .report:
@@ -282,7 +285,7 @@ struct RootView: View {
             if page == .calendar {
                 SourceFilter(shown: $shown)
                 if engine.newDraft() != nil {
-                    Button { draft = engine.newDraft() } label: { Label("New event", systemImage: "calendar.badge.plus") }
+                    Button { draft = engine.newDraft(on: day) } label: { Label("New event", systemImage: "calendar.badge.plus") }
                         .instantName("New calendar event")
                 }
             }

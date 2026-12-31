@@ -26,7 +26,10 @@ final class CookTimer: ObservableObject {
             // However a task is finished, its timer stops first: its minutes print on the receipt, and no notice says
             // "Mark it done" about it later.
             completions?.finishing = { [weak self] key in
-                if let self, self.ticketKey == key { self.putAway() }
+                guard let self, self.ticketKey == key else { return }
+                self.putAway()
+                // (The next round isn't for a task that's done.)
+                self.pick(key: nil, title: nil)
             }
         }
     }
@@ -43,11 +46,9 @@ final class CookTimer: ObservableObject {
     var started: Bool { running || (left < total && !finished) }
     var isIdle: Bool { !started && !finished }
 
-    /// Opens the timer page, for a ticket if given. A timer that's already going keeps its ticket.
+    /// Opens the timer page, for this ticket or for none. A timer that's already going keeps its ticket.
     func open(for g: DeadlineGroup?) {
-        if isIdle {
-            if let g { pick(key: g.taskKey, title: g.title) }
-        }
+        if isIdle { pick(key: g?.taskKey, title: g?.title) }
         showing = true
     }
 
@@ -312,6 +313,7 @@ struct CookView: View {
     var body: some View {
         let cal = store.calendar
         let open = Rail.tickets(groups: engine.groups, completions: completions, config: store.config, cal: cal)
+            + engine.anytime.filter { !completions.isDone($0) && !completions.isParked($0) }
         let today = cal.startOfDay(for: Date())
         let cookedToday = completions.cookedMinutes(from: today, to: today.addingTimeInterval(86_400))
 
@@ -560,7 +562,7 @@ struct TicketSlip: View {
     }
 }
 
-/// The list that opens from the timer's ticket slip: your tickets grouped like the rail.
+/// The list that opens from the timer's ticket slip: your tickets grouped like the rail, the ones with no due date last.
 struct TicketPicker: View {
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var completions: CompletionStore
@@ -576,8 +578,10 @@ struct TicketPicker: View {
         let now = Date()
         let stations = Stations.list(store.config)
         let onFire = open.filter { completions.isFired($0) }
-        let missed = open.filter { !completions.isFired($0) && $0.due(cal: cal) < now }
-        let upNext = open.filter { !completions.isFired($0) && $0.due(cal: cal) >= now }
+        let waiting = open.filter { !completions.isFired($0) }
+        let missed = waiting.filter { !$0.undated && $0.due(cal: cal) < now }
+        let upNext = waiting.filter { !$0.undated && $0.due(cal: cal) >= now }
+        let anytime = waiting.filter(\.undated)
 
         ScrollView {
             VStack(alignment: .leading, spacing: 6) {
@@ -602,6 +606,7 @@ struct TicketPicker: View {
                 group("COOKING", orange, onFire, stations, cal)
                 group("UP NEXT", cream.opacity(0.7), upNext, stations, cal)
                 group("MISSED", Color(hex: 0xFF8A80), missed, stations, cal)
+                group("NO DUE DATE", cream.opacity(0.7), anytime, stations, cal)
             }
             .padding(12)
         }
