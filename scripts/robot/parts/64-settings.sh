@@ -64,7 +64,7 @@ try 133 "Exam is back" there "exam, midterm, finals"
 settings_page Privacy
 hand press "Show my data in Finder"; sleep 2; windows_of_macos | grep Finder | head -4
 osascript -e 'tell application "Finder" to get name of window 1' | tee "$WORK/finder.txt"
-try 135 "Finder opens on Listy's folder" has "$(cat "$WORK/finder.txt")" Listy
+try 135 "Finder opens where Listy's folder is" has "$(cat "$WORK/finder.txt")" "Application Support"
 osascript -e 'tell application "Finder" to close every window' >/dev/null 2>&1
 
 before="$(for k in hideDockIcon soundEffects timeZoneID daysAhead daysBack refreshMinutes appearance school tasksView peekTab railLook reminderLead stations; do setting $k; done | tr '\n' ' ')"

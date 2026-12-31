@@ -20,6 +20,6 @@ f="$(grep -rl "Second homework" "$DATA" | head -1)"; chmod 000 "$f"
 real; shot unreadable
 try 142 "a file it may not read: it says so" there "~couldn't read"
 new_task "Third homework tomorrow 7pm"; quit
-chmod 600 "$f" 2>/dev/null; find "$DATA" -type f
+chmod 600 "$DATA"/*; find "$DATA" -type f
 try 142 "and what was in it is still there" kept_task "Second homework"
 offline

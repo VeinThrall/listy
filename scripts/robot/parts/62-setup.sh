@@ -97,7 +97,7 @@ try 63 "yes" hand press --role button "~Delete from"
 sleep 2.5
 try 63 "it's gone from the Mac's calendar" hasnt "$(calendars list)" "Robot dinner"
 
-hand key cmd+1; sleep 0.6; hand key cmd+3; sleep 1; hand press --by "Forward" --role button "Today"; sleep 0.8
+hand key cmd+1; sleep 0.6; hand key cmd+3; sleep 1; hand press --role radiobutton "Month"; sleep 1
 hand key cmd+r; sleep 2
 try 126 "⌘R reads again" there "~Quiz 7"
 # Taken away in System Settings.
