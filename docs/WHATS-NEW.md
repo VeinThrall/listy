@@ -45,7 +45,8 @@ For invited testers. You need the invite you were sent; invites for 1.2.0 alpha 
 - Unplug a second screen and what was on it waits on the other one. Plug it back in and your rail, spike, printer, receipts and notes go back to where you left them
 - "1 day before" for a task without a time comes at 9 in the morning, not at midnight
 - With two or more rails on your desktop, pulling an end in makes them shorter again
-- The "Up next" note no longer sits on your desktop saying what the rail says already. It's on the Sticky Notes page if you want it, and the button for how your tasks look can hide every note of yours at once
+- The old "Up next" note is gone, also if you'd changed how it looks: it only said again what your tasks' own notes or the rail say. Your tasks stay
+- A note from the Sticky Notes page comes off your desktop with one click: point at it, and there's a ✕ at its corner. The button for how your tasks look can hide all of them at once
 - The "Focus timer" note starts another round when the time is up. Its button did nothing then
 - The rail on your desktop closes up when the last ticket on it is done, and "More tickets" goes on from where you swiped it
 

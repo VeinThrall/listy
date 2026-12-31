@@ -29,7 +29,7 @@ Everything Listy does, page by page.
 
 With **Settings → Reminders → Save my prep sheet that day** on, the sheet is saved by itself on the day you should start reviewing (at least three days before).
 
-**Sticky Notes.** Notes that keep themselves up to date on your desktop: Up next, Today & tomorrow, Exams countdown, No due date, This week, the focus timer, or your own text. Each has its own paper, pattern, lettering, size, tape and tilt. The eye under a note puts it on your desktop or takes it off. Pick a note up and its tape comes with it; **Settings → Look** can peel the tape from the right or the left instead.
+**Sticky Notes.** Notes that keep themselves up to date on your desktop: Today & tomorrow, Exams countdown, No due date, This week, the focus timer, or your own text. Each has its own paper, pattern, lettering, size, tape and tilt. The eye under a note puts it on your desktop or takes it off. Pick a note up and its tape comes with it; **Settings → Look** can peel the tape from the right or the left instead.
 
 **Report.** Your day (what's done, what's still due, what's tomorrow) and your week. The switch at the top picks **School week** or **Whole week** for a look back, or **Week ahead**. A notice brings your week on **Friday evening**, **Sunday evening** or **Monday morning**: choose in **Settings → Reminders → Weekly**.
 
@@ -55,7 +55,7 @@ The picture button at the top right changes how your tasks look: **Rail**, **Sti
 
 ## On your desktop
 
-Choose what's there in **Settings → Look**, in the Kitchen menu, or by right-clicking a note, the bar of the rail, the spike's base or the printer: nothing, sticky notes, the rail, or both; the receipt printer; and your own notes from the Sticky Notes page, which **My sticky notes** turns off all at once. To hide just one, right-click it and pick **Hide**. It all sits behind your windows, on every Space, and stays where you put it.
+Choose what's there in **Settings → Look**, in the Kitchen menu, or by right-clicking a note, the bar of the rail, the spike's base or the printer: nothing, sticky notes, the rail, or both; the receipt printer; and your own notes from the Sticky Notes page, which **My sticky notes** turns off all at once. To take off just one of those, point at it and click the ✕ at its corner. It all sits behind your windows, on every Space, and stays where you put it.
 
 **Sticky notes.** Drag one to move it. Tick it and it burns. Click it to write; on your own notes the first line is the title, and clicking away saves. Right-click for Done, Start cooking, Hold until, Details and more, and for Due and Color on your own notes.
 

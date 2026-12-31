@@ -183,7 +183,7 @@ shot "sign-in" window --demo-page today --demo-sign-in tester
 shot "onboarding" screen --demo-page today --demo-onboarding
 shot "onboarding-look" screen --demo-page today --demo-onboarding look
 shot "onboarding-ready" screen --demo-page today --demo-onboarding ready
-shot "notes-exams" window --demo-page notes --demo-note 1
+shot "notes-exams" window --demo-page notes --demo-note 0
 shot "new-task" screen --demo-page orders --demo-newtask
 SHOT_WAIT=6 shot "new-task-more" screen --demo-page orders --demo-newtask --demo-more
 shot "cook" window --demo-page today --demo-cook

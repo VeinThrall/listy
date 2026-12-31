@@ -5,13 +5,12 @@ import Combine
 // MARK: - What a note is
 
 enum NoteContent: String, Codable, CaseIterable, Identifiable {
-    case upNext, today, exams, anytime, week, focus, text
+    case today, exams, anytime, week, focus, text
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .upNext: return "Up next"
         case .today: return "Today & tomorrow"
         case .exams: return "Exams countdown"
         case .anytime: return "No due date"
@@ -23,7 +22,6 @@ enum NoteContent: String, Codable, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
-        case .upNext: return "arrow.forward.circle"
         case .today: return "sun.max"
         case .exams: return "graduationcap"
         case .anytime: return "infinity"
@@ -218,7 +216,7 @@ struct NoteFrame: Codable, Hashable {
 
 struct StickyNote: Codable, Identifiable, Hashable {
     var id: String = UUID().uuidString
-    var content: NoteContent = .upNext
+    var content: NoteContent
     var text: String = ""
     var style = NoteStyle()
     var onDesktop: Bool = true
@@ -234,7 +232,8 @@ struct StickyNote: Codable, Identifiable, Hashable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = (try? c.decodeIfPresent(String.self, forKey: .id)) ?? UUID().uuidString
-        content = (try? c.decodeIfPresent(NoteContent.self, forKey: .content)) ?? .upNext
+        // (A kind this version doesn't have: what's written on it is what counts.)
+        content = (try? c.decodeIfPresent(NoteContent.self, forKey: .content)) ?? .text
         text = (try? c.decodeIfPresent(String.self, forKey: .text)) ?? ""
         style = (try? c.decodeIfPresent(NoteStyle.self, forKey: .style)) ?? NoteStyle()
         onDesktop = (try? c.decodeIfPresent(Bool.self, forKey: .onDesktop)) ?? true
@@ -244,14 +243,13 @@ struct StickyNote: Codable, Identifiable, Hashable {
     /// The notes you start with, ready in the gallery. (None is on the desktop: your tasks are there already.)
     static var starters: [StickyNote] {
         [
-            StickyNote(content: .upNext, style: NoteStyle(paper: 0xFFF1B8, font: .handwritten, tilt: -1.5, pattern: .lines), onDesktop: false),
             StickyNote(content: .exams, style: NoteStyle(paper: 0xF9DCE1, font: .rounded, tilt: 1.2, pattern: .plain), onDesktop: false),
             StickyNote(content: .text, style: NoteStyle(paper: 0xDCE8F7, font: .marker, tilt: -0.8, pattern: .grid),
                        onDesktop: false, text: "Drink water ☺︎\nOne ticket at a time.")
         ]
     }
 
-    /// The third of those used to come without tape, which looked like a mistake. One that still looks the way it came
+    /// The last of those used to come without tape, which looked like a mistake. One that still looks the way it came
     /// gets its tape; a note you've restyled is left alone.
     static func taped(_ notes: [StickyNote]) -> [StickyNote] {
         let old = NoteStyle(paper: 0xDCE8F7, font: .marker, tilt: -0.8, pattern: .grid, tape: false)
@@ -259,19 +257,6 @@ struct StickyNote: Codable, Identifiable, Hashable {
             guard note.content == .text, note.style == old else { return note }
             var note = note
             note.style.tape = true
-            return note
-        }
-    }
-
-    /// The first of them used to start on the desktop, where it only said again what the rail or the task notes say. One that
-    /// still looks the way it came is put away; it stays in the gallery, and a note you've restyled is left alone.
-    static func putAway(_ notes: [StickyNote]) -> [StickyNote] {
-        // (It came in two yellows.)
-        let old = [0xFFF1B8, 0xFFF0A3].map { NoteStyle(paper: $0, font: .handwritten, tilt: -1.5, pattern: .lines) }
-        return notes.map { note in
-            guard note.content == .upNext, old.contains(note.style) else { return note }
-            var note = note
-            note.onDesktop = false
             return note
         }
     }
@@ -306,6 +291,31 @@ struct StickyNote: Codable, Identifiable, Hashable {
     }
 }
 
+/// Your notes as they're read from the file. Earlier versions had one more kind, "Up next": a list of what your tasks' own notes
+/// or the rail show already. It's left out every time, however it was made to look and whichever Mac or version saved it, so
+/// nothing can bring it back. (If something was written on it, as "My note", it stays as that, off the desktop.)
+struct SavedNotes: Decodable {
+    static let gone = "upNext"
+    let notes: [StickyNote]
+    /// Whether the file still has one, so it's written again without it.
+    let hadOld: Bool
+
+    private struct Kind: Decodable { let content: String? }
+
+    init(from decoder: Decoder) throws {
+        let list = try decoder.singleValueContainer()
+        let kinds = try list.decode([Kind].self)
+        hadOld = kinds.contains { $0.content == Self.gone }
+        notes = try zip(list.decode([StickyNote].self), kinds).compactMap { note, kind in
+            guard kind.content == Self.gone else { return note }
+            guard !note.text.isEmpty else { return nil }
+            var note = note
+            note.onDesktop = false
+            return note
+        }
+    }
+}
+
 // MARK: - Keeping notes
 
 @MainActor
@@ -322,7 +332,7 @@ final class NotesStore: ObservableObject {
     private static let file = "notes.json"
 
     init() {
-        let saved = Storage.load([StickyNote].self, from: NotesStore.file)
+        let file = Storage.load(SavedNotes.self, from: NotesStore.file), saved = file?.notes
         let first = saved ?? StickyNote.starters
         base = first
         notes = first
@@ -331,35 +341,31 @@ final class NotesStore: ObservableObject {
         // (Yours come first: what's changed on them waits until they can be read.)
         guard !standIns else { return }
         let changed = NotesStore.brought(first, defaults: Demo.isOn ? Demo.defaults : .standard)
-        if let saved, changed != saved {
+        if let file, file.hadOld || changed != file.notes {
             notes = changed
             base = changed
             Storage.save(changed, to: NotesStore.file)
         }
     }
 
-    /// Notes from earlier versions, brought up to date. Each change is made once, so tape you take off afterwards stays off, and
-    /// a note you put back on the desktop stays there.
+    /// Notes from earlier versions, brought up to date. It's done once, so tape you take off afterwards stays off.
     static func brought(_ saved: [StickyNote], defaults: UserDefaults) -> [StickyNote] {
-        var all = saved
-        let changes: [(once: String, change: ([StickyNote]) -> [StickyNote])] = [
-            ("starterNoteTaped", StickyNote.taped), ("starterNotePutAway", StickyNote.putAway)
-        ]
-        for c in changes where !defaults.bool(forKey: c.once) {
-            defaults.set(true, forKey: c.once)
-            all = c.change(all)
-        }
-        return all
+        guard !defaults.bool(forKey: "starterNoteTaped") else { return saved }
+        defaults.set(true, forKey: "starterNoteTaped")
+        return StickyNote.taped(saved)
     }
 
-    /// What the notes on the desktop are called ("Up next, Focus timer"), or nil when there are none.
+    /// Your notes as they're saved, or nil when there are none or they can't be read.
+    private static func read() -> [StickyNote]? { Storage.load(SavedNotes.self, from: file)?.notes }
+
+    /// What the notes on the desktop are called ("This week, Focus timer"), or nil when there are none.
     var deskNames: String? {
         let names = notes.filter(\.onDesktop).map(\.content.title)
         return names.isEmpty ? nil : names.joined(separator: ", ")
     }
 
     func reload() {
-        let saved = Storage.load([StickyNote].self, from: NotesStore.file)
+        let saved = NotesStore.read()
         notes = saved ?? notes
         base = notes
         standIns = saved == nil && NotesStore.isThere
@@ -457,7 +463,7 @@ final class NotesStore: ObservableObject {
         // (They're never saved in the place of yours, unless you write on them.)
         if standIns, isUntouched { return }
         standIns = false
-        if Storage.changedElsewhere(NotesStore.file), let theirs = Storage.load([StickyNote].self, from: NotesStore.file) {
+        if Storage.changedElsewhere(NotesStore.file), let theirs = NotesStore.read() {
             let both = StickyNote.merged(base: base, mine: notes, theirs: theirs)
             if both != notes { notes = both }
         }
@@ -928,6 +934,8 @@ struct DesktopNote: View {
     @State private var lifted = false
     /// Done with: it burns away (0 whole, 1 gone).
     @State private var burn: CGFloat = 0
+    /// Taken off with its cross: it fades.
+    @State private var leaving = false
     @State private var hovering = false
     /// Whether its tape is off the wall (it stays on the note).
     @State private var peel: CGFloat = 0
@@ -954,11 +962,13 @@ struct DesktopNote: View {
                     }
                 }
                 .overlay(alignment: .bottomTrailing) { resizeCorner(note) }
+                .overlay(alignment: .topLeading) { cross }
                 // Lifted off the desktop while you hold it: a little bigger, a deeper shadow, and it swings.
                 .shadow(color: .black.opacity(lifted ? 0.3 : 0), radius: lifted ? 10 : 0, x: 2, y: lifted ? 8 : 0)
                 .modifier(HeldNote(carrier: carrier, scale: lifted ? 1.03 : 1, bends: note.style.finish != .glass))
                 .rotationEffect(.degrees(note.style.tilt))
                 .modifier(BurnAway(progress: burn, seed: PaperTone.seed(note.id), slant: 0.2))
+                .opacity(leaving ? 0 : 1)
                 .contentShape(Rectangle())
                 .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hovering = h } }
                 // Press and drag anywhere on the note to move it. A click opens it in Listy to change it
@@ -973,10 +983,11 @@ struct DesktopNote: View {
                         get: { note.style.placement != .desktop },
                         set: { on in notes.update(id) { $0.style.placement = on ? .onTop : .desktop } }
                     ))
-                    Button { notes.update(id) { $0.onDesktop = false } } label: { Label("Hide", systemImage: "eye.slash") }
+                    Button { takeOff() } label: { Label(Self.takeOffName, systemImage: "xmark") }
                     Divider()
                     DeskSettingsMenu()
                 }
+                .accessibilityAction(named: Self.takeOffName) { takeOff() }
                 // (Listy is closing: what burns is done.)
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
                     guard burn > 0 else { return }
@@ -1081,6 +1092,30 @@ struct DesktopNote: View {
         w.setFrame(NoteWindows.windowFrame(for: NSRect(x: s.frame.minX, y: s.frame.maxY - height, width: width, height: height)), display: true)
     }
 
+    static let takeOffName = "Take it off the desktop"
+
+    /// The cross at its corner that takes it off the desktop, there while you point at the note.
+    private var cross: some View {
+        IconButton(symbol: "xmark", name: Self.takeOffName, size: 22) { takeOff() }
+            .background(Circle().fill(.regularMaterial))
+            .ridesOnSheet()
+            .padding(5)
+            .opacity(hovering && !lifted && burn == 0 ? 1 : 0)
+    }
+
+    /// Off the desktop at once. It stays in Listy's Sticky Notes, and for a few seconds one click brings it back.
+    func takeOff() {
+        guard burn == 0, !leaving else { return }
+        Sounds.play(.toggleOff)
+        withAnimation(.easeOut(duration: 0.15)) { leaving = true }
+        runAfter(0.16) { offDesktop() }
+    }
+
+    private func offDesktop() {
+        burnt()
+        DeskUndo.shared.offer("Off the desktop", symbol: "eye.slash", label: "Hidden") { [notes, id] in notes.update(id) { $0.onDesktop = true } }
+    }
+
     private func burnt() { notes.update(id) { $0.onDesktop = false } }
 
     func finishText() {
@@ -1091,10 +1126,7 @@ struct DesktopNote: View {
             Sounds.play(.burn)
             withAnimation(.easeIn(duration: NoteFire.seconds)) { burn = 1 }
         }
-        runAfter(NoteFire.all) {
-            burnt()
-            DeskUndo.shared.offer("Off the desktop", symbol: "eye.slash", label: "Hidden") { [notes, id] in notes.update(id) { $0.onDesktop = true } }
-        }
+        runAfter(NoteFire.all) { offDesktop() }
     }
 }
 
@@ -1200,7 +1232,6 @@ struct NoteCard: View {
 
     private var badge: String? {
         switch note.content {
-        case .upNext: return kitchen.open.isEmpty ? nil : "\(kitchen.open.count)"
         case .exams: return kitchen.exams.isEmpty ? nil : "\(kitchen.exams.count)"
         case .anytime: return kitchen.anytime.isEmpty ? nil : "\(kitchen.anytime.count)"
         default: return nil
@@ -1210,8 +1241,6 @@ struct NoteCard: View {
     @ViewBuilder
     private var content: some View {
         switch note.content {
-        case .upNext:
-            lines(kitchen.open, empty: "All clear. Nothing due.")
         case .today:
             lines(kitchen.today + kitchen.tomorrow, empty: "Nothing due today or tomorrow.")
         case .exams:

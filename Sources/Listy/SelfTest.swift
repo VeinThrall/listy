@@ -355,6 +355,8 @@ enum SelfTest {
         let old = Data("{\"id\":\"n1\",\"content\":\"exams\",\"style\":{\"paper\":16777215}}".utf8)
         let n = try? JSONDecoder().decode(StickyNote.self, from: old)
         check("Notes saved by older versions still load", n?.content == .exams && n?.style.paper == 0xFFFFFF && n?.style.font == .rounded)
+        let two = Data("[{\"id\":\"n2\",\"content\":\"upNext\",\"onDesktop\":true,\"style\":{\"corner\":24}},{\"id\":\"n3\",\"content\":\"focus\"}]".utf8)
+        same("Notes: the old Up next list is left out, and only that", (try? JSONDecoder().decode(SavedNotes.self, from: two))?.notes.map(\.id) ?? [], ["n3"])
         check("Notes you start with: none on the desktop", !StickyNote.starters.contains(where: \.onDesktop))
         let starters = StickyNote.starters
         if let data = try? JSONEncoder().encode(starters), let back = try? JSONDecoder().decode([StickyNote].self, from: data) {

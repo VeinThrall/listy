@@ -156,42 +156,16 @@ extension ListyUnitTests {
             #expect(start.allSatisfy { !$0.onDesktop }, "your tasks are on the desktop already")
         }
 
-        @Test func testTheStarterOnTheDesktopIsPutAwayOnce() throws {
-            let name = "listy-notes-\(UUID().uuidString)"
-            let defaults = try #require(UserDefaults(suiteName: name))
-            defer { defaults.removePersistentDomain(forName: name) }
-            // (As versions before this one left it, in either yellow.)
-            var saved = StickyNote.starters
-            saved[0].onDesktop = true
-            var older = saved[0]
-            older.id = "older"
-            older.style.paper = 0xFFF0A3
-            older.frame = NoteFrame(NSRect(x: 40, y: 60, width: 250, height: 230))
-            // One you've restyled, and other notes, are yours: they stay.
-            var restyled = saved[0]
-            restyled.id = "restyled"
-            restyled.style.paper = 0xDCE8F7
-            let timer = StickyNote(content: .focus)
-            saved += [older, restyled, timer]
-            let first = NotesStore.brought(saved, defaults: defaults)
-            #expect(first.map(\.id) == saved.map(\.id), "none is thrown away")
-            #expect(first.filter(\.onDesktop).map(\.id) == ["restyled", timer.id])
-            // Put back on the desktop by hand, it stays there.
-            var back = first
-            back[0].onDesktop = true
-            #expect(NotesStore.brought(back, defaults: defaults) == back)
-        }
-
         @Test func testTheStarterWithoutTapeGetsIt() {
             var saved = StickyNote.starters
-            saved[2].style.tape = false
+            saved[1].style.tape = false
             let fixed = StickyNote.taped(saved)
             let styles = fixed.map { $0.style }, wanted = StickyNote.starters.map { $0.style }
             #expect(styles == wanted)
             let ids = fixed.map { $0.id }, before = saved.map { $0.id }
             #expect(ids == before)
             // One you've restyled, or taken the tape off yourself, stays the way you made it.
-            saved[2].style.paper = 0xFFFFFF
+            saved[1].style.paper = 0xFFFFFF
             saved[0].style.tape = false
             let kept = StickyNote.taped(saved)
             #expect(kept == saved)

@@ -289,6 +289,36 @@ extension ListyUnitTests {
             }
         }
 
+        /// The "Up next" list of earlier versions goes, whatever it was made to look like, and nothing else goes with it.
+        @Test func testTheOldListNoteIsGoneForGood() throws {
+            try withFolder {
+                // As it came, and one with rounder corners that stays in front, on the desktop in a place of its own.
+                let came = "{\"id\":\"a\",\"content\":\"upNext\",\"text\":\"\",\"onDesktop\":true,\"style\":{\"paper\":16773560,\"font\":\"handwritten\",\"pattern\":\"lines\",\"tilt\":-1.5}}"
+                let restyled = "{\"id\":\"b\",\"content\":\"upNext\",\"text\":\"\",\"onDesktop\":true,\"frame\":{\"x\":40,\"y\":60,\"width\":250,\"height\":230},"
+                    + "\"style\":{\"paper\":16773560,\"font\":\"handwritten\",\"pattern\":\"lines\",\"corner\":24,\"size\":13.3045,\"tilt\":-0.46667,\"placement\":\"onTop\"}}"
+                // (It was "My note" once: the words on it are yours.)
+                let written = "{\"id\":\"c\",\"content\":\"upNext\",\"text\":\"Milk\",\"onDesktop\":true,\"style\":{}}"
+                let timer = "{\"id\":\"d\",\"content\":\"focus\",\"text\":\"\",\"onDesktop\":true,\"style\":{\"corner\":24}}"
+                let mine = "{\"id\":\"e\",\"content\":\"text\",\"text\":\"Drink water\",\"onDesktop\":true,\"style\":{}}"
+                let file = Storage.url("notes.json"), old = Data("[\([came, restyled, written, timer, mine].joined(separator: ","))]".utf8)
+                try old.write(to: file)
+                let store = NotesStore()
+                #expect(store.notes.map(\.id) == ["c", "d", "e"])
+                #expect(store.notes.map(\.content) == [.text, .focus, .text])
+                #expect(store.notes.map(\.text) == ["Milk", "", "Drink water"])
+                #expect(store.notes.filter(\.onDesktop).map(\.id) == ["d", "e"])
+                #expect(store.notes[1].style.corner == 24)
+                let words = try String(contentsOf: file, encoding: .utf8)
+                #expect(!words.contains("upNext"), "and the file is written again without it")
+                #expect(NotesStore().notes == store.notes, "nor is it back the next time Listy opens")
+                // An older Listy on another Mac saves it again (iCloud Drive).
+                try old.write(to: file)
+                try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(60)], ofItemAtPath: file.path)
+                store.catchUp()
+                #expect(store.notes.map(\.id) == ["c", "d", "e"])
+            }
+        }
+
         /// "Delete everything" forgets where your papers were, also in memory.
         @Test func testPlacesAreForgotten() {
             let key = "deskPlaces", mine = UserDefaults.standard.data(forKey: "deskPlaces")

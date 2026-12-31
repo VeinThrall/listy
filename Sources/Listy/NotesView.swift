@@ -27,8 +27,8 @@ struct StickyNotesView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.xl) {
                 if notes.notes.isEmpty {
-                    EmptyState(symbol: "note.text", title: "No notes yet", message: "One can show what's next, your exams, the timer, or your own words.",
-                               actionTitle: "New note") { notes.add(.upNext) }
+                    EmptyState(symbol: "note.text", title: "No notes yet", message: "One can show today's tasks, your exams, the timer, or your own words.",
+                               actionTitle: "New note") { notes.add(.today) }
                         .frame(minHeight: 360)
                 } else {
                     if !store.config.notesOnDesktop { hidden }
@@ -191,7 +191,7 @@ struct NoteInspector: View {
         .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: Radius.l, bottomTrailingRadius: Radius.l, style: .continuous))
     }
 
-    private var isList: Bool { [.upNext, .today, .anytime].contains(note.content) }
+    private var isList: Bool { [.today, .anytime].contains(note.content) }
 
     // MARK: The first three
 
