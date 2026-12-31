@@ -256,10 +256,10 @@ struct RailView: View {
     @ViewBuilder private func doneSpot(_ list: [StationDef]) -> some View {
         let wait = reduceMotion ? 0 : SpikeFlight.lands
         if let room, room.done != .spike {
-            RoomDone(room: room, slips: completions.spike, onEmptied: { completions.burnSpike() }, wait: wait, black: store.config.appearance == .black)
+            RoomDone(room: room, slips: completions.spike, onEmptied: { completions.burnSpike($0) }, wait: wait, black: store.config.appearance == .black)
                 .padding(.trailing, RoomDone.trailing)
         } else {
-            SpikeView(slips: completions.spike, stripe: { Rail.slipStripe($0, engine: engine, list: list) }, onBurned: { completions.burnSpike() }, wait: wait)
+            SpikeView(slips: completions.spike, stripe: { Rail.slipStripe($0, engine: engine, list: list) }, onBurned: { completions.burnSpike($0) }, wait: wait)
                 .padding(.trailing, SpikeFlight.corner.width)
                 .padding(.bottom, SpikeFlight.corner.height)
         }

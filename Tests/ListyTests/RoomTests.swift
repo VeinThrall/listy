@@ -321,5 +321,37 @@ extension ListyUnitTests {
                 }
             }
         }
+
+        /// What stands on the counter, with the list of done tickets it has on the Tasks page.
+        private struct Counter: View {
+            let room: Room
+            @EnvironmentObject private var completions: CompletionStore
+            var body: some View { RoomDone(room: room, slips: completions.spike, onEmptied: { completions.burnSpike($0) }) }
+        }
+
+        /// Tickets that are done while the coffee is being made aren't in it: they're in the jar after that. And with seven of
+        /// them, coffee is made again.
+        @Test func testTicketsDoneMeanwhileComeAfterwards() async throws {
+            let hunt = DeskHuntTests()
+            let desk = try DeskHuntTests.Desk(.off)
+            defer { desk.clear() }
+            let jar = try #require(Self.rooms.first { $0.done == .jar })
+            desk.done.loadDemoSpike(hunt.slips(CompletionStore.spikeHolds))
+            let (panel, _) = desk.show(size: RoomDone.size) { _ in Counter(room: jar) }
+            defer {
+                panel.orderOut(nil)
+                panel.contentView = nil
+            }
+            // (It begins after 1.1 seconds, and the jar is empty 3.75 after that.)
+            await hunt.wait(2.6)
+            #expect(desk.done.spike.count == CompletionStore.spikeHolds, "it's still being made")
+            let late = (0..<CompletionStore.spikeHolds).map { "late\($0)" }
+            for id in late { desk.done.spikeReceipt(id: id, title: "Late") }
+            let made = await hunt.soon { !desk.done.spike.contains { $0.id == "old0" } }
+            #expect(made)
+            #expect(desk.done.spike.map(\.id) == late)
+            let again = await hunt.soon(16) { desk.done.spike.isEmpty }
+            #expect(again)
+        }
     }
 }

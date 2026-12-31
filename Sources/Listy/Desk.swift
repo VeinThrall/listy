@@ -162,6 +162,13 @@ final class DeskPlaces {
         save()
     }
 
+    /// Another rail hung under the others, or one taken off. (While the rail waits here because its own screen is unplugged,
+    /// its own place is kept: only how many there are changes.)
+    func hung(_ frame: NSRect, rows: Int) {
+        guard DeskWindows.railIsHome == false else { return setRail(frame, rows: rows) }
+        set("rail:rows", DeskSpot(x: Double(rows), y: 0))
+    }
+
     /// How many rails you've hung. (`--demo-rails 2`: in the demo, this many.)
     var railRows: Int {
         if Demo.isOn, let n = Demo.argument("--demo-rails").flatMap(Int.init) { return max(1, min(RailStretch.mostEver, n)) }
@@ -527,7 +534,11 @@ final class DeskWindows {
         let wanted = Self.noteGroups(kitchen: kitchen, config: cfg)
         Self.firstNoteKey = wanted.first?.taskKey
         let keys = Set(wanted.map(\.taskKey))
-        DeskPlaces.shared.prune(keeping: Set((kitchen.open + kitchen.anytime).map { "note:" + $0.taskKey }))
+        // (Only once all your tasks have been read: before that, or while a calendar can't be, they'd look gone. Those on hold
+        // aren't gone either.)
+        if engine.lastSync != nil, engine.problem == nil {
+            DeskPlaces.shared.prune(keeping: Set((engine.groups + engine.anytime).map { "note:" + $0.taskKey }))
+        }
         for (key, panel) in notes where !keys.contains(key) {
             throwAway(panel)
             notes[key] = nil
@@ -1118,7 +1129,8 @@ struct DeskNoteView: View {
         // (With the title it has now: you may have just changed it.)
         let g = TaskFind.latest(g, in: engine.groups + engine.anytime)
         let key = g.taskKey
-        let place = home ?? DeskPlaces.shared.spot("note:" + key)
+        // (Its own place, also while it waits on this screen because the other one is unplugged.)
+        let place = DeskPlaces.shared.spot("note:" + key) ?? home
         if !completions.isDone(g) { completions.toggle(g, cal: store.calendar, spike: false) }
         if engine.demo { Demo.log("desk note burned") }
         DeskUndo.shared.offer(g.title) { [completions] in
@@ -1209,7 +1221,7 @@ struct DeskSpikeView: View {
     var body: some View {
         let list = Stations.list(store.config)
         ZStack(alignment: .topLeading) {
-            SpikeView(slips: completions.spike, stripe: { Rail.slipStripe($0, engine: engine, list: list) }, onBurned: { completions.burnSpike() })
+            SpikeView(slips: completions.spike, stripe: { Rail.slipStripe($0, engine: engine, list: list) }, onBurned: { completions.burnSpike($0) })
                 .overlay(alignment: .topLeading) { SpikeGlint(on: aim.on).position(x: SpikeView.rodX, y: SpikeView.tipY + 2) }
                 // It leans up to meet paper held over it.
                 .scaleEffect(aim.on ? 1.045 : 1, anchor: UnitPoint(x: SpikeView.rodX / SpikeView.size.width, y: SpikeView.baseY / SpikeView.size.height))

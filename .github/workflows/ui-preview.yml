@@ -155,6 +155,8 @@ jobs:
           name: Listy to look at
       - name: Unpack it
         run: mkdir -p build && tar -C build -xzf Listy.tgz
+      - name: Without a network
+        run: ./scripts/no-network.sh build/Listy.app
       - name: Open the screens with paper on them and report any crash
         run: |
           set +e

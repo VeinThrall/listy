@@ -8,8 +8,8 @@ struct RoomDone: View {
     let room: Room
     /// Oldest first.
     let slips: [SpikeSlip]
-    /// Called once it's empty again, so the store can clear the list.
-    let onEmptied: () -> Void
+    /// Called once it's empty again with what was in it, so the store can take that off its list.
+    let onEmptied: (Set<String>) -> Void
     /// How long a done ticket takes to get here.
     var wait: Double = 0
     var black = false
@@ -19,6 +19,10 @@ struct RoomDone: View {
     @State private var landed: Set<String> = []
     @State private var ready = false
     @State private var act = Act.filling
+    /// The tickets it's being finished with. One that's done meanwhile isn't among them: it comes in once it's empty again.
+    @State private var batch: Set<String> = []
+    /// Goes up when it's empty again, so it's finished once more if it's full again by then.
+    @State private var rounds = 0
     /// It gives a little when something lands in it.
     @State private var press: CGFloat = 0
     /// A bean on its way down into the jar.
@@ -60,12 +64,12 @@ struct RoomDone: View {
             landed = Set(slips.map(\.id))
             ready = true
         }
-        .onChange(of: slips.map(\.id)) { _, ids in
-            guard ready else { return }
+        .onChange(of: act == .filling ? slips.map(\.id) : nil) { _, ids in
+            guard ready, let ids else { return }
             dropNew(ids)
         }
         // (It follows the data, like the spike: wherever you did the seventh.)
-        .task(id: full) {
+        .task(id: full ? rounds : -1) {
             guard full else { return }
             try? await Task.sleep(nanoseconds: 1_100_000_000)
             // (Undo took one out meanwhile, so it isn't full any more.)
@@ -191,8 +195,6 @@ struct RoomDone: View {
     private func dropNew(_ ids: [String]) {
         let fresh = ids.filter { !landed.contains($0) }
         landed.formIntersection(ids)
-        // (Undone while it was being finished, or finished by the spike on the desktop: nothing more to do.)
-        guard act == .filling else { return }
         for (i, id) in fresh.enumerated() {
             let at = wait + 0.02 + Double(i) * 0.16
             let bean = room.done == .jar && !reduceMotion
@@ -229,7 +231,8 @@ struct RoomDone: View {
         guard act == .filling, !slips.isEmpty else { return }
         let loud = SpikeView.lastBurn.map { Date().timeIntervalSince($0) > 5 } ?? true
         SpikeView.lastBurn = Date()
-        landed = Set(slips.map(\.id))
+        batch = Set(slips.map(\.id))
+        landed = batch
         withAnimation(room.done == .box ? nil : .easeInOut(duration: 0.35)) { act = .finished }
         if room.done != .jar, !reduceMotion {
             press = 1.6
@@ -238,8 +241,10 @@ struct RoomDone: View {
         if loud { Sounds.play(.allDone) }
         runAfter(3.2) { withAnimation(.easeIn(duration: room.done == .box ? 0.45 : 0.35)) { act = .gone } }
         runAfter(3.75) {
-            onEmptied()
+            onEmptied(batch)
+            batch = []
             landed = []
+            rounds += 1
             withAnimation(.easeOut(duration: 0.3)) { act = .filling }
         }
     }

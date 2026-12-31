@@ -207,6 +207,8 @@ final class CardState: ObservableObject {
         app.cook?.follow(g.taskKey, to: name)
         if t.repeatRule != nil { offerBack(t, from: g.taskKey, to: name, undated: date == nil) }
         guard name != key else { return }
+        // Its sticky note stays where you put it.
+        if let place = DeskPlaces.shared.spot("note:" + g.taskKey) { DeskPlaces.shared.set("note:" + name, place) }
         // A repeating task on another day has another key. This card follows it, and its steps and note go along.
         key = name
         guard let there = group, completions.steps(there).isEmpty else { return }
