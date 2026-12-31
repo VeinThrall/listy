@@ -230,14 +230,15 @@ private struct ZonePicker: View, Equatable {
     let zone: String
     let pick: (String) -> Void
 
-    nonisolated static func == (a: Self, b: Self) -> Bool { a.zone == b.zone }
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.zone == b.zone && !DemoSpeed.tries.contains("oldzones") }
 
     var body: some View {
         let first = near
         Picker(selection: Binding(get: { zone }, set: pick)) {
             ForEach(first, id: \.self) { Text($0).tag($0) }
             Divider()
-            ForEach(TimeZone.knownTimeZoneIdentifiers.filter { !first.contains($0) }, id: \.self) { Text($0).tag($0) }
+            // (For measuring only: how it is without them.)
+            ForEach(DemoSpeed.tries.contains("nozones") ? [] : TimeZone.knownTimeZoneIdentifiers.filter { !first.contains($0) }, id: \.self) { Text($0).tag($0) }
         } label: { SettingLabel("Time zone", "globe") }
     }
 
