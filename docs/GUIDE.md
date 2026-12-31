@@ -29,13 +29,11 @@ Everything Listy does, page by page.
 
 With **Settings → Reminders → Save my prep sheet that day** on, the sheet is saved by itself on the day you should start reviewing (at least three days before).
 
-**Sticky Notes.** Notes that keep themselves up to date on your desktop: Up next, Today & tomorrow, Exams countdown, No due date, This week, the focus timer, or your own text. Each has its own paper, pattern, lettering, size, tape and tilt. The eye under a note puts it on your desktop or takes it off. Pick a note up and its tape comes with it; **Settings → Look** can peel the tape from the right or the left instead.
-
 **Report.** Your day (what's done, what's still due, what's tomorrow) and your week. The switch at the top picks **School week** or **Whole week** for a look back, or **Week ahead**. A notice brings your week on **Friday evening**, **Sunday evening** or **Monday morning**: choose in **Settings → Reminders → Weekly**.
 
 ## Tasks: the kitchen
 
-The picture button at the top right changes how your tasks look: **Rail**, **Sticky notes** or **Both**, which rail, and whether they're on your desktop too.
+The picture button at the top right changes how your tasks look: **Rail**, **Sticky notes** or **Both**, which rail, whether your notes are **One each** or **One list**, and whether they're on your desktop too.
 
 - **A ticket** shows its station, how long is left, the course and time, any steps, and your note. The countdown is grey when there's time, orange within three days, and red within a day or once it's late.
 - **The box** marks it done: the ticket flies to the spike, and a slip with **Undo** stays for a few seconds.
@@ -49,15 +47,15 @@ The picture button at the top right changes how your tasks look: **Rail**, **Sti
 
 **Stations** are the colored groups above the rail: Exam, Quiz, Assignment, Discussion, Deadline and Other. Change their names, colors, order and the words that send a task there in **Settings → Stations**. A ticket goes to the station you pick for it, or else to the first one its words match.
 
-**Courses.** The filter button at the top right lists your courses. Untick one to hide its tasks everywhere.
-
 **Adding a task** (⌘N). Type it the way you'd say it. Listy understands today, tonight, tomorrow, weekdays, dates like "dec 18" or "12/18", "in 3 days", times like "3pm" or "15:00", "every friday" or "monthly", "no due date", your course codes and your station names. A weekday means the next one, counting today. With no time, it's due at 11:59 PM. **More** has the course, repeats and a note.
 
 ## On your desktop
 
-Choose what's there in **Settings → Look**, in the Kitchen menu, or by right-clicking a note, the bar of the rail, the spike's base or the printer: nothing, sticky notes, the rail, or both; the receipt printer; and your own notes from the Sticky Notes page, which **My sticky notes** turns off all at once. To hide just one, right-click it and pick **Hide**. It all sits behind your windows, on every Space, and stays where you put it.
+Choose what's there in **Settings → Look**, in the Kitchen menu, or by right-clicking a note, the bar of the rail, the spike's base or the printer: nothing, sticky notes, the rail, or both, and the receipt printer. It all sits behind your windows, on every Space, and stays where you put it.
 
-**Sticky notes.** Drag one to move it. Tick it and it burns. Click it to write; on your own notes the first line is the title, and clicking away saves. Right-click for Done, Start cooking, Hold until, Details and more, and for Due and Color on your own notes.
+**Sticky notes.** Drag one to move it: its tape comes with it (**Settings → Look** can peel the tape from the right or the left instead). Tick it and it burns. Click it to write; on your own notes the first line is the title, and clicking away saves. Right-click for Done, Start cooking, Hold until, Details and more, and for Due and Color on your own notes.
+
+**One list.** Rather have one note than many? Choose **One list** in **Settings → Look**, or right-click a note and pick **Notes**. Your tasks are then on one lined note, soonest first, and on lined sheets on the Tasks page. Tick a task and it's crossed out and gone, with Undo for a few seconds. Click one to open it. Click **+ New task** to write the next one on its last line. Right-click for the note's color. It shows the next eight; **+3 more** opens the rest.
 
 **The rail.** Drag the bar to move it all, or either end to make it longer or shorter; it clicks as each ticket fits and settles on whole ones. Double-click an end for the full width of the screen, and again to go back. The cord adds rails underneath, up to four. Tick a ticket and it flies onto the spike; at seven papers, a lighter burns the stack. The rail comes in three looks: Kitchen, Chef's board and Chef's whites. The round knobs slide the tickets along when there are more than fit.
 
@@ -94,7 +92,7 @@ Under **Options** you can also pick which calendars show, and let Listy change e
 
 ### AnimoSpace, Gmail and Google Classroom
 
-Listy doesn't connect to these any more: they need permission from your school or from Google, and Listy doesn't have it. What an earlier version already put on your list stays, with your ticks, steps and notes, but it doesn't update. Add new work with ⌘N. The sign-ins and links that version kept on your Mac are deleted. If you had connected Google, remove Listy there too, at <https://myaccount.google.com/permissions>.
+Listy doesn't connect to these any more: they need permission from your school or from Google, and Listy doesn't have it. What an earlier version had read from them leaves your list. Add your work with ⌘N. The sign-ins and links that version kept on your Mac are deleted. If you had connected Google, remove Listy there too, at <https://myaccount.google.com/permissions>.
 
 ### When it syncs
 

@@ -1,13 +1,15 @@
 import Foundation
 import AppKit
 
-/// A lecture recording: Zoom, Microsoft Stream/Teams, YouTube, Google Drive, Panopto, Kaltura or AnimoSpace media.
+/// A lecture recording: Zoom, Microsoft Stream/Teams, YouTube, Google Drive, Panopto or Kaltura.
 struct Recording: Identifiable, Hashable {
     let title: String
     let url: URL
     let kind: String
 
     var id: String { url.absoluteString }
+    /// What it is and where it really goes. (Its name is whatever someone wrote in an invitation.)
+    var source: String { [kind, url.host].compactMap { $0 }.joined(separator: " · ") }
 }
 
 /// Everything gathered for one quiz or exam: from its instructions.
@@ -27,18 +29,19 @@ enum Recordings {
     static func kind(of url: URL) -> String? {
         let host = (url.host ?? "").lowercased()
         let path = url.path.lowercased()
-        if host.hasSuffix("zoom.us") && (path.contains("/rec/") || path.contains("/recording")) { return "Zoom recording" }
-        if host.hasSuffix("microsoftstream.com") { return "Microsoft Stream" }
-        if host.hasSuffix("sharepoint.com") && (path.contains("/:v:/") || path.contains("stream.aspx") || path.hasSuffix(".mp4")) { return "Microsoft Stream" }
-        if host == "youtu.be" || host.hasSuffix("youtube.com") { return "YouTube" }
-        if host.hasSuffix("vimeo.com") { return "Vimeo" }
-        if host.hasSuffix("loom.com") { return "Loom" }
-        if host.contains("panopto") { return "Panopto" }
-        if host.contains("kaltura") { return "Kaltura" }
+        /// That site itself, or a part of it. ("notzoom.us" isn't zoom.us.)
+        func at(_ site: String) -> Bool { host == site || host.hasSuffix("." + site) }
+        if at("zoom.us") && (path.contains("/rec/") || path.contains("/recording")) { return "Zoom recording" }
+        if at("microsoftstream.com") { return "Microsoft Stream" }
+        if at("sharepoint.com") && (path.contains("/:v:/") || path.contains("stream.aspx") || path.hasSuffix(".mp4")) { return "Microsoft Stream" }
+        if at("youtu.be") || at("youtube.com") { return "YouTube" }
+        if at("vimeo.com") { return "Vimeo" }
+        if at("loom.com") { return "Loom" }
+        if at("panopto.com") || at("panopto.eu") { return "Panopto" }
+        if at("kaltura.com") { return "Kaltura" }
         if host == "drive.google.com" && (path.contains("/file/") || path.contains("/open")) {
             return url.absoluteString.lowercased().contains("video") ? "Google Drive video" : nil
         }
-        if path.contains("/media_objects/") || path.contains("/media_attachments/") { return "AnimoSpace media" }
         if [".mp4", ".mov", ".m4v", ".webm"].contains(where: { path.hasSuffix($0) }) { return "Video file" }
         return nil
     }
@@ -48,7 +51,7 @@ enum Recordings {
         return ["recording", "recorded", "lecture video", "video lecture", "playback"].contains { t.contains($0) }
     }
 
-    /// The recordings a text links to. AnimoSpace writes a link as "[Week 9 class] (https://…)"; others are just the address.
+    /// The recordings a text links to. Some are written as "[Week 9 class] (https://…)"; others are just the address.
     static func found(in text: String) -> [Recording] {
         // (A name has an end: looked for without one, a page of brackets takes minutes.)
         let pattern = #"(?:\[([^\]\n]{1,300})\]\s?\()?(https://[^\s<>\])"]+)"#
@@ -107,7 +110,7 @@ enum PrepBuilder {
         let due = g.start
 
         // What's covered, and recordings: from its instructions.
-        let texts = g.entries.filter { $0.source != .gmail }.compactMap(\.note)
+        let texts = g.entries.compactMap(\.note)
         var seen = Set<URL>()
         let recordings = texts.flatMap(Recordings.found).filter { seen.insert($0.url).inserted }
 
@@ -123,7 +126,6 @@ enum PrepBuilder {
         s += "- **Course:** \(g.course ?? "—")\n"
         s += "- **When:** \(fmt.string(g.start, g.allDay ? "EEEE, MMMM d" : "EEEE, MMMM d 'at' h:mm a"))\n"
         if let r = p.reviewFrom { s += "- **Start reviewing:** \(fmt.string(r, "EEEE, MMMM d"))\n" }
-        if let u = g.entries.compactMap({ safeLink($0.canvasURL) ?? safeLink($0.webURL) }).first { s += "- **Link:** \(u.absoluteString)\n" }
         if !p.coverage.isEmpty {
             s += "\n## What's covered\n\n"
             for c in p.coverage { s += "- \(c)\n" }
@@ -169,7 +171,7 @@ final class PrepSaver: ObservableObject {
 
     nonisolated static func write(_ p: PrepPack, to dir: URL, fmt: Fmt) throws {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        // (Files you put there, and what earlier versions downloaded, are on the sheet too.)
+        // (Files you put there are on the sheet too.)
         let others = ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? [])
             .map(\.lastPathComponent).filter { $0 != sheetName }.sorted()
         let sheet = PrepBuilder.sheet(p, fmt: fmt, savedFiles: others)

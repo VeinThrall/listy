@@ -1,33 +1,17 @@
 import Foundation
 
 enum SourceKind: String, CaseIterable, Codable, Identifiable, Hashable {
-    case canvas, classroom, google, apple, gmail, manual
+    case apple, manual
 
     var id: String { rawValue }
 
-    /// What you can connect. `manual` is tasks you add yourself in the app. The others are only on tasks that were read before
-    /// Listy stopped connecting to AnimoSpace and Google.
+    /// What you can connect. `manual` is tasks you add yourself in the app.
     static let services: [SourceKind] = [.apple]
 
     var label: String {
         switch self {
-        case .canvas: return "AnimoSpace"
-        case .classroom: return "Google Classroom"
-        case .google: return "Google Calendar"
         case .apple: return "Apple Calendar"
-        case .gmail: return "Gmail"
         case .manual: return "Added by you"
-        }
-    }
-
-    var shortLabel: String {
-        switch self {
-        case .canvas: return "AnimoSpace"
-        case .classroom: return "Classroom"
-        case .google: return "Google"
-        case .apple: return "Apple"
-        case .gmail: return "Gmail"
-        case .manual: return "You"
         }
     }
 
@@ -45,17 +29,12 @@ struct SourceEntry: Identifiable, Hashable {
     var allDay: Bool = false
     var course: String?
     var kind: String = "Event"
-    var webURL: URL?
-    var canvasURL: URL?
     var detail: String?
     var note: String?
-    var done: Bool = false
     // Write-back information (calendar sources only)
     var calendarID: String?
     var externalID: String?
     var writable: Bool = false
-    /// Set on calendar events that earlier versions made as copies of AnimoSpace deadlines.
-    var mirrorKey: String?
     /// For your own repeating tasks: the series this date belongs to, and how often it repeats.
     var seriesID: String?
     var repeatRule: RepeatRule?
@@ -86,7 +65,6 @@ extension SourceEntry {
 /// The same deadline or event, possibly reported by several sources.
 struct DeadlineGroup: Identifiable, Hashable {
     var entries: [SourceEntry]
-    var conflict: String?
 
     var id: String { entries[0].id }
     var lead: SourceEntry { entries[0] }
@@ -96,8 +74,7 @@ struct DeadlineGroup: Identifiable, Hashable {
     var allDay: Bool { lead.allDay }
     var kind: String { lead.kind }
     var course: String? { entries.compactMap { $0.course }.first }
-    var done: Bool { entries.contains { $0.done } }
-    /// The repeating task of yours that it's one date of. (A school task that took one in stands by itself.)
+    /// The repeating task of yours that it's one date of. (One from a calendar that took one in stands by itself.)
     var series: String? { lead.seriesID }
     var repeatRule: RepeatRule? { entries.compactMap { $0.repeatRule }.first }
     /// An activity with no due date: it lives in the "No due date" lists, never on a calendar day.
@@ -151,21 +128,20 @@ enum AppError: LocalizedError {
 enum SourceStatus: Equatable {
     case off
     case ok(Int)
-    case warning(String)
     case error(String)
 
     var text: String {
         switch self {
         case .off: return "Off"
         case .ok(let n): return n == 1 ? "1 item" : "\(n) items"
-        case .warning(let s), .error(let s): return s
+        case .error(let s): return s
         }
     }
 
     /// What went wrong the last time it was read, if anything did.
     var trouble: String? {
         switch self {
-        case .warning(let s), .error(let s): return s
+        case .error(let s): return s
         case .off, .ok: return nil
         }
     }
@@ -262,17 +238,12 @@ enum Grouper {
     }
 
     /// How a task can turn out to be one that's there already, the surest first.
-    enum Match: Int { case link, title, test }
+    enum Match: Int { case same, title, test }
 
     /// Whether `e` is the task in `g`, found in another place. When in doubt it isn't: two tickets for one task are better
     /// than a task that's hidden in another.
     static func match(_ g: DeadlineGroup, _ e: SourceEntry, cal: Calendar) -> Match? {
-        for x in g.entries {
-            if x.id == e.id { return .link }
-            if let a = x.canvasURL, let b = e.canvasURL, a == b { return .link }
-            if let k = x.mirrorKey, k == CanvasCopy.key(e) { return .link }
-            if let k = e.mirrorKey, k == CanvasCopy.key(x) { return .link }
-        }
+        if g.entries.contains(where: { $0.id == e.id }) { return .same }
         let lead = g.entries[0]
         // (No day is longer than 25 hours, and that's much quicker to see than whether it's the same one.)
         guard abs(lead.start.timeIntervalSince(e.start)) <= 25 * 3600, cal.isDate(lead.start, inSameDayAs: e.start) else { return nil }
@@ -280,8 +251,7 @@ enum Grouper {
         // An event never takes in a task ("Christmas" and "Buy Christmas gifts"): events aren't on any list of things to do.
         if e.isTask && !lead.isTask { return nil }
         if !lead.allDay && !e.allDay && abs(lead.start.timeIntervalSince(e.start)) > 3 * 3600 { return nil }
-        // Two that AnimoSpace lists are two tasks, however alike: two quizzes due the same night. So are two you typed in, and
-        // two in the same calendar.
+        // Two you typed in are two tasks, however alike, and so are two in the same calendar: two quizzes due the same night.
         if e.apart == true || g.entries.contains(where: { $0.apart == true || sameList($0, e) }) { return nil }
         let title = stripCourse(e)
         let same = g.entries.map { sameNumber(stripCourse($0), title) }
@@ -295,19 +265,18 @@ enum Grouper {
             let other = stripCourse(x)
             return alike(other, title) != nil && !isAnyones(other)
         }) { return .title }
-        // "FDNACCT quiz" in your calendar is the quiz AnimoSpace has for that class at that time.
+        // "FDNACCT quiz" in your calendar is the quiz you typed in for that class at that time.
         if let a = lead.course, a == e.course, lead.kind == e.kind, ["Exam", "Quiz"].contains(e.kind),
            same.contains(true) || isBare(title) || isBare(stripCourse(lead)) { return .test }
         return nil
     }
 
-    /// Both from one place that has each thing once. (There can be several emails about one task.)
+    /// Both from one place that has each thing once.
     private static func sameList(_ a: SourceEntry, _ b: SourceEntry) -> Bool {
         guard a.source == b.source else { return false }
         switch a.source {
-        case .canvas, .classroom, .manual: return a.isTask && b.isTask
-        case .google, .apple: return a.calendarID == b.calendarID
-        default: return false
+        case .manual: return true
+        case .apple: return a.calendarID == b.calendarID
         }
     }
 
@@ -322,7 +291,7 @@ enum Grouper {
 
     static func group(_ entries: [SourceEntry], cal: Calendar) -> [DeadlineGroup] {
         var groups: [DeadlineGroup] = []
-        // AnimoSpace's own first, and then each one from elsewhere goes with the one it's most surely the same as.
+        // Your calendars' first, and then each one you typed in goes with the one it's most surely the same as.
         for e in entries.sorted(by: { ($0.source.rank, $0.start) < ($1.source.rank, $1.start) }) {
             var best: (at: Int, how: Match)?
             for i in groups.indices {
@@ -333,7 +302,7 @@ enum Grouper {
                     guard how.rawValue < best.how.rawValue || closer else { continue }
                 }
                 best = (i, how)
-                if how == .link { break }
+                if how == .same { break }
             }
             if let i = best?.at {
                 groups[i].entries.append(e)
@@ -343,29 +312,7 @@ enum Grouper {
         }
         for i in groups.indices {
             groups[i].entries.sort { $0.source.rank < $1.source.rank }
-            let days = Set(groups[i].entries.map { cal.startOfDay(for: $0.start) })
-            if days.count > 1 {
-                groups[i].conflict = "Sources disagree on the date. Check each one below."
-            }
         }
         return groups.sorted { $0.start < $1.start }
-    }
-}
-
-// MARK: - Copies of AnimoSpace deadlines in your calendars
-
-/// Earlier versions could put them there. Listy still knows one when it sees it, so a task and its copy are one ticket.
-enum CanvasCopy {
-    static let appleMarkerPrefix = "animo-key:"
-
-    static func key(_ e: SourceEntry) -> String {
-        "canvas:" + (e.canvasURL?.absoluteString ?? e.id)
-    }
-
-    static func appleMarker(in notes: String?) -> String? {
-        guard let notes, let r = notes.range(of: appleMarkerPrefix) else { return nil }
-        return String(notes[r.upperBound...])
-            .components(separatedBy: .newlines).first?
-            .trimmingCharacters(in: .whitespaces)
     }
 }

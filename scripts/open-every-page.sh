@@ -49,9 +49,10 @@ look() { # look args…   (FRONT=640: the window in front has to be that wide, a
     [ -n "$pid" ] && kill "$pid"
     sleep 0.7
 }
-for page in today orders calendar prep notes report connections; do look --demo-page "$page"; done
+for page in today orders calendar prep report connections; do look --demo-page "$page"; done
 look --demo-page orders --demo-tasks-view notes
 look --demo-page orders --demo-tasks-view both
+for view in notes both; do look --demo-page orders --demo-tasks-view "$view" --demo-notes-style list; done
 for rail in board whites; do look --demo-page orders --demo-tasks-view both --demo-rail-look "$rail"; done
 for day in setup reading trouble allow clear; do look --demo-page today --demo-today "$day"; done
 look --demo-page today --demo-cook
@@ -68,6 +69,7 @@ for tab in general look notifications stations privacy; do FRONT=640 look --demo
 look --demo-page orders --demo-desk --demo-desk-view both --demo-printer --demo-receipt
 look --demo-page orders --demo-desk --demo-desk-view rail --demo-rails 2 --demo-rail-look whites
 look --demo-page orders --demo-desk --demo-desk-view both --demo-peek
+look --demo-page orders --demo-desk --demo-desk-view notes --demo-notes-style list
 look --demo-page orders --demo-card quiz
 echo "$bad failed"
 [ "$bad" -eq 0 ]

@@ -114,9 +114,6 @@ final class AppleCalendarService: ObservableObject {
             e.note = ev.notes
             e.calendarID = evCal?.calendarIdentifier
             e.externalID = ev.calendarItemIdentifier
-            let marker = CanvasCopy.appleMarker(in: ev.notes)
-            e.mirrorKey = marker
-            if marker != nil { e.canvasURL = ev.url }
             e.writable = writable && (evCal?.allowsContentModifications ?? false)
             if evCal?.type == .birthday {
                 e.kind = "Birthday"
