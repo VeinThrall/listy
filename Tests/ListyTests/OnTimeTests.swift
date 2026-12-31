@@ -178,5 +178,20 @@ extension ListyUnitTests {
                 #expect(engine.groups.first { $0.title == "Law exam" }?.start == at(2027, 3, 10, 15), "one with a time stays at its moment")
             }
         }
+
+        // MARK: Dates you type
+
+        /// February 29 is only there every four years.
+        @Test func testTheTwentyNinthOfFebruary() {
+            func due(_ text: String, _ now: Date) -> QuickParse { QuickAdd.parse(text, now: now, cal: cal, stations: StationDef.defaults, courses: []) }
+            for text in ["Quiz feb 29", "Quiz 29 feb", "Quiz 2/29"] {
+                let p = due(text, at(2027, 11, 3, 10))
+                #expect(p.due == at(2028, 2, 29, 23, 59), "\(text)")
+                #expect(p.title == "Quiz")
+            }
+            #expect(due("Quiz feb 29", at(2028, 2, 1)).due == at(2028, 2, 29, 23, 59))
+            #expect(due("Quiz feb 29", at(2028, 3, 1)).title == "Quiz feb 29", "there's none for years")
+            #expect(due("Quiz feb 30", at(2027, 11, 3)).title == "Quiz feb 30")
+        }
     }
 }

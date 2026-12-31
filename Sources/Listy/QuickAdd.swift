@@ -127,10 +127,9 @@ enum QuickAdd {
         /// The next one there is, or the one in the year that was said.
         func dayMonth(_ m: Int, _ d: Int, year: Int? = nil) -> Date? {
             if let year { return make(year, m, d) }
-            var y = cal.component(.year, from: today)
-            guard let first = make(y, m, d) else { return nil }
-            if first < today { y += 1 }
-            return make(y, m, d)
+            // (This year or the next. February 29 isn't in every one.)
+            let y = cal.component(.year, from: today)
+            return [y, y + 1].compactMap { make($0, m, d) }.first { $0 >= today }
         }
         /// The first day that's said counts. A date says more than the name of a day, though ("fri jan 15").
         func setDate(_ d: Date, exact: Bool = false) {
