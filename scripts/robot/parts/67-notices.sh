@@ -37,19 +37,53 @@ sudo log show --last 3m --style compact --predicate "(process == 'usernoted' or 
 quit; allow_notices; real
 settings_page Reminders; shot notices-after
 try 117 "allowed, it says nothing about it" gone "Notifications are off for Listy" 3
-hand press --role popupbutton --by "Remind me" "~"; sleep 0.7; hand press --role menuitem "1 hour before"
+hand press --role popupbutton --by "Remind me" "Off"; sleep 0.7; hand press --role menuitem "1 hour before"
 try 118 "an hour before" saved reminderLead hour
-hand key cmd+1; sleep 0.6
-at="$(date -v+63M '+%-I:%M%p' | tr 'APM' 'apm')"
-new_task "Robot reminder at $at"
-new_task "Robot finished at $at"
+
+# The daily report in five minutes, the exams' notice in six. (Listy's time zone is Manila's here, and this Mac's is another one.)
+quit
+now=$(( 10#$(TZ=Asia/Manila date +%H) * 60 + 10#$(TZ=Asia/Manila date +%M) ))
+python3 - "$ID" $((now + 5)) $((now + 6)) <<'P'
+import json, plistlib, subprocess, sys
+me, daily, exam = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+d = plistlib.loads(subprocess.check_output(["defaults", "export", me, "-"]))
+c = json.loads(d["config"]); c["dailyReportMinute"] = daily; c["examHeadsUpMinute"] = exam
+d["config"] = json.dumps(c).encode()
+subprocess.run(["defaults", "import", me, "-"], input=plistlib.dumps(d), check=True)
+P
+real; hand key cmd+1; sleep 0.6
+clock() { TZ=Asia/Manila date -v+"$1"M '+%-I:%M%p' | tr 'APM' 'apm'; }
+new_task "Robot reminder today $(clock 63)"
+new_task "Robot finished today $(clock 63)"
+new_task "Robot later today $(clock 64)"
+new_task "Robot timer today $(clock 65)"
+new_task "Quiz robots $(TZ=Asia/Manila date -v+3d '+%b %-d') 3pm"
 shot notices-tasks
-hand press --by "~Robot finished" --role button "Done" || hand tree | grep -i "robot"
-for _ in $(seq 1 13); do notices | grep -q "Robot reminder" && break; sleep 15; done
-got="$(notices)"; echo "$got"; shot notices-came
-try 118 "the reminder comes" has "$got" "Robot reminder"
+hand press --by "~Robot finished" --role button "Done"; sleep 2
+echo "waiting:"; notices
+came() { notices | grep "^20" | grep -q "$1"; }
+# arrives TITLE: waits for it, and leaves what the notice looks like.
+arrives() {
+    for _ in $(seq 1 40); do came "$1" && break; sleep 5; done
+    try 118 "“$1” comes" came "$1"
+    sleep 1; shot "notice-${1// /-}"; hand --app "$CENTER" tree all | head -40
+}
+CENTER=com.apple.notificationcenterui
+arrives "Robot reminder"
+got="$(notices)"
 try 118 "once" test "$(echo "$got" | grep -c "Robot reminder")" = 1
-try 118 "and says when it's due" has "$got" "Due in"
-try 121 "the finished one's doesn't" hasnt "$got" "Robot finished"
-hand --app "Notification Center" tree | head -30
+try 118 "and says when it's due" has "$(echo "$got" | grep "Robot reminder")" "Due in"
+try 119 "Done on it" hand --app "$CENTER" act "~Robot reminder" "Done"
+sleep 3; try 119 "the task is done" gone "~Robot reminder" 6
+arrives "Robot later"
+try 119 "In an hour on it" hand --app "$CENTER" act "~Robot later" "In an hour"
+sleep 3; try 119 "it waits for an hour from now" has "$(notices | grep -v "^20")" "again-"
+arrives "Robot timer"
+try 119 "Start timer on it" hand --app "$CENTER" act "~Robot timer" "Start timer"
+sleep 3; shot notices-timer
+try 119 "the timer runs" there "~keep the minutes so far"
+arrives "Daily report"
+arrives "Time to start reviewing"
+got="$(notices)"; echo "$got"
+try 121 "the finished one's doesn't come" hasnt "$got" "Robot finished"
 offline
