@@ -93,6 +93,18 @@ shot() { # shot NAME [window|screen] args…   (NOWAIT=1: SHOT_WAIT counts from 
     echo "shot $name (window $id)"
 }
 
+# The same window again and again from the moment it's there, smaller, to see how something moves.
+film() { # film NAME PICTURES args…
+    local name="$1" n="$2" id=0 i; shift 2
+    wanted "$name" || return 0
+    pkill -x Listy >/dev/null 2>&1; sleep 1
+    open -n "$APP" --args --demo "$@"
+    for _ in $(seq 1 90); do id="$("$OUT/winid")"; [ "$id" != "0" ] && break; sleep 0.3; done
+    for i in $(seq -w 1 "$n"); do screencapture -x -o -l "$id" "$OUT/$name-$i.png"; echo "film $name-$i at $(python3 -c 'import time; print(round(time.time() % 1000, 2))')"; done
+    pkill -x Listy >/dev/null 2>&1
+    for i in $(seq -w 1 "$n"); do emit "$name-$i" 700; done
+}
+
 # Diagnostics for the first launch: process state, every window it owns, and what the main thread is doing.
 cat > "$OUT/wins.swift" <<'SWIFT'
 import CoreGraphics
@@ -155,7 +167,9 @@ shot "room-settings" screen --demo-page today --demo-rail-look pastry --demo-set
 SHOT_WAIT=5 shot "room-menu-bar" screen --demo-page today --demo-desk-only --demo-panel-sheet --demo-rail-look cafe
 SHOT_WAIT=5 shot "room-peek" screen --demo-page today --demo-desk --demo-desk-view both --demo-desk-only --demo-rail-look evening --demo-peek
 SHOT_WAIT=5 shot "room-card" screen --demo-page today --demo-desk-only --demo-card-sheet --demo-rail-look tiles
-SHOT_WAIT=4 shot "room-opening" window --demo-page orders --demo-rail-look cafe --demo-open-room pastry --demo-slow 14
+film "film-opening" 24 --demo-page orders --demo-rail-look cafe --demo-open-room pastry --demo-slow 12
+film "film-cafe" 16 --demo-page orders --demo-rail-look cafe --demo-spike 5
+film "film-evening" 16 --demo-page orders --demo-rail-look evening --demo-spike 5
 SHOT_WAIT=5 shot "look-question" screen --demo-page orders --demo-look-picker
 SHOT_WAIT=5 shot "look-popover" screen --demo-page orders --demo-look-popover
 SHOT_WAIT=5 shot "courses-ask" window --demo-page today --demo-ask-courses
