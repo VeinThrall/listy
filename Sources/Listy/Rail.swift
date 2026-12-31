@@ -374,7 +374,7 @@ struct RailView: View {
     }
 
     func ticket(_ g: DeadlineGroup, list: [StationDef], now: Date, cal: Calendar, fmt: Fmt) -> some View {
-        TicketView(
+        let one = TicketView(
             group: g, station: Rail.station(g, list), fired: completions.fired[g.taskKey],
             steps: completions.steps(g), cookedMinutes: completions.cookedMinutes(g.taskKey),
             headsUpDays: Stations.isExam(g, in: list) ? store.config.examHeadsUpDays : 0,
@@ -403,6 +403,7 @@ struct RailView: View {
             },
             onRewrite: Rail.rewrite(g, engine: engine)
         )
+        return Group { if Trial.has("equal") { one.equatable() } else { one } }
     }
 
     /// What a bare rail says while your own tasks are on the notes under it. (With one station picked, only that one is empty.)
@@ -456,6 +457,18 @@ extension Notification.Name {
 
 // MARK: - Pieces
 
+/// As wide as what's in it, and never wider than there's room for.
+struct NoWider: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let own = subviews.first?.sizeThatFits(ProposedViewSize(width: nil, height: proposal.height)) else { return .zero }
+        return CGSize(width: min(own.width, proposal.width ?? own.width), height: own.height)
+    }
+
+    func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: b.origin, proposal: ProposedViewSize(b.size))
+    }
+}
+
 struct StationBar: View {
     let list: [StationDef]
     let open: [DeadlineGroup]
@@ -466,6 +479,12 @@ struct StationBar: View {
     var body: some View {
         if let room {
             // One piece of glass for all of them, no longer than they are. (When there's no room for it, they scroll inside.)
+            if Trial.has("fit") {
+                NoWider { ScrollView(.horizontal, showsIndicators: false) { chips.padding(3) } }
+                    .clipShape(Capsule())
+                    .bar(room, Capsule(), else: AnyShapeStyle(Color.clear))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
             ViewThatFits(in: .horizontal) {
                 chips.padding(3).bar(room, Capsule(), else: AnyShapeStyle(Color.clear))
                 ScrollView(.horizontal, showsIndicators: false) { chips.padding(3) }
@@ -473,6 +492,7 @@ struct StationBar: View {
                     .bar(room, Capsule(), else: AnyShapeStyle(Color.clear))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            }
         } else {
             ScrollView(.horizontal, showsIndicators: false) { chips.padding(.vertical, Space.xxs) }
         }
@@ -863,6 +883,17 @@ struct TicketView: View {
                             .buttonStyle(PrintedIconStyle(tint: style.soon))
                             .instantName("Focus timer")
                     }
+                    Group {
+                    if Trial.has("menu") {
+                        Button {} label: {
+                            Text("···")
+                                .font(.receipt(13, weight: .bold))
+                                .frame(width: 28, height: 24)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .fixedSize()
+                    } else {
                     Menu {
                         Button { startWriting() } label: { Label(onRewrite != nil ? "Edit" : "Write on it", systemImage: "pencil") }
                         Menu {
@@ -888,13 +919,15 @@ struct TicketView: View {
                     .buttonStyle(.plain)
                     .menuIndicator(.hidden)
                     .fixedSize()
+                    }
+                    }
                     .instantName("More")
                 }
             }
             .padding(EdgeInsets(top: 15, leading: 14, bottom: 17, trailing: 14))
             .frame(width: Self.width, alignment: .leading)
             .foregroundStyle(style.print)
-            .background(TicketPaper(seed: seed))
+            .background(TicketPaper(seed: seed, wide: Self.width))
             .contentShape(Rectangle())
             // One click on the ticket (anywhere but its buttons) to write on it.
             .gesture(TapGesture().onEnded { startWriting() }, including: writing ? .subviews : .all)
@@ -1012,6 +1045,25 @@ struct TicketView: View {
               let from = cal.date(byAdding: .day, value: -headsUpDays, to: cal.startOfDay(for: group.start)) else { return nil }
         if now >= from { return "Review now" }
         return "Review from " + fmt.string(from, "EEE MMM d")
+    }
+}
+
+/// Whether two of them look the same. (What its buttons do always goes by the task as it is then, so that isn't compared.)
+extension TicketView: Equatable {
+    nonisolated static func == (a: TicketView, b: TicketView) -> Bool { MainActor.assumeIsolated { a.looks(like: b) } }
+
+    private func looks(like o: TicketView) -> Bool {
+        group == o.group && station == o.station && fired == o.fired && steps == o.steps && headsUpDays == o.headsUpDays
+            && note == o.note && onBoard == o.onBoard && (onRewrite == nil) == (o.onRewrite == nil) && hung == o.hung
+            && writeOnSignal == o.writeOnSignal && cal == o.cal && fmt.tz == o.fmt.tz
+            && (now == o.now || cal.isDate(now, inSameDayAs: o.now) && timed == o.timed)
+    }
+
+    /// Everything on it that the time changes.
+    private var timed: [String] {
+        let due = group.due(cal: cal), undated = group.undated
+        return [undated ? "" : Countdown.text(to: due, now: now), PaperDue.stamp(due: due, undated: undated, now: now) ?? "", reviewLine(due: due) ?? "",
+                "\([0, 86_400, 3 * 86_400].filter { due.timeIntervalSince(now) < $0 }.count)"]
     }
 }
 

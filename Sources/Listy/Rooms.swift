@@ -796,10 +796,43 @@ extension RailLook {
 /// What a ticket is printed on: the ticket printer's paper, or the room's.
 struct TicketPaper: View {
     var seed: Int = 0
+    /// How wide it always is, if it is: then a picture of that paper does, made once.
+    var wide: CGFloat?
     @Environment(\.railLook) private var look
+    @Environment(\.roomLight) private var light
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.displayScale) private var scale
+    @Environment(\.sheetBend) private var bend
+    @Environment(\.sheetScrunched) private var scrunched
 
     var body: some View {
+        if let wide, Trial.has("paper"), bend?.isFlat ?? true, !scrunched, let p = kept(wide) {
+            Image(decorative: p, scale: scale)
+                .resizable(capInsets: EdgeInsets(top: Self.air + 60, leading: 0, bottom: Self.air + 30, trailing: 0))
+                .padding(-Self.air)
+                .allowsHitTesting(false)
+        } else {
+            drawn(seed)
+        }
+    }
+
+    /// Room around it for its shadow.
+    private static let air: CGFloat = 40
+
+    @ViewBuilder private func drawn(_ seed: Int) -> some View {
         if let room = look.room { RoomPaper(room: room, seed: seed) } else { ReceiptPaper(seed: seed) }
+    }
+
+    private func kept(_ wide: CGFloat) -> CGImage? {
+        let tear = seed % 8
+        return Kept.picture("paper-\(look.rawValue)-\(light.rawValue)-\(scheme == .dark)-\(wide)-\(tear)", scale) {
+            drawn(tear)
+                .frame(width: wide, height: 140)
+                .padding(Self.air)
+                .environment(\.railLook, look)
+                .environment(\.roomLight, light)
+                .environment(\.colorScheme, scheme)
+        }
     }
 }
 
@@ -809,10 +842,17 @@ private struct RoomPaper: View {
     @Environment(\.roomLight) private var light
 
     var body: some View {
-        let shape = room.torn ? AnyShape(ReceiptShape(seed: seed, tooth: 3.4)) : AnyShape(RoundedRectangle(cornerRadius: 2.5, style: .continuous))
+        if Trial.has("shape") {
+            if room.torn { paper(ReceiptShape(seed: seed, tooth: 3.4)) } else { paper(RoundedRectangle(cornerRadius: 2.5, style: .continuous)) }
+        } else {
+            paper(room.torn ? AnyShape(ReceiptShape(seed: seed, tooth: 3.4)) : AnyShape(RoundedRectangle(cornerRadius: 2.5, style: .continuous)))
+        }
+    }
+
+    private func paper<S: Shape>(_ shape: S) -> some View {
         // (Its shadow is the room's own dark color, never grey.)
         let shade = Color(hex: room.night ? 0x0C0502 : room.print)
-        ZStack {
+        return ZStack {
             shape.fill(LinearGradient(colors: [Color(hex: light.on(room.paper.0)), Color(hex: light.on(room.paper.1))], startPoint: .top, endPoint: .bottom))
             shape.fill(RollCurl.shade).opacity(0.7)
             CutEdge(shape: shape, strength: 0.6)

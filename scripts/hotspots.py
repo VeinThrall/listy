@@ -31,6 +31,10 @@ for raw in lines[start + 1:]:
         everyone[(name, where)] = everyone.get((name, where), 0) + count
         if where == "Listy":
             listy[name] = listy.get(name, 0) + count
+    # (Held at the very start until sample was looking.)
+    if where == "Listy" and "DemoSpeed.hold" in name:
+        idle += count
+        del listy[name]
     if name in ("mach_msg", "mach_msg2_trap", "mach_msg_trap") and "__CFRunLoopServiceMachPort" in above:
         idle += count if not above & {"mach_msg", "mach_msg2_trap", "mach_msg_trap"} else 0
     stack.append((column, name))

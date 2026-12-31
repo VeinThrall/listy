@@ -1,7 +1,7 @@
 #!/bin/bash
 # How light Listy is on this Mac, with sample data only: opening it, every page, scrolling, typing, finishing tasks, and what it
 # uses while nobody touches it. (GitHub's Macs are several times slower than yours: compare numbers with each other.)
-#   ./scripts/speed.sh "build/Listy.app" window|desk|spots ["before/Listy.app"]
+#   ./scripts/speed.sh "build/Listy.app" window|desk|spots|more|tries ["before/Listy.app"]
 # With an earlier app as well the two take turns on the same Mac, so what's different is Listy and not the Mac.
 set -uo pipefail
 APP="${1:?app}"; PART="${2:-window}"; BEFORE="${3:-}"
@@ -10,6 +10,7 @@ HERE="$(dirname "$0")"
 "$HERE/usual-mac.sh"
 ID="$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$APP/Contents/Info.plist")"
 EVENTS="$(getconf DARWIN_USER_TEMP_DIR)listy-demo-events.log"
+GO="$(getconf DARWIN_USER_TEMP_DIR)listy-demo-go"
 
 # What a program has used so far, or in the next so many seconds: processor time, how often it woke up, memory and what it wrote.
 cat > "$OUT/cost.swift" <<'SWIFT'
@@ -76,10 +77,20 @@ rest() { # rest WHO APP NAME args…: half a minute of nothing
 spots() { # spots NAME SECONDS WAIT args…: which parts of Listy the time goes to
     local name="$1" seconds="$2" wait="$3"; shift 3
     quit
-    [ "$wait" != "0" ] || sample Listy "$seconds" 1 -wait -mayDie -file "$OUT/$name.txt" >/dev/null 2>&1 &
-    sleep 1
-    begin "$APP" "$@"
-    if [ "$wait" != "0" ]; then sleep "$wait"; sample "$PID" "$seconds" 1 -mayDie -file "$OUT/$name.txt" >/dev/null 2>&1; else wait; fi
+    if [ "$wait" != "0" ]; then
+        begin "$APP" "$@"
+        sleep "$wait"
+        sample "$PID" "$seconds" 1 -mayDie -file "$OUT/$name.txt" >/dev/null 2>&1
+    else
+        # From its very first line: it waits there until sample is looking.
+        rm -f "$GO"
+        begin "$APP" --demo-hold "$@"
+        sample "$PID" "$seconds" 1 -mayDie -file "$OUT/$name.txt" > "$OUT/$name.log" 2>&1 &
+        for _ in $(seq 1 30); do grep -q "Sampling" "$OUT/$name.log" && break; sleep 0.1; done
+        touch "$GO"
+        wait
+        rm -f "$GO"
+    fi
     echo "=== $name"
     xcrun swift-demangle --simplified < "$OUT/$name.txt" | python3 "$HERE/hotspots.py"
 }
@@ -110,14 +121,32 @@ case "$PART" in
         both tour "desktop" "desk" --demo-page today --demo-year --demo-desk --demo-desk-view both --demo-printer --demo-desk-only
         ;;
     spots)
-        spots "opening" 9 0 --demo-page today --demo-year
-        spots "opening-cafe" 9 0 --demo-page orders --demo-year --demo-rail-look cafe
+        spots "opening" 12 0 --demo-page today --demo-year
+        spots "opening-cafe" 12 0 --demo-page orders --demo-year --demo-rail-look cafe
         spots "pages" 20 10 --demo-year --demo-speed pages --demo-speed-times 9
         spots "finish" 14 10 --demo-year --demo-speed finish --demo-speed-times 5
         spots "minute" 8 10 --demo-year --demo-speed minute --demo-speed-times 20
         spots "setting" 16 10 --demo-year --demo-speed setting --demo-speed-times 8
         spots "typing" 5 12 --demo-year --demo-speed typing
         spots "scroll" 16 10 --demo-year --demo-speed scroll --demo-speed-times 2
+        ;;
+    more)
+        spots "resize" 16 10 --demo-year --demo-speed resize --demo-speed-on today --demo-speed-times 9
+        spots "resize-orders" 12 10 --demo-year --demo-speed resize --demo-speed-on orders --demo-speed-times 9
+        spots "finish-cafe" 14 10 --demo-year --demo-speed finish --demo-speed-times 5 --demo-rail-look cafe
+        spots "minute-cafe" 10 10 --demo-year --demo-speed minute --demo-speed-on orders --demo-speed-times 20 --demo-rail-look cafe
+        spots "resize-cafe" 16 10 --demo-year --demo-speed resize --demo-speed-on orders --demo-speed-times 9 --demo-rail-look cafe
+        spots "desk" 24 10 --demo-page today --demo-year --demo-desk --demo-desk-view both --demo-printer --demo-desk-only --demo-speed desk
+        ;;
+    tries)
+        # What each thing on a page costs, and what each change would save, on its own and together.
+        tour now "pieces" "pieces" --demo-page today --demo-year
+        for try in nothing names nothing names; do tour now "every page, $try" "pages" --demo-page connections --demo-year --demo-try "$try"; done
+        for look in kitchen cafe; do
+            for try in nothing ${TRIES:-names menu paper ball equal shape fit names,menu,paper,ball,equal,shape,fit} nothing; do
+                tour now "$look, $try" "pages,scroll,finish,minute,resize" --demo-speed-on orders --demo-year --demo-rail-look "$look" --demo-try "$try"
+            done
+        done
         ;;
 esac
 quit

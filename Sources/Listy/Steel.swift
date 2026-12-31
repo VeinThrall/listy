@@ -48,8 +48,17 @@ enum SteelTone {
 /// The steel ball that holds a ticket in the rail's groove.
 struct RailBall: View {
     static let size: CGFloat = 12
+    @Environment(\.displayScale) private var scale
 
     var body: some View {
+        if Trial.has("ball"), let p = Kept.picture("ball", scale, { drawn.padding(6) }) {
+            Image(decorative: p, scale: scale).padding(-6)
+        } else {
+            drawn
+        }
+    }
+
+    private var drawn: some View {
         ZStack {
             Circle().fill(RadialGradient(stops: [
                 .init(color: Color(hex: 0xFFFFFF), location: 0),

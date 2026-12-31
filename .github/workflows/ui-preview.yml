@@ -29,6 +29,9 @@ on:
       against:
         description: "Compare that with the app that this earlier run built today (its number)"
         default: ""
+      parts:
+        description: "Which parts to measure, each on a Mac of its own"
+        default: '["window", "desk", "spots"]'
 
 permissions:
   contents: read
@@ -114,7 +117,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [window, desk, spots]
+        part: ${{ fromJSON(inputs.parts || '["window", "desk", "spots"]') }}
     runs-on: ${{ inputs.mac || 'macos-26-intel' }}
     timeout-minutes: 40
     steps:

@@ -52,6 +52,8 @@ struct ListyApp: App {
         if CommandLine.arguments.contains("--self-test") {
             exit(SelfTest.run())
         }
+        DemoSpeed.mark("first line")
+        DemoSpeed.hold()
         Grain.warmUp()
         let demo = Demo.isOn
         self.demo = demo
@@ -68,6 +70,7 @@ struct ListyApp: App {
         let ck = CookTimer(minutes: s.config.cookMinutes)
         ck.completions = done
         let k = Kitchen(engine: e, completions: done, store: s)
+        DemoSpeed.mark("tasks read")
         let n = NotesStore()
         let sv = PrepSaver()
         // (`--demo-sign-in` shows the sign-in screens, for screenshots.)
@@ -98,6 +101,7 @@ struct ListyApp: App {
             Demo.defaults.set(k.exams.first?.taskKey ?? "", forKey: "prepSelection")
         }
 
+        DemoSpeed.mark("sample data in")
         // Made after the demo's sample tasks are marked done, so they don't print.
         let rs = ReceiptStore(demo: demo)
         if demo && CommandLine.arguments.contains("--demo-receipt") { rs.demoFill() }
@@ -147,8 +151,9 @@ struct ListyApp: App {
             runAfter(2.5) { BurnFrames.present(AnyView(parts.reach(CardFrames())), title: "Listy card sheet", event: "card sheet shown") }
         }
 
-        DemoSpeed.start(k)
+        DemoSpeed.start(k, wrap: wrap)
 
+        DemoSpeed.mark("parts made")
         // Siri, Shortcuts, the notices, the menu bar and your paper reach the app through this.
         AppModel.shared.engine = e
         AppModel.shared.completions = done

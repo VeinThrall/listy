@@ -852,24 +852,38 @@ private struct InstantName: ViewModifier {
     let wait: Double
     @State private var id = UUID()
     @State private var spot = ScreenSpot()
+    /// You're pointing at it. Only then is there something behind it that knows where it is: a page can have a hundred of these.
+    @State private var near = false
 
     func body(content: Content) -> some View {
-        content
-            .background(SpotMarker(spot: spot))
-            .onHover { inside in
-                if inside {
-                    NameTag.shared.point(id, at: spot, words: words, side: side, wait: wait)
-                } else {
-                    NameTag.shared.leave(id)
+        if Trial.has("names") {
+            content
+                .background { if near { SpotMarker(spot: spot) } }
+                .onHover { inside in
+                    near = inside
+                    point(inside)
                 }
-            }
-            .onDisappear { NameTag.shared.leave(id) }
-            // (`--demo-point "Calendar"`: that name comes up by itself, for a picture of it.)
-            .onAppear {
-                guard Demo.isOn, Demo.argument("--demo-point") == words.name else { return }
-                runAfter(2) { NameTag.shared.point(id, at: spot, words: words, side: side, wait: 0) }
-            }
-            .accessibilityLabel(words.name)
+                .accessibilityLabel(words.name)
+        } else {
+            content
+                .background(SpotMarker(spot: spot))
+                .onHover { point($0) }
+                .onDisappear { NameTag.shared.leave(id) }
+                // (`--demo-point "Calendar"`: that name comes up by itself, for a picture of it.)
+                .onAppear {
+                    guard Demo.isOn, Demo.argument("--demo-point") == words.name else { return }
+                    runAfter(2) { NameTag.shared.point(id, at: spot, words: words, side: side, wait: 0) }
+                }
+                .accessibilityLabel(words.name)
+        }
+    }
+
+    private func point(_ inside: Bool) {
+        if inside {
+            NameTag.shared.point(id, at: spot, words: words, side: side, wait: wait)
+        } else {
+            NameTag.shared.leave(id)
+        }
     }
 }
 

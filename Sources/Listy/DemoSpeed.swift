@@ -68,11 +68,31 @@ enum DemoSpeed {
     private static var turns: [Double] = []
     private static var opened = false
     private static var kitchen: Kitchen?
+    private static var wrap: (AnyView) -> AnyView = { $0 }
+    /// Only these pages (`--demo-speed-on orders,today`), or all of them.
+    private static let pages: [Page] = {
+        let named = (Demo.argument("--demo-speed-on") ?? "").split(separator: ",").compactMap { Page(rawValue: String($0)) }
+        return named.isEmpty ? Page.allCases : named
+    }()
+
+    /// (`--demo-hold`: waits at the very start until somebody's looking, so scripts/speed.sh can see what opening takes.)
+    static func hold() {
+        guard Demo.isOn, CommandLine.arguments.contains("--demo-hold") else { return }
+        let go = FileManager.default.temporaryDirectory.appendingPathComponent("listy-demo-go").path
+        for _ in 0..<2000 where !FileManager.default.fileExists(atPath: go) { usleep(10_000) }
+    }
+
+    /// How far opening Listy has come.
+    static func mark(_ name: String) {
+        guard !parts.isEmpty, !opened else { return }
+        Demo.log(String(format: "SPEED opening, %@: after %.0f ms, %.0f ms of processor time", name, age() * 1000, processor()))
+    }
 
     /// From the very start: how long each turn of the main thread takes, and when the window is there.
-    static func start(_ k: Kitchen) {
+    static func start(_ k: Kitchen, wrap: @escaping (AnyView) -> AnyView) {
         guard !parts.isEmpty else { return }
         kitchen = k
+        self.wrap = wrap
         let woke = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.afterWaiting.rawValue, true, CFIndex.min) { _, _ in
             MainActor.assumeIsolated { began = DispatchTime.now().uptimeNanoseconds }
         }
@@ -125,9 +145,17 @@ enum DemoSpeed {
         for part in parts {
             switch part {
             case "pages":
-                for n in 1...times { for p in Page.allCases { await time("page \(p.rawValue) \(n)") { go(p) } } }
+                for n in 1...times {
+                    for p in pages {
+                        if pages.count < Page.allCases.count {
+                            go(p == .connections ? .report : .connections)
+                            await wait(0.6)
+                        }
+                        await time("page \(p.rawValue) \(n)") { go(p) }
+                    }
+                }
             case "scroll":
-                for p in Page.allCases where p != .connections {
+                for p in pages where p != .connections {
                     go(p)
                     await wait(1)
                     guard let s = scroller() else { continue }
@@ -139,33 +167,35 @@ enum DemoSpeed {
                 await wait(1)
                 for n in 1...times { await time("finish \(n)", settle: 2.5) { NotificationCenter.default.post(name: .listyDemoServe, object: nil) } }
             case "minute":
-                for p in [Page.today, .orders, .calendar] {
+                for p in [Page.today, .orders, .calendar] where pages.contains(p) {
                     go(p)
                     await wait(1)
                     for n in 1...times { await time("minute \(p.rawValue) \(n)", settle: 0.4) { kitchen?.tick() } }
                 }
             case "setting":
                 guard let store = AppModel.shared.store else { continue }
-                for p in [Page.today, .orders] {
+                for p in [Page.today, .orders] where pages.contains(p) {
                     go(p)
                     await wait(1)
                     for n in 1...times { await time("setting \(p.rawValue) \(n)", settle: 2) { store.config.reminderLead = n % 2 == 0 ? .off : .hour } }
                 }
             case "resize":
                 guard let w = OwnWindows.shared.main else { continue }
-                for p in [Page.today, .orders] {
+                for p in [Page.today, .orders] where pages.contains(p) {
                     go(p)
                     await wait(1)
                     let from = w.frame
-                    await time("resize \(p.rawValue)", settle: 0.4) {
-                        for i in Array(1...30) + Array((0..<30).reversed()) {
-                            w.setFrame(NSRect(x: from.minX, y: from.minY, width: from.width - Double(i) * 9, height: from.height - Double(i) * 3), display: true)
-                            await wait(0.016)
+                    for _ in 1...max(1, times - 1) {
+                        await time("resize \(p.rawValue)", settle: 0.4) {
+                            for i in Array(1...30) + Array((0..<30).reversed()) {
+                                w.setFrame(NSRect(x: from.minX, y: from.minY, width: from.width - Double(i) * 9, height: from.height - Double(i) * 3), display: true)
+                                await wait(0.016)
+                            }
                         }
                     }
                 }
             case "rest":
-                for p in [Page.today, .orders, .calendar] {
+                for p in [Page.today, .orders, .calendar] where pages.contains(p) {
                     go(p)
                     await wait(2)
                     await time("rest \(p.rawValue), ten seconds", settle: 10) {}
@@ -176,11 +206,50 @@ enum DemoSpeed {
                 await time("desk carry a note", settle: DemoHand.seconds + 1.5) { NotificationCenter.default.post(name: .listyDemoCarry, object: nil) }
                 await time("desk pull the rail", settle: 4) { NotificationCenter.default.post(name: .listyDemoStretch, object: nil) }
                 await time("desk finish a task", settle: 6) { NotificationCenter.default.post(name: .listyDemoFinish, object: nil) }
+            case "pieces": await pieces()
             default: break
             }
         }
         Demo.log("SPEED over")
     }
+
+    /// What twelve of each thing cost: put up, the same an hour later, in a narrower window, and taken away.
+    private static func pieces() async {
+        guard let kitchen, let store = AppModel.shared.store else { return }
+        OwnWindows.shared.main?.orderOut(nil)
+        let show = PieceShow()
+        let page = PiecesPage(show: show, groups: Array(kitchen.open.prefix(12)), list: Stations.list(store.config), cal: store.calendar, fmt: Fmt(tz: store.timeZone))
+        let w = NSWindow(contentRect: NSRect(x: 60, y: 40, width: 1080, height: 860), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false
+        w.contentView = NSHostingView(rootView: wrap(AnyView(page)))
+        w.orderFrontRegardless()
+        await wait(1.5)
+        func cost(_ work: () -> Void) async -> Double {
+            let before = processor()
+            work()
+            await wait(0.3)
+            return processor() - before
+        }
+        for name in PieceShow.all {
+            Trial.on = Trial.named(name.split(separator: "+").dropFirst().joined(separator: "+"))
+            var costs: [[Double]] = [[], [], [], []], parts = (0, 0)
+            for n in 0..<4 {
+                costs[0].append(await cost { show.name = name })
+                if n == 0, let v = w.contentView { parts = (layers(v.layer), views(v)) }
+                costs[1].append(await cost { show.now += 3600 })
+                costs[2].append(await cost { w.setContentSize(NSSize(width: n % 2 == 0 ? 1000 : 1080, height: 860)) })
+                costs[3].append(await cost { show.name = nil })
+            }
+            // (The first time some of it is made ready; after that the middle of the other three.)
+            let c = costs.map { $0.dropFirst().sorted()[1] }
+            Demo.log(String(format: "SPEED piece %@: first %.0f ms, new %.0f, later %.0f, narrower %.0f, gone %.0f, layers %d, views %d",
+                            name, costs[0][0], c[0], c[1], c[2], c[3], parts.0, parts.1))
+        }
+        w.orderOut(nil)
+    }
+
+    private static func layers(_ l: CALayer?) -> Int { l.map { 1 + ($0.sublayers ?? []).reduce(0) { $0 + layers($1) } } ?? 0 }
+    private static func views(_ v: NSView) -> Int { 1 + v.subviews.reduce(0) { $0 + views($1) } }
 
     private static func typing() async {
         go(.today)
