@@ -46,8 +46,11 @@ try() {
 is() { [ "$1" = "$2" ] || { echo "it's “$1”, not “$2”" >&2; return 1; }; }
 has() { [[ "$1" == *"$2"* ]] || { echo "“$2” isn't in “${1:0:300}”" >&2; return 1; }; }
 hasnt() { [[ "$1" != *"$2"* ]] || { echo "“$2” is in it" >&2; return 1; }; }
-there() { hand wait "$1" "${2:-6}"; }
-gone() { hand gone "$1" "${2:-6}"; }
+# there NAME [SECONDS] [--in WINDOW …]: it comes.   gone: it goes.
+there() { hand wait "$1" "${2:-6}" "${@:3}"; }
+gone() { hand gone "$1" "${2:-6}" "${@:3}"; }
+# Opens a task's ⋯ menu and picks something in it (and in the menu that opens from that).
+menu() { local t="$1"; shift; hand press --by "~$t" --role menubutton "More" && sleep 0.7 && hand choose "$@" && sleep 0.5; }
 event() { for _ in $(seq 1 24); do grep -q "$1" "$EVENTS" 2>/dev/null && return 0; sleep 0.25; done; echo "no “$1” happened" >&2; return 1; }
 
 # A picture of the whole screen, into the log too.

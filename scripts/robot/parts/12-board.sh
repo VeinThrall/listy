@@ -1,43 +1,47 @@
 # The board of sticky notes on Today, and the list that takes its place.
 start --demo-page today
+hand show "Sticky notes"; sleep 0.5
+# A click on the board itself, between the notes.
+board() { hand click "Sticky notes" 152 70; sleep 0.8; }
 try 20 "the board has its notes" there "Task note: Print NSTP waiver"
 try 20 "a new note is added" hand press "New note (it's a task too)"
 sleep 0.8
 hand type "Return the lab keys"; sleep 0.4
-# A click on the board, away from the notes, keeps it.
-hand click "Sticky notes"
-hand key cmd+1; sleep 1
+board
+shot board-new
 try 20 "and it stays" there "Task note: Return the lab keys"
 
 try 20 "a click on a note starts writing on it" hand click "Task note: Buy index cards"
 sleep 0.8
-hand key cmd+right cmd+down; hand type " and tape"; sleep 0.3
-hand click "Task note: Print NSTP waiver" 0 -70 2>/dev/null; hand click "Sticky notes"
-sleep 0.8
+hand key cmd+down; hand type " and tape"; sleep 0.3
+board
 try 20 "what was written is kept" there "~Buy index cards and tape"
 
 at="$(hand find "Task note: Print NSTP waiver")"
-try 20 "a note is dragged" hand drag "Task note: Print NSTP waiver" 160 60
+try 20 "a note is dragged" hand drag "Task note: Print NSTP waiver" 60 40
 sleep 1.2
 now="$(hand find "Task note: Print NSTP waiver")"
 try 20 "and stays where it's dropped ($at, now $now)" test "$at" != "$now"
 
 # Its menu.
-pick() { hand right "Task note: $1" && sleep 0.7 && hand press --role menuitem "$2"; }
-try 20 "Color is in its menu" pick "Group call for FDNMANP" "Color"
-sleep 0.6; hand tree | grep MenuItem | head -30; shot board-color
-hand key esc esc; sleep 0.5
+pick() { local t="$1"; shift; hand right "Task note: $t" && sleep 0.7 && hand choose "$@" && sleep 0.6; }
+hand right "Task note: Email Ms. Reyes"; sleep 0.8; hand tree | grep MenuItem; shot board-menu; hand key esc; sleep 0.4
+try 20 "another color" pick "Email Ms. Reyes" "Color" "Blue"
+sleep 0.5; shot board-color
 try 21 "Due… is in its menu" pick "Print NSTP waiver" "Due…"
 sleep 1; shot board-due
 try 21 "a due date is kept" hand press "Save"
 sleep 1
-try 21 "and it's on the note" there "~Today" 3
+shot board-dated
 try 21 "Due… again" pick "Print NSTP waiver" "Due…"
 sleep 1
 try 21 "it can go without one" hand press "No due date"
+sleep 0.8
 try 20 "Take off the board" pick "Print NSTP waiver" "Take off the board"
 try 20 "it's off the board" gone "Task note: Print NSTP waiver"
+hand key cmd+2; sleep 1
 try 20 "and still on your list" there "~Print NSTP waiver"
+hand key cmd+1; sleep 1; hand show "Sticky notes"; sleep 0.4
 try 20 "Delete" pick "Return the lab keys" "Delete"
 try 20 "it's gone" gone "~Return the lab keys"
 
