@@ -40,18 +40,6 @@ extension ListyUnitTests {
             #expect(e[0].undated)
         }
 
-        @Test func testUndatedDuplicatesAreGrouped() {
-            var a = SourceEntry(id: "a", source: .canvas, title: "Reading log", start: Date())
-            a.undated = true
-            a.canvasURL = URL(string: "https://dlsu.instructure.com/courses/1/assignments/9")
-            var b = SourceEntry(id: "b", source: .gmail, title: "Reading log", start: Date())
-            b.undated = true
-            b.canvasURL = a.canvasURL
-            let groups = SyncEngine.anytimeGroups([a, b])
-            #expect(groups.count == 1)
-            #expect(groups.first?.entries.count == 2, "both sources are kept inside the group")
-        }
-
         // MARK: Exam Prep
 
         @Test func testRecordingKinds() {
@@ -103,7 +91,7 @@ extension ListyUnitTests {
             let words = "Coverage: [Chapters 5 and 6] (https://dlsu.instructure.com/files/1?wrap=1) only.\n[Week 9 class] (https://dlsu.zoom.us/rec/share/abc)"
             #expect(Rail.plain(words) == "Coverage: Chapters 5 and 6 only.\nWeek 9 class")
             #expect(Rail.plain("Bring [two] (or three) pens") == "Bring [two] (or three) pens")
-            var quiz = SourceEntry(id: "q", source: .canvas, title: "Quiz 4", start: at(2026, 12, 18))
+            var quiz = SourceEntry(id: "q", source: .apple, title: "Quiz 4", start: at(2026, 12, 18))
             quiz.note = words
             let p = PrepBuilder.build(group: DeadlineGroup(entries: [quiz]), headsUpDays: 3, cal: cal)
             #expect(p.coverage == ["Coverage: Chapters 5 and 6 only."])
@@ -123,7 +111,7 @@ extension ListyUnitTests {
             defer { try? FileManager.default.removeItem(at: dir) }
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             try Data("reviewer".utf8).write(to: dir.appendingPathComponent("Reviewer.pdf"))
-            let quiz = SourceEntry(id: "q", source: .canvas, title: "Quiz 4", start: at(2026, 12, 18))
+            let quiz = SourceEntry(id: "q", source: .apple, title: "Quiz 4", start: at(2026, 12, 18))
             let p = PrepBuilder.build(group: DeadlineGroup(entries: [quiz]), headsUpDays: 3, cal: cal)
             for _ in 0..<2 { try PrepSaver.write(p, to: dir, fmt: Fmt(tz: tz)) }
             let sheet = try String(contentsOf: dir.appendingPathComponent(PrepSaver.sheetName), encoding: .utf8)
@@ -135,9 +123,9 @@ extension ListyUnitTests {
         @MainActor
         @Test func testPacksGetReadyInsideTheReviewWindow() {
             let now = at(2026, 12, 15, 9)
-            let soon = DeadlineGroup(entries: [SourceEntry(id: "s", source: .canvas, title: "Quiz 4", start: at(2026, 12, 17, 15))])
-            let later = DeadlineGroup(entries: [SourceEntry(id: "l", source: .canvas, title: "Final Exam", start: at(2027, 1, 4, 8))])
-            let past = DeadlineGroup(entries: [SourceEntry(id: "p", source: .canvas, title: "Quiz 3", start: at(2026, 12, 14, 8))])
+            let soon = DeadlineGroup(entries: [SourceEntry(id: "s", source: .apple, title: "Quiz 4", start: at(2026, 12, 17, 15))])
+            let later = DeadlineGroup(entries: [SourceEntry(id: "l", source: .apple, title: "Final Exam", start: at(2027, 1, 4, 8))])
+            let past = DeadlineGroup(entries: [SourceEntry(id: "p", source: .apple, title: "Quiz 3", start: at(2026, 12, 14, 8))])
             #expect(AutoPrep.due([soon, later, past], headsUpDays: 3, cal: cal, now: now).map(\.id) == ["s"])
             #expect(AutoPrep.due([later], headsUpDays: 30, cal: cal, now: now).map(\.id) == ["l"], "a longer heads-up starts sooner")
             #expect(AutoPrep.due([soon], headsUpDays: 0, cal: cal, now: now).map(\.id) == ["s"], "never less than three days")

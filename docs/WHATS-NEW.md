@@ -19,7 +19,7 @@ For invited testers. You need the invite you were sent; invites for 1.2.0 alpha 
 - **A ticket in the menu bar** with what's due, or the focus timer's time, and menus with keys for every page.
 - **Simpler everywhere:** a tick for done, a pan on each ticket to start cooking it, and fewer buttons and settings.
 - **One way in:** paste your invite. New invites are made for your Mac: click **Copy this Mac's ID** and send it to the person who invites you. Everything for making invites is in a separate app that never leaves its maker's Mac.
-- **No more connections to AnimoSpace, Gmail, Google Classroom or Google's calendar.** They need permission from your school or from Google, and Listy doesn't have it. The tasks they already put on your list stay, with your ticks, steps and notes. The sign-ins and links an earlier version kept on your Mac are deleted. Type new work in with ⌘N; your Mac's own Calendar still shows too.
+- **No more connections to AnimoSpace, Gmail, Google Classroom or Google's calendar.** They need permission from your school or from Google, and Listy doesn't have it. The tasks they had put on your list are gone from it; the ones you typed in stay. The sign-ins and links an earlier version kept on your Mac are deleted. Type new work in with ⌘N; your Mac's own Calendar still shows too.
 - **Lighter on your Mac:** when nothing's happening, Listy does nothing.
 
 ### Fixed

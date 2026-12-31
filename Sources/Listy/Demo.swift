@@ -128,7 +128,6 @@ enum Demo {
         c.overviewRange = .week
         c.taskNotesOnDesktop = CommandLine.arguments.contains("--demo-desk")
         if let v = argument("--demo-tasks-view"), let view = TasksView(rawValue: v) { c.tasksView = view }
-        if let h = argument("--demo-hide-course") { c.hiddenCourses = [h] }
         if let v = argument("--demo-desk-view"), let view = TasksView(rawValue: v) { c.deskView = view }
         if let s = argument("--demo-notes-style"), let style = NotesStyle(rawValue: s) { c.notesStyle = style }
         if let n = argument("--demo-desk-count").flatMap(Int.init) { c.deskNoteCount = n }

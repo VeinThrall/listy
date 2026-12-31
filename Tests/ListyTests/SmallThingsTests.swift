@@ -165,7 +165,7 @@ extension ListyUnitTests {
         /// A school task that you'd also added yourself is a school task: its words aren't yours to change.
         @Test func testWhoseTaskItIs() {
             let mine = task("manual:essay", at(18), note: "a < b")
-            var both = task("canvas:essay", at(18), source: .canvas)
+            var both = task("apple:essay", at(18), source: .apple)
             #expect(DeskPick.isMine(mine))
             both.entries += mine.entries
             #expect(!DeskPick.isMine(both))
@@ -186,7 +186,7 @@ extension ListyUnitTests {
 
         /// Exams from Monday to Wednesday are on all three days.
         @Test func testAnExamWeekIsOnEachOfItsDays() {
-            let exams = task("canvas:exams", at(14), title: "Final exams", allDay: true, end: at(17), kind: "Exam", source: .canvas)
+            let exams = task("apple:exams", at(14), title: "Final exams", allDay: true, end: at(17), kind: "Exam", source: .apple)
             let week = GlanceDay.week(from: now, cal: cal, tasks: [exams], isDone: { _ in false }, isExam: { _ in true })
             #expect(week.map(\.count) == [0, 1, 1, 1, 0, 0, 0])
         }

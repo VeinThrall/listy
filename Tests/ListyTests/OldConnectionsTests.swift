@@ -4,7 +4,7 @@ import Testing
 @testable import Listy
 
 extension ListyUnitTests {
-    /// Listy doesn't connect to AnimoSpace or Google any more: the sign-ins it kept go, and the tasks it had read stay.
+    /// Listy doesn't connect to AnimoSpace or Google any more: the sign-ins it kept go, and so do the tasks it had read.
     /// A pretend Keychain and throwaway folders here, never yours.
     @MainActor
     struct OldConnectionsTests {
@@ -87,7 +87,7 @@ extension ListyUnitTests {
             for word in ["canvas", "gmail", "google", "classroom"] { #expect(!after.lowercased().contains(word), "\(word) isn't kept") }
         }
 
-        // MARK: The tasks that were there
+        // MARK: The tasks that were read
 
         func entry(_ source: SourceKind, daysAway: Double) -> SourceEntry {
             var e = SourceEntry(id: "\(source):1", source: source, title: "Work from \(source)", start: Date().addingTimeInterval(daysAway * 86_400))
@@ -95,42 +95,11 @@ extension ListyUnitTests {
             return e
         }
 
-        @Test func testTasksFromBeforeStayUntilTheyreLongOver() {
-            #expect(SourceKind.allCases.filter(SyncEngine.isRetired) == [.canvas, .classroom, .google, .gmail])
-            let kept = SyncEngine.stillKept([entry(.canvas, daysAway: 3), entry(.google, daysAway: -2), entry(.gmail, daysAway: -40)],
-                                            since: Date().addingTimeInterval(-14 * 86_400))
-            #expect(kept.map(\.source) == [.canvas, .google])
-            #expect(!kept.contains { $0.writable }, "there's nothing to save a change to")
-        }
-
-        @Test func testATickOnATaskFromBeforeStays() throws {
-            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("listy-before-\(UUID().uuidString)")
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let before = Storage.demoFolder
-            Storage.demoFolder = dir
-            defer {
-                Storage.demoFolder = before
-                try? FileManager.default.removeItem(at: dir)
-            }
-            var c = Config()
-            c.soundEffects = false
-            let settings = ConfigStore(demo: true, initial: c)
-            defer { Sounds.enabled = true }
-            let engine = SyncEngine(config: settings, apple: AppleCalendarService(), demo: true), done = CompletionStore(demo: true)
-            engine.completions = done
-            let essay = entry(.canvas, daysAway: 3)
-            engine.loadDemo(dated: [essay], undated: [])
-            done.toggle(engine.groups[0], cal: settings.calendar, spike: false)
-            engine.loadDemo(dated: SyncEngine.stillKept([essay], since: Date()), undated: [])
-            #expect(engine.groups.count == 1)
-            #expect(engine.groups.allSatisfy { done.isDone($0) })
-        }
-
         /// After an update macOS can ask again whether Listy may read your calendars. What was on them stays meanwhile.
         @Test func testYourCalendarsStayWhileMacOSAsksAgain() {
-            let read = [entry(.apple, daysAway: 3), entry(.canvas, daysAway: 3), entry(.apple, daysAway: -40)]
+            let read = [entry(.apple, daysAway: 3), entry(.manual, daysAway: 3), entry(.apple, daysAway: -40)]
             let kept = SyncEngine.lastRead(read, since: Date().addingTimeInterval(-14 * 86_400))
-            #expect(kept.map(\.source) == [.apple], "the others are kept on their own")
+            #expect(kept.map(\.source) == [.apple], "your own tasks are kept on their own")
             #expect(kept.count == 1)
             #expect(!kept.contains { $0.writable })
         }
@@ -147,7 +116,7 @@ extension ListyUnitTests {
         @Test func testDeletingEverythingTakesThemAway() {
             let settings = ConfigStore(demo: true, initial: Config())
             let engine = SyncEngine(config: settings, apple: AppleCalendarService(), demo: true)
-            engine.loadDemo(dated: SourceKind.allCases.map { entry($0, daysAway: 2) }, undated: [entry(.classroom, daysAway: 0)])
+            engine.loadDemo(dated: SourceKind.allCases.map { entry($0, daysAway: 2) })
             #expect(!engine.groups.isEmpty)
             engine.forgetEverything()
             #expect(engine.groups.isEmpty)

@@ -510,14 +510,12 @@ struct PrivacySettings: View {
         Task { await engine.refresh() }
     }
 
-    /// The same settings with nothing connected, and no names of your courses or calendars.
+    /// The same settings with nothing connected, and no names of your calendars.
     static func withoutSources(_ old: Config) -> Config {
         var c = old
         c.appleEnabled = false
         c.appleWriteEnabled = false
         c.appleCalendarIDs = []
-        c.hiddenCourses = []
-        c.knownCourses = []
         return c
     }
 }

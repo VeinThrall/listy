@@ -220,7 +220,7 @@ extension ListyUnitTests {
         @Test func testYourOwnCopyOfASchoolTaskCanBeChanged() {
             let mine = task("manual:essay", at(24, 9), title: "Essay")
             #expect(DetailSheet.sourceCards(mine).isEmpty, "it's all on the sheet already")
-            var school = SourceEntry(id: "canvas:essay", source: .canvas, title: "Essay", start: at(24, 9))
+            var school = SourceEntry(id: "apple:essay", source: .apple, title: "Essay", start: at(24, 9))
             school.kind = "Assignment"
             let both = DeadlineGroup(entries: [school] + mine.entries)
             #expect(DetailSheet.sourceCards(both) == both.entries, "yours is there too, with its own Edit and Delete")

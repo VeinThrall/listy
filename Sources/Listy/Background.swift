@@ -778,11 +778,7 @@ enum Reminders {
 enum SnapshotBuilder {
     static func hex(_ s: SourceKind) -> UInt32 {
         switch s {
-        case .canvas: return 0xC7451F
-        case .classroom: return 0x007A7F
-        case .google: return 0x2166CC
         case .apple: return 0x6B7078
-        case .gmail: return 0x99388A
         case .manual: return 0x00703C
         }
     }

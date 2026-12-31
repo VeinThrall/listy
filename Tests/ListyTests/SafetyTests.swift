@@ -229,7 +229,7 @@ extension ListyUnitTests {
                 let done = CompletionStore(demo: true)
                 engine.completions = done
                 let due = Date().addingTimeInterval(2 * 86_400)
-                var school = SourceEntry(id: "canvas:quiz:4", source: .canvas, title: "Quiz 4: Ratio Analysis", start: due)
+                var school = SourceEntry(id: "apple:quiz:4", source: .apple, title: "Quiz 4: Ratio Analysis", start: due)
                 school.course = "FDNACCT"
                 school.kind = "Quiz"
                 func mine(_ title: String) -> ManualTask {
@@ -239,7 +239,7 @@ extension ListyUnitTests {
                     t.kind = "Quiz"
                     return t
                 }
-                engine.loadDemo(dated: [school], undated: [])
+                engine.loadDemo(dated: [school])
 
                 // While it's still to be done, the one you add goes with it.
                 let first = mine("Quiz")

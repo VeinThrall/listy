@@ -47,8 +47,6 @@ The picture button at the top right changes how your tasks look: **Rail**, **Sti
 
 **Stations** are the colored groups above the rail: Exam, Quiz, Assignment, Discussion, Deadline and Other. Change their names, colors, order and the words that send a task there in **Settings → Stations**. A ticket goes to the station you pick for it, or else to the first one its words match.
 
-**Courses.** The filter button at the top right lists your courses. Untick one to hide its tasks everywhere.
-
 **Adding a task** (⌘N). Type it the way you'd say it. Listy understands today, tonight, tomorrow, weekdays, dates like "dec 18" or "12/18", "in 3 days", times like "3pm" or "15:00", "every friday" or "monthly", "no due date", your course codes and your station names. A weekday means the next one, counting today. With no time, it's due at 11:59 PM. **More** has the course, repeats and a note.
 
 ## On your desktop
@@ -94,7 +92,7 @@ Under **Options** you can also pick which calendars show, and let Listy change e
 
 ### AnimoSpace, Gmail and Google Classroom
 
-Listy doesn't connect to these any more: they need permission from your school or from Google, and Listy doesn't have it. What an earlier version already put on your list stays, with your ticks, steps and notes, but it doesn't update. Add new work with ⌘N. The sign-ins and links that version kept on your Mac are deleted. If you had connected Google, remove Listy there too, at <https://myaccount.google.com/permissions>.
+Listy doesn't connect to these any more: they need permission from your school or from Google, and Listy doesn't have it. What an earlier version had read from them leaves your list. Add your work with ⌘N. The sign-ins and links that version kept on your Mac are deleted. If you had connected Google, remove Listy there too, at <https://myaccount.google.com/permissions>.
 
 ### When it syncs
 

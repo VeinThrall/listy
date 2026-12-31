@@ -279,7 +279,6 @@ struct EventChip: View {
     private var time: String? { group.allDay || !begins ? nil : fmt.time(group.start) }
 
     var body: some View {
-        // Turned in at school, or done in Listy: crossed out either way.
         let done: Bool = completions.isDone(group)
         Button(action: open) {
             Group {
