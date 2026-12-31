@@ -1,7 +1,7 @@
 import Foundation
 import AppKit
 
-/// A lecture recording: Zoom, Microsoft Stream/Teams, YouTube, Google Drive, Panopto, Kaltura or AnimoSpace media.
+/// A lecture recording: Zoom, Microsoft Stream/Teams, YouTube, Google Drive, Panopto or Kaltura.
 struct Recording: Identifiable, Hashable {
     let title: String
     let url: URL

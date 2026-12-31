@@ -315,7 +315,6 @@ enum SelfTest {
         same("Zoom recordings recognised", Recordings.kind(of: URL(string: "https://dlsu.zoom.us/rec/share/abc")!), "Zoom recording")
         same("Microsoft Stream recordings recognised", Recordings.kind(of: URL(string: "https://dlsu-my.sharepoint.com/:v:/g/personal/x")!), "Microsoft Stream")
         same("YouTube recognised", Recordings.kind(of: URL(string: "https://youtu.be/abc")!), "YouTube")
-        same("AnimoSpace media recognised", Recordings.kind(of: URL(string: "https://dlsu.instructure.com/media_objects/m-1")!), "AnimoSpace media")
         check("Ordinary pages aren't recordings", Recordings.kind(of: URL(string: "https://dlsu.edu.ph/news")!) == nil)
     }
 
