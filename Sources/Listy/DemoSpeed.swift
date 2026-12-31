@@ -66,6 +66,11 @@ enum DemoSpeed {
 
     private static var began: UInt64 = 0
     private static var turns: [Double] = []
+    /// When each of those began, counted from what was just done, and how much of it was waiting for somebody else.
+    private static var begins: [Double] = []
+    private static var waited: [Double] = []
+    private static var asked: UInt64 = 0
+    private static var worked: UInt64 = 0
     private static var opened = false
     private static var kitchen: Kitchen?
     private static var wrap: (AnyView) -> AnyView = { $0 }
@@ -94,7 +99,10 @@ enum DemoSpeed {
         kitchen = k
         self.wrap = wrap
         let woke = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.afterWaiting.rawValue, true, CFIndex.min) { _, _ in
-            MainActor.assumeIsolated { began = DispatchTime.now().uptimeNanoseconds }
+            MainActor.assumeIsolated {
+                began = DispatchTime.now().uptimeNanoseconds
+                worked = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            }
         }
         // (Last of all, once everything's laid out and handed over to be shown.)
         let rests = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, CFIndex.max) { _, _ in
@@ -107,7 +115,12 @@ enum DemoSpeed {
     }
 
     private static func rested() {
-        if began > 0 { turns.append(Double(DispatchTime.now().uptimeNanoseconds - began) / 1_000_000) }
+        if began > 0 {
+            let long = Double(DispatchTime.now().uptimeNanoseconds - began) / 1_000_000
+            turns.append(long)
+            begins.append(began > asked ? Double(began - asked) / 1_000_000 : 0)
+            waited.append(max(0, long - Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - worked) / 1_000_000))
+        }
         began = 0
         guard !opened, OwnWindows.shared.main?.isVisible == true else { return }
         opened = true
@@ -130,12 +143,24 @@ enum DemoSpeed {
     /// Does something, lets it settle, and notes what it cost.
     private static func time(_ name: String, settle: Double = 0.8, _ work: () async -> Void) async {
         turns = []
+        begins = []
+        waited = []
+        asked = DispatchTime.now().uptimeNanoseconds
         let before = processor()
         await work()
         await wait(settle)
         let late = turns.filter { $0 > 16.7 }.count, felt = turns.filter { $0 > 100 }.count
-        Demo.log(String(format: "SPEED %@: processor %.0f ms, main thread %.0f ms, longest %.0f ms, late %d, felt %d, turns %d",
-                        name, processor() - before, turns.reduce(0, +), turns.max() ?? 0, late, felt, turns.count))
+        let longest: [String] = turns.indices.sorted { turns[$0] > turns[$1] }.prefix(4).map { String(format: "%.0f (%.0f)", begins[$0], turns[$0]) }
+        Demo.log(String(format: "SPEED %@: processor %.0f ms, main thread %.0f ms, longest %.0f ms, late %d, felt %d, turns %d, the longest at %@",
+                        name, processor() - before, turns.reduce(0, +), turns.max() ?? 0, late, felt, turns.count, longest.joined(separator: ", ")))
+        guard CommandLine.arguments.contains("--demo-speed-line") else { return }
+        // How busy it was in each tenth of a second, and how long it waited.
+        func line(_ what: [Double]) -> String {
+            var all = [Double](repeating: 0, count: Int(settle * 10) + 1)
+            for (at, long) in zip(begins, what) { all[min(all.count - 1, Int(at / 100))] += long }
+            return all.map { String(format: "%.0f", $0) }.joined(separator: " ")
+        }
+        Demo.log("SPEED \(name), each tenth of a second: \(line(turns)), waited: \(line(waited))")
     }
 
     private static func go(_ page: Page) { Demo.defaults.set(page.rawValue, forKey: "page") }
