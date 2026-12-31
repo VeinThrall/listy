@@ -342,7 +342,7 @@ struct RailView: View {
                                                 ticket(g, list: list, now: now, cal: cal, fmt: fmt)
                                                     .environment(\.tickLine, TickLine(key: g.taskKey, crossed: false, list: places))
                                                     .allowsHitTesting(!places.closing)
-                                                    .onContinuousHover(coordinateSpace: .named(SpikeFlight.page)) { aside.point($0) }
+                                                    .modifier(PointedAt(aside: aside))
                                                     // (A ticket that goes from under the pointer doesn't say that you left it, and
                                                     // the spike would stay see-through.)
                                                     .onDisappear { aside.point(.ended) }
