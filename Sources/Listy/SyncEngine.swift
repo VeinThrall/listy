@@ -388,19 +388,14 @@ final class SyncEngine: ObservableObject {
     func saveManual(_ t: ManualTask) {
         catchUp()
         let isNew = !manualTasks.contains { $0.id == t.id }
-        let waiting = isNew || !isTakenAsDone(t.id)
         if let i = manualTasks.firstIndex(where: { $0.id == t.id }) {
             manualTasks[i] = t
         } else {
             manualTasks.append(t)
         }
+        if wouldBeHidden(t.id), let i = manualTasks.firstIndex(where: { $0.id == t.id }) { manualTasks[i].apart = true }
         ManualTaskFile.save(manualTasks)
         regroup()
-        if waiting, isTakenAsDone(t.id), let i = manualTasks.firstIndex(where: { $0.id == t.id }) {
-            manualTasks[i].apart = true
-            ManualTaskFile.save(manualTasks)
-            regroup()
-        }
         if isNew { Sounds.play(.add) }
     }
 
@@ -420,11 +415,12 @@ final class SyncEngine: ObservableObject {
         return true
     }
 
-    /// Whether your own task went with another that's done, which would hide it.
-    private func isTakenAsDone(_ id: String) -> Bool {
+    /// Whether your own task would go with an event you've done already, which would hide it.
+    private func wouldBeHidden(_ id: String) -> Bool {
         guard let completions else { return false }
-        return groups.contains { g in
-            g.entries.count > 1 && g.entries.contains { $0.source == .manual && $0.externalID == id } && completions.isDone(g)
+        return Grouper.group(fetched + manualEntries().filter { !$0.undated }, cal: store.calendar).contains { g in
+            g.entries.contains { $0.source == .manual && $0.externalID == id } && !completions.isDone(g)
+                && g.entries.contains { $0.source != .manual && completions.isDone(key: $0.id) }
         }
     }
 
@@ -466,7 +462,7 @@ final class SyncEngine: ObservableObject {
         let manual = manualEntries()
         groups = Grouper.group(fetched + manual.filter { !$0.undated }, cal: store.calendar)
         anytime = Self.anytimeGroups(manual.filter(\.undated))
-        completions?.adopt(groups)
+        completions?.adopt(groups, mine: Set(manualTasks.map(\.id)))
         publish()
     }
 

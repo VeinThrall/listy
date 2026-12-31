@@ -153,8 +153,96 @@ extension ListyUnitTests {
             }
         }
 
-        /// The event moves to another day: what you did goes with it, once.
-        @Test func testWhatYouDidGoesWithTheEventWhenItLeavesYourTask() throws {
+        /// Your other Mac reads its own calendars, and the same event goes by another name there. What you did with a task of
+        /// yours stays under the task's own name, so it's there too.
+        @Test func testYourTaskIsDoneOnYourOtherMacToo() throws {
+            try withListy { engine, done, _ in
+                var mine = ManualTask(id: "manual:quiz", due: at(2027, 3, 10, 9))
+                mine.title = "Accounting exam"
+                engine.loadDemoBoard([mine])
+                done.addStep(engine.groups[0], "Chapters 1 to 4")
+                done.toggle(engine.groups[0], cal: cal)
+                engine.loadDemo(dated: [event("a", at(2027, 3, 10, 9))])
+                #expect(engine.groups.map { done.isDone($0) } == [true])
+                let there = CompletionStore(demo: true)
+                #expect(there.isDone(key: mine.id))
+                #expect(there.extras.steps[mine.id]?.count == 1)
+            }
+        }
+
+        /// A new task just like an event you've done isn't hidden in it, and the event stays done.
+        @Test func testANewTaskLikeADoneEventIsATaskOfItsOwn() throws {
+            try withListy { engine, done, _ in
+                engine.loadDemo(dated: [event("a", at(2027, 3, 10, 9))])
+                done.toggle(engine.groups[0], cal: cal)
+                var mine = ManualTask(id: "manual:quiz", due: at(2027, 3, 10, 9))
+                mine.title = "Accounting exam"
+                engine.saveManual(mine)
+                #expect(engine.groups.count == 2)
+                #expect(engine.groups.filter { done.isDone($0) }.map(\.lead.source) == [.apple])
+            }
+        }
+
+        /// Steps written on an event go along when you add the same task yourself, also when the event moves just then.
+        @Test func testWhatYouDidWithAnEventGoesToYourTask() throws {
+            try withListy { engine, done, _ in
+                engine.loadDemo(dated: [event("a", at(2027, 3, 9, 9)), event("b", at(2027, 3, 20, 9), "Law exam")])
+                for g in engine.groups { done.addStep(g, "Chapters 1 to 4") }
+                var mine = ManualTask(id: "manual:quiz", due: at(2027, 3, 10, 9)), law = ManualTask(id: "manual:law", due: at(2027, 3, 20, 9))
+                mine.title = "Accounting exam"
+                law.title = "Law exam"
+                engine.saveManual(law)
+                engine.saveManual(mine)
+                #expect(engine.groups.map { $0.entries.count } == [1, 1, 2])
+                engine.loadDemo(dated: [event("a", at(2027, 3, 10, 9)), event("b", at(2027, 3, 20, 9), "Law exam")])
+                #expect(engine.groups.map(\.taskKey) == ["manual:quiz", "manual:law"])
+                #expect(engine.groups.map { done.steps($0).count } == [1, 1])
+            }
+        }
+
+        /// The list of what you finished can't be read just now (it's still coming from iCloud Drive). An event that moved
+        /// waits for it, instead of putting an empty list in its place.
+        @Test func testNothingIsSavedOverAListThatCantBeRead() throws {
+            try withListy { engine, done, _ in
+                engine.loadDemo(dated: [event("a", at(2027, 3, 10, 9)), event("q", at(2027, 3, 11, 9), "Law exam")])
+                done.addStep(engine.groups[0], "Chapters 1 to 4")
+                done.toggle(engine.groups[1], cal: cal)
+                let url = Storage.url("completed.json"), whole = try Data(contentsOf: url)
+                try whole.prefix(20).write(to: url)
+                done.reload()
+                engine.loadDemo(dated: [event("a", at(2027, 3, 12, 9)), event("q", at(2027, 3, 11, 9), "Law exam")])
+                #expect(try Data(contentsOf: url) == whole.prefix(20))
+                // It's here now.
+                try whole.write(to: url)
+                done.reload()
+                engine.regroup()
+                #expect(engine.groups.map { done.isDone($0) } == [true, false])
+                #expect(engine.groups.map { done.steps($0).count } == [0, 1])
+            }
+        }
+
+        /// Your task had gone with an event. Take its due date off, and what's on it stays on it. Delete it, and the event has it.
+        @Test func testWhatYouDidStaysWithYourTaskWithoutADay() throws {
+            try withListy { engine, done, _ in
+                var mine = ManualTask(id: "manual:quiz", due: at(2027, 3, 10, 9))
+                mine.title = "Accounting exam"
+                engine.saveManual(mine)
+                engine.loadDemo(dated: [event("a", at(2027, 3, 10, 9))])
+                done.addStep(engine.groups[0], "Chapters 1 to 4")
+                mine.noDueDate = true
+                engine.saveManual(mine)
+                #expect(engine.anytime.map { done.steps($0).count } == [1])
+                mine.noDueDate = nil
+                engine.saveManual(mine)
+                #expect(engine.groups.map { done.steps($0).count } == [1])
+                engine.deleteManual(id: mine.id)
+                #expect(engine.groups.map(\.lead.source) == [.apple])
+                #expect(engine.groups.map { done.steps($0).count } == [1])
+            }
+        }
+
+        /// The event moves to another day: what you did stays with your own task.
+        @Test func testWhatYouDidStaysWithYourTaskWhenTheEventLeavesIt() throws {
             try withListy { engine, done, _ in
                 var mine = ManualTask(id: "manual:quiz", due: at(2027, 3, 10, 9))
                 mine.title = "Accounting exam"
@@ -162,7 +250,7 @@ extension ListyUnitTests {
                 engine.loadDemo(dated: [event("a", at(2027, 3, 10, 9))])
                 done.addStep(engine.groups[0], "Chapters 1 to 4")
                 engine.loadDemo(dated: [event("a", at(2027, 3, 12, 9))])
-                #expect(engine.groups.map { done.steps($0).count } == [0, 1])
+                #expect(engine.groups.map { done.steps($0).count } == [1, 0])
             }
         }
 
