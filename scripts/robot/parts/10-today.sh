@@ -38,11 +38,11 @@ shot today-ticked
 try 47 "Undo brings it back" hand press "Undo"
 try 47 "the first task is back on the front ticket" there "~Reflection Journal: Week 10"
 
-range() { hand press "~Change how far ahead this counts" --role menubutton && sleep 0.8 && hand choose "$1" && sleep 0.8; }
+range() { hand press "~Change how far ahead this counts" --role menubutton && sleep 1 && hand choose "$1" && there "~${1#\~}" 3 --role menubutton && sleep 0.6; }
 week="$(tally "to do")"
-try 19 "the numbers can be for two weeks" range "~2 weeks"
+try 19 "the numbers can be for two weeks" range "These 2 weeks"
 two="$(tally "to do")"
-try 19 "the whole term" range "~term"
+try 19 "the whole term" range "This term"
 term="$(tally "to do")"; shot today-term
 try 19 "or this week" range "This week"
 try 19 "and they change with it (to do: $week, $two, $term)" test "${two:-0}" -gt "${week:-0}" -a "${term:-0}" -ge "${two:-0}"

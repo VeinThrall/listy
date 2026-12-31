@@ -1195,6 +1195,8 @@ struct DeskNoteView: View {
             .keyboardShortcut(.defaultAction)
         }
         .padding(Space.m)
+        // (The note's window has no light or dark of its own, and would have the Mac's.)
+        .preferredColorScheme(store.config.scheme)
     }
 }
 
@@ -1261,7 +1263,7 @@ final class DeskUndo {
     private var shown = UUID()
     private var action: (@MainActor () -> Void)?
 
-    static let size = NSSize(width: 236, height: 76)
+    static let size = NSSize(width: 250, height: 96)
 
     /// Just below your pointer, on its screen, and beside the spike rather than on top of it.
     nonisolated static func place(size: NSSize, mouse: NSPoint, screen: NSRect, spike: NSRect?) -> NSPoint {
@@ -1298,7 +1300,9 @@ final class DeskUndo {
         p.contentView = DeskHosting(rootView: UndoSlip(text: text, symbol: symbol, label: label, undo: { [weak self] in
             undo()
             self?.close()
-        }))
+        // (A size of its own: a slip that may choose is one line high, and what doesn't fit on that isn't seen.)
+        }).frame(width: size.width, height: size.height, alignment: .top)
+            .environment(\.railLook, AppModel.shared.store?.config.lookNow ?? .kitchen))
         p.orderFrontRegardless()
         panel = p
         let id = UUID()
@@ -1331,6 +1335,16 @@ final class DeskUndo {
 
 /// What just happened to a task, torn off a receipt roll, with an arrow to take it back.
 struct UndoSlip: View {
+    /// A task's name and what there is to say about it. A long name is cut, so the rest can still be read.
+    nonisolated static func words(_ title: String, _ more: String?...) -> String {
+        let more = more.compactMap { $0 }
+        let name = !more.isEmpty && title.count > 32 ? title.prefix(31).trimmingCharacters(in: .whitespaces) + "…" : title
+        return ([name] + more).reduce("") { said, next in
+            guard let last = said.last else { return next }
+            return said + (".!?…".contains(last) ? " " : ". ") + next
+        }
+    }
+
     let text: String
     var symbol = "checkmark"
     /// What the symbol means, for VoiceOver.
@@ -1351,7 +1365,7 @@ struct UndoSlip: View {
             Text(text)
                 .font(style.font(11, weight: .semibold))
                 .foregroundStyle(style.print)
-                .lineLimit(2)
+                .lineLimit(3)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button(action: undo) { Image(systemName: "arrow.uturn.backward").font(.system(size: 12, weight: .bold)) }
                 .buttonStyle(PrintedButtonStyle(tint: style.print))

@@ -334,7 +334,7 @@ struct SaysAdded: ViewModifier {
 
     /// "Algebra exam. Wed Apr 14, 9:00 AM. On your list from Mar 16"
     static func words(_ t: ManualTask, daysAhead: Int, cal: Calendar, now: Date = Date()) -> String {
-        [t.title, NewTask.when(t, cal: cal, now: now), NewTask.later(t, daysAhead: daysAhead, cal: cal, now: now)].compactMap { $0 }.joined(separator: ". ")
+        UndoSlip.words(t.title, NewTask.when(t, cal: cal, now: now), NewTask.later(t, daysAhead: daysAhead, cal: cal, now: now))
     }
 }
 
