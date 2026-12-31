@@ -48,7 +48,7 @@ setting stations | head -c 1500; echo
 hand press --role button --nth 1 "Delete"; sleep 0.8
 hand tree | grep -c "Move up"
 try 133 "Restore the default stations" hand press "Restore the default stations"
-sleep 0.8; hand press --role button "Restore|Restore them" 2>/dev/null; sleep 0.6; shot stations-restored
+sleep 0.8; frozen 5; shot stations-ask; hand press --role button "Restore|Restore them" 2>/dev/null; sleep 0.6; shot stations-restored
 try 133 "Exam is back" there "exam, midterm, finals"
 settings_page Privacy
 hand press "Show my data in Finder"; sleep 2; windows_of_macos | grep Finder | head -4
@@ -72,7 +72,7 @@ hand tree | grep -i "notifications are off"
 mkdir -p "$HOME/Documents/Listy Prep"
 settings_page Privacy
 try 136 "Delete all my data" hand press "~Delete all my data"
-sleep 1; shot delete-ask
+sleep 1; shot delete-ask; frozen 5; shot delete-ask-later
 try 136 "it asks first" there "~can't be undone"
 hand press --role button "Cancel"; sleep 0.8
 try 136 "Cancel keeps it" kept_task "Robot homework"
