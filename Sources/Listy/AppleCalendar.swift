@@ -8,6 +8,8 @@ import Combine
 final class AppleCalendarService: ObservableObject {
     let store = EKEventStore()
     @Published private(set) var status: EKAuthorizationStatus = EKEventStore.authorizationStatus(for: .event)
+    /// What macOS says about reading your calendars. (The tests answer for it.)
+    var answer: () -> EKAuthorizationStatus = { EKEventStore.authorizationStatus(for: .event) }
 
     var hasAccess: Bool { status == .fullAccess }
 
@@ -32,7 +34,7 @@ final class AppleCalendarService: ObservableObject {
 
     /// Whether Listy may read your calendar now.
     func look() {
-        let now = EKEventStore.authorizationStatus(for: .event)
+        let now = answer()
         guard now != status else { return }
         // (What it had before you allowed it is nothing.)
         if now == .fullAccess { store.reset() }
@@ -47,6 +49,22 @@ final class AppleCalendarService: ObservableObject {
 
     nonisolated static func isGone(_ picked: [String], there: [String]) -> Bool {
         !picked.isEmpty && !there.isEmpty && !picked.contains { there.contains($0) }
+    }
+
+    /// What's picked after a click on one of the calendars that are there, and whether any still shows. The first click hides
+    /// just that calendar; later clicks add or remove. All of them is the same as no choice, and none of them is your calendars
+    /// off. (One you picked that isn't on this Mac any more doesn't count.)
+    nonisolated static func picking(_ id: String, picked: [String], there: [String]) -> (on: Bool, ids: [String]) {
+        var ids = picked.filter { there.contains($0) }
+        if picked.isEmpty {
+            ids = there.filter { $0 != id }
+        } else if let i = ids.firstIndex(of: id) {
+            ids.remove(at: i)
+        } else {
+            ids.append(id)
+        }
+        guard !ids.isEmpty else { return (false, []) }
+        return (true, ids.count == there.count ? [] : ids)
     }
 
     /// Your time zone in Listy. (An all-day event is a day, wherever you are, but macOS gives it as midnight where the Mac is.)
@@ -74,7 +92,7 @@ final class AppleCalendarService: ObservableObject {
         } catch {
             // Status below reflects the answer.
         }
-        status = EKEventStore.authorizationStatus(for: .event)
+        status = answer()
     }
 
     /// The calendar new events go to, as chosen in the Mac's Calendar app.
