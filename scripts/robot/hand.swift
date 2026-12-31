@@ -521,19 +521,23 @@ case "solid":
     // (Without pointing at them first: what only comes up under the pointer doesn't count.)
     _ = NSApplication.shared
     let top = NSScreen.screens.first?.frame.maxY ?? 0, pid = processID() ?? 0
-    var mine: Set<Int> = []
+    var mine: Set<Int> = [], seen = CGRect.null
     for w in CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? [] where w[kCGWindowOwnerPID as String] as? Int32 == pid {
         let its = w[kCGWindowName as String] as? String ?? ""
         if let within, its != within, !(within.hasPrefix("~") && its.contains(String(within.dropFirst()))) { continue }
         if let n = w[kCGWindowNumber as String] as? Int { mine.insert(n) }
+        if let b = w[kCGWindowBounds as String] as? NSDictionary, let f = CGRect(dictionaryRepresentation: b as CFDictionary) { seen = seen.union(f) }
     }
     func reaches(_ p: CGPoint) -> Bool { mine.contains(NSWindow.windowNumber(at: NSPoint(x: p.x, y: top - p.y), belowWindowWithWindowNumber: 0)) }
     let kinds = ["AXButton", "AXMenuButton", "AXPopUpButton", "AXCheckBox", "AXTextField", "AXTextArea", "AXSlider"]
-    let them = name.isEmpty ? matches("~").filter { kinds.contains($0.role) } : matches(name)
+    // (A long rail has more tickets than it shows. What isn't in its window can't be clicked, or seen.)
+    let them = (name.isEmpty ? matches("~").filter { kinds.contains($0.role) } : matches(name)).filter { seen.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) }
     guard !them.isEmpty else { fail("nothing there") }
     var through: [String] = []
     for n in them {
-        let f = n.frame.insetBy(dx: min(4, n.frame.width / 3), dy: min(4, n.frame.height / 3))
+        var f = n.frame.insetBy(dx: min(4, n.frame.width / 3), dy: min(4, n.frame.height / 3))
+        // (A ticket's lower edge is torn.)
+        if !name.isEmpty { f.size.height -= 6 }
         var places = [CGPoint(x: f.midX, y: f.midY)]
         if !name.isEmpty { for x in stride(from: f.minX, through: f.maxX, by: 8) { for y in stride(from: f.minY, through: f.maxY, by: 8) { places.append(CGPoint(x: x, y: y)) } } }
         let lost = places.filter { !reaches($0) }
