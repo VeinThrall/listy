@@ -255,7 +255,6 @@ extension Notification.Name {
     static let listyDemoFinish = Notification.Name("listyDemoFinish")
     /// Demo screenshots only: Done on the next ticket on the rail.
     static let listyDemoServe = Notification.Name("listyDemoServe")
-    static let listyDemoPick = Notification.Name("listyDemoPick")
     /// Demo screenshots only: "More" in the New Task sheet is pressed.
     static let listyDemoMore = Notification.Name("listyDemoMore")
 }

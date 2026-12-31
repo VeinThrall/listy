@@ -171,7 +171,6 @@ struct RootView: View {
                     .onChange(of: page) { was, _ in if was == .calendar { day = Date() } }
                     .onChange(of: date) { _, _ in day = Date() }
             }
-            .modifier(TryPlainWords())
             .modifier(BeforeTheWall())
             // Your school's colors, or the room's: redraw the window's content when they change (open sheets stay as they are).
             .id(store.config.colorsID)
@@ -336,12 +335,6 @@ struct SaysAdded: ViewModifier {
     /// "Algebra exam. Wed Apr 14, 9:00 AM. On your list from Mar 16"
     static func words(_ t: ManualTask, daysAhead: Int, cal: Calendar, now: Date = Date()) -> String {
         UndoSlip.words(t.title, NewTask.when(t, cal: cal, now: now), NewTask.later(t, daysAhead: daysAhead, cal: cal, now: now))
-    }
-}
-
-private struct TryPlainWords: ViewModifier {
-    func body(content: Content) -> some View {
-        if CommandLine.arguments.contains("--demo-try") { content.contentTransition(.identity) } else { content }
     }
 }
 
