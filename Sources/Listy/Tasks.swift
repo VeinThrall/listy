@@ -211,6 +211,42 @@ final class CompletionStore: ObservableObject {
         onChange?()
     }
 
+    /// A ticket can go by another key from now on, when its event moved: it stays done, on hold or started, and what you wrote
+    /// on it stays. (Called while the tickets are put together, so nobody's told.)
+    func adopt(_ groups: [DeadlineGroup]) { take(movedEvents(groups)) }
+
+    /// Events that are at another time in your calendar now. (The time is in the key they go by. Of one that repeats, each date
+    /// is a task of its own, so those never count as moved.)
+    private func movedEvents(_ groups: [DeadlineGroup]) -> [(from: String, to: String)] {
+        func event(_ key: String) -> Substring? { key.hasPrefix("apple:") ? key.lastIndex(of: ":").map { key[..<$0] } : nil }
+        var now: [Substring: String] = [:]
+        for g in groups where g.lead.source == .apple && g.lead.repeats == false {
+            if let e = event(g.taskKey) { now[e] = g.taskKey }
+        }
+        guard !now.isEmpty else { return [] }
+        return usedKeys.sorted().compactMap { key in event(key).flatMap { now[$0] }.flatMap { $0 == key ? nil : (from: key, to: $0) } }
+    }
+
+    /// Everything you did something with, by its key.
+    private var usedKeys: Set<String> {
+        var all = Set(items.keys).union(fired.keys).union(extras.steps.keys).union(extras.notes.keys)
+        all.formUnion(extras.held.keys)
+        all.formUnion(extras.voided.keys)
+        all.formUnion(extras.cooked.compactMap(\.key))
+        return all
+    }
+
+    /// Takes along what you did with each, and the timer that's on it.
+    private func take(_ moves: [(from: String, to: String)]) {
+        guard !moves.isEmpty else { return }
+        catchUp()
+        for m in moves {
+            move(m.from, m.to)
+            AppModel.shared.cook?.follow(m.from, to: m.to)
+        }
+        saveMoved()
+    }
+
     private func move(_ old: String, _ new: String) {
         if var t = items.removeValue(forKey: old), items[new] == nil {
             t.id = new

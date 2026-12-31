@@ -68,5 +68,47 @@ extension ListyUnitTests {
                 #expect(moments(g, done, c, now: now).isEmpty)
             }
         }
+
+        // MARK: An event that moved in your calendar
+
+        func event(_ id: String, _ start: Date, _ title: String = "Accounting exam", repeats: Bool? = false, allDay: Bool = false) -> SourceEntry {
+            var e = SourceEntry(id: "apple:\(id):\(Int(start.timeIntervalSince1970))", source: .apple, title: title, start: start)
+            e.externalID = id
+            e.kind = "Exam"
+            e.allDay = allDay
+            e.repeats = repeats
+            return e
+        }
+
+        /// The exam is an hour later, or on another day: your steps, your note and the time you spent on it stay with it.
+        @Test func testAnEventThatMovedKeepsWhatYouDid() throws {
+            try withListy { engine, done, _ in
+                engine.loadDemo(dated: [event("a", at(2027, 3, 10, 9)), event("b", at(2027, 3, 12, 9), "Law exam")])
+                let g = try #require(engine.groups.first)
+                done.addStep(g, "Chapters 1 to 4")
+                done.setNote(g, "Bring a calculator")
+                done.logCooked(key: g.taskKey, minutes: 50)
+                engine.loadDemo(dated: [event("a", at(2027, 3, 11, 10)), event("b", at(2027, 3, 12, 9), "Law exam")])
+                let moved = try #require(engine.groups.first)
+                #expect(moved.start == at(2027, 3, 11, 10))
+                #expect(done.steps(moved).map(\.text) == ["Chapters 1 to 4"])
+                #expect(done.note(moved) == "Bring a calculator")
+                #expect(done.cookedMinutes(moved.taskKey) == 50)
+                #expect(done.steps(engine.groups[1]).isEmpty, "the other one has nothing to do with it")
+            }
+        }
+
+        /// Of an event that repeats, each date stands by itself: last week's tick isn't this week's.
+        @Test func testARepeatingEventsTickStaysOnItsDate() throws {
+            try withListy { engine, done, _ in
+                for repeats in [true, nil] {
+                    engine.loadDemo(dated: [event("lab", at(2027, 3, 3, 9), "Lab exam", repeats: repeats)])
+                    done.toggle(engine.groups[0], cal: cal)
+                    engine.loadDemo(dated: [event("lab", at(2027, 3, 10, 9), "Lab exam", repeats: repeats)])
+                    #expect(!done.isDone(engine.groups[0]))
+                    done.undo("apple:lab:\(Int(at(2027, 3, 3, 9).timeIntervalSince1970))")
+                }
+            }
+        }
     }
 }

@@ -400,6 +400,7 @@ final class SyncEngine: ObservableObject {
         let manual = manualEntries()
         groups = Grouper.group(fetched + manual.filter { !$0.undated }, cal: store.calendar)
         anytime = Self.anytimeGroups(manual.filter(\.undated))
+        completions?.adopt(groups)
         publish()
     }
 
