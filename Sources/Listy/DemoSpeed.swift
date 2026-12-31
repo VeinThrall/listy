@@ -88,6 +88,9 @@ enum DemoSpeed {
     }
 
     /// How far opening Listy has come.
+    /// For measuring only: what to leave out this time (`--demo-try together,loose`).
+    nonisolated static let tries: Set<String> = Demo.isOn ? Set((Demo.argument("--demo-try") ?? "").split(separator: ",").map(String.init)) : []
+
     static func mark(_ name: String) {
         guard !parts.isEmpty, !opened else { return }
         Demo.log(String(format: "SPEED opening, %@: after %.0f ms, %.0f ms of processor time", name, age() * 1000, processor()))
@@ -366,5 +369,12 @@ private final class ScreenBeats: NSObject {
         let worst: [String] = late.sorted { $0.long > $1.long }.prefix(5).map { String(format: "%.0f (%.0f)", $0.at * 1000, $0.long * 1000) }
         return String(format: "%d, one every %.1f ms, late %d, stood still for %.0f ms in all, the longest at %@", gaps.count, usual * 1000, late.count,
                       late.reduce(0) { $0 + ($1.long - usual) * 1000 }, worst.isEmpty ? "none" : worst.joined(separator: ", "))
+    }
+}
+
+/// For measuring only: a ticket as one piece, or not.
+struct OnePiece: ViewModifier {
+    func body(content: Content) -> some View {
+        if DemoSpeed.tries.contains("loose") { content } else { content.compositingGroup() }
     }
 }

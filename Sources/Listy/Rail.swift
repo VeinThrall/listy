@@ -281,7 +281,7 @@ struct RailView: View {
                 .padding(.trailing, RoomDone.trailing)
         } else {
             SpikeView(slips: completions.spike, stripe: { Rail.slipStripe($0, engine: engine, list: list) }, onBurned: { completions.burnSpike($0) }, wait: wait,
-                      apart: true)
+                      apart: !DemoSpeed.tries.contains("together"))
                 .padding(.trailing, SpikeFlight.corner.width)
                 .padding(.bottom, SpikeFlight.corner.height)
         }
@@ -347,7 +347,7 @@ struct RailView: View {
                                                     // the spike would stay see-through.)
                                                     .onDisappear { aside.point(.ended) }
                                                     // (It moves as one piece, not letter by letter and line by line.)
-                                                    .compositingGroup()
+                                                    .modifier(OnePiece())
                                                     .transition(PaperMove(key: g.taskKey, moves: moves, completions: completions,
                                                                           step: TicketView.width + fit.gap, room: room, calm: reduceMotion))
                                                     // (On its way to the spike it passes in front of the ones after it.)

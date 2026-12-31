@@ -184,6 +184,23 @@ case "$PART" in
         spots "finish-few" 13 8 --demo-speed finish --demo-speed-times 5
         spots "finish-a-year" 13 9 --demo-year --demo-speed finish --demo-speed-times 5
         ;;
+    apart)
+        # Finishing a task, and the fire: with the spike (or the jar) in the page's own view again ("together"), and with
+        # tickets that don't move as one piece ("loose").
+        for t in nothing together loose together,loose nothing; do
+            tour now "$APP" "a year, $t" "finish" --demo-page orders --demo-year --demo-speed-times 5 --demo-speed-line --demo-try "$t"
+        done
+        for t in nothing together nothing; do
+            tour now "$APP" "a year, café, $t" "finish" --demo-page orders --demo-year --demo-rail-look cafe --demo-speed-times 5 --demo-speed-line --demo-try "$t"
+        done
+        for t in nothing together nothing; do
+            tour now "$APP" "the spike burns, a year, $t" "burn" --demo-page orders --demo-year --demo-speed-times 3 --demo-speed-line --demo-try "$t"
+        done
+        for t in nothing together nothing; do
+            tour now "$APP" "going to Tasks, a year, $t" "pages" --demo-page today --demo-speed-on orders --demo-year --demo-speed-times 4 --demo-try "$t"
+        done
+        spots "finish-apart" 13 9 --demo-year --demo-speed finish --demo-speed-times 5
+        ;;
     pieces)
         # What each thing on a page costs.
         tour now "$APP" "pieces" "pieces" --demo-page today --demo-year
