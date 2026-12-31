@@ -122,6 +122,9 @@ struct NoteTextEditor: View {
     let font: Font
     let onSave: () -> Void
     @FocusState private var focused: Bool
+    /// When it came up, and with what in it.
+    @State private var since = Date()
+    @State private var first = ""
 
     init(text: Binding<String>, ink: Color, bottom: CGFloat, hint: String = "First line is the title",
          font: Font = .system(size: 12.5, weight: .medium, design: .rounded), onSave: @escaping () -> Void) {
@@ -161,10 +164,25 @@ struct NoteTextEditor: View {
             .padding(.bottom, bottom)
         }
         .background(ClickAway(action: onSave))
-        .onAppear { runAfter(0.05) { focused = true } }
-        .onChange(of: focused) { _, now in if !now { onSave() } }
+        .onAppear {
+            since = Date()
+            first = text
+            runAfter(0.05) { focused = true }
+        }
+        .onChange(of: focused) { _, now in
+            guard !now else { return }
+            if Self.asksAgain(after: Date().timeIntervalSince(since), written: text != first) {
+                runAfter(0.1) { focused = true }
+            } else {
+                onSave()
+            }
+        }
         .onExitCommand(perform: onSave)
     }
+
+    /// Without the keyboard, what's written is kept. But in its first moment it may just have been refused it (pressed by
+    /// VoiceOver, or on a slow Mac). Then it asks again: kept at once, a new note with nothing on it yet would be thrown away.
+    nonisolated static func asksAgain(after passed: TimeInterval, written: Bool) -> Bool { !written && passed < 1 }
 }
 
 /// Behind what you're writing on in Listy's window: a click anywhere else there keeps it. (An empty part of a page doesn't take

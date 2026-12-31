@@ -617,7 +617,7 @@ struct TicketPicker: View {
                 .foregroundStyle(cream)
 
                 group("COOKING", orange, onFire, stations, cal)
-                group("UP NEXT", cream.opacity(0.7), upNext, stations, cal)
+                group("NEXT", cream.opacity(0.7), upNext, stations, cal)
                 group("MISSED", Color(hex: 0xFF8A80), missed, stations, cal)
                 group("NO DUE DATE", cream.opacity(0.7), anytime, stations, cal)
             }

@@ -210,7 +210,7 @@ struct TodayBoard: View {
         editing = nil
         if let d = draft, d.id == id {
             draft = nil
-            if let new = TaskNotes.written(text, on: d, engine: engine, store: store) { engine.saveManual(new) }
+            if let new = TaskNotes.written(text, on: d, engine: engine, store: store) { engine.saveManual(new) } else if engine.demo { Demo.log("blank note thrown away") }
             return
         }
         guard let t = engine.manualTask(id: id), let new = TaskNotes.written(text, on: t, engine: engine, store: store) else { return }

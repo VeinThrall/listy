@@ -203,7 +203,7 @@ struct ListyWidgetView: View {
             }
             .frame(width: 150)
             VStack(alignment: .leading, spacing: 6) {
-                Text("Up next").font(.caption.weight(.semibold))
+                Text("Next").font(.caption.weight(.semibold))
                 if snap.upcoming.isEmpty { Text("Nothing due").font(.caption).foregroundStyle(.secondary) }
                 ForEach(snap.upcoming.prefix(3)) { row($0) }
             }
@@ -221,7 +221,7 @@ struct ListyWidgetView: View {
             }
             counts
             progress
-            Text("Up next").font(.caption.weight(.semibold)).padding(.top, 2)
+            Text("Next").font(.caption.weight(.semibold)).padding(.top, 2)
             if snap.upcoming.isEmpty { Text("Nothing due. Enjoy the break.").font(.caption).foregroundStyle(.secondary) }
             ForEach(snap.upcoming.prefix(snap.overdue.isEmpty ? 6 : 4)) { row($0) }
             if !snap.overdue.isEmpty {

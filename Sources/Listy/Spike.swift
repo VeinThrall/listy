@@ -311,7 +311,8 @@ struct SpikeSlipFace: View {
                     .frame(height: 1)
                 Text(slip.title)
                     .font(style.font(9, weight: .semibold))
-                    .lineLimit(slip.kind == "Receipt" ? 1 : 2)
+                    // (Under another one, a second line would show below its edge and read as part of it.)
+                    .lineLimit(slip.kind == "Receipt" || !stamped ? 1 : 2)
                     .fixedSize(horizontal: false, vertical: true)
                 if slip.kind == "Receipt" {
                     ReceiptBarcode(seed: seed, height: 8, scale: 0.7)
