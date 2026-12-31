@@ -53,6 +53,20 @@ exit(CGImageDestinationFinalize(dst) ? 0 : 1)
 SWIFT
 swiftc -O "$OUT/crop.swift" -o "$OUT/crop" 2>&1 | grep "error" | head -5
 
+# Every window on the screen, from front to back, and whether anyone could see them.
+cat > "$OUT/stack.swift" <<'SWIFT'
+import AppKit
+for w in CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? [] {
+    let b = w[kCGWindowBounds as String] as? [String: Any] ?? [:]
+    print("STACK", w[kCGWindowOwnerName as String] ?? "-", "layer", w[kCGWindowLayer as String] ?? "-", "alpha", w[kCGWindowAlpha as String] ?? "-",
+          "at", b["X"] ?? 0, b["Y"] ?? 0, "size", b["Width"] ?? 0, b["Height"] ?? 0)
+}
+let session = CGSessionCopyCurrentDictionary() as? [String: Any] ?? [:]
+print("STACK display asleep", CGDisplayIsAsleep(CGMainDisplayID()) != 0, "locked", session["CGSSessionScreenIsLocked"] ?? "no",
+      "on console", session["kCGSSessionOnConsoleKey"] ?? "-", "in front", NSWorkspace.shared.frontmostApplication?.localizedName ?? "nothing")
+SWIFT
+swiftc -O "$OUT/stack.swift" -o "$OUT/stack" 2>&1 | grep "error" | head -5
+
 COUNT=0
 wanted() {
     [[ "$1" =~ ^(${ONLY:-.*})$ ]] || return 1
@@ -101,8 +115,11 @@ film() { # film NAME PICTURES args…
     open -n "$APP" --args --demo "$@"
     for _ in $(seq 1 90); do id="$("$OUT/winid")"; [ "$id" != "0" ] && break; sleep 0.3; done
     for i in $(seq -w 1 "$n"); do screencapture -x -o -l "$id" "$OUT/$name-$i.png"; echo "film $name-$i at $(python3 -c 'import time; print(round(time.time() % 1000, 2))')"; done
+    # (How it ended, once as the window and once as the screen, and what lies in front of what.)
+    screencapture -x -o -l "$id" "$OUT/$name-end.png"; screencapture -x "$OUT/$name-screen.png"; "$OUT/stack"
     pkill -x Listy >/dev/null 2>&1
     for i in $(seq -w 1 "$n"); do emit "$name-$i" 700; done
+    emit "$name-end" 2440; emit "$name-screen" 1920
 }
 
 # Diagnostics for the first launch: process state, every window it owns, and what the main thread is doing.
@@ -168,6 +185,7 @@ SHOT_WAIT=5 shot "room-menu-bar" screen --demo-page today --demo-desk-only --dem
 SHOT_WAIT=5 shot "room-peek" screen --demo-page today --demo-desk --demo-desk-view both --demo-desk-only --demo-rail-look evening --demo-peek
 SHOT_WAIT=5 shot "room-card" screen --demo-page today --demo-desk-only --demo-card-sheet --demo-rail-look tiles
 film "film-opening" 24 --demo-page orders --demo-rail-look cafe --demo-open-room pastry --demo-slow 12
+film "film-none" 16 --demo-page orders --demo-rail-look kitchen --demo-spike 5
 film "film-cafe" 16 --demo-page orders --demo-rail-look cafe --demo-spike 5
 film "film-evening" 16 --demo-page orders --demo-rail-look evening --demo-spike 5
 SHOT_WAIT=5 shot "look-question" screen --demo-page orders --demo-look-picker
