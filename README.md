@@ -79,7 +79,7 @@ Press **+** (⌘N) and type it the way you'd say it. Listy picks out the kind, t
 - Nothing about you is uploaded: Listy has no server, no analytics and no tracking. About every six hours it downloads one small signed notice from GitHub saying which versions may open.
 - This repository holds the app's code and nothing else. A check fails the build if a data file is ever added.
 
-**Settings → Privacy → Delete all my data from this Mac** removes your tasks, notes and receipts. Your Exam Prep downloads stay, unless you turn on **Exam Prep downloads too** first.
+**Settings → Privacy → Delete all my data from this Mac** removes your tasks, notes and receipts. Your Exam Prep folder stays, unless you turn on **Exam Prep folder too** first.
 
 ## More
 

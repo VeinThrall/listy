@@ -83,7 +83,7 @@ t "Disk image is larger than 1 MB" test "$(stat -f %z "$DMG")" -gt 1000000
 t "macOS can read the disk image" hdiutil imageinfo "$DMG"
 eq "Disk image is compressed (UDZO)" "$(hdiutil imageinfo "$DMG" 2>/dev/null | awk -F': ' '/^Format:/ {print $2}')" "UDZO"
 t "Disk image checksum verifies" hdiutil verify "$DMG"
-MNT="$(mktemp -d /tmp/animo-dmg.XXXX)"
+MNT="$(mktemp -d /tmp/listy-dmg.XXXX)"
 t "Disk image opens (mounts)" hdiutil attach "$DMG" -nobrowse -readonly -mountpoint "$MNT"
 eq "Volume is named \"$APP_NAME\"" "$(diskutil info "$MNT" 2>/dev/null | awk -F': *' '/Volume Name/ {print $2}')" "$APP_NAME"
 t "Disk image holds the app" test -d "$MNT/$APP_NAME.app"

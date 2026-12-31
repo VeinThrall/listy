@@ -409,13 +409,13 @@ struct PrivacySettings: View {
                 LabeledContent {
                     HStack(spacing: Space.s) {
                         IconButton(symbol: "folder", name: "Show my data in Finder", size: 28) { Storage.reveal(Storage.folder) }
-                        IconButton(symbol: "graduationcap", name: "Show my Exam Prep downloads in Finder", size: 28) { Storage.reveal(Storage.prepFolder) }
+                        IconButton(symbol: "graduationcap", name: "Show my Exam Prep folder in Finder", size: 28) { Storage.reveal(Storage.prepFolder) }
                     }
                 } label: { SettingLabel("Files", "doc") }
             }
             Section("What leaves this Mac") { promises }
             Section("Start fresh") {
-                Toggle(isOn: $deleteDownloads) { SettingLabel("Exam Prep downloads too", "graduationcap") }
+                Toggle(isOn: $deleteDownloads) { SettingLabel("Exam Prep folder too", "graduationcap") }
                 // (On the words themselves: macOS 26 gives a button's words your school's color.)
                 Button(role: .destructive) { confirmDelete = true } label: {
                     Label("Delete all my data from this Mac…", systemImage: "trash").foregroundStyle(Theme.late)

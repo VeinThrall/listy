@@ -47,7 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             }
             return
         }
-        if Demo.isOn { Demo.afterLaunch() } else if !quiet { OldAppCleanup.offer() }
+        if Demo.isOn { Demo.afterLaunch() }
         // The main window should be there when you open the app yourself. If macOS didn't open it (for example after the
         // window was closed when the app last quit), open it, unless you never want Listy in the Dock.
         guard !quiet, !config.hideDockIcon else { return }
@@ -858,40 +858,6 @@ struct BackgroundSettingsSection: View {
             store.config.loginItemSet = true
         } catch {
             loginError = "Couldn't change this. Move the app to your Applications folder and try again."
-        }
-    }
-}
-
-/// The app used to be called Animo Deadlines. If that copy is still in Applications next to Listy, offer once to move
-/// it to the Trash, so there's only one app with your deadlines. Your tasks and notes are shared and kept.
-@MainActor
-enum OldAppCleanup {
-    static let skipKey = "skipOldAppCleanup"
-
-    static func oldCopies() -> [URL] {
-        let me = Bundle.main.bundleURL.standardizedFileURL
-        return ["/Applications/Animo Deadlines.app", NSHomeDirectory() + "/Applications/Animo Deadlines.app"]
-            .map { URL(fileURLWithPath: $0) }
-            .filter { FileManager.default.fileExists(atPath: $0.path) && $0.standardizedFileURL != me }
-    }
-
-    static func offer() {
-        guard !UserDefaults.standard.bool(forKey: skipKey), !oldCopies().isEmpty else { return }
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
-            let old = oldCopies()
-            guard !old.isEmpty else { return }
-            let alert = NSAlert()
-            alert.messageText = "Animo Deadlines is now Listy"
-            alert.informativeText = "The old Animo Deadlines app is still in your Applications folder. Move it to the Trash? Your tasks and sticky notes are kept: Listy already uses them."
-            alert.addButton(withTitle: "Move to Trash")
-            alert.addButton(withTitle: "Keep It")
-            NSApp.activate()
-            if alert.runModal() == .alertFirstButtonReturn {
-                NSWorkspace.shared.recycle(old) { _, _ in }
-            } else {
-                UserDefaults.standard.set(true, forKey: skipKey)
-            }
         }
     }
 }

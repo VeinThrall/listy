@@ -144,20 +144,7 @@ jobs:
         run: swift test
       - name: Install, open and check the app on this Mac
         run: ./scripts/verify-mac.sh build/Listy.dmg "build/Install Listy.command" "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Support/Info.plist)"
-      - name: Screenshots in both school colors, dark mode and the new notes (for review; never blocks the release)
-        if: always() && matrix.mac == 'macos-15'
-        continue-on-error: true
-        timeout-minutes: 15
-        run: |
-          MNT="$RUNNER_TEMP/shots-mnt"
-          mkdir -p "$MNT" build/shots
-          hdiutil attach build/Listy.dmg -nobrowse -readonly -mountpoint "$MNT" >/dev/null
-          rm -rf build/shots/Listy.app
-          cp -R "$MNT/Listy.app" build/shots/Listy.app
-          hdiutil detach "$MNT" >/dev/null || true
-          ./scripts/screenshots.sh build/shots/Listy.app build/shots
-          pkill -x Listy || true
-      - name: Keep the report and screenshots
+      - name: Keep the report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

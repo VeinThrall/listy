@@ -1,5 +1,7 @@
 .build/
 build/
+# It has all of Listy's code packed inside, so it goes out of date with every change. Make a new one instead: scripts/make-installer.sh
+Install Listy.command
 .swiftpm/
 __pycache__/
 *.xcodeproj

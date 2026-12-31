@@ -180,7 +180,7 @@ final class AppModel {
             Peek.shared.raise(typing: true)
             return
         }
-        NotificationCenter.default.post(name: .animoNewTask, object: nil)
+        NotificationCenter.default.post(name: .listyNewTask, object: nil)
     }
 
     func newNote() {

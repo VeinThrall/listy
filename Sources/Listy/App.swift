@@ -55,7 +55,7 @@ struct ListyApp: App {
         Grain.warmUp()
         let demo = Demo.isOn
         self.demo = demo
-        if demo { Storage.demoFolder = Demo.prepareFolder() } else { LegacyMigration.run() }
+        if demo { Storage.demoFolder = Demo.prepareFolder() }
         if !demo { OldSignIns.clear() }
 
         let s = demo ? ConfigStore(demo: true, initial: Demo.config) : ConfigStore()
