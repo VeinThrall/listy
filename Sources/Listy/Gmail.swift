@@ -60,6 +60,9 @@ struct GmailMessage: Decodable {
     let labelIds: [String]?
     let payload: GmailPart?
 
+    /// When it came.
+    var sent: Date { Double(internalDate ?? "").map { Date(timeIntervalSince1970: $0 / 1000) } ?? Date() }
+
     func header(_ name: String) -> String? {
         payload?.headers?.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame })?.value
     }
@@ -68,7 +71,7 @@ struct GmailMessage: Decodable {
         if let p = payload {
             if let t = p.find("text/plain") { return t }
             if let h = p.find("text/html") {
-                return h.replacingOccurrences(of: "<[^<>]+>", with: " ", options: .regularExpression)
+                return GmailParser.withoutCode(h).replacingOccurrences(of: "<[^<>]+>", with: " ", options: .regularExpression)
                     .replacingOccurrences(of: "&nbsp;", with: " ")
                     .replacingOccurrences(of: "&amp;", with: "&")
             }
@@ -84,7 +87,40 @@ enum GmailParsed {
 }
 
 enum GmailParser {
-    static let ignorePattern = "(graded|submission posted|answer key|review materials|unsubscribe|newsletter)"
+    /// (Not "graded" alone: a graded recitation is something to do.)
+    static let ignorePattern = "(assignment graded|^graded:|(been|was|were|is|are) (now )?graded|submission posted|answer key|review materials|unsubscribe|newsletter)"
+
+    /// An email's page without its styles, scripts and comments. They can be longer than all its words, and none of them are.
+    /// (Read once from front to back, so an email made to be slow isn't.)
+    static func withoutCode(_ html: String) -> String {
+        let all = Array(html.utf8)
+        let code = [("<!--", "-->"), ("<style", "</style"), ("<script", "</script")].map { (open: Array($0.0.utf8), close: Array($0.1.utf8)) }
+        func says(_ word: [UInt8], at i: Int) -> Bool {
+            guard i + word.count <= all.count else { return false }
+            for n in word.indices {
+                let c = all[i + n]
+                if (c >= 65 && c <= 90 ? c + 32 : c) != word[n] { return false }
+            }
+            return true
+        }
+        var out: [UInt8] = []
+        out.reserveCapacity(all.count)
+        var i = 0
+        while i < all.count {
+            guard all[i] == UInt8(ascii: "<"), let found = code.first(where: { says($0.open, at: i) }) else {
+                out.append(all[i])
+                i += 1
+                continue
+            }
+            // (One that's never closed goes on to the end.)
+            while i < all.count, !says(found.close, at: i) { i += 1 }
+            i = min(all.count, i + found.close.count)
+            // (What's left of "</style>".)
+            if i < all.count, all[i] == UInt8(ascii: ">") { i += 1 }
+            out.append(UInt8(ascii: " "))
+        }
+        return String(decoding: out, as: UTF8.self)
+    }
 
     /// `school`: your school's AnimoSpace address, for links in its emails.
     static func parse(_ m: GmailMessage, account: String?, school: String? = nil, from: Date, to: Date, tz: TimeZone) -> GmailParsed {
@@ -92,14 +128,14 @@ enum GmailParser {
         let whole = (m.header("Subject") ?? "(no subject)").split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
         let subject = String(whole.prefix(300))
         let fromHeader = m.header("From") ?? ""
-        let millis = Double(m.internalDate ?? "") ?? Date().timeIntervalSince1970 * 1000
-        let sent = Date(timeIntervalSince1970: millis / 1000)
+        let sent = m.sent
         if subject.range(of: ignorePattern, options: [.regularExpression, .caseInsensitive]) != nil { return .skip }
 
         let body = String(m.plainText().prefix(6000))
         let isCanvas = isInstructure(senderHost(fromHeader))
 
         var e = SourceEntry(id: "gmail:\(m.id)", source: .gmail, title: cleanTitle(subject), start: sent)
+        e.sent = sent
         e.webURL = webURL(thread: m.threadId, account: account)
         e.detail = isCanvas ? "Canvas notification" : displayName(fromHeader)
         e.kind = kind(for: subject, fallback: isCanvas ? "Assignment" : "Deadline")
@@ -119,6 +155,15 @@ enum GmailParser {
         e.allDay = f.allDay
         guard e.start >= from, e.start <= to else { return .skip }
         return .dated(e)
+    }
+
+    /// Of several emails about one AnimoSpace task, only the last: it knows when the task is due now ("due date changed").
+    static func latest(_ found: [(sent: Date, entry: SourceEntry)]) -> [SourceEntry] {
+        var last: [URL: Date] = [:]
+        for f in found {
+            if let task = f.entry.canvasURL { last[task] = max(last[task] ?? f.sent, f.sent) }
+        }
+        return found.filter { f in f.entry.canvasURL.map { last[$0] == f.sent } ?? true }.map(\.entry)
     }
 
     static func webURL(thread: String, account: String?) -> URL? {
@@ -148,7 +193,7 @@ enum GmailParser {
 
     static func kind(for subject: String, fallback: String) -> String {
         let s = subject.lowercased()
-        if s.contains("exam") { return "Exam" }
+        if Stations.saysExam(s) { return "Exam" }
         if s.contains("quiz") { return "Quiz" }
         return fallback
     }
@@ -234,9 +279,32 @@ enum GmailParser {
         return (m.duration > 0 && isUpTo(text) ? first.addingTimeInterval(m.duration) : first, m.timeZone)
     }
 
+    private static let upToWords = #"\b(?:due|until|till|before|by|no later than|not later than)\b"#
+
     /// "January 8 by 5:00 PM" is one moment too. "January 8 from 2:00 to 3:00 PM" is when it starts.
     static func isUpTo(_ text: String) -> Bool {
-        text.range(of: #"\b(?:due|until|till|before|by|no later than|not later than)\b"#, options: [.regularExpression, .caseInsensitive]) != nil
+        text.range(of: upToWords, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    /// Every date macOS finds in `text`. There's no time from now until a day that's past, so once a deadline is over, macOS
+    /// doesn't see "due December 18" any more, and a late task would be gone. So what it missed is looked for again, with
+    /// spaces in the place of those words.
+    static func days(in text: String, with detector: NSDataDetector) -> [NSTextCheckingResult] {
+        let all = NSRange(location: 0, length: (text as NSString).length)
+        let found = detector.matches(in: text, options: [], range: all)
+        guard let words = try? NSRegularExpression(pattern: upToWords, options: [.caseInsensitive]) else { return found }
+        let plain = NSMutableString(string: text)
+        for w in words.matches(in: text, options: [], range: all) {
+            plain.replaceCharacters(in: w.range, with: String(repeating: " ", count: w.range.length))
+        }
+        guard !plain.isEqual(to: text) else { return found }
+        let ns = text as NSString
+        let known = found.map(\.range).filter { r in
+            [ownDay, nearDay].contains { ns.substring(with: r).range(of: $0, options: [.regularExpression, .caseInsensitive]) != nil }
+        }
+        return found + detector.matches(in: plain as String, options: [], range: all).filter { m in
+            !known.contains { NSIntersectionRange($0, m.range).length > 0 }
+        }
     }
 
     /// Whether what's at `range` only says when another email was sent: "On Wed, Dec 23, 2026 at 9:12 AM Maria wrote:", or
@@ -275,7 +343,7 @@ enum GmailParser {
         var best: (score: Int, pos: Int, found: FoundDate)?
         for (index, text) in [subject, body].enumerated() {
             let ns = text as NSString
-            for m in detector.matches(in: text, options: [], range: NSRange(location: 0, length: ns.length)) {
+            for m in days(in: text, with: detector) {
                 let matched = ns.substring(with: m.range)
                 guard let (day, zone) = moment(m, in: matched, with: detector) else { continue }
                 guard !isQuoted(m.range, in: ns) else { continue }

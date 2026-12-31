@@ -94,18 +94,20 @@ enum TaskDates {
         t.noDueDate = nil
         if let shown, onlyTime(task, shown: shown, to: due, cal: cal) {
             guard !t.allDay else { return t }
+            let cal = task.days(cal)
             let at = cal.dateComponents([.hour, .minute], from: due)
             t.due = cal.date(bySettingHour: at.hour ?? 0, minute: at.minute ?? 0, second: 0, of: task.due) ?? task.due
             return t
         }
         t.due = t.allDay ? cal.startOfDay(for: due) : due
+        t.zone = nil
         return t
     }
 
     /// Whether a repeating task only gets another time, on the day it's shown for.
     static func onlyTime(_ task: ManualTask, shown: Date, to due: Date?, cal: Calendar) -> Bool {
         guard let due, task.repeatRule != nil, !task.isUndated else { return false }
-        return cal.isDate(due, inSameDayAs: shown)
+        return task.days(cal).isDate(due, inSameDayAs: shown)
     }
 
     /// The key it goes by. (A repeating task's has the day in it.)
@@ -128,6 +130,8 @@ final class CardState: ObservableObject {
     @Published var step = ""
     /// The day and time, while you're picking them.
     @Published var due: Date?
+    /// What was offered for a task without a due date. (Only looked at, it isn't its due date.)
+    private var offered: Date?
     /// The task as it was last seen, for when it goes away with the card still up.
     var seen: DeadlineGroup?
 
@@ -154,6 +158,15 @@ final class CardState: ObservableObject {
         step = ""
     }
 
+    /// Starts picking another day and time.
+    func pickDue(_ g: DeadlineGroup, cal: Calendar) {
+        due = g.undated ? ManualTask.blank(cal: cal).due : g.start
+        offered = g.undated ? due : nil
+    }
+
+    /// Whether the day that's in the card is one you picked, and not only the one that was offered.
+    var hasPicked: Bool { due != nil && due != offered }
+
     func keepDue() {
         guard let picked = due else { return }
         due = nil
@@ -173,6 +186,7 @@ final class CardState: ObservableObject {
         keepTitle()
         keepNote()
         keepStep()
+        if !hasPicked { due = nil }
         keepDue()
     }
 
@@ -213,6 +227,7 @@ final class CardState: ObservableObject {
             now.due = t.due
             now.noDueDate = t.noDueDate
             now.repeatRule = t.repeatRule
+            now.zone = t.zone
             engine.saveManual(now)
             app.cook?.follow(new, to: old)
         }
@@ -583,7 +598,7 @@ struct TaskCardView: View {
                 picking(g)
             } else {
                 if !closed, OwnWords.task(g) != nil {
-                    Button { card.due = g.undated ? ManualTask.blank(cal: store.calendar).due : g.start } label: {
+                    Button { card.pickDue(g, cal: store.calendar) } label: {
                         dueWords(g, fmt).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -672,7 +687,7 @@ struct TaskCardView: View {
 /// For the release checks only: `--demo --demo-card-sheet` shows a school task with steps, your own, one with no date, a
 /// done one and one that went away, side by side, in Light and Dark Mode.
 struct CardFrames: View {
-    private static let keys = ["url:https://dlsu.instructure.com/courses/1/quizzes/44", "manual:demo-email", "manual:demo-waiver", "demo:8", "manual:demo-none"]
+    static let keys = ["url:https://dlsu.instructure.com/courses/1/assignments/44", "manual:demo-email", "manual:demo-waiver", "demo:8", "manual:demo-none"]
 
     var body: some View {
         VStack(spacing: 0) {

@@ -2,39 +2,6 @@ import SwiftUI
 import AppKit
 import Combine
 
-// MARK: - Settings
-
-/// How task notes look, on the Today board and on your Mac's desktop.
-enum TaskNoteLook: String, Codable, CaseIterable, Identifiable {
-    /// A sticky note, taped up.
-    case sticky
-    /// An order ticket on its clip.
-    case ticket
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .sticky: return "Sticky notes"
-        case .ticket: return "Order tickets"
-        }
-    }
-
-    var short: String {
-        switch self {
-        case .sticky: return "Sticky"
-        case .ticket: return "Ticket"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .sticky: return "note.text"
-        case .ticket: return "ticket"
-        }
-    }
-}
-
 /// Where a task note sits on your Mac's desktop: its window's bottom-left corner, in screen points.
 struct DeskSpot: Codable, Hashable {
     var x: Double
@@ -57,10 +24,17 @@ enum TaskNotes {
         }
     }
 
-    /// The ticket a note stands for (its next open date, for a repeating task).
-    static func group(for t: ManualTask, engine: SyncEngine, completions: CompletionStore, config: Config) -> DeadlineGroup {
-        if let g = groups(for: t, engine: engine).first(where: { !completions.isDone($0) }) { return g }
+    /// The ticket a note stands for. For a repeating task that's its next open date, or when there's none, the last one you
+    /// missed.
+    static func group(for t: ManualTask, engine: SyncEngine, completions: CompletionStore, config: Config, now: Date = Date()) -> DeadlineGroup {
+        let open = groups(for: t, engine: engine).filter { !completions.isDone($0) }
+        if let g = next(open, now: now) { return g }
         return DeadlineGroup(entries: [t.entry(stations: Stations.list(config), at: t.due, id: t.id)])
+    }
+
+    /// The first of a task's dates that isn't over, or else its last. (An all-day one isn't over before its day is.)
+    static func next(_ dates: [DeadlineGroup], now: Date) -> DeadlineGroup? {
+        dates.first { $0.undated || $0.start.addingTimeInterval($0.allDay ? 86_400 : 0) > now } ?? dates.last
     }
 
     /// The task with the day that counts now: a repeating one's next open date.
@@ -77,17 +51,12 @@ enum TaskNotes {
         return gs.allSatisfy { completions.isDone($0) }
     }
 
-    static func station(for t: ManualTask, config: Config) -> StationDef {
-        let list = Stations.list(config)
-        let g = DeadlineGroup(entries: [t.entry(stations: list, at: t.due, id: t.id)])
-        return Stations.station(for: g, in: list)
-    }
-
-    /// "Thu 6:00 PM" this week, "Dec 28" later, nil with no due date.
-    static func dueText(_ t: ManualTask, tz: TimeZone) -> String? {
+    /// "Thu 6:00 PM" this week, "Dec 28" later or longer ago, nil with no due date.
+    static func dueText(_ t: ManualTask, tz: TimeZone, now: Date = Date()) -> String? {
         guard !t.isUndated else { return nil }
         let fmt = Fmt(tz: tz)
-        let soon = t.due.timeIntervalSinceNow < 6 * 86_400
+        let away = t.due.timeIntervalSince(now)
+        let soon = away < 6 * 86_400 && away > -86_400
         let day = fmt.string(t.due, soon ? "EEE" : "MMM d")
         return t.allDay || !soon ? day : day + " " + fmt.time(t.due)
     }
@@ -115,38 +84,7 @@ enum TaskNotes {
     }
 }
 
-// MARK: - What a note looks like
-
-/// One task note's face: a sticky note or an order ticket. Used on the Today board.
-struct TaskNoteFace: View {
-    let task: ManualTask
-    let look: TaskNoteLook
-    let station: StationDef
-    let dueText: String?
-    let countdown: String?
-    let editing: Bool
-    @Binding var text: String
-    let lifted: Bool
-    let onSave: () -> Void
-    let onDone: () -> Void
-
-    var body: some View {
-        let now = Date()
-        let undated = task.isUndated
-        if look == .sticky {
-            StickyFace(paper: task.board?.paper ?? PostIt.canary, header: task.course, title: task.title, note: task.note,
-                       due: dueText, dueUrgent: !undated && task.due.timeIntervalSince(now) < 86_400,
-                       lifted: lifted, editing: editing, text: $text,
-                       onSave: onSave, compact: true, onDone: onDone)
-        } else {
-            ReceiptNoteFace(seed: PaperTone.seed(task.id), station: station, title: task.title, note: task.note,
-                            countdown: countdown, countdownInk: PaperDue.ink(due: task.due, undated: undated, now: now),
-                            stamp: PaperDue.stamp(due: task.due, undated: undated, now: now),
-                            editing: editing, text: $text,
-                            onSave: onSave, onDone: onDone)
-        }
-    }
-}
+// MARK: - Writing on a note
 
 /// Typing in a note. The first line becomes the title.
 struct NoteTextEditor: View {
@@ -225,6 +163,8 @@ extension Notification.Name {
     static let listyDemoFinish = Notification.Name("listyDemoFinish")
     /// Demo screenshots only: Done on the next ticket on the rail.
     static let listyDemoServe = Notification.Name("listyDemoServe")
+    /// Demo screenshots only: "More" in the New Task sheet is pressed.
+    static let listyDemoMore = Notification.Name("listyDemoMore")
 }
 
 /// Lets a view on the desktop move its own window.

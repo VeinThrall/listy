@@ -55,7 +55,6 @@ enum PaperTone {
     }
 
     static func lighter(_ c: UInt32, _ f: Double) -> UInt32 { mix(c, toward: 0xFFFFFF, f) }
-    static func darker(_ c: UInt32, _ f: Double) -> UInt32 { mix(c, toward: 0x000000, f) }
 
     /// The same number every time for the same task, so its ticket number and torn edge never change.
     static func seed(_ text: String) -> Int {

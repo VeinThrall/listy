@@ -9,11 +9,16 @@ import Security
 
 /// What Listy keeps in the Keychain.
 enum SecretKey: String, CaseIterable {
-    case canvasToken, canvasFeedURL, googleClientSecret, googleRefreshToken, googleICSURL
-    /// Your AnimoSpace sign-in, kept so you don't have to sign in every time. Only on this Mac.
-    case canvasSession
+    /// AnimoSpace's calendar link.
+    case canvasFeedURL
+    case googleClientSecret, googleRefreshToken, googleICSURL
+    /// The AnimoSpace sign-in and access token of builds that had them. They're only here to be deleted: see `OldSchoolSignIn`.
+    case canvasSession, canvasToken
     /// The tester code of builds before 1.2.0-beta.1. It's only read again if you ask (see AccessGate).
     case accessCode
+
+    /// What Listy doesn't use any more.
+    static let retired: [SecretKey] = [.canvasSession, .canvasToken]
 }
 
 enum Keychain {
@@ -102,7 +107,12 @@ final class SignIns: ObservableObject {
                     try? await Task.sleep(nanoseconds: UInt64(moment * 1_000_000_000))
                     if !Task.isCancelled, state == .closed { state = .asking }
                 }
-                let shared = await vault.load { LegacyMigration.signIns(into: $0) }
+                let shared = await vault.load {
+                    OldSchoolSignIn.forget(in: $0)
+                    LegacyMigration.signIns(into: $0)
+                }
+                // (After Deny it's only noted down, and goes once Listy may read them.)
+                if !shared { OldSchoolSignIn.forget(in: vault) }
                 note.cancel()
                 state = shared ? .open : .refused
                 opening = nil
@@ -367,10 +377,11 @@ final class SecretVault: @unchecked Sendable {
         return true
     }
 
-    /// The separate items earlier builds kept, brought together (once). Any you don't allow stay where they are.
+    /// The separate items earlier builds kept, brought together (once). Any you don't allow stay where they are. (Those Listy
+    /// doesn't use any more aren't worth a question: `OldSchoolSignIn` deletes them unread.)
     private func gathered() -> [String: String] {
         var all: [String: String] = [:]
-        for key in SecretKey.allCases where key != .accessCode && items.exists(service, key.rawValue) {
+        for key in SecretKey.allCases where key != .accessCode && !SecretKey.retired.contains(key) && items.exists(service, key.rawValue) {
             if case .value(let d) = items.read(service, key.rawValue), let s = String(data: d, encoding: .utf8), !s.isEmpty {
                 all[key.rawValue] = s
             }

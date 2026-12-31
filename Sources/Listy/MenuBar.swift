@@ -123,16 +123,17 @@ struct MenuBarLabel: View {
 
 /// A ticket under a piece of rail: a line to type a new task on, the timer while it's going, and what's next, each with a box
 /// to tick. A click on a task opens its card. (Everything here is worked out already, so it opens at once.)
+///
+/// Nothing that makes it taller or shorter is animated, so its window can follow in one go (`MenuBarWindow.snug`).
 struct MenuBarPanel: View {
-    /// For pictures of it: as if AnimoSpace wanted you to sign in.
-    var signInDemo = false
+    /// For pictures of it: as if AnimoSpace wasn't connected.
+    var linkDemo = false
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var completions: CompletionStore
     @EnvironmentObject var kitchen: Kitchen
-    @EnvironmentObject var session: CanvasSession
+    @EnvironmentObject var school: SchoolCalendar
     @EnvironmentObject var engine: SyncEngine
     @ObservedObject private var signIns = SignIns.shared
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var list = Listed.next
     /// What you just ticked, for a few seconds.
     @State private var finished: Finished?
@@ -182,21 +183,20 @@ struct MenuBarPanel: View {
         let tasks = tasks(now: now, cal: cal)
         return VStack(alignment: .leading, spacing: 9) {
             QuickLine(autofocus: true)
-            if needsSignIn { signIn } else if refused { allowSignIns }
+                .transaction { $0.disablesAnimations = true }
+            if needsLink { connect } else if refused { allowSignIns }
             if let cook = AppModel.shared.cook { TimerStrip(cook: cook) }
             DashedRule()
             heading
             if let finished { undoLine(finished) }
             rows(tasks, now: now, cal: cal)
-            more(tasks.count, now: now, cal: cal)
+            more(Self.rest(next: tasks.count, anytime: kitchen.anytime.count))
         }
         .foregroundStyle(Ink.print)
         .environment(\.onPaper, true)
         .padding(EdgeInsets(top: 18, leading: 14, bottom: 19, trailing: 14))
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .background(ReceiptPaper(seed: 11))
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: tasks.map { $0.id })
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: finished)
         // Printed paper is light in Dark Mode too, and so are its buttons.
         .environment(\.colorScheme, .light)
     }
@@ -241,7 +241,7 @@ struct MenuBarPanel: View {
             nothing
         } else if list == .next {
             VStack(alignment: .leading, spacing: 7) {
-                ForEach(tasks.prefix(Self.shown)) { g in row(g, now: now, cal: cal).transition(.opacity) }
+                ForEach(tasks.prefix(Self.shown)) { g in row(g, now: now, cal: cal) }
             }
         } else {
             // All of them, in a list that scrolls when it's long.
@@ -257,16 +257,25 @@ struct MenuBarPanel: View {
         }
     }
 
+    /// What it says when there's nothing on the list. (With late ones it's no break.)
+    static func nothingWords(_ list: Listed, late: Int) -> String {
+        if list == .late { return "Nothing's late." }
+        return late > 0 ? "Nothing else is due." : "Nothing due. Enjoy the break."
+    }
+
+    /// How many aren't shown under "what's next": the ones after it, and the ones without a due date.
+    static func rest(next: Int, anytime: Int) -> Int { max(0, next - shown) + anytime }
+
     /// Nothing on the list: there's nothing to do, or your tasks couldn't be read.
     @ViewBuilder private var nothing: some View {
-        let why = EmptyReason.now(engine: engine, store: store, session: session)
+        let why = EmptyReason.now(engine: engine, store: store, school: school)
         if why == .clear {
             HStack(spacing: 7) {
                 Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(Ink.red)
-                Text(list == .late ? "Nothing's late." : "Nothing due. Enjoy the break.").font(.receipt(11.5))
+                Text(Self.nothingWords(list, late: kitchen.missed.count)).font(.receipt(11.5))
             }
             .padding(.vertical, 6)
-        } else if needsSignIn || !signIns.ready {
+        } else if needsLink || !signIns.ready {
             // (What to press for it is at the top, or macOS is asking right now.)
             Text("Your school tasks aren't here yet.")
                 .font(.receipt(11.5))
@@ -282,8 +291,7 @@ struct MenuBarPanel: View {
     }
 
     /// "+ 4 MORE", which lists them right here.
-    @ViewBuilder private func more(_ count: Int, now: Date, cal: Calendar) -> some View {
-        let rest = count - Self.shown
+    @ViewBuilder private func more(_ rest: Int) -> some View {
         if list == .next, rest > 0 {
             DashedRule()
             Button { list = .all } label: {
@@ -300,22 +308,20 @@ struct MenuBarPanel: View {
         }
     }
 
-    // MARK: Signing in to AnimoSpace
+    // MARK: Connecting AnimoSpace
 
-    private var needsSignIn: Bool {
-        if signInDemo { return true }
-        let c = store.config
-        // (With a token or a calendar address there's nothing to sign in to. And until macOS lets Listy read your sign-ins,
-        // you may well be signed in.)
-        return c.canvasEnabled && c.canvasMode == .signIn && session.needsSignIn && signIns.ready
+    private var needsLink: Bool {
+        if linkDemo { return true }
+        // (Until macOS lets Listy read your sign-ins, the link may well be there.)
+        return store.config.canvasEnabled && school.isMissing && signIns.ready
     }
 
     /// You pressed Deny when macOS asked whether Listy may read your sign-ins.
     private var refused: Bool { signIns.state == .refused }
 
-    private var signIn: some View {
-        ask("key.fill", "Sign in to AnimoSpace") {
-            session.showingSignIn = true
+    private var connect: some View {
+        ask("link", "Connect AnimoSpace") {
+            school.showingLink = true
             AppModel.shared.open()
         }
         .help("Your school tasks can't update until you do")
@@ -370,7 +376,6 @@ struct MenuBarPanel: View {
                 finished = nil
             }
         }
-        .transition(.opacity)
     }
 }
 
@@ -440,12 +445,48 @@ enum MenuBarWindow {
         window.level = NSWindow.Level(rawValue: level.rawValue - 1)
     }
 
-    /// In the ticket, to know which window it's in.
+    /// macOS makes the window taller for a longer ticket, but not shorter again for a shorter one, which then hung in the middle
+    /// of it, away from the menu bar. This is the window without the empty room, its top where it was, or nil when it fits.
+    static func snug(_ window: NSRect, to ticket: NSSize) -> NSRect? {
+        let height = ticket.height.rounded(.up)
+        // (Only a window that's just for the ticket. In the pictures of it, it's part of a bigger one.)
+        guard height > 0, abs(window.width - ticket.width) < 1, window.height > height + 0.5 else { return nil }
+        return NSRect(x: window.minX, y: window.maxY - height, width: window.width, height: height)
+    }
+
+    /// Behind the ticket and as big as it: knows which window it's in, and keeps that as tall as the ticket.
     struct Mark: NSViewRepresentable {
         final class Finder: NSView {
+            private var waiting = false
+
             override func viewDidMoveToWindow() {
                 super.viewDidMoveToWindow()
-                if let window { MenuBarWindow.window = window }
+                let opened = NSWindow.didBecomeKeyNotification
+                NotificationCenter.default.removeObserver(self, name: opened, object: nil)
+                guard let window else { return }
+                MenuBarWindow.window = window
+                // (It can get shorter while it's closed, too.)
+                NotificationCenter.default.addObserver(self, selector: #selector(fitSoon), name: opened, object: window)
+            }
+
+            override func setFrameSize(_ newSize: NSSize) {
+                super.setFrameSize(newSize)
+                fitSoon()
+            }
+
+            /// Right after SwiftUI has put everything in its place.
+            @objc private func fitSoon() {
+                guard !waiting else { return }
+                waiting = true
+                DispatchQueue.main.async { [weak self] in
+                    self?.waiting = false
+                    self?.fit()
+                }
+            }
+
+            private func fit() {
+                guard let window, window.isVisible, let frame = MenuBarWindow.snug(window.frame, to: bounds.size) else { return }
+                window.setFrame(frame, display: true)
             }
 
             override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -516,7 +557,7 @@ private struct StartTimerTool: View {
 
 // MARK: - For the release checks
 
-/// The panel as it looks in Light and Dark Mode (there with a sign-in to do), and the icon on both menu bars, with a count
+/// The panel as it looks in Light and Dark Mode (there with AnimoSpace to connect), and the icon on both menu bars, with a count
 /// and with the timer.
 struct MenuBarFrames: View {
     var body: some View {
@@ -535,7 +576,7 @@ struct MenuBarFrames: View {
                 Image(nsImage: MenuBarIcon.image).resizable().frame(width: 72, height: 72)
             }
             .foregroundStyle(.primary)
-            MenuBarPanel(signInDemo: scheme == .dark)
+            MenuBarPanel(linkDemo: scheme == .dark)
         }
         .padding(30)
         .background(back)

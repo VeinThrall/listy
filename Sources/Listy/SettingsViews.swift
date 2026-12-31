@@ -239,7 +239,7 @@ struct LookSettings: View {
             }
             Section("Also on the desktop") {
                 Toggle(isOn: $store.config.deskPrinter) { SettingLabel("Receipt printer", "printer") }
-                Toggle(isOn: $store.config.notesOnDesktop) { SettingLabel("My sticky notes", "note.text") }
+                MyNotesSwitch()
             }
             Section("Picking up a sticky note") { tape }
             Section("Colors") {
@@ -294,7 +294,7 @@ struct NotificationSettings: View {
             Section("Quizzes and exams") {
                 review
                 if store.config.examHeadsUpDays > 0 {
-                    Toggle(isOn: $store.config.autoPrep) { SettingLabel("Download my review files that day", "arrow.down.circle") }
+                    Toggle(isOn: $store.config.autoPrep) { SettingLabel("Save my prep sheet that day", "arrow.down.circle") }
                 }
             }
             Section("Reports") {
@@ -388,9 +388,8 @@ struct PrivacySettings: View {
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var completions: CompletionStore
     @EnvironmentObject var notes: NotesStore
-    @EnvironmentObject var session: CanvasSession
+    @EnvironmentObject var school: SchoolCalendar
     @EnvironmentObject var google: GoogleAuth
-    @EnvironmentObject var library: LibraryStore
     @State private var problem: String?
     @State private var confirmDelete = false
     @State private var deleteDownloads = false
@@ -408,7 +407,7 @@ struct PrivacySettings: View {
                 if !Storage.iCloudAvailable {
                     HelpText("To use iCloud Drive, turn it on in System Settings first.", tint: Theme.gold)
                 }
-                if let problem { HelpText(problem, tint: Theme.red) }
+                if let problem { HelpText(problem, tint: Theme.late) }
                 LabeledContent {
                     HStack(spacing: Space.s) {
                         IconButton(symbol: "folder", name: "Show my data in Finder", size: 28) { Storage.reveal(Storage.folder) }
@@ -439,8 +438,12 @@ struct PrivacySettings: View {
 
     private var promises: some View {
         VStack(alignment: .leading, spacing: Space.s) {
-            promise("icloud.slash", "Nothing about you is uploaded. Listy has no server.")
-            promise("eye", "It reads AnimoSpace, your Mac's Calendar, and Google if you connect it.")
+            if store.config.dataLocation == .iCloud {
+                promise("icloud", "Your tasks and notes are in your own iCloud Drive, because you chose it. Listy has no server.")
+            } else {
+                promise("icloud.slash", "Nothing about you is uploaded. Listy has no server.")
+            }
+            promise("eye", "It reads AnimoSpace's calendar link, your Mac's Calendar, and Google if you connect it.")
             if store.config.googleWriteEnabled || store.config.appleWriteEnabled {
                 promise("calendar.badge.plus", "It adds events to your own calendars, because you let it.")
             }
@@ -502,8 +505,11 @@ struct PrivacySettings: View {
         Storage.deleteAllData(includingPrep: deleteDownloads)
         // (With sample data, what's outside its own folder is yours.)
         if !Demo.isOn {
-            for key in ["firedTasks", "deskPlaces", "prepSelection"] { UserDefaults.standard.removeObject(forKey: key) }
+            for key in ["firedTasks", "prepSelection"] { UserDefaults.standard.removeObject(forKey: key) }
+            // (Notices about your tasks say what they're called.)
+            Reminders.clear()
         }
+        DeskPlaces.shared.forget()
         completions.reload()
         notes.notes = StickyNote.starters
         AppModel.shared.receipts?.reload()
@@ -511,9 +517,8 @@ struct PrivacySettings: View {
         guard !Demo.isOn else { return }
         Task {
             await google.disconnect()
-            await session.signOut()
+            await school.forget()
             await SignIns.shared.eraseAll()
-            library.clear()
             await engine.refresh()
         }
     }
@@ -523,7 +528,7 @@ struct PrivacySettings: View {
         let fresh = Config()
         var c = old
         c.canvasEnabled = false
-        c.canvasMode = fresh.canvasMode
+        c.canvasBaseURL = fresh.canvasBaseURL
         c.gmailEnabled = false
         c.classroomEnabled = false
         c.googleCalendarEnabled = false

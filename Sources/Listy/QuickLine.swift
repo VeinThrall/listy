@@ -50,7 +50,9 @@ enum NewTask {
         } else if cal.isDate(t.due, inSameDayAs: tomorrow) {
             day = "Tomorrow"
         } else {
-            day = fmt.string(t.due, "EEE MMM d")
+            // (In another year it says which.)
+            let sameYear = cal.component(.year, from: t.due) == cal.component(.year, from: now)
+            day = fmt.string(t.due, sameYear ? "EEE MMM d" : "EEE MMM d, yyyy")
         }
         return t.allDay ? day : day + ", " + fmt.time(t.due)
     }

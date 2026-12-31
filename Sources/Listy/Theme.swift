@@ -102,19 +102,14 @@ enum Theme {
     static let soon = Color.adaptive(0x9C4D0E, 0xF2A250)
     /// Due within three days; also "held".
     static let gold = Color.adaptive(0x7D6215, 0xD9B95E)
-    /// "To do" counts.
-    static let blue = Color.adaptive(0x35669A, 0x86AEE3)
     /// Red and amber with white words on them.
     static let lateFill = Color.adaptive(0xC23A28, 0xC8402D)
     static let soonFill = Color.adaptive(0xAD5711, 0xB45A12)
     /// Small print. (macOS's own secondary grey is too light for it in Light Mode.)
     static let quiet = Color.adaptive(0x5F6368, 0xA6A8AD)
 
-    // Older names, kept so every screen reads the same palette.
-    static var green: Color { accent }
-    static var mint: Color { accentSoft }
+    /// (Its older name.)
     static var red: Color { late }
-    static var orange: Color { soon }
 
     // Surfaces: Apple's soft greys, so the school color is the only color that stands out.
     /// Behind every page.
@@ -125,20 +120,6 @@ enum Theme {
     static let fill = Color.primary.opacity(0.055)
     /// Hairline borders.
     static let hairline = Color.primary.opacity(0.07)
-}
-
-/// Lifts tinted text a little in dark mode, so colored text on a dark card stays readable.
-struct DarkLift: ViewModifier {
-    @Environment(\.colorScheme) private var scheme
-    var amount: Double = 0.28
-
-    func body(content: Content) -> some View {
-        content.brightness(scheme == .dark ? amount : 0)
-    }
-}
-
-extension View {
-    func liftInDark(_ amount: Double = 0.28) -> some View { modifier(DarkLift(amount: amount)) }
 }
 
 // MARK: - Spacing, corners and type
@@ -161,7 +142,6 @@ enum Radius {
     static let s: CGFloat = 6
     static let m: CGFloat = 10
     static let l: CGFloat = 16
-    static let xl: CGFloat = 22
 }
 
 extension Font {
@@ -334,7 +314,7 @@ enum EmptyFix {
     static func name(_ why: EmptyReason) -> String? {
         switch why {
         case .clear, .reading: return nil
-        case .signIn: return "Sign in"
+        case .noLink: return "Connect"
         case .trouble: return "Try again"
         }
     }
@@ -343,7 +323,7 @@ enum EmptyFix {
         switch why {
         case .clear: return "checkmark"
         case .reading: return "ellipsis"
-        case .signIn: return "key.fill"
+        case .noLink: return "link"
         case .trouble: return "exclamationmark.triangle"
         }
     }
@@ -352,9 +332,9 @@ enum EmptyFix {
         let app = AppModel.shared
         switch why {
         case .clear, .reading: break
-        case .signIn:
-            app.engine?.session.showingSignIn = true
-            // (The sign-in is a sheet in Listy's own window.)
+        case .noLink:
+            app.engine?.school.showingLink = true
+            // (It's pasted in a sheet in Listy's own window.)
             if !OwnWindows.shared.mainIsKey { app.open() }
         case .trouble:
             Task {
@@ -382,7 +362,7 @@ struct WhyEmpty: View {
             EmptyState(symbol: symbol, title: title, message: message)
         case .reading:
             WaitingLine(text: why.title).padding(Space.xl).frame(maxWidth: .infinity)
-        case .signIn, .trouble:
+        case .noLink, .trouble:
             EmptyState(symbol: EmptyFix.symbol(why), title: why.title, message: why.detail, actionTitle: EmptyFix.name(why)) {
                 if let fix { fix(why) } else { EmptyFix.run(why) }
             }
@@ -967,8 +947,8 @@ enum Countdown {
 
     static func color(to date: Date, now: Date = Date()) -> Color {
         let h = date.timeIntervalSince(now) / 3600
-        if h < 0 { return Theme.red }
-        if h <= 24 { return Theme.orange }
+        if h < 0 { return Theme.late }
+        if h <= 24 { return Theme.soon }
         if h <= 72 { return Theme.gold }
         return Theme.quiet
     }
@@ -1002,19 +982,4 @@ extension SourceKind {
 
 extension DeadlineGroup {
     var chipColor: Color { kind == "Holiday" ? Theme.second : lead.source.color }
-}
-
-struct SourceBadge: View {
-    let source: SourceKind
-    var body: some View {
-        HStack(spacing: Space.xs) {
-            Circle().fill(source.color).frame(width: 6, height: 6)
-            Text(source.shortLabel)
-        }
-        .font(.rounded(11, .semibold))
-        .padding(.horizontal, Space.s)
-        .frame(height: 20)
-        .background(source.color.opacity(0.12), in: Capsule())
-        .help(source.label)
-    }
 }

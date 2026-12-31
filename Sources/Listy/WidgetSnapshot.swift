@@ -50,7 +50,7 @@ struct WidgetSnapshot: Codable {
 /// The App Group container both targets can read. Only present in the Xcode build, which signs both with your team.
 enum SharedContainer {
     static var groupID: String? {
-        guard let g = Bundle.main.object(forInfoDictionaryKey: "AnimoAppGroup") as? String,
+        guard let g = Bundle.main.object(forInfoDictionaryKey: "ListyAppGroup") as? String,
               !g.isEmpty, !g.contains("$(") else { return nil }
         return g
     }

@@ -322,7 +322,7 @@ extension ListyUnitTests {
             }
             let store = ConfigStore(demo: true, initial: { var c = Config(); c.soundEffects = false; return c }())
             let engine = SyncEngine(config: store, google: GoogleAuth(config: store), apple: AppleCalendarService(),
-                                    session: CanvasSession(store: store, demo: true), library: LibraryStore(), demo: true)
+                                    school: SchoolCalendar(store: store, demo: true), demo: true)
             let none = NewTask.add("  ", engine: engine, store: store, now: now)
             #expect(none == nil)
             #expect(engine.manualTasks.isEmpty)

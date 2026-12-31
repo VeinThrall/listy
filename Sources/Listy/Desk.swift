@@ -83,6 +83,11 @@ enum DeskPick {
     /// A task you added yourself (not from school).
     static func isMine(_ g: DeadlineGroup) -> Bool { g.entries.allSatisfy { $0.source == .manual } }
 
+    /// Your own task behind it. (Not for a school task, even one you'd also added yourself: its paper shows the school's words,
+    /// and what you write there is your note on it.)
+    @MainActor
+    static func mine(_ g: DeadlineGroup, _ engine: SyncEngine) -> ManualTask? { isMine(g) ? engine.manualTask(for: g) : nil }
+
     /// Sticky notes: your own tasks, plus the next few from school (all of them if you like). With the rail too,
     /// only your own tasks (school tasks are on the rail).
     static func notes(_ all: [DeadlineGroup], config: Config) -> [DeadlineGroup] {
@@ -124,6 +129,15 @@ final class DeskPlaces {
         load()
         spots[id] = spot
         save()
+    }
+
+    /// "Delete everything" forgets these too. (They're kept in memory as well, or the next one you moved would bring them all
+    /// back.)
+    func forget() {
+        loaded = true
+        spots = [:]
+        guard !Demo.isOn else { return }
+        UserDefaults.standard.removeObject(forKey: key)
     }
 
     private func save() {
@@ -185,6 +199,93 @@ final class DeskPlaces {
             save()
         }
     }
+}
+
+// MARK: - Within reach
+
+/// Paper on the desktop is behind the menu bar and the Dock. What you hold it by has to stay where the mouse gets at it: a rail
+/// that was let go behind the menu bar couldn't be caught again, not even after opening Listy anew. (No windows here, so it can
+/// be tested.)
+enum DeskReach {
+    /// A screen: all of it, and the part the menu bar and the Dock leave free.
+    struct Place {
+        let whole: NSRect
+        let free: NSRect
+    }
+
+    /// How much of a long handle is enough to catch it by.
+    static let enough: CGFloat = 120
+
+    @MainActor
+    static var places: [Place] { NSScreen.screens.map { Place(whole: $0.frame, free: $0.visibleFrame) } }
+
+    /// The shortest way back to where it can be caught, or nil when it can be already.
+    static func back(_ handle: NSRect, on places: [Place]) -> CGVector? {
+        guard !places.contains(where: { step(handle, into: $0.free) == .zero }) else { return nil }
+        // The screen most of it is on, or else the nearest one.
+        func share(_ p: Place) -> CGFloat {
+            let both = p.whole.intersection(handle)
+            return both.isNull ? 0 : both.width * both.height
+        }
+        func far(_ p: Place) -> CGFloat {
+            hypot(max(p.whole.minX - handle.midX, 0, handle.midX - p.whole.maxX), max(p.whole.minY - handle.midY, 0, handle.midY - p.whole.maxY))
+        }
+        let on = places.max { a, b in (share(a), -far(a)) < (share(b), -far(b)) }
+        return on.map { step(handle, into: $0.free) }
+    }
+
+    /// Up or down until all of its height is in there, and sideways until enough of its length is.
+    private static func step(_ h: NSRect, into free: NSRect) -> CGVector {
+        var by = CGVector.zero
+        if h.maxY > free.maxY || h.height > free.height {
+            by.dy = free.maxY - h.maxY
+        } else if h.minY < free.minY {
+            by.dy = free.minY - h.minY
+        }
+        let need = min(h.width, enough, free.width)
+        if h.minX > free.maxX - need {
+            by.dx = free.maxX - need - h.minX
+        } else if h.maxX < free.minX + need {
+            by.dx = free.minX + need - h.maxX
+        }
+        return by
+    }
+
+    /// A window that's held by `handle` (from its bottom-left corner, y going up), moved back if it has to be.
+    static func frame(_ window: NSRect, handle: NSRect, on places: [Place]) -> NSRect {
+        guard let by = back(handle.offsetBy(dx: window.minX, dy: window.minY), on: places) else { return window }
+        return window.offsetBy(dx: by.dx, dy: by.dy)
+    }
+}
+
+// MARK: - A screen that isn't there now
+
+/// Paper whose own place is on a screen that isn't there now (unplugged, or the lid is shut). It waits on another screen and
+/// goes home when its own is back: its place isn't forgotten, unless you put it somewhere else meanwhile. (No windows here, so
+/// it can be tested.)
+struct PaperAway {
+    enum Step { case stay, borrow, home }
+    /// What's waiting on another screen, by the name its place is saved under.
+    private(set) var ids: Set<String> = []
+
+    /// It's put up for the first time. `home`: whether its own place is on a screen (nil when it has none).
+    mutating func opens(_ id: String, home: Bool?) {
+        if home == false { ids.insert(id) } else { ids.remove(id) }
+    }
+
+    /// The screens have changed: whether it stays, goes to a free place on a screen that's there, or goes home. `seen`: whether
+    /// its window is on a screen now. (macOS moves some windows by itself.)
+    mutating func step(_ id: String, home: Bool?, seen: Bool) -> Step {
+        guard let home else { return seen ? .stay : .borrow }
+        guard home else {
+            ids.insert(id)
+            return seen ? .stay : .borrow
+        }
+        let waited = ids.remove(id) != nil
+        return waited || !seen ? .home : .stay
+    }
+
+    func isAway(_ id: String) -> Bool { ids.contains(id) }
 }
 
 // MARK: - Making room for widgets
@@ -274,6 +375,7 @@ final class DeskWindows {
     private var spike: NotePanel?
     /// The notes that were there when Listy opened are up; any after that are new, so they're taped up as you watch.
     private var settled = false
+    private var away = PaperAway()
     private var watch: AnyCancellable?
     private var screens: AnyCancellable?
     private let engine: SyncEngine
@@ -318,6 +420,7 @@ final class DeskWindows {
         spike = nil
         Self.spikeWindow = nil
         settled = false
+        away = PaperAway()
     }
 
     /// A window that won't be used again goes with everything in it.
@@ -326,32 +429,64 @@ final class DeskWindows {
         p?.contentView = nil
     }
 
-    /// After a screen is unplugged or changes size, anything no longer on a screen comes back where it can be seen.
+    /// After a screen is unplugged or changes size, anything no longer on a screen comes where it can be seen. It goes back to
+    /// its own place when that's on a screen again.
     func rescue() {
-        for (key, p) in notes where Self.onScreen(Self.spot(ofNoteWindow: p.frame), size: Self.noteWindow) == nil {
-            p.setFrame(Self.noteWindowFrame(NSRect(origin: freeOrigin(ignoring: key), size: Self.noteWindow)), display: true)
-            DeskPlaces.shared.set("note:" + key, Self.spot(ofNoteWindow: p.frame))
-        }
-        if let r = rail {
-            // (Only the top rail has to show; the rest of a tall window may hang below the screen.)
-            let top = Self.topRail(r.frame)
-            let lost = Self.onScreen(DeskSpot(x: Double(top.minX), y: Double(top.minY)), size: top.size) == nil
-            // (A lost one comes back on the screen with the menu bar.)
-            let on = lost ? Self.screen : (r.screen?.visibleFrame ?? Self.screen)
-            let rows = min(DeskPlaces.shared.railRows, RailStretch.most(on: on))
-            let to = RailStretch.stacked(lost ? Self.railFrame() : RailStretch.within(top, screen: on), rows: rows, screen: on)
-            if to != r.frame {
-                r.setFrame(to, display: true)
-                r.room.bottom = RailStretch.below(rows: rows)
-                // (How many you've hung stays as it was: they come back with a screen they fit on.)
-                DeskPlaces.shared.setRail(to)
-                NotificationCenter.default.post(name: .listyRailRows, object: nil, userInfo: ["rows": rows])
+        for (key, p) in notes {
+            let own = DeskPlaces.shared.spot("note:" + key)
+            let home = own.map { Self.onScreen($0, size: Self.noteWindow) != nil }
+            let seen = Self.onScreen(Self.spot(ofNoteWindow: p.frame), size: Self.noteWindow) != nil
+            let to: NSPoint
+            switch away.step("note:" + key, home: home, seen: seen) {
+            case .stay: continue
+            case .borrow: to = freeOrigin(ignoring: key)
+            case .home: to = own.map { NSPoint(x: $0.x, y: $0.y) } ?? freeOrigin(ignoring: key)
             }
+            p.setFrame(Self.noteWindowFrame(NSRect(origin: to, size: Self.noteWindow)), display: true)
         }
-        if let sp = spike, Self.onScreen(DeskSpot(x: Double(sp.frame.minX), y: Double(sp.frame.minY)), size: sp.frame.size) == nil {
-            sp.setFrameOrigin(Self.spikeOrigin())
-            DeskPlaces.shared.set("spike", DeskSpot(x: Double(sp.frame.minX), y: Double(sp.frame.minY)))
+        if let r = rail { rescue(rail: r) }
+        if let sp = spike { rescue(spike: sp) }
+    }
+
+    private func rescue(rail r: NotePanel) {
+        // (Only the top rail has to show; the rest of a tall window may hang below the screen.)
+        let top = Self.topRail(r.frame)
+        let seen = Self.onScreen(DeskSpot(x: Double(top.minX), y: Double(top.minY)), size: top.size) != nil
+        let step = away.step("rail", home: Self.railIsHome, seen: seen)
+        let to: NSRect
+        let rows: Int
+        switch step {
+        case .stay, .borrow:
+            // (A lost one comes back on the screen with the menu bar.)
+            let on = step == .borrow ? Self.screen : (r.screen?.visibleFrame ?? Self.screen)
+            rows = min(DeskPlaces.shared.railRows, RailStretch.most(on: on))
+            to = Self.caught(rail: RailStretch.stacked(step == .borrow ? Self.railFrame() : RailStretch.within(top, screen: on), rows: rows, screen: on))
+        case .home:
+            to = Self.savedRail()
+            rows = min(DeskPlaces.shared.railRows, RailStretch.most(on: Self.freeScreen(of: to)))
         }
+        guard to != r.frame else { return }
+        r.setFrame(to, display: true)
+        r.room.bottom = RailStretch.below(rows: rows)
+        // (How many you've hung stays as it was: they come back with a screen they fit on.)
+        if step == .stay, !away.isAway("rail") { DeskPlaces.shared.setRail(to) }
+        NotificationCenter.default.post(name: .listyRailRows, object: nil, userInfo: ["rows": rows])
+    }
+
+    private func rescue(spike sp: NotePanel) {
+        let own = DeskPlaces.shared.spot("spike"), size = sp.frame.size
+        let seen = Self.onScreen(DeskSpot(x: Double(sp.frame.minX), y: Double(sp.frame.minY)), size: size) != nil
+        let step = away.step("spike", home: own.map { Self.onScreen($0, size: size) != nil }, seen: seen)
+        var to = sp.frame
+        switch step {
+        case .stay: break
+        case .borrow: to.origin = Self.spikeOrigin()
+        case .home: to.origin = own.map { NSPoint(x: $0.x, y: $0.y) } ?? Self.spikeOrigin()
+        }
+        to = Self.caught(spike: to)
+        guard to != sp.frame else { return }
+        sp.setFrameOrigin(to.origin)
+        if step == .stay, !away.isAway("spike") { DeskPlaces.shared.set("spike", DeskSpot(x: Double(to.minX), y: Double(to.minY))) }
     }
 
     static func noteGroups(kitchen: Kitchen, config: Config) -> [DeadlineGroup] {
@@ -435,6 +570,22 @@ final class DeskWindows {
         NSRect(x: window.minX, y: window.maxY - railHeight, width: window.width, height: railHeight)
     }
 
+    /// Whether the place you left the rail in is on one of your screens. (Nil when you never moved it.)
+    static var railIsHome: Bool? {
+        let places = DeskPlaces.shared
+        guard let spot = places.spot("rail") else { return nil }
+        let size = places.spot("rail:size")
+        // (Its top rail, like in `savedRail`.)
+        let top = spot.y + (size?.y ?? Double(railHeight))
+        let width = size.map { max(RailStretch.least, CGFloat($0.x)) } ?? railFrame().width
+        return onScreen(DeskSpot(x: spot.x, y: top - Double(railHeight)), size: NSSize(width: width, height: railHeight)) != nil
+    }
+
+    /// The free part of the screen something is on, or of the one with the menu bar.
+    static func freeScreen(of frame: NSRect) -> NSRect {
+        NSScreen.screens.map(\.visibleFrame).first { $0.intersects(frame) } ?? screen
+    }
+
     /// The rail as you left it (its place, how long you'd pulled it, how many there are), or its usual place.
     static func savedRail() -> NSRect {
         let usual = railFrame()
@@ -447,9 +598,24 @@ final class DeskWindows {
             let one = NSSize(width: frame.width, height: railHeight)
             if let origin = onScreen(DeskSpot(x: spot.x, y: Double(top - railHeight)), size: one) { frame.origin = origin } else { frame = usual }
         }
-        let on = NSScreen.screens.map(\.visibleFrame).first { $0.intersects(frame) } ?? screen
-        return RailStretch.stacked(RailStretch.within(frame, screen: on), rows: min(places.railRows, RailStretch.most(on: on)), screen: on)
+        let on = freeScreen(of: frame)
+        return caught(rail: RailStretch.stacked(RailStretch.within(frame, screen: on), rows: min(places.railRows, RailStretch.most(on: on)), screen: on))
     }
+
+    /// The rail's window, with its top bar where you can catch it.
+    static func caught(rail f: NSRect, on places: [DeskReach.Place]? = nil) -> NSRect {
+        // (Not the first few points, above the bar.)
+        let handle = NSRect(x: 0, y: f.height - RailStretch.grasp, width: f.width, height: RailStretch.grasp - 8)
+        return DeskReach.frame(f, handle: handle, on: places ?? DeskReach.places)
+    }
+
+    /// The spike's window, with its base where you can catch it.
+    static func caught(spike f: NSRect, on places: [DeskReach.Place]? = nil) -> NSRect {
+        DeskReach.frame(f, handle: spikeBase, on: places ?? DeskReach.places)
+    }
+
+    /// Where the spike is held, in its window (y going up).
+    static let spikeBase = NSRect(x: spikeMargin + SpikeView.rodX - 42, y: spikeMargin + 3, width: 84, height: 34)
 
     static func spikeOrigin() -> NSPoint {
         let s = screen
@@ -495,8 +661,11 @@ final class DeskWindows {
     private func openNote(_ g: DeadlineGroup, fresh: Bool = false) {
         let size = Self.noteWindow
         let mine = engine.manualTask(for: g)
-        let saved = DeskPlaces.shared.spot("note:" + g.taskKey) ?? mine?.desk
-        let origin = Self.onScreen(saved, size: size) ?? freeOrigin()
+        let place = "note:" + g.taskKey
+        if DeskPlaces.shared.spot(place) == nil, let first = mine?.desk { DeskPlaces.shared.set(place, first) }
+        let saved = DeskPlaces.shared.spot(place), home = Self.onScreen(saved, size: size)
+        away.opens(place, home: saved == nil ? nil : home != nil)
+        let origin = home ?? freeOrigin()
         let p = panel(Self.noteWindowFrame(NSRect(origin: origin, size: size)), title: "Listy note: \(g.title)")
         p.room = NSEdgeInsets(top: Self.noteRoom.height, left: Self.noteRoom.width, bottom: Self.noteRoom.height, right: Self.noteRoom.width)
         let ref = WindowRef()
@@ -508,6 +677,7 @@ final class DeskWindows {
     }
 
     private func openRail() {
+        away.opens("rail", home: Self.railIsHome)
         let p = panel(Self.savedRail(), title: "Listy rail")
         // (Most tickets are about this long; the rest of its window is room for longer ones, and to swing.)
         p.room.bottom = RailStretch.below(rows: min(DeskPlaces.shared.railRows, RailStretch.most(on: p.screen?.visibleFrame ?? Self.screen)))
@@ -521,8 +691,10 @@ final class DeskWindows {
 
     private func openSpike() {
         let size = NSSize(width: SpikeView.size.width + Self.spikeMargin * 2, height: SpikeView.size.height + Self.spikeMargin * 2)
-        let origin = Self.onScreen(DeskPlaces.shared.spot("spike"), size: size) ?? Self.spikeOrigin()
-        let p = panel(NSRect(origin: origin, size: size), title: "Listy spike")
+        let saved = DeskPlaces.shared.spot("spike"), home = Self.onScreen(saved, size: size)
+        away.opens("spike", home: saved == nil ? nil : home != nil)
+        let origin = home ?? Self.spikeOrigin()
+        let p = panel(Self.caught(spike: NSRect(origin: origin, size: size)), title: "Listy spike")
         let ref = WindowRef()
         ref.window = p
         p.handle = ref
@@ -541,16 +713,18 @@ final class DeskHosting<Content: View>: NSHostingView<Content> {
 // MARK: - Moving a desktop window
 
 /// Moves a window with the mouse. The window follows the pointer exactly (no drift), and the place is saved
-/// when you let go.
+/// when you let go. (Let go behind the menu bar or the Dock, it slides back to where you can catch it: `caught`.)
 struct WindowDrag {
     let window: WindowRef
     let place: String
+    var caught: @MainActor (NSRect) -> NSRect = { $0 }
 
     @MainActor
     func changed(_ start: inout (mouse: NSPoint, origin: NSPoint)?) {
         guard let w = window.window else { return }
         let mouse = NSEvent.mouseLocation
         if start == nil {
+            w.stopSliding()
             start = (mouse, w.frame.origin)
             Demo.log("drag " + place)
         }
@@ -563,7 +737,34 @@ struct WindowDrag {
     func ended() {
         guard let w = window.window else { return }
         Demo.log("dropped " + place)
-        DeskPlaces.shared.set(place, DeskSpot(x: Double(w.frame.origin.x), y: Double(w.frame.origin.y)))
+        let to = caught(w.frame)
+        DeskPlaces.shared.set(place, DeskSpot(x: Double(to.minX), y: Double(to.minY)))
+        w.slide(to: to)
+    }
+}
+
+extension NSWindow {
+    /// Slides there. With Reduce Motion, or when it also changes height, it goes there at once.
+    func slide(to frame: NSRect) {
+        guard self.frame != frame else { return }
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, self.frame.height == frame.height else {
+            setFrame(frame, display: true)
+            return
+        }
+        NSAnimationContext.runAnimationGroup { c in
+            c.duration = 0.28
+            c.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            self.animator().setFrame(frame, display: true)
+        }
+    }
+
+    /// Caught again while it was still sliding: it stops where it is.
+    func stopSliding() {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        NSAnimationContext.runAnimationGroup { c in
+            c.duration = 0
+            self.animator().setFrame(self.frame, display: true)
+        }
     }
 }
 
@@ -581,6 +782,8 @@ struct DeskNoteView: View {
 
     @State private var editing = false
     @State private var text = ""
+    /// What was on it when you started writing.
+    @State private var wrote = ""
     @State private var hovering = false
     @State private var lifted = false
     @State private var pressed = false
@@ -679,6 +882,7 @@ struct DeskNoteView: View {
                 }
                 if DeskWindows.editOnOpen.remove(key) != nil {
                     text = ""
+                    wrote = ""
                     editing = true
                     window.window?.makeKey()
                 }
@@ -692,7 +896,7 @@ struct DeskNoteView: View {
 
     func face(_ g: DeadlineGroup) -> some View {
         let now = Date()
-        let mine = engine.manualTask(for: g)
+        let mine = DeskPick.mine(g, engine)
         let station = Rail.station(g, Stations.list(store.config))
         let undated = g.undated
         let due = g.due(cal: store.calendar)
@@ -772,11 +976,12 @@ struct DeskNoteView: View {
 
     func begin(_ g: DeadlineGroup) {
         guard !editing else { return }
-        if let t = engine.manualTask(for: g) {
+        if let t = DeskPick.mine(g, engine) {
             text = BoardText.join(title: t.title, note: t.note)
         } else {
             text = completions.note(g) ?? ""
         }
+        wrote = text
         editing = true
         window.window?.makeKey()
         if engine.demo { Demo.log("desk note writing") }
@@ -785,8 +990,11 @@ struct DeskNoteView: View {
     func save(_ g: DeadlineGroup) {
         guard editing else { return }
         editing = false
-        guard var t = engine.manualTask(for: g) else {
-            // A task from school: what you write is your note on it (the title stays as your school wrote it).
+        guard var t = DeskPick.mine(g, engine) else {
+            // A task from school: what you write is your note on it (the title stays as your school wrote it). Nothing changed
+            // is nothing to keep: it may say something else by now, written on your other Mac. (And one of your own that isn't
+            // there any more was deleted.)
+            guard !DeskPick.isMine(g), text != wrote else { return }
             let n = text.trimmingCharacters(in: .whitespacesAndNewlines)
             completions.setNote(g, n.isEmpty ? nil : n)
             return
@@ -797,6 +1005,7 @@ struct DeskNoteView: View {
             if TaskNotes.isBlank(t) { engine.deleteManual(id: t.id) }
             return
         }
+        guard text != wrote else { return }
         guard t.title != words.title || (t.note ?? "") != (words.note ?? "") else { return }
         t.title = words.title
         t.note = words.note
@@ -811,7 +1020,7 @@ struct DeskNoteView: View {
         if editing { save(g) }
         if DeskPick.isMine(g) {
             // A new note nobody wrote on just goes away: there's nothing to be done with. (Saving it can have done that.)
-            guard let mine = engine.manualTask(for: g) else { return }
+            guard let mine = DeskPick.mine(g, engine) else { return }
             guard !TaskNotes.isBlank(mine) else { return engine.deleteManual(id: mine.id) }
         }
         finishing = true
@@ -845,7 +1054,7 @@ struct DeskNoteView: View {
     // MARK: Menu
 
     @ViewBuilder func menu(_ g: DeadlineGroup) -> some View {
-        let mine = engine.manualTask(for: g)
+        let mine = DeskPick.mine(g, engine)
         let cal = store.calendar
         let now = Date()
         let fmt = Fmt(tz: store.timeZone)
@@ -916,7 +1125,7 @@ struct DeskSpikeView: View {
     private func putDown() {
         guard dragStart != nil else { return }
         dragStart = nil
-        WindowDrag(window: window, place: "spike").ended()
+        WindowDrag(window: window, place: "spike", caught: { DeskWindows.caught(spike: $0) }).ended()
         Sounds.play(.stick)
     }
 

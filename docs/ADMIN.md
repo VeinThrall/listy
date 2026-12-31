@@ -4,6 +4,12 @@ Listy is in beta, for invited testers. There are two separate apps: **Listy**, w
 
 Listy Admin's code is in a private repository of its own, [listy-admin](https://github.com/VeinThrall/listy-admin). Its page there says how to open it, invite testers and look after your signing key. This page is about Listy.
 
+## A Listy.dmg for your testers
+
+Run the **Build Mac app** workflow on GitHub and leave **release** off. It builds Listy.dmg for Apple silicon and Intel, then installs, opens, tests, updates and removes it on a real Mac. Nothing is published. When it's done, download **Listy** at the bottom of the run's page: Listy.dmg is in it. Leave the other file, **Install Listy.command**, where it is: it has all of Listy's code in it.
+
+Send **Listy.dmg** to each tester, with their invite from Listy Admin. The disk image has a note with the steps for the first opening.
+
 ## Shipping an update
 
 **A push to `main` publishes by itself.** It builds Listy, checks it, and if everything passes makes a public release straight away, with no draft to look over first. A tag that starts with `v` does the same. To change `main` without that, put `[skip ci]` in the commit message.
@@ -11,7 +17,7 @@ Listy Admin's code is in a private repository of its own, [listy-admin](https://
 To look a release over before anyone else sees it, make these changes with `[skip ci]`, then:
 
 1. Raise `ListyRelease` in `Support/Info.plist`, for example to `1.2.0-beta.2`, empty `ListyAlsoOpensWith`, and write what's new in [WHATS-NEW.md](WHATS-NEW.md).
-2. Run the **Build Mac app** workflow on GitHub with **draft** on. It builds the .dmg, then installs, opens, tests, updates and removes it on real Macs. Nothing is published unless everything passes.
+2. Run the **Build Mac app** workflow on GitHub with **release** and **draft** on. It builds the .dmg, then installs, opens, tests, updates and removes it on real Macs. Nothing is published unless everything passes.
 3. On **Releases**, press the pencil on the new draft, then **Publish release**. The bin beside an older one removes it. Once this repository is private, only you can open that page, so download **Listy.dmg** from it and send it to each tester with their new invite.
 4. Build the new Listy Admin on your Mac, as [listy-admin](https://github.com/VeinThrall/listy-admin) says. In it, make new invites and press **Save update notice** with the newest version and the oldest one that may still open. Then upload the file to [listy-notice](https://github.com/VeinThrall/listy-notice): **Add file**, **Upload files**, **Commit changes**. Do this before anyone opens the new Listy, because Listy locks without a notice. A release checks for it with `scripts/check-notice.py`.
 
@@ -60,7 +66,8 @@ Sources/Listy/
   Printer, Receipt                              the receipt printer
   Paper, Carry, Tape, Crumple, Burn, Flight     how paper looks and moves
   Steel, Spike, Lighter                         the rail, the spike and the lighter
-  SyncEngine, Canvas*, Google*, Gmail,
+  SyncEngine, SchoolCalendar, CanvasFeed,
+  Google*, Gmail,
   Classroom, AppleCalendar, ICS                 reading your accounts
   Kitchen, Tasks, ManualTasks, Stations,
   QuickAdd, Prep, Cook                          tasks, stations, quick add, exam packs, the timer

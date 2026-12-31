@@ -26,15 +26,20 @@ struct DeskRailView: View {
     @EnvironmentObject var completions: CompletionStore
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var kitchen: Kitchen
-    @EnvironmentObject var session: CanvasSession
+    @EnvironmentObject var school: SchoolCalendar
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// How many rails hang under each other.
     @State private var rows = DeskPlaces.shared.railRows
     /// Tickets on their way to the spike.
     @State private var leaving: Set<String> = []
-    /// The ticket the knobs last slid to.
-    @State private var target: String?
+    /// The ticket the line was last sent to. (With its turn: it can be sent to the same one again, after you swiped it away.)
+    @State private var target: Target?
+    private struct Target: Equatable {
+        let id: String
+        let turn: Int
+    }
+    @State private var line = RailLine()
     /// A blank ticket to write a new task on.
     @State private var writing = false
     /// The pointer is somewhere on it.
@@ -115,22 +120,43 @@ struct DeskRailView: View {
                 still(tickets)
             }
         }
-        // In front of the tickets, so the whole of an end can be caught.
+        // In front of the tickets, so all of the bar can be caught, and the whole of an end.
+        .overlay(alignment: .top) { grasp(first: row == 0) }
         .overlay(alignment: .top) { ends(tickets, first: row == 0, last: last) }
         .overlay(alignment: .topTrailing) { if last && most > 1 { cord.padding(.top, 33).padding(.trailing, 3) } }
         .background { if !last { ties } }
     }
 
-    /// The bar, with a grip plate near the middle of the first one: hold it (or anywhere on a bar) and drag to move the rail.
-    /// (With an odd number of tickets the middle one's clip is in the middle, so the plate sits in the gap beside it.)
+    /// The bar, with a grip plate near the middle of the first one. (Only what you see: `grasp` is what you hold.)
     private func bar(first: Bool) -> some View {
-        let beside: CGFloat = fits == 1 ? 62 : (TicketView.width + RailStretch.gap) / 2
-        return RailBar(inset: 12, brackets: false)
+        RailBar(inset: 12, brackets: false)
             .padding(.vertical, 10)
-            // (Under the grip plate, which has a name of its own.)
+            .overlay { if first { RailGripPlate().offset(x: beside, y: -1.5) } }
+    }
+
+    /// Where the grip plate is. (With an odd number of tickets the middle one's clip is in the middle, so it sits in the gap
+    /// beside it.)
+    private var beside: CGFloat {
+        guard fits % 2 == 1 else { return 0 }
+        return fits == 1 ? 62 : (TicketView.width + RailStretch.gap) / 2
+    }
+
+    /// Hold the bar anywhere and drag to move the rail. It lies in front of the tickets: they hang in a line that slides, and
+    /// that line reaches up over the bar and took every press on it. (Not so far down that it covers anything on a ticket.)
+    private func grasp(first: Bool) -> some View {
+        Color.black.opacity(0.01)
+            .frame(height: RailStretch.grasp)
+            // (Under the grip plate's, which comes up at once.)
             .help("Drag to move the rail")
-            .overlay { if first { RailGripPlate().offset(x: fits % 2 == 0 ? 0 : beside, y: -1.5) } }
-            .background(Color.black.opacity(0.01))
+            .overlay(alignment: .top) {
+                if first {
+                    Color.clear.frame(width: 32, height: 20)
+                        .contentShape(Rectangle())
+                        .accessibilityElement()
+                        .instantName("Drag to move the rail")
+                        .offset(x: beside, y: 6.5)
+                }
+            }
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 2, coordinateSpace: .global)
@@ -193,13 +219,15 @@ struct DeskRailView: View {
 
     /// Nothing to hang, or what's in the way.
     private var clean: some View {
-        let why = EmptyReason.now(engine: engine, store: store, session: session)
+        let why = EmptyReason.now(engine: engine, store: store, school: school)
         return Group {
             if why == .clear {
+                // (Your own may still be on the notes beside it.)
+                let others = (kitchen.open + kitchen.anytime).contains { !completions.isDone($0) }
                 VStack(spacing: 4) {
-                    Text("KITCHEN'S CLEAN")
+                    Text(others ? "NOTHING FROM SCHOOL" : "KITCHEN'S CLEAN")
                         .font(.receipt(12, weight: .bold))
-                    Text("Nothing cooking.")
+                    Text(others ? "The rest is on your notes." : "Nothing cooking.")
                         .font(.hand(15))
                         .foregroundStyle(Ink.blue)
                 }
@@ -223,7 +251,9 @@ struct DeskRailView: View {
             ForEach(tickets) { g in hanging(g, shared) }
         }
         .padding(.horizontal, RailStretch.ends / 2)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        // (It may be narrower than its tickets for a moment: without that they'd hold the window open, and pulling an end in
+        // would never make the rail shorter.)
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         // (Their clips sit on the rail.)
         .padding(.top, Self.up)
     }
@@ -240,15 +270,28 @@ struct DeskRailView: View {
                 .padding(.horizontal, RailStretch.ends / 2)
                 .padding(.top, Self.hooks)
                 .padding(.bottom, 34)
+                .onGeometryChange(for: Int.self) { proxy in
+                    RailStretch.first(slid: -proxy.frame(in: .scrollView(axis: .horizontal)).minX)
+                } action: { n in line.first = n }
             }
             // No scroll bar hanging under the tickets: slide with the knobs, a trackpad or Shift-scroll.
             .scrollIndicators(.never)
-            .onChange(of: target) { _, id in
-                guard let id else { return }
+            .onChange(of: target) { _, to in
+                guard let id = to?.id else { return }
                 // Where the first ticket hangs at the start, clear of the end cap.
                 let room = max(1, (window.window?.frame.width ?? RailStretch.length(tickets: 5)) - TicketView.width)
                 let spot = UnitPoint(x: RailStretch.ends / 2 / room, y: 0)
                 withAnimation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.85)) { proxy.scrollTo(id, anchor: spot) }
+            }
+            // Fewer tickets than there were, or room for more: the line closes up, with no empty place at its end.
+            .onChange(of: max(0, tickets.count - fits)) { old, new in
+                guard new < old else { return }
+                line.turn += 1
+                let turn = line.turn
+                // (Once the others have moved up. Not if you've sent it somewhere meanwhile, or another one's done.)
+                runAfter(0.35) {
+                    if line.turn == turn, let to = RailStretch.closed(at: line.first, fits: fits, of: tickets.count) { slideOn(to: to, tickets) }
+                }
             }
         }
         .padding(.top, Self.up - Self.hooks)
@@ -319,11 +362,24 @@ struct DeskRailView: View {
     /// Slides on by as many tickets as show, so you see the next ones.
     private func slide(_ direction: Int, _ tickets: [DeadlineGroup]) {
         guard !tickets.isEmpty else { return }
-        let last = max(0, tickets.count - fits)
-        let now = min(last, tickets.firstIndex { $0.id == target } ?? 0)
-        let next = max(0, min(last, now + direction * fits))
-        target = tickets[next].id
+        // (From where it is, or where it's still going when you press twice.)
+        slideOn(to: RailStretch.slid(from: line.at, by: direction, fits: fits, of: tickets.count), tickets)
         Sounds.play(.peel)
+    }
+
+    /// Slides the line until this ticket is the first one.
+    private func slideOn(to n: Int, _ tickets: [DeadlineGroup]) {
+        guard tickets.indices.contains(n) else { return }
+        line.turn += 1
+        Demo.log("rail: to ticket \(n + 1) of \(tickets.count)")
+        if let stop = line.head(for: RailLine.Stop(index: n, id: tickets[n].id)) { setOff(to: stop) }
+    }
+
+    /// Off it goes, and then on to where you've sent it meanwhile.
+    private func setOff(to stop: RailLine.Stop) {
+        line.slides += 1
+        target = Target(id: stop.id, turn: line.slides)
+        runAfter(reduceMotion ? 0.05 : 0.6) { if let next = line.reached(stop) { setOff(to: next) } }
     }
 
     // MARK: Done
@@ -403,6 +459,7 @@ struct DeskRailView: View {
 
     private func carry() {
         if !carrier.held, let w = window.window {
+            w.stopSliding()
             // Tickets hang from their clips, at the top.
             carrier.grab(window: w, grip: CGPoint(x: TicketView.width / 2, y: 0))
             Demo.log("drag rail")
@@ -416,7 +473,12 @@ struct DeskRailView: View {
         carrier.letGo()
         Sounds.play(.stick)
         Demo.log("dropped rail")
-        if let w = window.window { DeskPlaces.shared.setRail(w.frame) }
+        guard let w = window.window else { return }
+        // (Behind the menu bar or the Dock you couldn't catch it again: it slides back out.)
+        let to = DeskWindows.caught(rail: w.frame)
+        DeskPlaces.shared.setRail(to)
+        if to != w.frame { Demo.log("rail back in reach") }
+        w.slide(to: to)
     }
 
     private var screen: NSRect { window.window?.screen?.visibleFrame ?? DeskWindows.screen }
@@ -440,24 +502,10 @@ struct DeskRailView: View {
         DeskPlaces.shared.setRail(frame, rows: to)
         Demo.log("rails: \(to)")
         if more {
-            move(w, to: frame)
+            w.slide(to: frame)
         } else {
             // (You may have moved it meanwhile.)
-            runAfter(0.36) { if rows == to { move(w, to: RailStretch.stacked(w.frame, rows: to, screen: screen)) } }
-        }
-    }
-
-    /// Up a little, if the last rail wouldn't show.
-    private func move(_ w: NSWindow, to frame: NSRect) {
-        guard w.frame != frame else { return }
-        guard !reduceMotion, w.frame.height == frame.height else {
-            w.setFrame(frame, display: true)
-            return
-        }
-        NSAnimationContext.runAnimationGroup { c in
-            c.duration = 0.28
-            c.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            w.animator().setFrame(frame, display: true)
+            runAfter(0.36) { if rows == to { w.slide(to: RailStretch.stacked(w.frame, rows: to, screen: screen)) } }
         }
     }
 }
@@ -508,7 +556,14 @@ struct BlankTicket: View {
 enum TicketTrip {
     /// Room around it to swing in.
     private static let room = CGSize(width: 90, height: 60)
-    private static var flying: [String: NotePanel] = [:]
+    private static var flying: [String: (panel: NotePanel, arrived: @MainActor () -> Void)] = [:]
+
+    /// Listy is closing: what's still in the air counts as done.
+    static func land() {
+        let all = flying
+        flying = [:]
+        for f in all.values { f.arrived() }
+    }
 
     /// Flies a ticket that hangs at `spot` (on the screen) onto the spike. False when there's no spike to go to.
     static func fly(_ key: String, _ ticket: AnyView, from spot: NSRect, arrived: @escaping @MainActor () -> Void) -> Bool {
@@ -530,15 +585,14 @@ enum TicketTrip {
         let tips = max(0, seconds - Skewered.seconds * Demo.slow + 0.04)
         p.contentView = DeskHosting(rootView: FlyingTicket(ticket: ticket, size: spot.size, room: room, carrier: carrier, tips: tips))
         p.orderFrontRegardless()
-        flying[key] = p
+        flying[key] = (p, arrived)
         SpikeAim.shared.set(true)
         carrier.fly(window: p, to: to, seconds: seconds, arc: trip.arc) {
             SpikeAim.shared.set(false)
             runAfter(0.08) {
                 carrier.stop()
                 p.orderOut(nil)
-                flying[key] = nil
-                arrived()
+                flying.removeValue(forKey: key)?.arrived()
             }
         }
         return true

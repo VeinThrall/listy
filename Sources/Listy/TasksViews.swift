@@ -5,6 +5,7 @@ import SwiftUI
 /// The button at the top of the Tasks page: it shows how your tasks look now, and opens the pictures to pick another.
 struct TasksViewPicker: View {
     @EnvironmentObject var store: ConfigStore
+    @EnvironmentObject var notes: NotesStore
     @State private var open = false
 
     var body: some View {
@@ -17,6 +18,7 @@ struct TasksViewPicker: View {
                     .padding(Space.l)
                     .frame(width: 360)
                     .environmentObject(store)
+                    .environmentObject(notes)
             }
             .onAppear {
                 // Screenshots of the small picker.
@@ -69,7 +71,7 @@ struct StickyWall: View {
     static let column: CGFloat = 176
 
     func card(_ g: DeadlineGroup) -> some View {
-        let mine = engine.manualTask(for: g)
+        let mine = DeskPick.mine(g, engine)
         return StickyTaskCard(group: g, station: Rail.station(g, stations), tilt: BoardLayout.tilts[PaperTone.seed(g.taskKey) % BoardLayout.tilts.count],
                               way: store.config.tapeWay, fired: completions.fired[g.taskKey] != nil, note: mine != nil ? mine?.note : completions.note(g),
                               now: now, cal: cal,
@@ -84,13 +86,13 @@ struct StickyWall: View {
 
     /// What you wrote on a note: your own task's title and note, or your note on a task from school.
     func write(_ text: String, on g: DeadlineGroup) {
-        if var t = engine.manualTask(for: g) {
+        if var t = DeskPick.mine(g, engine) {
             let words = BoardText.words(text)
             guard !words.title.isEmpty else { return }
             t.title = words.title
             t.note = words.note
             engine.saveManual(t)
-        } else {
+        } else if !DeskPick.isMine(g) {
             let n = text.trimmingCharacters(in: .whitespacesAndNewlines)
             completions.setNote(g, n.isEmpty ? nil : n)
         }
@@ -125,6 +127,8 @@ struct StickyTaskCard: View {
     private var leaving: Bool { burn > 0 }
     @State private var editing = false
     @State private var text = ""
+    /// What was on it when you started writing.
+    @State private var wrote = ""
 
     var undated: Bool { group.lead.undated }
     var due: Date { group.due(cal: cal) }
@@ -175,13 +179,14 @@ struct StickyTaskCard: View {
     func begin() {
         guard !editing, !leaving else { return }
         text = startText
+        wrote = startText
         withAnimation(.easeOut(duration: 0.15)) { editing = true }
     }
 
     func save() {
         guard editing else { return }
         withAnimation(.easeOut(duration: 0.15)) { editing = false }
-        if text != startText { onWrite(text) }
+        if text != wrote { onWrite(text) }
     }
 
     func finish() {

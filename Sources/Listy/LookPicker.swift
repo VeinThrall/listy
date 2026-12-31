@@ -82,6 +82,14 @@ struct LookPicker: View {
             systems
             if rail { looks.transition(slide) }
             DeskSwitch()
+            // (In Settings it has a place of its own, further down.)
+            if compact {
+                MyNotesSwitch(onlyIfAny: true)
+                    .font(.system(size: 13, weight: .medium))
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .tint(Theme.accent)
+            }
         }
         .animation(.easeOut(duration: 0.2), value: rail)
     }
@@ -142,6 +150,31 @@ private struct DeskSwitch: View {
         .tint(Theme.accent)
         .help("Your tasks sit on the desktop too, behind your windows")
         .onChange(of: store.config.taskNotesOnDesktop) { _, on in Sounds.play(on ? .toggleOn : .toggleOff) }
+    }
+}
+
+/// Whether the notes from the Sticky Notes page sit on the desktop. It names the ones that do, so it's plain what goes when
+/// you switch it off.
+struct MyNotesSwitch: View {
+    /// Not there at all when no note is on the desktop.
+    var onlyIfAny = false
+    @EnvironmentObject var store: ConfigStore
+    @EnvironmentObject var notes: NotesStore
+
+    var body: some View {
+        let names = notes.deskNames
+        if names != nil || !onlyIfAny {
+            Toggle(isOn: $store.config.notesOnDesktop) {
+                VStack(alignment: .leading, spacing: 1) {
+                    SettingLabel("My sticky notes", "note.text")
+                    // (Under the words, not the symbol. In Settings, which is a form, macOS puts them 2 points further in.)
+                    Text(names ?? "None on your desktop").font(.caption).foregroundStyle(Theme.quiet).lineLimit(1)
+                        .padding(.leading, onlyIfAny ? 28 : 30)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .help("The notes from the Sticky Notes page")
+        }
     }
 }
 
@@ -509,7 +542,7 @@ private struct BurntEdge: Shape {
 /// The one question about looks: after the setup of an earlier version, or after an update, if you were never asked.
 enum LookQuestion {
     /// For screenshots: sample data is only asked with one of these.
-    private static let shots = ["--demo-look-picker", "--demo-ask-desk", "--demo-ask-view"]
+    private static let shots = ["--demo-look-picker"]
 
     /// Whether to ask it now. Once you've answered (this one, or either of the two there used to be), it never comes back.
     static func due(_ config: Config, demo: Bool) -> Bool {

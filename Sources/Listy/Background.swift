@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// the desktop listen for it themselves.)
     func applicationWillTerminate(_ notification: Notification) {
         TaskCard.shared.close()
+        TicketTrip.land()
         NotificationCenter.default.post(name: .listyStopWriting, object: nil)
         AppModel.shared.cook?.putAway()
         AppModel.shared.notes?.save()
@@ -597,6 +598,22 @@ enum Reminders {
         }
     }
 
+    /// When a reminder comes up: this long before it's due. A task for a day, without a time, is due as that day ends. A day
+    /// before that is midnight, when you're asleep, so it comes the morning before instead.
+    static func moment(_ lead: TimeInterval, due: Date, allDay: Bool, cal: Calendar) -> Date {
+        let days = Int(lead / 86_400)
+        guard days > 0 else { return due.addingTimeInterval(-lead) }
+        // (Whole days, so a clock that changes in between doesn't move it by an hour.)
+        guard allDay else { return cal.date(byAdding: .day, value: -days, to: due) ?? due.addingTimeInterval(-lead) }
+        // (Of several days, the last is what counts once the first is over.)
+        let last = cal.startOfDay(for: due.addingTimeInterval(-1))
+        let day = cal.date(byAdding: .day, value: -days, to: last) ?? last
+        return cal.date(bySettingHour: morning, minute: 0, second: 0, of: day) ?? day
+    }
+
+    /// The hour a task without a time is brought up, the day before.
+    static let morning = 9
+
     /// What a reminder that comes up at `moment` says: when it's due, from there.
     static func words(start: Date, due: Date, allDay: Bool, at moment: Date, cal: Calendar, fmt: Fmt) -> String {
         let left = due.timeIntervalSince(moment)
@@ -706,9 +723,9 @@ enum Reminders {
             let due = g.due(cal: cal)
             for offset in config.reminderLead.offsets {
                 guard count < 40 else { break }
-                let fire = due.addingTimeInterval(-offset)
+                let fire = moment(offset, due: due, allDay: g.allDay, cal: cal)
                 guard fire > now else { continue }
-                add("animo-\(count)-\(Int(fire.timeIntervalSince1970))", content(g, at: fire, cal: cal, fmt: fmt), at: fire)
+                add("due-\(count)-\(Int(fire.timeIntervalSince1970))", content(g, at: fire, cal: cal, fmt: fmt), at: fire)
                 count += 1
             }
         }
