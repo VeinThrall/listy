@@ -19,6 +19,13 @@ d = plistlib.load(open(f, "rb"))
 apps = d.get("apps")
 print("keys", list(d)[:12], "apps", len(apps or []))
 if apps is None: sys.exit()
+# (A shared or mirrored screen, which GitHub's may count as, keeps notices away.)
+quiet = d.get("dnd_prefs")
+if isinstance(quiet, bytes):
+    q = plistlib.loads(quiet); print("quiet when:", q)
+    for k in list(q) + ["dndMirrored", "dndDisplaySleep", "dndDisplayLock"]:
+        if k.startswith("dnd") and isinstance(q.get(k, False), bool): q[k] = False
+    d["dnd_prefs"] = plistlib.dumps(q, fmt=plistlib.FMT_BINARY)
 for a in apps:
     if a.get("auth") and not me in a.get("bundle-id", ""): print("one that may:", {k: v for k, v in a.items() if k not in ("req", "src")}); break
 mine = [a for a in apps if a.get("bundle-id") == me]
@@ -57,7 +64,7 @@ new_task "Robot reminder today $(clock 63)"
 new_task "Robot finished today $(clock 63)"
 new_task "Robot later today $(clock 64)"
 new_task "Robot timer today $(clock 65)"
-new_task "Quiz robots $(TZ=Asia/Manila date -v+3d '+%b %-d') 3pm"
+new_task "Midterm robots $(TZ=Asia/Manila date -v+3d '+%b %-d') 3pm"
 shot notices-tasks
 hand press --by "~Robot finished" --role button "Done"; sleep 2
 echo "waiting:"; notices
@@ -68,18 +75,28 @@ arrives() {
     try 118 "“$1” comes" came "$1"
     sleep 1; shot "notice-${1// /-}"; hand --app "$CENTER" tree all | head -40
 }
+# open_center: the list of notices, from the clock in the menu bar, as people do when they've missed one.
+open_center() { osascript -e 'tell application "Finder" to activate'; sleep 0.5; hand clickat 1840 14; sleep 2; }
+# answer_on TASK BUTTON: on its banner if there is one, else in the list.
+answer_on() {
+    hand --app "$CENTER" act "~$1" "$2" 2>/dev/null && { echo "on the banner"; return 0; }
+    open_center; shot "center-${1// /-}"; echo "::group::the list of notices"; hand --app "$CENTER" tree all; echo "::endgroup::"
+    hand --app "$CENTER" act "~$1" "$2"
+}
+# answers TASK BUTTON: (not inside try, which keeps the pictures to itself.)
+answers() { local code; answer_on "$1" "$2"; code=$?; try 119 "“$2” can be pressed on it" test $code = 0; }
 CENTER=com.apple.notificationcenterui
 arrives "Robot reminder"
 got="$(notices)"
 try 118 "once" test "$(echo "$got" | grep -c "Robot reminder")" = 1
 try 118 "and says when it's due" has "$(echo "$got" | grep "Robot reminder")" "Due in"
-try 119 "Done on it" hand --app "$CENTER" act "~Robot reminder" "Done"
+answers "Robot reminder" "Done"
 sleep 3; try 119 "the task is done" gone "~Robot reminder" 6
 arrives "Robot later"
-try 119 "In an hour on it" hand --app "$CENTER" act "~Robot later" "In an hour"
+answers "Robot later" "In an hour"
 sleep 3; try 119 "it waits for an hour from now" has "$(notices | grep -v "^20")" "again-"
 arrives "Robot timer"
-try 119 "Start timer on it" hand --app "$CENTER" act "~Robot timer" "Start timer"
+answers "Robot timer" "Start timer"
 sleep 3; shot notices-timer
 try 119 "the timer runs" there "~keep the minutes so far"
 arrives "Daily report"

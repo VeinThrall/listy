@@ -671,7 +671,8 @@ struct HandCheckButton: View {
             withAnimation(.easeOut(duration: 0.22)) { ticked = true }
             times += 1
             let this = times
-            runAfter(0.28) { action() }
+            // (You may be pressing the next box by then.)
+            runAfter(0.28) { whenLetGo { action() } }
             // (Still here after that, it wasn't done after all: it can be ticked again.)
             runAfter(2.5) { if times == this { ticked = false } }
         } label: {

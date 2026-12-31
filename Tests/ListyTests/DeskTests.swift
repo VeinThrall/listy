@@ -210,6 +210,19 @@ extension ListyUnitTests {
             #expect(!NotePanel.covers(up, []))
         }
 
+        /// A full desktop, and a place at the start that something else was in the way of.
+        @Test func testWithNoRoomLeftNotesPileUpButNeverExactlyOnTop() {
+            for skipped in [0, 3] {
+                var up: [NSPoint] = []
+                for i in 0..<30 where i != skipped { up.append(DeskWindows.noteOrigin(index: i)) }
+                for _ in 0..<12 {
+                    let next = DeskWindows.pileOrigin(among: up)
+                    #expect(up.allSatisfy { hypot($0.x - next.x, $0.y - next.y) >= 16 })
+                    up.append(next)
+                }
+            }
+        }
+
         /// scripts/verify-mac.sh counts what's on the desktop, and tells the windows apart by these sizes.
         @Test func testTheMacChecksKnowTheseWindows() {
             let note = DeskWindows.noteWindowFrame(NSRect(origin: .zero, size: DeskWindows.noteWindow)).size

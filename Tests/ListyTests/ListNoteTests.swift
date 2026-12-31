@@ -167,6 +167,24 @@ extension ListyUnitTests {
             #expect(!lines.closing && lines.crossed.isEmpty)
         }
 
+        /// Nothing is drawn again under a press: the box you're on could lose that click.
+        @Test func testATickWaitsUntilYouLetGo() async throws {
+            var down = false, did: [String] = []
+            whenLetGo(pressed: { down }) { did.append("nothing was pressed") }
+            #expect(did == ["nothing was pressed"], "at once")
+            down = true
+            whenLetGo(pressed: { down }) { did.append("let go") }
+            try await Task.sleep(nanoseconds: 300_000_000)
+            #expect(did.count == 1, "not yet")
+            down = false
+            for _ in 0..<60 where did.count == 1 { try await Task.sleep(nanoseconds: 50_000_000) }
+            #expect(did.last == "let go")
+            down = true
+            whenLetGo(within: 0.2, pressed: { down }) { did.append("held for long") }
+            for _ in 0..<60 where did.count == 2 { try await Task.sleep(nanoseconds: 50_000_000) }
+            #expect(did.last == "held for long", "not for ever")
+        }
+
         @Test func testWhatYouTickedIsDoneWhenListyCloses() {
             let lines = TickedLines()
             var gone: [String] = []

@@ -70,6 +70,27 @@ try 93 "Another rail, in the menu" hand right "Drag to move the rail"
 sleep 0.7; hand tree | grep MenuItem | head; hand choose "Another rail"; sleep 0.8
 hand names "Number of rails"
 
+# Two rails, and every box on them can be reached. (Some looks have taller tickets, and the free part of this screen ends at 990.
+# Not higher up than that takes, either.)
+lowest() { hand names --in "$r" --role button "Done" | sed -E 's/^[^0-9]*([0-9-]+),([0-9-]+) ([0-9]+)x([0-9]+).*/\2 \4/' | awk '$1 + $2 > m { m = $1 + $2 } END { print m + 0 }'; }
+for look in kitchen cafe tiles pastry evening; do
+    desk --demo-desk --demo-desk-view rail --demo-rails 2 --demo-rail-look "$look"
+    low="$(lowest)"; grep "rail up by" "$EVENTS"
+    try 93 "$look: every box on two rails shows (the lowest ends at $low)" between 860 "$low" 991
+    shot "rail-two-$look"
+done
+desk --demo-desk --demo-desk-view rail
+hand drag "Number of rails" 0 70 0.6; sleep 2; low="$(lowest)"; grep "rail up by" "$EVENTS"
+try 93 "so does every box on one you've just hung (the lowest ends at $low)" between 860 "$low" 991
+on "$r" "Drag to move the rail" "On your desktop" "Rail look" "Evening café"
+# (It's drawn anew in the other look first, and these Macs are slow at that.)
+for _ in $(seq 1 16); do sleep 0.5; low="$(lowest)"; [ "$low" -gt 0 ] && [ "$low" -lt 991 ] && break; done
+sleep 1.5; low="$(lowest)"; grep "rail up by" "$EVENTS"
+try 93 "and with another look (the lowest ends at $low)" between 300 "$low" 991
+hand drag "Drag to move the rail" 0 120 0.8; sleep 2.5; now="$(lowest)"
+try 93 "put lower by hand, it stays there ($now)" test "$now" -gt "$((low + 100))"
+
+desk --demo-desk --demo-desk-view rail --demo-rails 2
 try 94 "More tickets" hand click "More tickets"
 sleep 1.2
 try 94 "they slide" event "rail: to ticket"

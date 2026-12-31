@@ -551,17 +551,17 @@ final class DeskWindows {
             throwAway(panel)
             notes[key] = nil
         }
+        // (What goes away goes first, so its place is free for what comes.)
+        if !cfg.hasDeskList, let l = list {
+            throwAway(l)
+            list = nil
+        }
         for g in wanted where notes[g.taskKey] == nil {
             openNote(g, fresh: settled)
         }
         settled = settled || !wanted.isEmpty || !on
 
-        if cfg.hasDeskList {
-            if list == nil { openList() }
-        } else if let l = list {
-            throwAway(l)
-            list = nil
-        }
+        if cfg.hasDeskList, list == nil { openList() }
 
         let wantRail = on && cfg.deskView != .notes
         if wantRail {
@@ -722,7 +722,14 @@ final class DeskWindows {
             if NotePanel.covers(paper, taken) || DeskWidgets.covered(paper, by: widgets) { continue }
             return o
         }
-        return Self.noteOrigin(index: notes.count)
+        let others = notes.filter { $0.key != skip }.map { Self.spot(ofNoteWindow: $0.value.frame) }
+        return Self.pileOrigin(among: others.map { NSPoint(x: $0.x, y: $0.y) })
+    }
+
+    /// With every place taken they pile up. Never one exactly on another, or you'd only see the top one.
+    static func pileOrigin(among notes: [NSPoint]) -> NSPoint {
+        let spots = (notes.count..<notes.count + 200).lazy.map { noteOrigin(index: $0) }
+        return spots.first { s in !notes.contains { hypot($0.x - s.x, $0.y - s.y) < 16 } } ?? noteOrigin(index: notes.count)
     }
 
     private func openNote(_ g: DeadlineGroup, fresh: Bool = false) {
