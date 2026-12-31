@@ -35,5 +35,28 @@ extension ListyUnitTests {
             let next = SourceEntry(id: "google:2", source: .google, title: "Reflection journal", start: last.addingTimeInterval(120))
             #expect(Grouper.group([a, next], cal: cal).count == 2)
         }
+
+        /// In Cairo the clocks jump at midnight, so that day starts at one. What's on it for the whole day isn't on the next one.
+        @Test func testAWholeDayWhenTheClocksJumpAtMidnight() throws {
+            var cal = Calendar(identifier: .gregorian)
+            cal.timeZone = try #require(TimeZone(identifier: "Africa/Cairo"))
+            let day = try #require(cal.date(from: DateComponents(year: 2026, month: 4, day: 24, hour: 12)))
+            var trip = SourceEntry(id: "apple:1", source: .apple, title: "Field trip", start: cal.startOfDay(for: day))
+            trip.allDay = true
+            let g = DeadlineGroup(entries: [trip])
+            #expect((-1...1).map { g.occurs(on: day.addingTimeInterval(Double($0) * 86_400), cal: cal) } == [false, true, false])
+        }
+
+        /// Where a task goes is only looked up once, until you change your stations.
+        @Test func testStationsAreLookedUpAgainAfterAChange() throws {
+            let quiz = DeadlineGroup(entries: [SourceEntry(id: "manual:1", source: .manual, title: "Quiz 4", start: Date())])
+            var list = StationDef.defaults
+            let first = Stations.station(for: quiz, in: list)
+            #expect(Stations.station(for: quiz, in: list) == first)
+            let i = try #require(list.firstIndex { $0.id == first.id })
+            list[i].name = "Short exams"
+            #expect(Stations.station(for: quiz, in: list).name == "Short exams")
+            #expect(Stations.isExam(quiz, in: list) && !Stations.isExam(quiz, in: StationDef.defaults))
+        }
     }
 }

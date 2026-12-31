@@ -76,9 +76,9 @@ struct GlanceDay: Identifiable {
                      isExam: (DeadlineGroup) -> Bool) -> [GlanceDay] {
         let start = cal.startOfDay(for: now)
         return (0..<7).compactMap { n in
-            guard let day = cal.date(byAdding: .day, value: n, to: start) else { return nil }
+            guard let day = cal.date(byAdding: .day, value: n, to: start), let whole = cal.dateInterval(of: .day, for: day) else { return nil }
             // (Exams from Monday to Friday are on every day of it.)
-            let due = tasks.filter { $0.occurs(on: day, cal: cal) }
+            let due = tasks.filter { $0.occurs(in: whole) }
             let open = due.filter { !isDone($0) }
             return GlanceDay(date: day, open: open, done: due.count - open.count, exam: open.contains(where: isExam))
         }

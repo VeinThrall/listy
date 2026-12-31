@@ -4,12 +4,12 @@ import SwiftUI
 // MARK: - What counts as a task
 
 extension DeadlineGroup {
-    var isTask: Bool { lead.isTask }
+    var isTask: Bool { entries[0].isTask }
 
     /// Stable across refreshes: the task's link on AnimoSpace when it came from there, else the leading source's id.
     var taskKey: String {
-        if let u = entries.compactMap({ $0.canvasURL }).first { return "url:" + u.absoluteString }
-        return lead.id
+        if let u = first({ $0.canvasURL }) { return "url:" + u.absoluteString }
+        return id
     }
 
     /// All-day items are due at the end of their day. One of several days ("Final exams, Dec 14 to 18") is due on its first,

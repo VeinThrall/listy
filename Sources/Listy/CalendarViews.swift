@@ -29,9 +29,16 @@ enum CalDays {
         return out
     }
 
+    /// What's on a day.
+    static func things(on day: Date, _ groups: [DeadlineGroup], cal: Calendar) -> [DeadlineGroup] {
+        guard let whole = cal.dateInterval(of: .day, for: day) else { return [] }
+        return groups.filter { $0.occurs(in: whole) }
+    }
+
     /// Whether there's nothing at all on these days.
     static func areBare(_ days: [Date], _ groups: [DeadlineGroup], cal: Calendar) -> Bool {
-        !groups.contains { g in days.contains { g.occurs(on: $0, cal: cal) } }
+        let whole = days.compactMap { cal.dateInterval(of: .day, for: $0) }
+        return !groups.contains { g in whole.contains { g.occurs(in: $0) } }
     }
 
     /// Whether today is among the days being shown.
@@ -159,7 +166,7 @@ struct WeekGrid: View {
 
     private func column(_ day: Date) -> some View {
         let today: Bool = cal.isDateInToday(day)
-        let items = groups.filter { $0.occurs(on: day, cal: cal) }
+        let items = CalDays.things(on: day, groups, cal: cal)
         return VStack(alignment: .leading, spacing: Space.s) {
             HStack(spacing: Space.xs) {
                 Text(fmt.string(day, "EEE"))
@@ -233,7 +240,7 @@ struct MonthGrid: View {
     private func cell(_ day: Date) -> some View {
         let inMonth: Bool = cal.component(.month, from: day) == month
         let today: Bool = cal.isDateInToday(day)
-        let items = groups.filter { $0.occurs(on: day, cal: cal) }
+        let items = CalDays.things(on: day, groups, cal: cal)
         return VStack(alignment: .leading, spacing: 3) {
             Button { open(day) } label: {
                 DayNumber(text: fmt.string(day, "d"), size: 12, today: today, faint: !inMonth)

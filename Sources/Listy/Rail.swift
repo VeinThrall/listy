@@ -30,35 +30,30 @@ enum Rail {
     static func tickets(groups: [DeadlineGroup], completions: CompletionStore, config: Config, cal: Calendar, now: Date = Date()) -> [DeadlineGroup] {
         let horizon = cal.date(byAdding: .day, value: config.daysAhead, to: cal.startOfDay(for: now)) ?? now
         let open = groups
-            .filter { g in
-                guard g.isTask, !completions.isDone(g), !completions.isParked(g, now: now) else { return false }
-                let due = g.due(cal: cal, now: now)
-                // (An all-day one on the last day is due when that day is over.)
-                return due > now.addingTimeInterval(-lookBack) && due <= horizon
-            }
-            .sorted { $0.due(cal: cal, now: now) < $1.due(cal: cal, now: now) }
+            .filter { $0.isTask && !completions.isDone($0) && !completions.isParked($0, now: now) }
+            .map { (task: $0, due: $0.due(cal: cal, now: now)) }
+            // (An all-day one on the last day is due when that day is over.)
+            .filter { $0.due > now.addingTimeInterval(-lookBack) && $0.due <= horizon }
+            .sorted { $0.due < $1.due }
         var seenSeries = Set<String>()
-        let firstOfEach = open.filter { g in
-            guard let s = g.series else { return true }
-            return seenSeries.insert(g.due(cal: cal, now: now) < now ? s + "|late" : s).inserted
+        let firstOfEach = open.filter { t in
+            guard let s = t.task.series else { return true }
+            return seenSeries.insert(t.due < now ? s + "|late" : s).inserted
         }
-        return firstOfEach.sorted { a, b in
-            let da = a.due(cal: cal, now: now), db = b.due(cal: cal, now: now)
-            if (da < now) != (db < now) { return da < now }
-            return da < db
-        }
+        // (Already soonest first, so the ones you missed are in front.)
+        return firstOfEach.map { $0.task }
     }
 
     /// Every unfinished task whose due time has passed, leaving out held and voided ones. (A repeating one counts for three
     /// weeks back, or a daily one you've given up on would be missed hundreds of times.)
     @MainActor
     static func missed(groups: [DeadlineGroup], completions: CompletionStore, cal: Calendar, now: Date = Date()) -> [DeadlineGroup] {
-        groups.filter { g in
-            guard g.isTask, !completions.isDone(g), !completions.isParked(g, now: now) else { return false }
-            let due = g.due(cal: cal, now: now)
-            return due < now && (g.series == nil || due > now.addingTimeInterval(-lookBack))
-        }
-            .sorted { $0.due(cal: cal, now: now) > $1.due(cal: cal, now: now) }
+        groups
+            .filter { $0.isTask && !completions.isDone($0) && !completions.isParked($0, now: now) }
+            .map { (task: $0, due: $0.due(cal: cal, now: now)) }
+            .filter { $0.due < now && ($0.task.series == nil || $0.due > now.addingTimeInterval(-lookBack)) }
+            .sorted { $0.due > $1.due }
+            .map { $0.task }
     }
 
     /// Which of your stations (Settings → Stations) a task goes to.
