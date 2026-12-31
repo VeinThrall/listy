@@ -159,7 +159,10 @@ case "$PART" in
         spots "report-and-connections" 14 10 --demo-speed pages --demo-speed-on report --demo-speed-times 9
         ;;
     finish)
-        # What the window waits for while a task is finished.
+        # Finishing a task: which part of it costs what, and what the window waits for.
+        both tour "few tasks" "finish" --demo-page orders --demo-speed-times 4 --demo-speed-line
+        both tour "a year" "finish" --demo-page orders --demo-year --demo-speed-times 4 --demo-speed-line
+        both tour "a year, café" "finish" --demo-page orders --demo-year --demo-rail-look cafe --demo-speed-times 4 --demo-speed-line
         spots "finish-few" 13 8 --demo-speed finish --demo-speed-times 5
         spots "finish-a-year" 13 9 --demo-year --demo-speed finish --demo-speed-times 5
         ;;
