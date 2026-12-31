@@ -153,13 +153,8 @@ struct CalendarPane: View {
                     .keyboardShortcut(.rightArrow, modifiers: [.command])
             }
             .modifier(RoomBar(shape: Capsule(), space: 3))
-            Picker("View", selection: $mode) {
-                ForEach(CalMode.allCases) { m in Text(m.rawValue).tag(m) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-            .modifier(RoomBar(shape: RoundedRectangle(cornerRadius: 11, style: .continuous), space: 5))
+            RoomSwitch(name: "View", choices: CalMode.allCases, picked: $mode, title: \.rawValue)
+                .modifier(RoomBar(shape: RoundedRectangle(cornerRadius: 11, style: .continuous), space: 5))
         }
     }
 
@@ -195,6 +190,7 @@ struct WeekGrid: View {
         HStack(alignment: .top, spacing: Space.s) {
             ForEach(days, id: \.self) { day in column(day) }
         }
+        .modifier(RoomBehind())
     }
 
     private func column(_ day: Date) -> some View {
@@ -266,6 +262,7 @@ struct MonthGrid: View {
                     LazyVGrid(columns: Self.columns, spacing: Space.xs) {
                         ForEach(days, id: \.self) { day in cell(day, tall: tall) }
                     }
+                    .modifier(RoomBehind())
                     .padding(.bottom, Space.s)
                 }
                 .scrollIndicators(.never)

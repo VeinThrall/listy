@@ -504,6 +504,8 @@ struct RoomPane<S: InsettableShape>: View {
     let shape: S
     /// Whether it stands in front of the wall, with a shadow and a lit edge, or is a part of a pane that does.
     var stands = true
+    /// How much of the glass's own color is on it, by day and in the dark.
+    var veil = Room.clear
     @Environment(\.wallScale) private var wall
     @Environment(\.colorScheme) private var scheme
     /// (Asked for in System Settings: then it's a plain card.)
@@ -526,7 +528,7 @@ struct RoomPane<S: InsettableShape>: View {
                     }
                     .clipShape(shape)
             }
-            if !solid { shape.fill(room.cardFill) }
+            if !solid { shape.fill(Color.adaptive(room.glass, opacity: veil)) }
             if stands {
                 shape.strokeBorder(LinearGradient(colors: [Color.white.opacity(dark ? 0.26 : 0.95), Color.white.opacity(dark ? 0.07 : 0.35)],
                                                   startPoint: .top, endPoint: .bottom), lineWidth: 1)
@@ -602,6 +604,66 @@ struct RoomBar<S: InsettableShape>: ViewModifier {
 
     func body(content: Content) -> some View {
         if store.config.room != nil { content.padding(space).pane(shape) } else { content }
+    }
+}
+
+/// Behind cards that stand close together: a paler pane, so you don't see slivers of what's on the counter between them.
+struct RoomBehind: ViewModifier {
+    @EnvironmentObject var store: ConfigStore
+
+    func body(content: Content) -> some View {
+        content.background {
+            if let room = store.config.room {
+                RoomPane(room: room, shape: RoundedRectangle(cornerRadius: Radius.l, style: .continuous), stands: false, veil: (0.5, 0.5))
+            }
+        }
+    }
+}
+
+/// One of a few, side by side. In a room Listy draws the switch itself: macOS takes the color off what's picked as soon as
+/// another app is in front, and on a room's glass you'd hardly see which one it is.
+struct RoomSwitch<Choice: Hashable>: View {
+    let name: String
+    let choices: [Choice]
+    @Binding var picked: Choice
+    let title: (Choice) -> String
+    @EnvironmentObject var store: ConfigStore
+
+    var body: some View {
+        if store.config.room == nil {
+            Picker(name, selection: $picked) {
+                ForEach(choices, id: \.self) { c in Text(title(c)).tag(c) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+        } else {
+            HStack(spacing: 0) {
+                ForEach(choices, id: \.self) { c in part(c) }
+            }
+            .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
+            .fixedSize()
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(name)
+        }
+    }
+
+    private func part(_ c: Choice) -> some View {
+        let on = c == picked
+        return Button { picked = c } label: {
+            // (As wide as it is when it's picked, so nothing moves.)
+            Text(title(c)).font(.system(size: 13, weight: .semibold)).hidden()
+                .overlay {
+                    Text(title(c))
+                        .font(.system(size: 13, weight: on ? .semibold : .medium))
+                        .foregroundStyle(on ? Theme.onAccent : Color.primary)
+                }
+                .padding(.horizontal, 11)
+                .frame(height: 24)
+                .background(on ? Theme.accent : Color.clear, in: RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
+        }
+        .buttonStyle(RowStyle(radius: Radius.s, wash: !on))
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
