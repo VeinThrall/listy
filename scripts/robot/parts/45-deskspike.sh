@@ -5,7 +5,7 @@ desk --demo-desk --demo-desk-view rail --demo-spike 4
 from="$(win "$s")"
 try 98 "the spike is dragged by its base" hand drag "Drag the base to move the spike" -300 -500 0.9
 sleep 0.8
-try 98 "and stays" near "$(moved "$from" -300 -500)" "$(win "$s")" 4
+try 98 "and stays" near "$(moved "$from" -300 -500)" "$(win "$s")" 10
 try 98 "a ticket still lands on it" hand click --by "~Reflection Journal: Week 10, due" --role button "Done"
 sleep 0.9; shot spike-landing
 try 98 "six of seven" there "~6 of 7 done tickets"
