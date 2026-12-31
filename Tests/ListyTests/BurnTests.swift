@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 import SwiftUI
@@ -9,6 +10,8 @@ extension ListyUnitTests {
     struct BurnTests {
         let ticket = CGRect(x: 0, y: 0, width: 220, height: 228)
         let slip = CGRect(x: 0, y: 0, width: 122, height: 66)
+        /// Seven slips on the spike.
+        let pile = CGRect(x: 0, y: 0, width: 122, height: 114)
 
         func edge(_ p: CGFloat, seed: Int = 42, slant: CGFloat = 0, in r: CGRect) -> [CGFloat] {
             let g = BurnGeometry(progress: p, seed: seed, slant: slant, rect: r)
@@ -16,7 +19,7 @@ extension ListyUnitTests {
         }
 
         @Test func testNothingIsBurntAtTheStartAndEverythingAtTheEnd() {
-            for r in [ticket, slip] {
+            for r in [ticket, slip, pile] {
                 for slant in [-1, 0, 0.55, 1] as [CGFloat] {
                     for seed in [0, 7, 12_345, 999_999] {
                         #expect(edge(0, seed: seed, slant: slant, in: r).allSatisfy { $0 >= r.maxY - 0.001 }, "start \(r.size) \(slant) \(seed)")
@@ -27,7 +30,7 @@ extension ListyUnitTests {
         }
 
         @Test func testTheFireClimbs() {
-            for r in [ticket, slip] {
+            for r in [ticket, slip, pile] {
                 var last = CGFloat.infinity
                 for step in 0...10 {
                     let ys = edge(CGFloat(step) / 10, in: r)
@@ -81,6 +84,53 @@ extension ListyUnitTests {
             #expect(BurnEdge(progress: 1, seed: 9).path(in: ticket).isEmpty)
         }
 
+        /// Flames, light, smoke and sparks are drawn once. None of them is cut off at the edge of its picture.
+        @Test func testTheFiresPicturesAreWhole() throws {
+            for tall in [3, 12, 15.9, 20, 27, 36, 45] as [CGFloat] {
+                let near = FirePicture.size(for: tall)
+                #expect(FirePicture.flames.contains(near))
+                #expect(FirePicture.flames.allSatisfy { abs(log($0 / tall)) >= abs(log(near / tall)) - 0.05 }, "\(tall) is drawn as \(near)")
+            }
+            var all: [(String, CGImage?)] = FirePicture.flames.map { ("flame \($0)", FirePicture.flame($0, 2)) }
+            all += [("light", FirePicture.glow(128, sheets: 1)), ("light of a pile", FirePicture.glow(128, sheets: 6)), ("smoke", FirePicture.smokePuff),
+                    ("spark", FirePicture.spark(hot: true, 2)), ("ember", FirePicture.spark(hot: false, 2))]
+            for (name, picture) in all {
+                let p = try #require(picture, "\(name)")
+                let (middle, edge) = try #require(Self.opacities(p), "\(name)")
+                #expect(middle > 0.2, "\(name): \(middle) in the middle")
+                #expect(edge < 0.02, "\(name): \(edge) at its edge")
+            }
+        }
+
+        /// How opaque a picture is in the middle, and at most along its edge.
+        private static func opacities(_ p: CGImage) -> (CGFloat, CGFloat)? {
+            let w = p.width, h = p.height
+            var bytes = [UInt8](repeating: 0, count: w * h)
+            guard let c = CGContext(data: &bytes, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(),
+                                    bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue) else { return nil }
+            c.draw(p, in: CGRect(x: 0, y: 0, width: w, height: h))
+            let across = (0..<w).flatMap { [bytes[$0], bytes[(h - 1) * w + $0]] }, down = (0..<h).flatMap { [bytes[$0 * w], bytes[$0 * w + w - 1]] }
+            return (CGFloat(bytes[h / 2 * w + w / 2]) / 255, CGFloat((across + down).max() ?? 0) / 255)
+        }
+
+        /// However fast the screen is, fire moves on thirty times a second, and it gets to the end.
+        @Test func testFireMovesOnThirtyTimesASecond() async throws {
+            _ = NSApplication.shared
+            let seen = FireSteps()
+            let w = NSWindow(contentRect: NSRect(x: 60, y: 60, width: 160, height: 60), styleMask: [.titled], backing: .buffered, defer: false)
+            w.isReleasedWhenClosed = false
+            w.contentView = NSHostingView(rootView: FireClimbs(seen: seen))
+            w.orderFrontRegardless()
+            defer { w.orderOut(nil) }
+            try await Task.sleep(nanoseconds: 400_000_000)
+            seen.all = []
+            seen.climbs = true
+            for _ in 0..<60 where seen.all.last != 1 { try await Task.sleep(nanoseconds: 50_000_000) }
+            #expect(seen.all.last == 1)
+            #expect(seen.all.count <= 33, "\(seen.all.count) in a second")
+            #expect(seen.all == seen.all.sorted())
+        }
+
         /// A done note catches, burns and is gone, and only then leaves your lists. None of it keeps you waiting.
         @Test func testADoneNoteIsGoneInTwoSeconds() {
             #expect(NoteFire.catches > 0)
@@ -119,5 +169,37 @@ extension ListyUnitTests {
             store.burn(r.id)
             #expect(store.book.loose.isEmpty, "burning twice is harmless")
         }
+    }
+}
+
+/// How far a fire had come each time it was drawn.
+@MainActor
+private final class FireSteps: ObservableObject {
+    @Published var climbs = false
+    var all: [CGFloat] = []
+}
+
+private struct FireClimbs: View {
+    @ObservedObject var seen: FireSteps
+
+    var body: some View {
+        Color.clear
+            .modifier(FireStep(progress: seen.climbs ? 1 : 0, seen: seen))
+            .animation(.fire(1), value: seen.climbs)
+    }
+}
+
+private struct FireStep: ViewModifier, Animatable {
+    var progress: CGFloat
+    let seen: FireSteps
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let _ = seen.all.append(progress)
+        content
     }
 }

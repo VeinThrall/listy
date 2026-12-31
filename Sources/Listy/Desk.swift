@@ -1150,7 +1150,7 @@ struct DeskNoteView: View {
         burn = 0.001
         runAfter(NoteFire.catches) {
             Sounds.play(.burn)
-            withAnimation(.easeIn(duration: NoteFire.seconds)) { burn = 1 }
+            withAnimation(.fire(NoteFire.seconds)) { burn = 1 }
         }
         runAfter(NoteFire.all) { done(g) }
     }

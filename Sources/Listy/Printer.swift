@@ -1054,7 +1054,7 @@ struct LooseReceiptView: View {
         withAnimation(.easeOut(duration: 0.2)) { burn = 0.001 }
         runAfter(0.3) {
             Sounds.play(.burn)
-            withAnimation(.easeIn(duration: 2.2)) { burn = 1 }
+            withAnimation(.fire(2.2)) { burn = 1 }
         }
         runAfter(2.75) { receipts.burn(id) }
     }
