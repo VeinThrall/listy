@@ -1,7 +1,7 @@
 # The spike on the desktop.
 . "$HERE/desk.sh"
 s="Listy spike"
-desk --demo-desk --demo-desk-view rail --demo-spike 5
+desk --demo-desk --demo-desk-view rail --demo-spike 4
 from="$(win "$s")"
 try 98 "the spike is dragged by its base" hand drag "Drag the base to move the spike" -300 -500 0.9
 sleep 0.8

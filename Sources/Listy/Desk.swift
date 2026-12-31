@@ -1250,6 +1250,7 @@ struct DeskSpikeView: View {
             Color.black.opacity(0.012)
                 .frame(width: 84, height: 34)
                 .contentShape(Rectangle())
+                .accessibilityElement()
                 .instantName("Drag the base to move the spike")
                 .position(x: SpikeView.rodX, y: SpikeView.size.height - 20)
                 .gesture(
