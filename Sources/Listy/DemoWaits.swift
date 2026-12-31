@@ -1,5 +1,13 @@
 import AppKit
+import SwiftUI
 import Darwin
+
+/// A try, for measuring (`--demo-try still`): words and symbols that change do so at once, without macOS drawing the way there.
+struct StillWords: ViewModifier {
+    func body(content: Content) -> some View {
+        if DemoSpeed.tries.contains("still") { content.contentTransition(.identity) } else { content }
+    }
+}
 
 /// For measuring only (`--demo-waits`, sample data only): each time the main thread waits for somebody else for longer than
 /// you'd notice, this says for how long and for whom, and each time it's busy for long too. A second thread looks at where the

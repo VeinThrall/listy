@@ -579,7 +579,7 @@ struct CheckButton: View {
                 .font(.system(size: 17, weight: .regular))
                 .foregroundStyle(done ? Theme.ink : Theme.quiet)
                 .frame(width: 28, height: 28)
-                .contentTransition(.symbolEffect(.replace))
+                .contentTransition(DemoSpeed.tries.contains("still") ? .identity : .symbolEffect(.replace))
         }
         .buttonStyle(RowStyle(radius: 14))
         .instantName(done ? "Not done after all" : "Done")

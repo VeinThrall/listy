@@ -170,7 +170,7 @@ case "$PART" in
         # Finishing a task, and then with something left out each time.
         tour now "$APP" "few tasks" "finish" --demo-page orders --demo-speed-times 3 --demo-speed-line
         tour now "$APP" "a year, café" "finish" --demo-page orders --demo-year --demo-rail-look cafe --demo-speed-times 3 --demo-speed-line
-        for t in nothing spike toast bars close fly drop shiver pass nothing; do
+        for t in nothing spike toast bars close fly drop shiver pass still nothing; do
             tour now "$APP" "without $t" "finish" --demo-page orders --demo-year --demo-speed-times 3 --demo-speed-line --demo-try "$t"
         done
         ;;

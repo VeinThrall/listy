@@ -644,7 +644,7 @@ private struct OnTheStove: View {
         if cook.ticketKey == key, cook.started {
             HStack(spacing: Space.xs) {
                 if cook.running { FlickerFlame() } else { Image(systemName: "pause.fill") }
-                Text(CookTimer.clock(cook.left)).monospacedDigit().contentTransition(.numericText(countsDown: true))
+                Text(CookTimer.clock(cook.left)).monospacedDigit().contentTransition(DemoSpeed.tries.contains("still") ? .identity : .numericText(countsDown: true))
                 Spacer(minLength: 0)
                 small(cook.running ? "pause.fill" : "play.fill", cook.running ? "Pause" : "Go on") { cook.running ? cook.pause() : cook.start() }
                 small("stop.fill", "Stop the timer") { cook.stop() }

@@ -30,6 +30,7 @@ say() { echo "$*" | tee -a "$OUT/results.txt"; waits; }
 # everything's pressed with the pointer, the way a person does it. (For measuring only.)
 WAITS=""; heard=0
 if [[ " $PARTS " == *" waits "* ]]; then WAITS="--demo-waits"; export HAND_POINTS=1; fi
+if [[ " $PARTS " == *" still "* ]]; then WAITS="--demo-waits --demo-try still"; fi
 waits() {
     [ -n "$WAITS" ] || return 0
     local now; now="$(cat "$EVENTS" 2>/dev/null | wc -l | tr -d ' ')"

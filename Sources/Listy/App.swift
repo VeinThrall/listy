@@ -21,6 +21,7 @@ struct Parts {
     func reach<V: View>(_ view: V) -> some View {
         view
             .modifier(RailLookHere())
+            .modifier(StillWords())
             .environmentObject(store)
             .environmentObject(apple)
             .environmentObject(engine)
