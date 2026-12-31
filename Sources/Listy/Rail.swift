@@ -254,6 +254,9 @@ struct RailView: View {
                 serve(g, cal: store.calendar)
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .listyDemoPick)) { _ in
+            if engine.demo { station = station == "All" ? list.first { $0.id == "quiz" }?.id ?? "All" : "All" }
+        }
         .overlay(alignment: .bottomTrailing) {
             // The rail's spike: done tickets go here, and at seven the lighter burns them. (Sticky notes burn by themselves.)
             if view != .notes { doneSpot(list).modifier(StandAside(aside: aside)) }

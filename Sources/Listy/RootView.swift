@@ -171,6 +171,7 @@ struct RootView: View {
                     .onChange(of: page) { was, _ in if was == .calendar { day = Date() } }
                     .onChange(of: date) { _, _ in day = Date() }
             }
+            .modifier(TryPlainWords())
             .modifier(BeforeTheWall())
             // Your school's colors, or the room's: redraw the window's content when they change (open sheets stay as they are).
             .id(store.config.colorsID)
@@ -338,6 +339,12 @@ struct SaysAdded: ViewModifier {
     }
 }
 
+private struct TryPlainWords: ViewModifier {
+    func body(content: Content) -> some View {
+        if CommandLine.arguments.contains("--demo-try") { content.contentTransition(.identity) } else { content }
+    }
+}
+
 /// Tells the window when the focus timer opens and closes, so the window needn't follow the timer itself.
 private struct TimerWatch: View {
     @Binding var up: Bool
@@ -487,10 +494,17 @@ private struct SideSymbol: View {
     var on = false
 
     var body: some View {
-        Image(systemName: symbol)
-            .font(.system(size: 17, weight: on ? .semibold : .medium))
-            .foregroundStyle(on ? Theme.onAccent : (Theme.room == nil ? Color.primary.opacity(0.78) : Theme.ink))
-            .frame(width: 40, height: 40)
+        // (Two of them, and one fades over the other. A single one that gets bolder is redrawn on the way by a part of macOS that
+        // the whole window has to wait for: a tenth of a second every time you went to another page.)
+        ZStack {
+            drawn(.medium, Theme.room == nil ? Color.primary.opacity(0.78) : Theme.ink).opacity(on ? 0 : 1)
+            drawn(.semibold, Theme.onAccent).opacity(on ? 1 : 0).accessibilityHidden(true)
+        }
+        .frame(width: 40, height: 40)
+    }
+
+    private func drawn(_ weight: Font.Weight, _ color: Color) -> some View {
+        Image(systemName: symbol).font(.system(size: 17, weight: weight)).foregroundStyle(color)
     }
 }
 

@@ -166,6 +166,10 @@ enum DemoSpeed {
                 go(.orders)
                 await wait(1)
                 for n in 1...times { await time("finish \(n)", settle: 2.5) { NotificationCenter.default.post(name: .listyDemoServe, object: nil) } }
+            case "pick":
+                go(.orders)
+                await wait(1)
+                for n in 1...times { await time("pick a station \(n)", settle: 1.2) { NotificationCenter.default.post(name: .listyDemoPick, object: nil) } }
             case "minute":
                 for p in [Page.today, .orders, .calendar] where pages.contains(p) {
                     go(p)
@@ -211,9 +215,18 @@ enum DemoSpeed {
                 for p in pages + pages.prefix(1) {
                     go(p)
                     await wait(0.1)
-                    drawn(p, "at once")
+                    drawn(p.rawValue + ", at once")
                     await wait(1.2)
-                    drawn(p, "a second later")
+                    drawn(p.rawValue + ", a second later")
+                }
+                go(.orders)
+                for (name, what) in [("finish", Notification.Name.listyDemoServe), ("pick a station", .listyDemoPick)] {
+                    await wait(1.5)
+                    NotificationCenter.default.post(name: what, object: nil)
+                    for n in 1...8 {
+                        await wait(0.12)
+                        drawn("\(name), look \(n)")
+                    }
                 }
             default: break
             }
@@ -257,7 +270,7 @@ enum DemoSpeed {
 
     /// What macOS doesn't show as a picture but draws with its own engine, and where in the window that is (from its top left
     /// corner). Each new one of those waits until the last one has been shown: up to a tenth of a second.
-    private static func drawn(_ p: Page, _ when: String) {
+    private static func drawn(_ when: String) {
         guard let engine = NSClassFromString("RBLayer"), let all = OwnWindows.shared.main?.contentView?.superview?.layer else { return }
         var places: [String] = [], kinds: [String: Int] = [:]
         func look(_ l: CALayer, _ way: [String]) {
@@ -271,7 +284,7 @@ enum DemoSpeed {
             for s in l.sublayers ?? [] { look(s, way + [(l.delegate as? NSView).map { NSStringFromClass(type(of: $0)) } ?? kind]) }
         }
         look(all, [])
-        Demo.log("SPEED drawn \(p.rawValue), \(when): \(places.count) of \(kinds.values.reduce(0, +)) layers")
+        Demo.log("SPEED drawn \(when): \(places.count) of \(kinds.values.reduce(0, +)) layers")
         for place in places.prefix(60) { Demo.log("SPEED    " + place) }
     }
 
