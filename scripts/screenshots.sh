@@ -184,7 +184,7 @@ shot "room-settings" screen --demo-page today --demo-rail-look pastry --demo-set
 SHOT_WAIT=5 shot "room-menu-bar" screen --demo-page today --demo-desk-only --demo-panel-sheet --demo-rail-look cafe
 SHOT_WAIT=5 shot "room-peek" screen --demo-page today --demo-desk --demo-desk-view both --demo-desk-only --demo-rail-look evening --demo-peek
 SHOT_WAIT=5 shot "room-card" screen --demo-page today --demo-desk-only --demo-card-sheet --demo-rail-look tiles
-film "film-opening" 24 --demo-page orders --demo-rail-look cafe --demo-open-room pastry --demo-slow 12
+film "film-opening" 30 --demo-page orders --demo-rail-look cafe --demo-wait 4 --demo-open-room pastry --demo-slow 12
 film "film-none" 16 --demo-page orders --demo-rail-look kitchen --demo-spike 5
 film "film-cafe" 16 --demo-page orders --demo-rail-look cafe --demo-spike 5
 film "film-evening" 16 --demo-page orders --demo-rail-look evening --demo-spike 5
