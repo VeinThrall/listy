@@ -43,6 +43,11 @@ struct SpikeView: View {
     static let rodX: CGFloat = 88
     static let baseY: CGFloat = 238
     static let tipY: CGFloat = 12
+    /// A slip coming down the rod, the rod shivering, and the lighter sliding in. They end when nobody could see them move
+    /// any more: a fifth of a point is left then.
+    static let drop: Animation = .spring(response: 0.42, dampingFraction: 0.62).over(after: 0.8)
+    static let shivers: Animation = .interpolatingSpring(stiffness: 900, damping: 9).over(after: 0.8)
+    static let slide: Animation = .spring(response: 0.6, dampingFraction: 0.82).over(after: 1)
     private var onFire: Bool { burning || held != nil }
     private var rodX: CGFloat { Self.rodX }
     private var baseY: CGFloat { Self.baseY }
@@ -96,7 +101,7 @@ struct SpikeView: View {
     func dropNew(_ ids: [String]) {
         let fresh = ids.filter { !landed.contains($0) }
         landed.formIntersection(ids)
-        let drop: Animation = reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.42, dampingFraction: 0.62)
+        let drop: Animation = reduceMotion ? .easeOut(duration: 0.15) : Self.drop
         for (n, id) in fresh.enumerated() {
             let delay = wait + 0.08 + Double(n) * 0.16
             runAfter(delay) {
@@ -118,7 +123,7 @@ struct SpikeView: View {
     func shake() {
         guard !reduceMotion, !DemoSpeed.tries.contains("shiver") else { return }
         shiver = 1.5
-        withAnimation(.interpolatingSpring(stiffness: 900, damping: 9)) { shiver = 0 }
+        withAnimation(Self.shivers) { shiver = 0 }
     }
 
     // MARK: The spike
@@ -260,7 +265,7 @@ struct SpikeView: View {
         // The spike on the desktop and the one on the Tasks page burn together: one set of sounds.
         let loud = SpikeView.lastBurn.map { Date().timeIntervalSince($0) > 5 } ?? true
         SpikeView.lastBurn = Date()
-        let slide: Animation = reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.6, dampingFraction: 0.82)
+        let slide: Animation = reduceMotion ? .easeOut(duration: 0.2) : Self.slide
         withAnimation(slide) { lighterIn = true }
         runAfter(0.55) {
             if loud { Sounds.play(.lighter) }
@@ -371,6 +376,22 @@ struct Flame: Shape {
         p.closeSubpath()
         return p
     }
+}
+
+/// An animation that's over after a while. macOS goes on with a spring about twice as long as you can see it move, and all
+/// that time it goes through the whole window for every picture on the screen.
+struct EndsSooner: CustomAnimation {
+    let of: Animation
+    let seconds: Double
+
+    func animate<V: VectorArithmetic>(value: V, time: TimeInterval, context: inout AnimationContext<V>) -> V? {
+        time < seconds ? of.animate(value: value, time: time, context: &context) : nil
+    }
+}
+
+extension Animation {
+    /// The same motion, over after `seconds`: for springs, when what's left of them is too little to see.
+    func over(after seconds: Double) -> Animation { Animation(EndsSooner(of: self, seconds: seconds)) }
 }
 
 /// Runs `work` on the main thread after a moment (used for the spike's little animations).
