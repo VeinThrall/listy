@@ -17,7 +17,7 @@ while IFS='|' read -r room keeps finish ticket new <&3; do
     try R1 "$room: done tickets go into the $keeps" there "~$keeps, "
     before="$(held)"
     try R2 "$room: a ticket is ticked" hand press --by "~$ticket" --role button "Done"
-    sleep 2.2; shot "room-$keeps"
+    sleep 1.4
     try R2 "$room: one more in the $keeps (${before:-none} before)" is "$(held)" "$((before + 1))"
     try R2 "$room: Undo" hand press "Undo"
     try R2 "$room: it's back on the rail" there "~$ticket"
@@ -38,7 +38,7 @@ while IFS='|' read -r room keeps finish ticket new <&3; do
     try R7 "$room: a new task hangs on the rail" there "~$new"
     : > "$EVENTS"
     try R8 "$room: a ticket is done" hand press --by "~$ticket" --role button "Done"
-    sleep 1.6
+    sleep 1.6; shot "room-$keeps"
     try R8 "$room: “${finish}”" hand press "$finish"
     sleep 5.5
     try R8 "$room: that worked" event "spike burned"
@@ -65,6 +65,14 @@ try R9 "the Evening café is picked" hand click --role button "Evening café"
 sleep 3; shot room-settings
 try R9 "it's always evening there" there "~it's always evening there"
 try R9 "Listy keeps running" alive
+
+# Two picked right after each other (in slow motion, so the second comes while the first still opens): the last one counts.
+start --demo-page today --demo-settings look --demo-slow 6
+sleep 1
+try R9 "a room is picked" hand click --role button "Corner café"
+try R9 "and another one before that's open" hand click --role button "Evening café"
+sleep 8
+try R9 "the last one is on" there "~it's always evening there"
 
 # In the setup, a room can be picked too, and you're still at the same step.
 start --demo-page today --demo-onboarding look

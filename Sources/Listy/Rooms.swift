@@ -827,10 +827,16 @@ final class RoomChange: ObservableObject {
     /// Whether it will be light or dark in there.
     private(set) var scheme = ColorScheme.light
     static let seconds: Double = 0.5 * Demo.slow
+    /// Picked while the one before was still opening: it's next.
+    private var after: RailLook?
 
     /// Puts a look on: with the circle when a room is involved and you can see the window, otherwise at once.
     func go(to look: RailLook, in store: ConfigStore) {
-        guard next == nil, look != store.config.railLook else { return }
+        guard next == nil else {
+            after = look
+            return
+        }
+        guard look != store.config.railLook else { return }
         let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         guard !still, look.room != nil || store.config.room != nil, let window = Self.window() else {
             put(on: look, in: store)
@@ -838,14 +844,14 @@ final class RoomChange: ObservableObject {
         }
         let mouse = NSEvent.mouseLocation, f = window.frame
         from = UnitPoint(x: min(1, max(0, (mouse.x - f.minX) / max(1, f.width))), y: min(1, max(0, (f.maxY - mouse.y) / max(1, f.height))))
-        var after = store.config
-        after.railLook = look
-        scheme = after.scheme
+        var then = store.config
+        then.railLook = look
+        scheme = then.scheme
         next = look
         Task {
             // Its big wall first, so that's what you see in the circle. (Held until the page shows it.)
             var wall: RoomArt.Wall?
-            if let room = after.room { wall = await RoomArt.wall(look, RoomLight(room, after.scheme, black: after.appearance == .black)) }
+            if let room = then.room { wall = await RoomArt.wall(look, RoomLight(room, then.scheme, black: then.appearance == .black)) }
             open = true
             try? await Task.sleep(for: .seconds(Self.seconds))
             put(on: look, in: store)
@@ -854,6 +860,10 @@ final class RoomChange: ObservableObject {
             open = false
             next = nil
             withExtendedLifetime(wall) {}
+            if let look = after {
+                after = nil
+                go(to: look, in: store)
+            }
         }
     }
 
@@ -877,6 +887,8 @@ struct RoomOpening: View {
         ZStack {
             if change.open, let next = change.next {
                 Growing(from: change.from) { DashboardBackground(look: next).environment(\.colorScheme, change.scheme) }
+                    // (Each has a circle of its own, also when the last one is still fading.)
+                    .id(next)
                     .transition(.asymmetric(insertion: .identity, removal: .opacity))
             }
         }
