@@ -56,10 +56,10 @@ try R1 "its spike is back" there "~Order spike, "
 start --demo-page orders --demo-tasks-view rail --demo-rail-look cafe --demo-spike 2
 box() { hand show --by "~$1" --role button "Done" | awk '{ print int($1 + $3 / 2), int($2 + $4 / 2) }'; }
 both() { hand clickat $1 && sleep 0.25 && hand clickat $2; }
-one="$(box "Business Case Analysis")"; two="$(box "Quiz 4: Ratio Analysis")"
+one="$(box "Business Case Analysis")"; two="$(box "Quiz 4: Ratio Analysis")"; before="$(held)"
 try R12 "two tickets ticked quickly in a room" both "$one" "$two"
 sleep 1.6; shot room-quick
-try R12 "both are in the jar" is "$(held)" 4
+try R12 "both are in the jar (${before:-none} before)" is "$(held)" "$((before + 2))"
 try R12 "the one after them isn't" there "~Group call for FDNMANP"
 sleep 6
 try R12 "it's still there when the others have moved up" there "~Group call for FDNMANP"
