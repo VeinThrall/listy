@@ -9,6 +9,7 @@ try 98 "and stays" near "$(moved "$from" -300 -500)" "$(win "$s")" 4
 try 98 "a ticket still lands on it" hand click --by "~Reflection Journal: Week 10, due" --role button "Done"
 sleep 0.9; shot spike-landing
 try 98 "six of seven" there "~6 of 7 done tickets"
+sleep 3
 # The seventh lights it, and one more is done while it burns.
 hand click --by "~Business Case Analysis, due" --role button "Done"
 event "desk ticket spiked"; sleep 2.6; shot spike-burning

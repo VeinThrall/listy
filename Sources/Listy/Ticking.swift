@@ -40,8 +40,11 @@ final class TickedLines: ObservableObject {
 
     /// They go this long after the last tick. While you're pointing at the next box they stay a little longer.
     nonisolated static let wait: TimeInterval = 1.5, longest: TimeInterval = 6
-    /// How long clicks don't count while the list closes up: until it has come to rest, and a moment to see that.
-    nonisolated static let settles: TimeInterval = 0.8
+    /// How long clicks don't count while the list closes up: until it has come to rest. With the pointer still where it was,
+    /// a moment longer: that click was meant for what was there before.
+    nonisolated static let closes: TimeInterval = 0.5, settles: TimeInterval = 0.9
+
+    nonisolated static func settled(after passed: TimeInterval, moved: Bool) -> Bool { passed >= (moved ? closes : settles) }
 
     nonisolated static func mayGo(after passed: TimeInterval, pointing: Bool, pressed: Bool) -> Bool {
         !pressed && passed >= (pointing ? longest : wait)
@@ -125,11 +128,17 @@ final class TickedLines: ObservableObject {
         guard !all.isEmpty else { return }
         closing = true
         tell?(all)
-        // (They're off the list by then. One that's still there wasn't done after all, and can be ticked again.)
-        runAfter(Self.settles) {
-            self.closing = false
-            for g in all { self.uncross(g.taskKey) }
+        settle(all, since: Date(), from: NSEvent.mouseLocation)
+    }
+
+    private func settle(_ all: [DeadlineGroup], since start: Date, from spot: NSPoint) {
+        let at = NSEvent.mouseLocation
+        guard Self.settled(after: Date().timeIntervalSince(start), moved: hypot(at.x - spot.x, at.y - spot.y) > 12) else {
+            return runAfter(0.05) { self.settle(all, since: start, from: spot) }
         }
+        // (They're off the list by now. One that's still there wasn't done after all, and can be ticked again.)
+        closing = false
+        for g in all { uncross(g.taskKey) }
     }
 }
 

@@ -592,6 +592,8 @@ enum TicketTrip {
         p.isReleasedWhenClosed = false
         p.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
         p.level = DeskLevel.paper
+        // (There's nothing to click on it while it flies, and it passes over the next ticket: a quick second tick has to get there.)
+        p.ignoresMouseEvents = true
         p.title = "Listy ticket"
         p.room = NSEdgeInsets(top: room.height, left: room.width, bottom: room.height, right: room.width)
         let carrier = PaperCarrier(paper: spot.size, room: room, lean: 9, curl: 0)
