@@ -83,8 +83,9 @@ struct DeskRailView: View {
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: all.map(\.id))
         .onAppear {
             arrivals.known = Set(tickets.map(\.id))
-            // (Fewer fit on this screen than on the one you hung them on.)
-            rows = min(rows, RailStretch.most(on: screen))
+            // (Read again: with another look or other colors all of this starts over, from the number there was when the rail
+            // came up. And fewer may fit on this screen than on the one you hung them on.)
+            rows = min(DeskPlaces.shared.railRows, RailStretch.most(on: screen))
         }
         // A ticket that arrives (or comes back with Undo) prints, with the printer's sound.
         .onChange(of: tickets.map(\.id)) { old, new in

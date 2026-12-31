@@ -200,7 +200,7 @@ struct MenuBarPanel: View {
 
     private var heading: some View {
         HStack(spacing: 6) {
-            let name: String = list == .late ? "Late" : (list == .all ? "Everything" : "Up next")
+            let name: String = list == .late ? "Late" : (list == .all ? "Everything" : "Next")
             Text(style.room == nil ? name.uppercased() : name).font(style.font(12, weight: .heavy))
             Spacer(minLength: 0)
             if list != .next {
