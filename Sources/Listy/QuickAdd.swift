@@ -273,12 +273,13 @@ enum QuickAdd {
         let rest = raw.indices.filter { !used[$0] }.map { raw[$0] }.joined(separator: " ").trimmingCharacters(in: .whitespaces)
 
         // Station from the words that are left: its name (or plural), or one of its words
-        let hay = " " + rest.lowercased() + " "
+        let words = " " + rest.lowercased() + " "
         var station: StationDef?
         for s in stations where !s.catchAll {
             let nm = s.name.lowercased()
+            let hay = Stations.heard(words, for: nm)
             if !nm.isEmpty && (hay.contains(" \(nm) ") || hay.contains(" \(nm)s ") || hay.contains(" \(nm)zes ")) { station = s; break }
-            if s.keywords.contains(where: { Stations.says($0, in: hay) }) { station = s; break }
+            if s.keywords.contains(where: { Stations.says($0, in: words) }) { station = s; break }
         }
 
         var title = rest.isEmpty ? (station?.name ?? "") : rest
