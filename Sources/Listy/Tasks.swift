@@ -211,6 +211,12 @@ final class CompletionStore: ObservableObject {
         onChange?()
     }
 
+    /// The same for several, of which you may have done nothing with most.
+    func carry(_ moves: [(from: String, to: String)]) {
+        let used = usedKeys
+        take(moves.filter { $0.from != $0.to && used.contains($0.from) })
+    }
+
     /// A ticket can go by another key from now on: your calendar has your task too, or hasn't any more, or
     /// its event moved. It stays done, on hold or started, and what you wrote on it stays. (Called while the tickets are put
     /// together, so nobody's told.)

@@ -154,5 +154,29 @@ extension ListyUnitTests {
                 #expect(engine.groups.map { done.steps($0).count } == [0, 1])
             }
         }
+
+        // MARK: Another time zone
+
+        /// An all-day exam in your calendar stays on its day, and what you wrote on it stays on it.
+        @Test func testAnAllDayExamKeepsItsDayInAnotherTimeZone() throws {
+            try withListy { engine, done, settings in
+                var exam = event("a", at(2027, 3, 10), repeats: true, allDay: true)
+                exam.end = at(2027, 3, 11)
+                let quiz = event("q", at(2027, 3, 10, 15), "Law exam")
+                engine.loadDemo(dated: [exam, quiz])
+                let g = try #require(engine.groups.first { $0.allDay })
+                done.addStep(g, "Chapters 1 to 4")
+                let york = try #require(TimeZone(identifier: "America/New_York")), there = calendar(york)
+                engine.keepAllDay(from: tz, to: york)
+                settings.config.timeZoneID = york.identifier
+                engine.regroup()
+                let now = try #require(engine.groups.first { $0.allDay })
+                #expect(now.start == there.date(from: DateComponents(year: 2027, month: 3, day: 10)))
+                #expect(now.end == there.date(from: DateComponents(year: 2027, month: 3, day: 11)))
+                #expect(now.taskKey == "apple:a:\(Int(now.start.timeIntervalSince1970))", "the same as when it's read again")
+                #expect(done.steps(now).map(\.text) == ["Chapters 1 to 4"])
+                #expect(engine.groups.first { $0.title == "Law exam" }?.start == at(2027, 3, 10, 15), "one with a time stays at its moment")
+            }
+        }
     }
 }
