@@ -136,7 +136,7 @@ struct TodayBoard: View {
         .card()
         .animation(.easeOut(duration: 0.2), value: finishedKey)
         // (You went to another page, or Listy is closing: what you wrote is kept, and what burns is done.)
-        .onDisappear(perform: commit)
+        .onDisappear { commit() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
             commit()
             for id in burning.keys {
@@ -162,7 +162,7 @@ struct TodayBoard: View {
             way: store.config.tapeWay,
             dueText: TaskNotes.dueText(t, tz: store.timeZone), text: $text,
             onEdit: { begin(t) },
-            onSave: commit,
+            onSave: { commit(t.id) },
             onMove: { engine.setBoardSpot(t.id, $0) },
             onDone: { finish(t) },
             onRecolor: { color in
@@ -203,9 +203,10 @@ struct TodayBoard: View {
         editing = t.id
     }
 
-    /// Saves what was typed. A new note with no words is thrown away; an emptied note keeps its old words.
-    func commit() {
-        guard let id = editing else { return }
+    /// Saves what was typed. A new note with no words is thrown away; an emptied note keeps its old words. (`only`: just if it's
+    /// this note you're writing on. By the time it asks, you may be on the next one.)
+    func commit(_ only: String? = nil) {
+        guard let id = editing, only == nil || only == id else { return }
         editing = nil
         if let d = draft, d.id == id {
             draft = nil
@@ -322,6 +323,8 @@ struct BoardNoteView: View {
     @State private var hovering = false
     @State private var pickingDue = false
     @State private var dueDraft = Date()
+    /// What the bubble showed first, or what's been saved from it.
+    @State private var dueWas = Date()
     /// Bends and swings the note while it's carried, and whether its tape is off the board.
     @State private var carrier = PaperCarrier(paper: BoardLayout.note, room: CGSize(width: 110, height: 110), lean: PaperSwing.noteLean, curl: PaperSwing.noteCurl)
     @State private var peel: CGFloat = 0
@@ -358,6 +361,8 @@ struct BoardNoteView: View {
         .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
         .contextMenu { menu }
         .popover(isPresented: $pickingDue, arrowEdge: .bottom) { duePicker }
+        // (macOS's own calendar lies over the ✓. So a day you've picked is kept however the bubble closes.)
+        .onChange(of: pickingDue) { _, up in if !up, dueDraft != dueWas { onDue(dueDraft) } }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Task note: \(task.title)")
         .position(x: center.x + drag.width, y: center.y + drag.height)
@@ -372,6 +377,7 @@ struct BoardNoteView: View {
         Button { onEdit() } label: { Label("Edit", systemImage: "pencil") }
         Button {
             dueDraft = task.isUndated ? ManualTask.blank(cal: Countdown.calendar).due : task.due
+            dueWas = dueDraft
             pickingDue = true
         } label: { Label("Due…", systemImage: "calendar") }
         Menu {
@@ -391,11 +397,13 @@ struct BoardNoteView: View {
             if !task.isUndated {
                 IconButton(symbol: "infinity", name: "No due date", size: 28) {
                     onDue(nil)
+                    dueWas = dueDraft
                     pickingDue = false
                 }
             }
             IconButton(symbol: "checkmark", name: "Save", prominent: true, size: 28) {
                 onDue(dueDraft)
+                dueWas = dueDraft
                 pickingDue = false
             }
             .keyboardShortcut(.defaultAction)

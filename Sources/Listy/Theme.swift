@@ -677,9 +677,22 @@ final class NameTag {
     private var turn = 0
     private var closedAt = Date.distantPast
     private var monitor: Any?
+    /// A menu is open. A name would lie over its first line.
+    private var menuOpen = false
 
     /// Room around the label for its shadow.
     static let air: CGFloat = 8
+
+    private init() {
+        for (name, open) in [(NSMenu.didBeginTrackingNotification, true), (NSMenu.didEndTrackingNotification, false)] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated {
+                    NameTag.shared.menuOpen = open
+                    if open { NameTag.shared.close() }
+                }
+            }
+        }
+    }
 
     /// You're pointing at a control. Its name comes up after a moment, or straight away if you've just read another one.
     func point(_ id: UUID, at spot: ScreenSpot, words: Words, side: NameSide, wait: Double) {
@@ -692,6 +705,13 @@ final class NameTag {
             guard let self, self.turn == mine else { return }
             self.show(words, at: spot, side: side)
         }
+        watch()
+    }
+
+    /// The control you're pointing at does something else now ("Skip for now" on one page is "Next" on the following).
+    func rename(_ id: UUID, at spot: ScreenSpot, words: Words, side: NameSide, wait: Double) {
+        guard owner == id else { return }
+        point(id, at: spot, words: words, side: side, wait: wait)
     }
 
     func leave(_ id: UUID) {
@@ -710,7 +730,7 @@ final class NameTag {
     }
 
     private func show(_ words: Words, at spot: ScreenSpot, side: NameSide) {
-        guard let view = spot.view, let window = view.window, window.isVisible else { return }
+        guard !menuOpen, let view = spot.view, let window = view.window, window.isVisible else { return }
         let control = window.convertToScreen(view.convert(view.bounds, to: nil))
         let on = NSScreen.screens.first { $0.frame.intersects(control) } ?? window.screen
         guard let screen = on?.visibleFrame, screen.width > 1 else { return }
@@ -723,7 +743,6 @@ final class NameTag {
         p.contentView = label
         p.setFrame(NSRect(x: corner.x - Self.air, y: corner.y - Self.air, width: all.width, height: all.height), display: true)
         p.orderFrontRegardless()
-        watch()
         // (In case nothing tells us you've left: its window closed under the pointer, say.)
         let mine = turn
         runAfter(6) { [weak self] in
@@ -795,6 +814,7 @@ private struct InstantName: ViewModifier {
                     NameTag.shared.leave(id)
                 }
             }
+            .onChange(of: words) { _, now in NameTag.shared.rename(id, at: spot, words: now, side: side, wait: wait) }
             .onDisappear { NameTag.shared.leave(id) }
             // (`--demo-point "Calendar"`: that name comes up by itself, for a picture of it.)
             .onAppear {
