@@ -392,7 +392,11 @@ struct DeskListView: View {
         guard !completions.isDone(g) else { return }
         completions.toggle(g, cal: store.calendar, spike: false)
         if engine.demo { Demo.log("desk list ticked") }
-        DeskUndo.shared.offer(g.title) { [completions] in completions.undo(g.taskKey) }
+        DeskUndo.shared.offer(g.title) { [completions] in
+            // (Taken back before the list had closed up: it isn't crossed out any more, or it couldn't be ticked again.)
+            crossed[key] = nil
+            completions.undo(g.taskKey)
+        }
     }
 
     /// Listy is closing, or the list goes: what's crossed out is done, and what you wrote is kept.
