@@ -385,6 +385,12 @@ final class DeskWindows {
     static var firstNoteKey: String?
     /// The spike's window, where receipts from the printer can be dropped.
     static weak var spikeWindow: NSWindow?
+    private static weak var up: DeskWindows?
+
+    /// Where a task's note is now, also when you never moved it. (Nil when there's none on the desktop.)
+    static func place(ofNote key: String) -> DeskSpot? {
+        DeskPlaces.shared.spot("note:" + key) ?? up?.notes[key].map { spot(ofNoteWindow: $0.frame) }
+    }
 
     private var notes: [String: NotePanel] = [:]
     /// The one lined note, in place of those.
@@ -411,6 +417,7 @@ final class DeskWindows {
     }
 
     func start() {
+        Self.up = self
         let changes: [AnyPublisher<Void, Never>] = [
             kitchen.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             completions.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
@@ -1170,7 +1177,7 @@ struct DeskNoteView: View {
         }
         Menu {
             ForEach(Rail.holdOptions(for: g, cal: cal, now: now), id: \.self) { o in
-                Button(o.label + " · " + fmt.string(o.date, "EEE MMM d")) { completions.hold(g, until: o.date) }
+                Button(o.label + " · " + fmt.string(o.date, "EEE MMM d")) { AppModel.shared.hold(g, until: o.date) }
             }
         } label: { Label("Hold until", systemImage: "pause") }
         if let t = mine {
@@ -1197,7 +1204,7 @@ struct DeskNoteView: View {
         if mine != nil {
             Button(role: .destructive) { AppModel.shared.delete(g) } label: { Label("Delete", systemImage: "trash") }
         } else {
-            Button { completions.void(g) } label: { Label("Not for me", systemImage: "eye.slash") }
+            Button { AppModel.shared.notForMe(g) } label: { Label("Not for me", systemImage: "eye.slash") }
         }
     }
 
@@ -1282,8 +1289,14 @@ final class DeskUndo {
 
     static let size = NSSize(width: 250, height: 96)
 
-    /// Just below your pointer, on its screen, and beside the spike rather than on top of it.
-    nonisolated static func place(size: NSSize, mouse: NSPoint, screen: NSRect, spike: NSRect?) -> NSPoint {
+    /// Just below your pointer, on its screen, and beside the spike rather than on top of it. From a `list` it comes up next to
+    /// that: the line below may be the next one you tick.
+    nonisolated static func place(size: NSSize, mouse: NSPoint, screen: NSRect, spike: NSRect?, list: NSRect? = nil) -> NSPoint {
+        if let list {
+            let y = min(max(mouse.y - size.height + 30, screen.minY + 6), screen.maxY - size.height - 6)
+            let beside = [list.maxX, list.minX - size.width].map { NSRect(origin: NSPoint(x: $0, y: y), size: size) }
+            if let free = beside.first(where: { r in screen.contains(r) && !(spike?.intersects(r) ?? false) }) { return free.origin }
+        }
         var o = NSPoint(x: mouse.x - size.width / 2, y: mouse.y - size.height - 18)
         o.x = min(max(o.x, screen.minX + 6), screen.maxX - size.width - 6)
         o.y = min(max(o.y, screen.minY + 6), screen.maxY - size.height - 6)
@@ -1294,7 +1307,7 @@ final class DeskUndo {
         return o
     }
 
-    func offer(_ text: String, symbol: String = "checkmark", label: String = "Done", undo: @escaping @MainActor () -> Void) {
+    func offer(_ text: String, symbol: String = "checkmark", label: String = "Done", list: NSRect? = nil, undo: @escaping @MainActor () -> Void) {
         close()
         // (Nothing of yours comes up while Listy is locked. The tests have no lock.)
         guard AppModel.shared.gate?.isOpen ?? true else { return }
@@ -1303,7 +1316,7 @@ final class DeskUndo {
         let mouse = NSEvent.mouseLocation
         let screen = (NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.screens.first)?.visibleFrame ?? DeskWindows.screen
         let spike = DeskWindows.spikeWindow
-        let origin = Self.place(size: size, mouse: mouse, screen: screen, spike: spike?.isVisible == true ? spike?.frame : nil)
+        let origin = Self.place(size: size, mouse: mouse, screen: screen, spike: spike?.isVisible == true ? spike?.frame : nil, list: list)
         let p = NotePanel(contentRect: NSRect(origin: origin, size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         p.isOpaque = false
         p.backgroundColor = .clear

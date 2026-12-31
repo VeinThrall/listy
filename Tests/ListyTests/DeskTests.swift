@@ -184,6 +184,22 @@ extension ListyUnitTests {
             }
         }
 
+        /// Ticking several lines of the desktop's list: the slip is next to it, not over the line below.
+        @Test func testTheUndoSlipStaysOffTheList() {
+            let screen = NSRect(x: 0, y: 0, width: 1440, height: 875), size = DeskUndo.size
+            func slip(_ list: NSRect, spike: NSRect? = nil) -> NSRect {
+                NSRect(origin: DeskUndo.place(size: size, mouse: NSPoint(x: list.minX + 20, y: list.midY), screen: screen, spike: spike, list: list), size: size)
+            }
+            let left = NSRect(x: 20, y: 300, width: 248, height: 400), right = NSRect(x: 1180, y: 300, width: 248, height: 400)
+            #expect(slip(left).minX == left.maxX)
+            #expect(slip(right).maxX == right.minX)
+            #expect(!slip(left, spike: NSRect(x: 280, y: 420, width: 200, height: 282)).intersects(NSRect(x: 303, y: 420, width: 154, height: 282)))
+            for list in [left, right, NSRect(x: 600, y: -300, width: 248, height: 400)] {
+                #expect(screen.contains(slip(list)))
+                #expect(!slip(list).intersects(list))
+            }
+        }
+
         // MARK: Free spots
 
         @Test func testNewNotesDontStartOnTopOfPaperThatsUp() {
