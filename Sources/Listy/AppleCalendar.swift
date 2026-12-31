@@ -8,6 +8,8 @@ import Combine
 final class AppleCalendarService: ObservableObject {
     let store = EKEventStore()
     @Published private(set) var status: EKAuthorizationStatus = EKEventStore.authorizationStatus(for: .event)
+    /// What macOS says about reading your calendars. (The tests answer for it.)
+    var answer: () -> EKAuthorizationStatus = { EKEventStore.authorizationStatus(for: .event) }
 
     var hasAccess: Bool { status == .fullAccess }
 
@@ -32,7 +34,7 @@ final class AppleCalendarService: ObservableObject {
 
     /// Whether Listy may read your calendar now.
     func look() {
-        let now = EKEventStore.authorizationStatus(for: .event)
+        let now = answer()
         guard now != status else { return }
         // (What it had before you allowed it is nothing.)
         if now == .fullAccess { store.reset() }
@@ -87,7 +89,7 @@ final class AppleCalendarService: ObservableObject {
         } catch {
             // Status below reflects the answer.
         }
-        status = EKEventStore.authorizationStatus(for: .event)
+        status = answer()
     }
 
     func calendars() -> [EKCalendar] {

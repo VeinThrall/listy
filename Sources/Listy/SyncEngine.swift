@@ -33,6 +33,7 @@ final class SyncEngine: ObservableObject {
     private var started = false
     weak var completions: CompletionStore?
     private var configWatch: AnyCancellable?
+    private var accessWatch: AnyCancellable?
 
     init(config: ConfigStore, apple: AppleCalendarService, demo: Bool = false) {
         self.store = config
@@ -76,6 +77,7 @@ final class SyncEngine: ObservableObject {
         loadCache()
         drainWidgetInbox()
         watchForReturns()
+        watchAccess()
         scheduleTimer()
         // Dones from the desktop widget arrive through a small inbox file in the App Group. The widget says so when it
         // writes one; this looks now and then in case that was missed.
@@ -97,6 +99,7 @@ final class SyncEngine: ObservableObject {
     /// here for when you're back.)
     func stop() {
         started = false
+        accessWatch = nil
         for t in [timer, inboxTimer] { t?.invalidate() }
         timer = nil
         inboxTimer = nil
@@ -450,6 +453,15 @@ final class SyncEngine: ObservableObject {
     }
 
     /// Syncs again when the Mac wakes up, and when you come back to Listy after a while.
+    /// You allowed your calendars in System Settings, or took that back: they're read again straight away.
+    private func watchAccess() {
+        accessWatch = apple.$status
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in Task { @MainActor in await self?.refresh() } }
+    }
+
     func watchForReturns() {
         let ws = NSWorkspace.shared.notificationCenter
         wake.append(ws.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in

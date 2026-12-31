@@ -40,5 +40,42 @@ extension ListyUnitTests {
             #expect(click(["home"], there: there, from: ["school", "gone"]).ids == ["school", "home"])
             #expect(!click(["school"], there: there, from: ["school", "gone"]).on)
         }
+
+        // MARK: Calendar access, taken back and given again
+
+        /// Allowed again in System Settings: Listy used to go on saying it wasn't, until the next update.
+        @Test func testCalendarsAreReadOnceTheyAreAllowedAgain() async throws {
+            let before = Storage.demoFolder
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("listy-setup-\(UUID().uuidString)")
+            Storage.demoFolder = folder
+            defer {
+                Storage.demoFolder = before
+                try? FileManager.default.removeItem(at: folder)
+            }
+            var c = Config()
+            c.soundEffects = false
+            c.appleEnabled = true
+            let settings = ConfigStore(demo: true, initial: c)
+            defer { Sounds.enabled = true }
+            let apple = AppleCalendarService()
+            var answer = EKAuthorizationStatus.denied
+            apple.answer = { answer }
+            let engine = SyncEngine(config: settings, apple: apple)
+            engine.start()
+            defer { engine.stop() }
+            func wait(until done: () -> Bool) async throws {
+                for _ in 0..<100 where !done() { try await Task.sleep(nanoseconds: 50_000_000) }
+            }
+            try await wait { engine.status[.apple]?.isError == true }
+            #expect(engine.problem?.contains("isn't allowed") == true)
+            answer = .fullAccess
+            apple.look()
+            try await wait { engine.problem == nil }
+            #expect(engine.problem == nil)
+            answer = .denied
+            apple.look()
+            try await wait { engine.problem != nil }
+            #expect(engine.problem?.contains("isn't allowed") == true, "and it's said when it's taken back")
+        }
     }
 }
