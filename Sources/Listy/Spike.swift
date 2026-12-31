@@ -223,9 +223,16 @@ struct SpikeView: View {
             }
         }
         .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
-        // (A higher pile takes longer. The lighter is on the right, so that side catches first.)
-        .modifier(BurnAway(progress: min(1, (held ?? burn) * 1.6 / (1 + 0.08 * more)), seed: PaperTone.seed(shown.first?.id ?? ""), slant: 0.55,
+        // (The lighter is on the right, so that side catches first.)
+        .modifier(BurnAway(progress: Self.climbed(held ?? burn, sheets: shown.count), seed: PaperTone.seed(shown.first?.id ?? ""), slant: 0.55,
                            sheets: max(1, shown.count), around: paper))
+    }
+
+    /// How far the fire is up a pile of this many. A higher pile takes longer, but its lowest edge catches just as soon.
+    nonisolated static func climbed(_ burn: CGFloat, sheets: Int) -> CGFloat {
+        let more = CGFloat(max(0, sheets - 1))
+        let up = burn * 1.6 / (1 + 0.08 * more)
+        return min(1, up + min(0.012 * more, up) * max(0, 1 - up))
     }
 
     func slipView(_ slip: SpikeSlip, index i: Int, depth: Int) -> some View {
