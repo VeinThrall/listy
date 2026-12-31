@@ -110,7 +110,8 @@ extension ListyUnitTests {
 
         // MARK: Starting over
 
-        /// Your data was on this Mac first and in iCloud Drive after: the prep sheets of both go.
+        /// Your data was on this Mac first and in iCloud Drive after: the prep sheets of both go. You may keep files of your
+        /// own with them, so they go to the Trash.
         @Test func testDeletingPrepSheetsDeletesThemEverywhere() throws {
             let fm = FileManager.default
             let drive = fm.temporaryDirectory.appendingPathComponent("listy-drive-\(UUID().uuidString)")
@@ -131,8 +132,19 @@ extension ListyUnitTests {
             }
             Storage.deleteAllData(includingPrep: false)
             #expect(sheets.allSatisfy { fm.fileExists(atPath: $0.path) }, "only when you ask")
+            let usual = Storage.trash, bin = drive.appendingPathComponent("Trash")
+            defer { Storage.trash = usual }
+            try fm.createDirectory(at: bin, withIntermediateDirectories: true)
+            Storage.trash = { try fm.moveItem(at: $0, to: bin.appendingPathComponent($0.lastPathComponent)) }
             Storage.deleteAllData(includingPrep: true)
             for sheet in sheets { #expect(!fm.fileExists(atPath: sheet.path), "\(sheet.path)") }
+            let kept = try fm.contentsOfDirectory(atPath: bin.path)
+            #expect(Set(kept) == ["Listy Prep", "Prep packs"])
+            // Without a Trash they're still deleted.
+            try fm.createDirectory(at: Storage.prepFolder, withIntermediateDirectories: true)
+            Storage.trash = { _ in throw CocoaError(.featureUnsupported) }
+            Storage.deleteAllData(includingPrep: true)
+            #expect(!fm.fileExists(atPath: Storage.prepFolder.path))
         }
 
         /// Your picture, your own stations and your term are about you too.

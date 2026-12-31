@@ -314,12 +314,24 @@ enum Storage {
         troubles = [:]
         tellTrouble()
         // (Sheets stay where they were saved when you change where your data is kept.)
-        if includingPrep { for loc in DataLocation.allCases { try? fm.removeItem(at: prepFolder(for: loc)) } }
+        if includingPrep { for loc in DataLocation.allCases { discard(prepFolder(for: loc)) } }
         // Your background picture. (With sample data, what's outside its own folder is yours.)
         guard demoFolder == nil else { return }
         for name in (try? fm.contentsOfDirectory(atPath: applicationSupport.path)) ?? [] where name.hasPrefix("background-") {
             try? fm.removeItem(at: applicationSupport.appendingPathComponent(name))
         }
+    }
+
+    /// Puts something in the Trash. (The tests use another place.)
+    static var trash: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
+
+    /// A folder that may have files of your own in it goes to the Trash, and is only deleted when macOS can't do that.
+    private static func discard(_ folder: URL) {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: folder.path) else { return }
+        // (Sample data is thrown away as it is.)
+        if demoFolder == nil, (try? trash(folder)) != nil { return }
+        try? fm.removeItem(at: folder)
     }
 
     static func reveal(_ url: URL) {
