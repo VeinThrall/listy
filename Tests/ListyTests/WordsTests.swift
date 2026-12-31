@@ -54,6 +54,13 @@ extension ListyUnitTests {
             return TaskNotes.written(text, on: t ?? blank, now: now, cal: cal, stations: StationDef.defaults, courses: ["FDNACCT"])
         }
 
+        /// Refused the keyboard when it comes up, a note asks again. Later on, or with something written, it's kept.
+        @Test func testANewNoteWaitsForTheKeyboard() {
+            #expect(NoteTextEditor.asksAgain(after: 0.06, written: false))
+            #expect(!NoteTextEditor.asksAgain(after: 0.06, written: true))
+            #expect(!NoteTextEditor.asksAgain(after: 1.2, written: false))
+        }
+
         @Test func testANewNoteUnderstandsWhenItsDue() throws {
             let essay = try #require(written("Essay outline FDNACCT jan 8 5pm\nThree sources"))
             #expect(essay.title == "Essay outline")

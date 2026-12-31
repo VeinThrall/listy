@@ -12,3 +12,4 @@ hand click "Sticky notes" 152 70; sleep 0.8; look clicked
 hand click "New note (it's a task too)"; look "clicked it"; shot new-3
 sleep 0.6; look "0.6 later"; hand type "Second one"; sleep 0.4; look typed; shot new-4
 hand click "Sticky notes" 300 20; sleep 0.8; look away; shot new-5
+grep -n "" "$EVENTS" | tail -20
