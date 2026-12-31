@@ -1,7 +1,7 @@
 #!/bin/bash
 # How light Listy is on this Mac, with sample data only: opening it, every page, scrolling, typing, finishing tasks, and what it
 # uses while nobody touches it. (GitHub's Macs are several times slower than yours: compare numbers with each other.)
-#   ./scripts/speed.sh "build/Listy.app" window|desk|cooking|spots|more|waits|finish|pieces ["before/Listy.app"]
+#   ./scripts/speed.sh "build/Listy.app" window|desk|cooking|burn|spots|more|waits|finish|pieces ["before/Listy.app"]
 # With an earlier app as well the two take turns on the same Mac, so what's different is Listy and not the Mac.
 set -uo pipefail
 APP="${1:?app}"; PART="${2:-window}"; BEFORE="${3:-}"
@@ -141,6 +141,14 @@ case "$PART" in
         both rest "the timer's own page" --demo-page orders --demo-year --demo-timer --demo-cook
         both rest "the timer running, only the menu bar" --demo-page today --demo-year --demo-timer --demo-desk-only
         both rest "the timer running, the rail on the desktop" --demo-page today --demo-year --demo-timer --demo-desk --demo-desk-view rail --demo-desk-only
+        ;;
+    burn)
+        # Done tickets on fire: on the spike, and a sticky note on the desktop. (And tasks finished with no fire at all.)
+        both tour "the spike" "burn" --demo-page orders --demo-speed-times 3 --demo-speed-line
+        both tour "the spike, a year" "burn" --demo-page orders --demo-year --demo-speed-times 3 --demo-speed-line
+        both tour "no fire, a year" "finish" --demo-page orders --demo-year --demo-spike 0 --demo-speed-times 5 --demo-speed-line
+        both tour "desktop" "desk" --demo-page today --demo-desk --demo-desk-view notes --demo-desk-only --demo-speed-line
+        spots "burn" 13 11 --demo-page orders --demo-speed burn --demo-speed-times 2
         ;;
     spots)
         spots "opening" 12 0 --demo-page today --demo-year

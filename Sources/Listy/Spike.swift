@@ -13,6 +13,8 @@ struct SpikeView: View {
     let onBurned: (Set<String>) -> Void
     /// How long a done ticket takes to get here: its slip comes down the rod then.
     var wait: Double = 0
+    /// Held at one moment of the fire (0...1), for the sheets that show every stage of it.
+    var held: CGFloat?
 
     @State private var landed: Set<String> = []
     @State private var ready = false
@@ -41,6 +43,7 @@ struct SpikeView: View {
     static let rodX: CGFloat = 88
     static let baseY: CGFloat = 238
     static let tipY: CGFloat = 12
+    private var onFire: Bool { burning || held != nil }
     private var rodX: CGFloat { Self.rodX }
     private var baseY: CGFloat { Self.baseY }
     private var tipY: CGFloat { Self.tipY }
@@ -83,7 +86,7 @@ struct SpikeView: View {
         // or after Dones on Today, the desktop, Siri or the widget), the lighter comes. It never reads an
         // old copy of the list.
         .task(id: full ? fires : -1) {
-            guard full else { return }
+            guard full, held == nil else { return }
             try? await Task.sleep(nanoseconds: 700_000_000)
             // (Undo took one off meanwhile, so it isn't full any more.)
             guard !Task.isCancelled else { return }
@@ -133,7 +136,7 @@ struct SpikeView: View {
 
     /// The part of the rod above the top slip that's down, drawn in front of it, so the slips look pierced.
     @ViewBuilder func rodThrough(top: Int?) -> some View {
-        if let top, !burning {
+        if let top, !onFire {
             let holeY: CGFloat = restY(top)
             let length: CGFloat = max(0, holeY - tipY)
             // Its shadow lies across the slip, down and to the right.
@@ -166,7 +169,7 @@ struct SpikeView: View {
 
     /// "4/7": how close the stack is to burning.
     @ViewBuilder var countTag: some View {
-        if !slips.isEmpty && !burning {
+        if !slips.isEmpty && !onFire {
             Text("\(min(slips.count, CompletionStore.spikeHolds))/\(CompletionStore.spikeHolds)")
                 .font(.system(size: 9.5, weight: .bold, design: .rounded))
                 .monospacedDigit()
@@ -182,7 +185,7 @@ struct SpikeView: View {
 
     /// Light it now, without waiting for seven.
     @ViewBuilder var burnButton: some View {
-        if !slips.isEmpty && !burning {
+        if !slips.isEmpty && !onFire {
             Button(action: startBurn) {
                 Image(systemName: "flame.fill")
                     .font(.system(size: 10, weight: .semibold))
@@ -205,7 +208,7 @@ struct SpikeView: View {
     func slipView(_ slip: SpikeSlip, index i: Int, depth: Int) -> some View {
         let isDown: Bool = landed.contains(slip.id)
         // Each slip catches a moment after the one below it.
-        let local: CGFloat = max(0, min(1, burn * 1.6 - CGFloat(i) * 0.08))
+        let local: CGFloat = max(0, min(1, (held ?? burn) * 1.6 - CGFloat(i) * 0.08))
         let holeY: CGFloat = isDown ? restY(i) : tipY - 70
         // A slip pivots on the rod, so it's placed by its hole.
         let centerY: CGFloat = holeY + Self.slip.height / 2 - Self.holeY
@@ -236,7 +239,7 @@ struct SpikeView: View {
 
     /// The lighter slides in, clicks, and the stack burns from the bottom up.
     func startBurn() {
-        guard !burning, !slips.isEmpty else { return }
+        guard !onFire, !slips.isEmpty else { return }
         burning = true
         fire = Set(slips.map(\.id))
         landed = fire

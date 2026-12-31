@@ -16,6 +16,14 @@ enum BurnFrames {
         .background(Color(hex: 0x23262B))), title: "Listy burn sheet", event: "burn sheet shown")
     }
 
+    /// `--demo-burn-pile`: a full spike on fire, held at the same moments.
+    static func showPile() {
+        let slips = Demo.spike(now: Date(timeIntervalSince1970: 1_796_847_300), 7)
+        present(AnyView(row { p in
+            SpikeView(slips: slips, stripe: { _ in Color(hex: StationColor.marker(0xDDEEDF)) }, onBurned: { _ in }, held: p)
+        }), title: "Listy burning pile", event: "burning pile shown")
+    }
+
     /// Opens a sheet in the middle of the main screen, scaled to fit.
     static func present(_ sheet: AnyView, title: String, event: String) {
         let host = NSHostingView(rootView: sheet)
