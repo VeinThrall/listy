@@ -688,10 +688,12 @@ struct TaskListSheet: View {
                 EmptyState(symbol: "checkmark.circle", title: "Nothing done yet", message: "Tick a task when you finish it.")
             }
             ForEach(completions.history) { t in
-                TaskListRow(symbol: "checkmark.circle.fill", tint: Theme.ink, title: t.title, struck: true,
+                let g = Self.group(t), back = ticks.has(t.id)
+                TaskListRow(symbol: back ? "circle" : "checkmark.circle.fill", tint: back ? Theme.quiet : Theme.ink, title: t.title, struck: !back,
                             meta: metaLine(t.course, t.undated == true ? "No due date" : "Due " + fmt.string(t.due, "MMM d"), "Done " + fmt.string(t.completedAt, "MMM d, h:mm a"))) {
-                    IconButton(symbol: "arrow.uturn.backward", name: "Bring it back", size: 28) { completions.undo(t.id) }
+                    bringBack(g, back) { all in for g in all { completions.undo(g.taskKey) } }
                 }
+                .tickable(g, ticks)
             }
         case .held:
             let items = parked
@@ -699,11 +701,13 @@ struct TaskListSheet: View {
                 EmptyState(symbol: "pause.circle", title: "Nothing on hold", message: "Tasks you put off, or that aren't for you, wait here.")
             }
             ForEach(items) { g in
-                TaskListRow(symbol: completions.isVoided(g) ? "xmark.circle" : "pause.circle.fill",
-                            tint: completions.isVoided(g) ? Theme.quiet : Theme.gold, title: g.title,
+                let back = ticks.has(g.taskKey)
+                TaskListRow(symbol: back ? "circle" : (completions.isVoided(g) ? "xmark.circle" : "pause.circle.fill"),
+                            tint: back || completions.isVoided(g) ? Theme.quiet : Theme.gold, title: g.title,
                             meta: metaLine(g.course, dueWords(g, fmt, g.allDay ? "EEE MMM d" : "EEE MMM d, h:mm a"), heldNote(g, fmt))) {
-                    IconButton(symbol: "arrow.uturn.backward", name: "Bring it back", size: 28) { completions.release(g.taskKey) }
+                    bringBack(g, back) { all in for g in all { completions.release(g.taskKey) } }
                 }
+                .tickable(g, ticks)
             }
         case .pending, .missing:
             let items = kind == .pending ? o.pending : Rail.missed(groups: engine.groups, completions: completions, cal: cal)
@@ -729,6 +733,20 @@ struct TaskListSheet: View {
                 .tickable(g, ticks)
             }
         }
+    }
+
+    /// Brings one back, together with the others you pick. (`back`: it's on its way, and stays after all when you click again.)
+    private func bringBack(_ g: DeadlineGroup, _ back: Bool, all: @escaping TickedLines.Done) -> some View {
+        IconButton(symbol: back ? "xmark" : "arrow.uturn.backward", name: back ? "Leave it here" : "Bring it back", size: 28) {
+            guard !Self.isSecondClickNow else { return }
+            if back { ticks.uncross(g.taskKey) } else { ticks.tick(g, done: all) }
+        }
+        .onHover { ticks.point(at: g.taskKey, $0) }
+    }
+
+    /// A done task as one you can pick. (It may not be in any calendar any more.)
+    private static func group(_ t: CompletedTask) -> DeadlineGroup {
+        DeadlineGroup(entries: [SourceEntry(id: t.id, source: .manual, title: t.title, start: t.due)])
     }
 
     private func done(_ ticked: [DeadlineGroup]) {
