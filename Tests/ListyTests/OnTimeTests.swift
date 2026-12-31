@@ -254,6 +254,25 @@ extension ListyUnitTests {
             }
         }
 
+        /// You move one date of a repeating event in Listy: what you did with that date goes along.
+        @Test func testARepeatingEventMovedHereKeepsWhatYouDid() throws {
+            try withListy { engine, done, _ in
+                var e = event("a", at(2027, 3, 10, 9), repeats: true)
+                e.writable = true
+                e.calendarID = "school"
+                engine.loadDemo(dated: [e, event("a", at(2027, 3, 17, 9), repeats: true)])
+                done.addStep(engine.groups[0], "Chapters 1 to 4")
+                var draft = try #require(engine.draft(for: e))
+                draft.start = at(2027, 3, 11, 9)
+                #expect(draft.wasCalled == engine.groups[0].taskKey)
+                done.carry([(from: try #require(draft.wasCalled), to: AppleCalendarService.entryID("a", draft.start))])
+                engine.loadDemo(dated: [event("a", at(2027, 3, 11, 9), repeats: true), event("a", at(2027, 3, 17, 9), repeats: true)])
+                #expect(engine.groups.map { done.steps($0).count } == [1, 0])
+                draft.externalID = nil
+                #expect(draft.wasCalled == nil, "a new event wasn't called anything")
+            }
+        }
+
         // MARK: Another time zone
 
         /// An all-day exam in your calendar stays on its day, and what you wrote on it stays on it.

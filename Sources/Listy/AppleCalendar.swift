@@ -150,7 +150,9 @@ final class AppleCalendarService: ObservableObject {
     /// that's never the one to change or delete when yours has gone.
     nonisolated static func isTheOne(repeats: Bool, picked: Date?) -> Bool { !repeats || picked == nil }
 
-    func save(_ d: EventDraft) throws {
+    /// Says what the event goes by in Listy from now on.
+    @discardableResult
+    func save(_ d: EventDraft) throws -> String {
         let ev: EKEvent
         if let id = d.externalID {
             guard let existing = findEvent(id: id, near: d.originalStart) else { throw AppError.other("That event no longer exists.") }
@@ -166,6 +168,10 @@ final class AppleCalendarService: ObservableObject {
         ev.endDate = d.allDay ? onTheMac(max(d.end, d.start), allDay: true) : max(d.end, d.start.addingTimeInterval(300))
         ev.notes = d.notes.isEmpty ? nil : d.notes
         try store.save(ev, span: .thisEvent, commit: true)
+        // (One for a whole day begins with the day, whatever time was still on it.)
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = zone
+        return Self.entryID(ev.calendarItemIdentifier, d.allDay ? cal.startOfDay(for: d.start) : d.start)
     }
 
     func delete(id: String, near date: Date) throws {

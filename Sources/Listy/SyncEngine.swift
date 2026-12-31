@@ -291,7 +291,8 @@ final class SyncEngine: ObservableObject {
     func save(_ d: EventDraft) async throws {
         switch d.target {
         case .apple:
-            try apple.save(d)
+            let now = try apple.save(d)
+            if let was = d.wasCalled { completions?.carry([(from: was, to: now)]) }
         case .manual:
             throw AppError.other("This source is read-only.")
         }
