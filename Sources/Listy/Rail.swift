@@ -331,6 +331,9 @@ struct RailView: View {
         if groups.isEmpty {
             WhyEmpty(why: EmptyReason.now(engine: engine, store: store), symbol: "note.text",
                      title: "No sticky notes", message: emptyText(current))
+        } else if store.config.notesStyle == .list {
+            ListWall(groups: groups, now: now, cal: cal, strip: horizontal,
+                     onDone: { serve($0, cal: cal, spike: false) }, onOpen: { selection = $0 }, say: { show($0) })
         } else {
             StickyWall(
                 groups: groups, stations: list, now: now, cal: cal,

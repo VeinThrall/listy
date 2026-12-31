@@ -8,6 +8,8 @@ struct Recording: Identifiable, Hashable {
     let kind: String
 
     var id: String { url.absoluteString }
+    /// What it is and where it really goes. (Its name is whatever someone wrote in an invitation.)
+    var source: String { [kind, url.host].compactMap { $0 }.joined(separator: " · ") }
 }
 
 /// Everything gathered for one quiz or exam: from its instructions.
@@ -27,14 +29,16 @@ enum Recordings {
     static func kind(of url: URL) -> String? {
         let host = (url.host ?? "").lowercased()
         let path = url.path.lowercased()
-        if host.hasSuffix("zoom.us") && (path.contains("/rec/") || path.contains("/recording")) { return "Zoom recording" }
-        if host.hasSuffix("microsoftstream.com") { return "Microsoft Stream" }
-        if host.hasSuffix("sharepoint.com") && (path.contains("/:v:/") || path.contains("stream.aspx") || path.hasSuffix(".mp4")) { return "Microsoft Stream" }
-        if host == "youtu.be" || host.hasSuffix("youtube.com") { return "YouTube" }
-        if host.hasSuffix("vimeo.com") { return "Vimeo" }
-        if host.hasSuffix("loom.com") { return "Loom" }
-        if host.contains("panopto") { return "Panopto" }
-        if host.contains("kaltura") { return "Kaltura" }
+        /// That site itself, or a part of it. ("notzoom.us" isn't zoom.us.)
+        func at(_ site: String) -> Bool { host == site || host.hasSuffix("." + site) }
+        if at("zoom.us") && (path.contains("/rec/") || path.contains("/recording")) { return "Zoom recording" }
+        if at("microsoftstream.com") { return "Microsoft Stream" }
+        if at("sharepoint.com") && (path.contains("/:v:/") || path.contains("stream.aspx") || path.hasSuffix(".mp4")) { return "Microsoft Stream" }
+        if at("youtu.be") || at("youtube.com") { return "YouTube" }
+        if at("vimeo.com") { return "Vimeo" }
+        if at("loom.com") { return "Loom" }
+        if at("panopto.com") || at("panopto.eu") { return "Panopto" }
+        if at("kaltura.com") { return "Kaltura" }
         if host == "drive.google.com" && (path.contains("/file/") || path.contains("/open")) {
             return url.absoluteString.lowercased().contains("video") ? "Google Drive video" : nil
         }

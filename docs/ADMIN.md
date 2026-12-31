@@ -12,7 +12,7 @@ Send **Listy.dmg** to each tester, with their invite from Listy Admin. The disk 
 
 ## Shipping an update
 
-**A push to `main` publishes by itself.** It builds Listy, checks it, and if everything passes makes a public release straight away, with no draft to look over first. A tag that starts with `v` does the same. To change `main` without that, put `[skip ci]` in the commit message.
+**A tag that starts with `v` publishes by itself.** It builds Listy, checks it, and if everything passes makes a public release straight away, with no draft to look over first. A push to `main` publishes nothing.
 
 To look a release over before anyone else sees it, make these changes with `[skip ci]`, then:
 

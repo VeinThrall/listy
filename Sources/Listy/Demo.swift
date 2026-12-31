@@ -129,6 +129,7 @@ enum Demo {
         c.taskNotesOnDesktop = CommandLine.arguments.contains("--demo-desk")
         if let v = argument("--demo-tasks-view"), let view = TasksView(rawValue: v) { c.tasksView = view }
         if let v = argument("--demo-desk-view"), let view = TasksView(rawValue: v) { c.deskView = view }
+        if let s = argument("--demo-notes-style"), let style = NotesStyle(rawValue: s) { c.notesStyle = style }
         if let n = argument("--demo-desk-count").flatMap(Int.init) { c.deskNoteCount = n }
         if let l = argument("--demo-rail-look"), let look = RailLook(rawValue: l) { c.railLook = look }
         if let w = argument("--demo-tape"), let way = TapeWay(rawValue: w) { c.tapeWay = way }

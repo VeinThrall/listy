@@ -67,6 +67,9 @@ jobs:
             "--demo --demo-page today --demo-sign-in tester" \
             "--demo --demo-page today --demo-onboarding look" \
             "--demo --demo-page today --demo-desk --demo-finish --demo-undo" \
+            "--demo --demo-page today --demo-desk --demo-notes-style list --demo-finish --demo-undo" \
+            "--demo --demo-page today --demo-desk --demo-notes-style list --demo-carry-note" \
+            "--demo --demo-page orders --demo-tasks-view notes --demo-notes-style list" \
             "--demo --demo-page today --demo-desk --demo-desk-view rail --demo-finish" \
             "--demo --demo-page today --demo-desk --demo-desk-view rail --demo-spike 5 --demo-finish" \
             "--demo --demo-page today --demo-desk --demo-desk-view rail --demo-rails 2 --demo-rail-look whites" \

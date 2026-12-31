@@ -354,13 +354,13 @@ enum SelfTest {
         exclamationmark.arrow.circlepath exclamationmark.circle.fill exclamationmark.triangle
         externaldrive.badge.exclamationmark eye.slash flame flame.fill folder frying.pan frying.pan.fill gearshape graduationcap
         graduationcap.fill hand.draw hand.thumbsup icloud.slash infinity info.circle key.fill line.3.horizontal.decrease.circle
-        link list.bullet.rectangle list.clipboard lock.fill lock.shield macwindow magnifyingglass menubar.dock.rectangle
-        menubar.rectangle minus moon moon.stars moon.zzz note.text note.text.badge.plus paintbrush paintpalette pause
-        pause.circle pause.circle.fill pause.fill pencil person.crop.circle person.crop.circle.fill photo.on.rectangle.angled
-        pin.fill pin.slash play.circle play.fill play.rectangle plus plus.circle power printer rectangle.split.1x2
-        rectangle.stack rectangle.stack.badge.minus rectangle.stack.badge.plus repeat scissors scope sidebar.right
-        slider.horizontal.3 speaker.slash speaker.wave.2 square.and.pencil square.stack.3d.up square.stack.3d.up.fill stop.fill
-        sun.max tag ticket timer trash tray wifi xmark xmark.circle
+        link list.bullet.rectangle list.bullet.rectangle.portrait list.clipboard lock.fill lock.shield macwindow magnifyingglass
+        menubar.dock.rectangle menubar.rectangle minus moon moon.stars moon.zzz note.text note.text.badge.plus paintbrush
+        paintpalette panopto.eu pause pause.circle pause.circle.fill pause.fill pencil person.crop.circle
+        person.crop.circle.fill photo.on.rectangle.angled pin.fill pin.slash play.circle play.fill play.rectangle plus
+        plus.circle power printer rectangle.split.1x2 rectangle.stack rectangle.stack.badge.minus rectangle.stack.badge.plus
+        repeat scissors scope sidebar.right slider.horizontal.3 speaker.slash speaker.wave.2 square.and.pencil square.on.square
+        square.stack.3d.up square.stack.3d.up.fill stop.fill sun.max tag ticket timer trash tray wifi xmark xmark.circle
         """
 
     /// The sticky board on Today, the desktop, and the rail with its spike.

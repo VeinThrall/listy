@@ -162,6 +162,9 @@ struct Config: Codable, Equatable {
     var loginItemSet: Bool = false
     /// A receipt printer on the desktop: log what you did, print your day, rip it off, spike it.
     var deskPrinter: Bool = true
+    /// Your sticky notes: one for each task, or one lined list, and the list's color.
+    var notesStyle: NotesStyle = .each
+    var listPaper: UInt32 = PostIt.canary
     /// The Tasks page as a rail, sticky notes, or both. Asked the first time you open it.
     var tasksView: TasksView = .rail
     var tasksViewAsked: Bool = false
@@ -174,7 +177,7 @@ struct Config: Codable, Equatable {
     init() {}
 
     enum CodingKeys: String, CodingKey {
-        case timeZoneID, refreshMinutes, daysAhead, daysBack, onboardingDone, appearance, backgroundID, backgroundImageName, backgroundDim, overviewRange, termStart, termEnd, keepInMenuBar, hideDockIcon, reminderLead, soundEffects, soundVolume, school, stations, reportDay, dailyReport, dailyReportMinute, examHeadsUpDays, examHeadsUpMinute, cookMinutes, dataLocation, taskNotesOnDesktop, tasksView, tasksViewAsked, deskView, deskAsked, deskNoteCount, railLook, tapeWay, peekKey, peekTab, loginItemSet, deskPrinter, autoPrep, appleEnabled, appleCalendarIDs, appleWriteEnabled
+        case timeZoneID, refreshMinutes, daysAhead, daysBack, onboardingDone, appearance, backgroundID, backgroundImageName, backgroundDim, overviewRange, termStart, termEnd, keepInMenuBar, hideDockIcon, reminderLead, soundEffects, soundVolume, school, stations, reportDay, dailyReport, dailyReportMinute, examHeadsUpDays, examHeadsUpMinute, cookMinutes, dataLocation, taskNotesOnDesktop, notesStyle, listPaper, tasksView, tasksViewAsked, deskView, deskAsked, deskNoteCount, railLook, tapeWay, peekKey, peekTab, loginItemSet, deskPrinter, autoPrep, appleEnabled, appleCalendarIDs, appleWriteEnabled
     }
 
     // Missing keys fall back to defaults, so adding settings in an update never resets the user's setup.
@@ -208,6 +211,8 @@ struct Config: Codable, Equatable {
         cookMinutes = (try? c.decodeIfPresent(Int.self, forKey: .cookMinutes)) ?? d.cookMinutes
         dataLocation = (try? c.decodeIfPresent(DataLocation.self, forKey: .dataLocation)) ?? d.dataLocation
         taskNotesOnDesktop = (try? c.decodeIfPresent(Bool.self, forKey: .taskNotesOnDesktop)) ?? d.taskNotesOnDesktop
+        notesStyle = (try? c.decodeIfPresent(NotesStyle.self, forKey: .notesStyle)) ?? d.notesStyle
+        listPaper = (try? c.decodeIfPresent(UInt32.self, forKey: .listPaper)) ?? d.listPaper
         tasksView = (try? c.decodeIfPresent(TasksView.self, forKey: .tasksView)) ?? d.tasksView
         tasksViewAsked = (try? c.decodeIfPresent(Bool.self, forKey: .tasksViewAsked)) ?? d.tasksViewAsked
         deskView = (try? c.decodeIfPresent(TasksView.self, forKey: .deskView)) ?? d.deskView

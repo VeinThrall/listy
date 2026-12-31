@@ -120,6 +120,8 @@ for day in setup reading trouble allow clear; do shot "today-$day" window --demo
 shot "symbol-name" screen --demo-page today --demo-point "Settings"
 # The Tasks page three ways, the rail's two chef looks, the one question about looks, and the course picker.
 shot "tasks-notes" window --demo-page orders --demo-tasks-view notes
+shot "tasks-list" window --demo-page orders --demo-tasks-view notes --demo-notes-style list
+shot "tasks-both-list" window --demo-page orders --demo-tasks-view both --demo-notes-style list
 shot "tasks-both" window --demo-page orders --demo-tasks-view both
 shot "tasks-board" window --demo-page orders --demo-rail-look board
 shot "tasks-whites" window --demo-page orders --demo-rail-look whites
@@ -134,6 +136,9 @@ SHOT_WAIT=8.5 shot "spike-serve-after" window --demo-page orders --demo-serve 3
 R="--demo-page today --demo-desk --demo-desk-view rail --demo-desk-only"
 B="--demo-page today --demo-desk --demo-desk-view both --demo-desk-only"
 shot "desk-sticky" screen --demo-page today --demo-desk --demo-desk-only
+shot "desk-list" screen --demo-page today --demo-desk --demo-desk-only --demo-notes-style list
+shot "desk-both-list" screen $B --demo-notes-style list
+SHOT_WAIT=4 shot "desk-list-writing" screen --demo-page today --demo-desk --demo-desk-only --demo-notes-style list --demo-write
 shot "desk-rail" screen $R
 shot "desk-both" screen $B
 shot "desk-both-dark" screen $B --demo-appearance dark

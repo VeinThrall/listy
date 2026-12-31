@@ -49,6 +49,13 @@ extension ListyUnitTests {
             #expect(Recordings.kind(of: URL(string: "https://www.loom.com/share/abc")!) == "Loom")
             #expect(Recordings.kind(of: URL(string: "https://dlsu.instructure.com/files/lecture.mp4")!) != nil)
             #expect(Recordings.kind(of: URL(string: "https://dlsu.instructure.com/courses/1/pages/syllabus")!) == nil)
+            // An address that only looks like one of those isn't one, and a recording's line says where it goes.
+            for fake in ["https://notzoom.us/rec/share/abc", "https://zoom.us.example/rec/share/abc", "https://myyoutube.com/watch?v=abc",
+                         "https://panopto.example/Panopto/Pages/Viewer.aspx", "https://kaltura.example/v/1", "https://evilvimeo.com/1"] {
+                #expect(Recordings.kind(of: URL(string: fake)!) == nil, "\(fake)")
+            }
+            let r = Recordings.found(in: "[Week 9 class recording] (https://files.example/w9)").first
+            #expect(r?.source == "Recording · files.example")
         }
 
         /// The way AnimoSpace writes links in its calendar, and plain addresses.

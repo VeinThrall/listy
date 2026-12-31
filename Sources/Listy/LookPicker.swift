@@ -66,7 +66,7 @@ extension TasksView {
 
 // MARK: - The picker
 
-/// Two short rows of pictures you simply click, and a switch for the desktop. A click applies at once.
+/// Short rows of pictures you simply click: how your tasks look, and then which notes and which rail. Then a switch for the desktop. A click applies at once.
 struct LookPicker: View {
     enum Size { case full, compact }
 
@@ -77,13 +77,14 @@ struct LookPicker: View {
     private var compact: Bool { size == .compact }
 
     var body: some View {
-        let rail = store.config.hasRail
+        let rail = store.config.hasRail, notes = store.config.hasNotes
         VStack(alignment: .leading, spacing: compact ? Space.m : Space.l) {
             systems
+            if notes { styles.transition(slide) }
             if rail { looks.transition(slide) }
             DeskSwitch()
         }
-        .animation(.easeOut(duration: 0.2), value: rail)
+        .animation(.easeOut(duration: 0.2), value: [rail, notes])
     }
 
     /// The rails slide out from under the first row.
@@ -96,11 +97,22 @@ struct LookPicker: View {
             ForEach(TasksView.allCases) { v in
                 LookCard(name: v.short, symbol: v.symbol, tip: v.tip, chosen: store.config.paper == v, height: compact ? 66 : 112,
                          compact: compact, action: { pick { $0.paper = v } }) {
-                    SystemPicture(system: v)
+                    SystemPicture(system: v, notes: store.config.notesStyle, listPaper: store.config.listPaper)
                 }
             }
         }
         .environment(\.railLook, store.config.railLook)
+    }
+
+    private var styles: some View {
+        row("Your notes") {
+            ForEach(NotesStyle.allCases) { s in
+                LookCard(name: s.title, symbol: s.symbol, tip: s.tip, chosen: store.config.notesStyle == s, height: compact ? 62 : 100,
+                         compact: compact, action: { pick { $0.notesStyle = s } }) {
+                    NotesPicture(style: s, listPaper: store.config.listPaper)
+                }
+            }
+        }
     }
 
     private var looks: some View {
@@ -254,6 +266,8 @@ private struct Miniature<Drawing: View>: View {
 /// with a note.
 private struct SystemPicture: View {
     let system: TasksView
+    let notes: NotesStyle
+    let listPaper: UInt32
 
     var body: some View {
         Miniature(size: CGSize(width: 250, height: 140)) {
@@ -262,11 +276,21 @@ private struct SystemPicture: View {
                 rail { MiniSpike().position(x: 213, y: 89) }
             case .notes:
                 ZStack {
-                    MiniNote(side: 94, color: PostIt.canary, seed: 3, turn: -4).position(x: 73, y: 74)
-                    MiniNote(side: 94, color: PostIt.pink, seed: 60, turn: 3.5, burning: true).position(x: 177, y: 73)
+                    if notes == .list {
+                        MiniList(width: 104, rows: 3, color: listPaper).position(x: 125, y: 73)
+                    } else {
+                        MiniNote(side: 94, color: PostIt.canary, seed: 3, turn: -4).position(x: 73, y: 74)
+                        MiniNote(side: 94, color: PostIt.pink, seed: 60, turn: 3.5, burning: true).position(x: 177, y: 73)
+                    }
                 }
             case .both:
-                rail { MiniNote(side: 74, color: PostIt.canary, seed: 40, turn: 4).position(x: 205, y: 92) }
+                rail {
+                    if notes == .list {
+                        MiniList(width: 74, rows: 2, color: listPaper).position(x: 207, y: 90)
+                    } else {
+                        MiniNote(side: 74, color: PostIt.canary, seed: 40, turn: 4).position(x: 205, y: 92)
+                    }
+                }
             }
         }
     }
@@ -278,6 +302,26 @@ private struct SystemPicture: View {
             HungTicket(x: 59, rail: 21, size: CGSize(width: 70, height: 92), station: 0xFAF8F3, seed: 11)
             HungTicket(x: 141, rail: 21, size: CGSize(width: 70, height: 76), station: 0xDDE7F4, seed: 29, lines: 1)
             beside()
+        }
+    }
+}
+
+/// Each style of notes: some of them side by side, or one list.
+private struct NotesPicture: View {
+    let style: NotesStyle
+    let listPaper: UInt32
+
+    var body: some View {
+        Miniature(size: CGSize(width: 250, height: 112)) {
+            ZStack {
+                if style == .list {
+                    MiniList(width: 96, rows: 3, color: listPaper).position(x: 125, y: 57)
+                } else {
+                    MiniNote(side: 72, color: PostIt.canary, seed: 3, turn: -4).position(x: 46, y: 60)
+                    MiniNote(side: 72, color: PostIt.blue, seed: 22, turn: 2.5).position(x: 126, y: 57)
+                    MiniNote(side: 72, color: PostIt.pink, seed: 60, turn: -1.5).position(x: 205, y: 60)
+                }
+            }
         }
     }
 }
@@ -428,6 +472,37 @@ private struct MiniNote: View {
         }
         .padding(.leading, side * 0.14)
         .padding(.top, side * 0.3)
+    }
+}
+
+/// A lined note with a few tasks on it, each with its box to tick.
+private struct MiniList: View {
+    let width: CGFloat
+    let rows: Int
+    let color: UInt32
+
+    var body: some View {
+        let line = width * 0.235
+        VStack(spacing: 0) {
+            ForEach(0..<rows, id: \.self) { i in
+                HStack(spacing: width * 0.07) {
+                    ZStack {
+                        HandBox().stroke(Ink.pen.opacity(0.7), style: StrokeStyle(lineWidth: 1.3, lineCap: .round, lineJoin: .round))
+                        if i == 0 { HandTick().stroke(Ink.red, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round)) }
+                    }
+                    .frame(width: width * 0.12, height: width * 0.12)
+                    Capsule().fill(Ink.pen.opacity(i == 0 ? 0.34 : 0.72)).frame(width: width * (i == 1 ? 0.42 : 0.55), height: width * 0.05)
+                    Spacer(minLength: 0)
+                }
+                .frame(height: line)
+                .overlay(alignment: .bottom) { Ink.pen.opacity(0.16).frame(height: 1) }
+            }
+        }
+        .padding(EdgeInsets(top: width * 0.18, leading: width * 0.1, bottom: width * 0.1, trailing: width * 0.1))
+        .frame(width: width)
+        .background(PostItPaper(color: color))
+        .overlay(alignment: .top) { NoteTape(seed: DeskListView.seed, scale: width / 190) }
+        .rotationEffect(.degrees(-1.5))
     }
 }
 

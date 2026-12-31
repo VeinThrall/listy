@@ -33,7 +33,7 @@ With **Settings → Reminders → Save my prep sheet that day** on, the sheet is
 
 ## Tasks: the kitchen
 
-The picture button at the top right changes how your tasks look: **Rail**, **Sticky notes** or **Both**, which rail, and whether they're on your desktop too.
+The picture button at the top right changes how your tasks look: **Rail**, **Sticky notes** or **Both**, which rail, whether your notes are **One each** or **One list**, and whether they're on your desktop too.
 
 - **A ticket** shows its station, how long is left, the course and time, any steps, and your note. The countdown is grey when there's time, orange within three days, and red within a day or once it's late.
 - **The box** marks it done: the ticket flies to the spike, and a slip with **Undo** stays for a few seconds.
@@ -54,6 +54,8 @@ The picture button at the top right changes how your tasks look: **Rail**, **Sti
 Choose what's there in **Settings → Look**, in the Kitchen menu, or by right-clicking a note, the bar of the rail, the spike's base or the printer: nothing, sticky notes, the rail, or both, and the receipt printer. It all sits behind your windows, on every Space, and stays where you put it.
 
 **Sticky notes.** Drag one to move it: its tape comes with it (**Settings → Look** can peel the tape from the right or the left instead). Tick it and it burns. Click it to write; on your own notes the first line is the title, and clicking away saves. Right-click for Done, Start cooking, Hold until, Details and more, and for Due and Color on your own notes.
+
+**One list.** Rather have one note than many? Choose **One list** in **Settings → Look**, or right-click a note and pick **Notes**. Your tasks are then on one lined note, soonest first, and on lined sheets on the Tasks page. Tick a task and it's crossed out and gone, with Undo for a few seconds. Click one to open it. Click **+ New task** to write the next one on its last line. Right-click for the note's color. It shows the next eight; **+3 more** opens the rest.
 
 **The rail.** Drag the bar to move it all, or either end to make it longer or shorter; it clicks as each ticket fits and settles on whole ones. Double-click an end for the full width of the screen, and again to go back. The cord adds rails underneath, up to four. Tick a ticket and it flies onto the spike; at seven papers, a lighter burns the stack. The rail comes in three looks: Kitchen, Chef's board and Chef's whites. The round knobs slide the tickets along when there are more than fit.
 
