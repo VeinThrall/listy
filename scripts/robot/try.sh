@@ -35,7 +35,7 @@ waits() {
     [ -n "$WAITS" ] || return 0
     local now; now="$(cat "$EVENTS" 2>/dev/null | wc -l | tr -d ' ')"
     [ "$now" -ge "$heard" ] || heard=0
-    tail -n "+$((heard + 1))" "$EVENTS" | grep "^SLOW" | cut -c1-420 | sed 's/^/        /' | tee -a "$OUT/results.txt"
+    tail -n "+$((heard + 1))" "$EVENTS" | grep "^SLOW" | cut -c1-1600 | sed 's/^/        /' | tee -a "$OUT/results.txt"
     heard="$now"
 }
 # good LINE WHAT: it worked.   bad LINE WHAT: it didn't, with a picture of the screen and what's on it.

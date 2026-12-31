@@ -50,6 +50,7 @@ struct ListyApp: App {
         if CommandLine.arguments.contains("--self-test") {
             exit(SelfTest.run())
         }
+        DemoWaits.start()
         DemoSpeed.mark("first line")
         DemoSpeed.hold()
         Grain.warmUp()
@@ -138,7 +139,6 @@ struct ListyApp: App {
         }
 
         DemoSpeed.start(k, wrap: wrap)
-        DemoWaits.start()
 
         DemoSpeed.mark("parts made")
         // Siri, Shortcuts, the notices, the menu bar and your paper reach the app through this.

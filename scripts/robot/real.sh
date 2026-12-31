@@ -87,7 +87,7 @@ answer() {
     [ "$2" = ask ] || sqlite3 "$TCC" "insert into access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags) values ('kTCCServiceCalendar', '$1', 0, $value, 3, 1, 'UNUSED', 0)"
     pkill -x tccd; sleep 1
 }
-# calendars make|list: prints what's in the Mac's calendars.
+# calendars make|list|term CLASSES|time: prints what's in the Mac's calendars.
 calendars() {
     if [ ! -d "$MAKER" ]; then
         mkdir -p "$MAKER/Contents/MacOS"
@@ -101,8 +101,8 @@ P
         answer local.robot.calendars yes
     fi
     rm -f "$WORK/calendars.txt"
-    open -n "$MAKER" --args "$WORK/calendars.txt" "$1"
-    for _ in $(seq 1 60); do [ -f "$WORK/calendars.txt" ] && break; sleep 0.25; done
+    open -n "$MAKER" --args "$WORK/calendars.txt" "$@"
+    for _ in $(seq 1 240); do [ -f "$WORK/calendars.txt" ] && break; sleep 0.25; done
     cat "$WORK/calendars.txt" || { pkill -x maker; return 1; }
 }
 # windows_of_macos: whose windows are on the screen now, to find the one macOS asks in.
