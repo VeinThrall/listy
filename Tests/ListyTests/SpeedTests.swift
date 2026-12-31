@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import SwiftUI
 import Testing
 @testable import Listy
 
@@ -59,6 +60,20 @@ extension ListyUnitTests {
             list[i].name = "Short exams"
             #expect(Stations.station(for: quiz, in: list).name == "Short exams")
             #expect(Stations.isExam(quiz, in: list) && !Stations.isExam(quiz, in: StationDef.defaults))
+        }
+
+        /// A color that's another one in Dark Mode is made once. (A new one each time would be another color to SwiftUI, and
+        /// every word in it would be drawn again.)
+        @Test func testAColorStaysTheSameColor() {
+            let was = Theme.room
+            defer { Theme.room = was }
+            let places: [Room?] = [nil] + RailLook.rooms.map(\.room)
+            for room in places {
+                Theme.room = room
+                #expect([Theme.accent, Theme.ink, Theme.quiet, Theme.late, Theme.card] == [Theme.accent, Theme.ink, Theme.quiet, Theme.late, Theme.card])
+            }
+            #expect(Color.adaptive(0x112233, 0x445566) != Color.adaptive(0x112233, 0x445567), "only the same two make the same one")
+            #expect(Color.adaptive((0x112233, 0x445566), opacity: (1, 0.5)) != Color.adaptive(0x112233, 0x445566))
         }
 
         /// Pages are only drawn again when something on them is different, and once a minute for the times.

@@ -145,8 +145,7 @@ extension ListyUnitTests {
             #expect(Self.seen(Theme.accent) == green, "the school's colors come back")
         }
 
-        /// What a color comes out as in Light Mode. (Two colors that change with the appearance are never equal, whatever they
-        /// look like.)
+        /// What a color comes out as in Light Mode.
         private static func seen(_ color: Color) -> [Int] {
             var parts: [Int] = []
             NSAppearance(named: .aqua)?.performAsCurrentDrawingAppearance {

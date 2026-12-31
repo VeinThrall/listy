@@ -74,19 +74,36 @@ extension NSAppearance {
 
 extension Color {
     /// One color in light mode and another in dark mode.
-    static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
-            NSColor(hex: appearance.isDark ? dark : light)
-        })
-    }
+    static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color { adaptive((light, dark), opacity: (1, 1)) }
 
-    static func adaptive(_ pair: (UInt32, UInt32)) -> Color { adaptive(pair.0, pair.1) }
+    static func adaptive(_ pair: (UInt32, UInt32)) -> Color { adaptive(pair, opacity: (1, 1)) }
 
     /// The same, see-through: a little more or less in Dark Mode.
     static func adaptive(_ pair: (UInt32, UInt32), opacity: (Double, Double)) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
-            appearance.isDark ? NSColor(hex: pair.1, alpha: opacity.1) : NSColor(hex: pair.0, alpha: opacity.0)
+        MixedColors.color(MixedColors.Name(light: pair.0, dark: pair.1, clear: opacity.0, clearInDark: opacity.1))
+    }
+}
+
+/// Every color that's one thing in light mode and another in dark mode is made once and then kept: a new one each time would
+/// be another color to SwiftUI, and all the words in it would be drawn again. (It can be asked from any thread.)
+private enum MixedColors {
+    struct Name: Hashable {
+        let light: UInt32, dark: UInt32
+        let clear: Double, clearInDark: Double
+    }
+
+    private static let lock = NSLock()
+    private static var made: [Name: Color] = [:]
+
+    static func color(_ n: Name) -> Color {
+        lock.lock()
+        defer { lock.unlock() }
+        if let c = made[n] { return c }
+        let c = Color(nsColor: NSColor(name: nil) { appearance in
+            appearance.isDark ? NSColor(hex: n.dark, alpha: n.clearInDark) : NSColor(hex: n.light, alpha: n.clear)
         })
+        made[n] = c
+        return c
     }
 }
 
