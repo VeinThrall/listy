@@ -10,7 +10,7 @@ on:
         description: "Kind of Mac to use"
         default: macos-26-intel
       only:
-        description: "Which pictures to take, as a pattern (room-.*); empty for all of them"
+        description: "Which pictures to take, as a pattern (room-.*); empty for all of them, or none"
         default: ""
       tests:
         description: "Run the unit tests too"
@@ -91,7 +91,7 @@ jobs:
   # The same app on three Macs, each taking a third of the pictures.
   preview:
     needs: build
-    if: ${{ !cancelled() && !inputs.speed && !inputs.robot && (inputs.from || needs.build.result == 'success') }}
+    if: ${{ !cancelled() && !inputs.speed && !inputs.robot && inputs.only != 'none' && (inputs.from || needs.build.result == 'success') }}
     strategy:
       fail-fast: false
       matrix:

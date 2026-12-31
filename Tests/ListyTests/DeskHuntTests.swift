@@ -148,7 +148,7 @@ extension ListyUnitTests {
             let desk = try Desk(.off)
             defer { desk.clear() }
             let e = SourceEntry(id: "held", source: .apple, title: "Held", start: Date().addingTimeInterval(3 * 86_400))
-            desk.engine.loadDemo(dated: [e], undated: [])
+            desk.engine.loadDemo(dated: [e])
             let g = try #require(desk.engine.groups.first)
             desk.done.hold(g, until: Date().addingTimeInterval(86_400))
             desk.kitchen.recompute()
