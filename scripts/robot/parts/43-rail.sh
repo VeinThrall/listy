@@ -42,7 +42,7 @@ sleep 1
 try 92 "and back ($(width))" test "$(width)" -lt 1600
 
 desk --demo-desk --demo-desk-view rail
-rails() { hand value "Number of rails" | grep -oE '[0-9]+$' | head -1; }
+rails() { grep -oE "rails: [0-9]+" "$EVENTS" | tail -1 | tr -dc 0-9; }
 hand drag "Drag to move the rail" 0 -420 0.8; sleep 0.8
 try 93 "the cord is pulled" hand drag "Number of rails" 0 70 0.6
 try 93 "two rails" event "rails: 2"

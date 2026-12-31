@@ -288,12 +288,13 @@ struct PaperAway {
     }
 
     /// The screens have changed: whether it stays, goes to a free place on a screen that's there, or goes home. `seen`: whether
-    /// its window is on a screen now. (macOS moves some windows by itself.)
+    /// its window is on a screen now. (macOS moves the windows of a screen that's gone by itself, and may leave them half off
+    /// the other one, so the first time that isn't enough.)
     mutating func step(_ id: String, home: Bool?, seen: Bool) -> Step {
         guard let home else { return seen ? .stay : .borrow }
         guard home else {
-            ids.insert(id)
-            return seen ? .stay : .borrow
+            let first = ids.insert(id).inserted
+            return seen && !first ? .stay : .borrow
         }
         let waited = ids.remove(id) != nil
         return waited || !seen ? .home : .stay
