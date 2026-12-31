@@ -115,20 +115,37 @@ extension ListyUnitTests {
 
         /// However fast the screen is, fire moves on thirty times a second, and it gets to the end.
         @Test func testFireMovesOnThirtyTimesASecond() async throws {
+            let seen = try await climbing(.fire(1))
+            #expect(seen.all.last == 1)
+            #expect(seen.all.count <= 33, "\(seen.all.count) in a second")
+            #expect(seen.all == seen.all.sorted())
+        }
+
+        /// A spring that's told to be over ends where it was going.
+        @Test func testASpringIsOverWhenItsTold() async throws {
+            // (By itself this one goes on for more than four seconds, and the test waits three.)
+            let seen = try await climbing(.interpolatingSpring(stiffness: 900, damping: 3).over(after: 0.3))
+            #expect(seen.all.last == 1)
+            #expect(seen.all.contains { $0 > 1.05 }, "it swings until then")
+        }
+
+        /// Everything something in a window goes through on its way from 0 to 1. Then nothing is drawn any more.
+        private func climbing(_ animation: Animation) async throws -> Steps {
             _ = NSApplication.shared
-            let seen = FireSteps()
+            let seen = Steps()
             let w = NSWindow(contentRect: NSRect(x: 60, y: 60, width: 160, height: 60), styleMask: [.titled], backing: .buffered, defer: false)
             w.isReleasedWhenClosed = false
-            w.contentView = NSHostingView(rootView: FireClimbs(seen: seen))
+            w.contentView = NSHostingView(rootView: Climbs(seen: seen, animation: animation))
             w.orderFrontRegardless()
             defer { w.orderOut(nil) }
             try await Task.sleep(nanoseconds: 400_000_000)
             seen.all = []
             seen.climbs = true
             for _ in 0..<60 where seen.all.last != 1 { try await Task.sleep(nanoseconds: 50_000_000) }
-            #expect(seen.all.last == 1)
-            #expect(seen.all.count <= 33, "\(seen.all.count) in a second")
-            #expect(seen.all == seen.all.sorted())
+            let drawn = seen.all.count
+            try await Task.sleep(nanoseconds: 300_000_000)
+            #expect(seen.all.count == drawn, "it's at rest")
+            return seen
         }
 
         /// A done note catches, burns and is gone, and only then leaves your lists. None of it keeps you waiting.
@@ -174,24 +191,25 @@ extension ListyUnitTests {
 
 /// How far a fire had come each time it was drawn.
 @MainActor
-private final class FireSteps: ObservableObject {
+private final class Steps: ObservableObject {
     @Published var climbs = false
     var all: [CGFloat] = []
 }
 
-private struct FireClimbs: View {
-    @ObservedObject var seen: FireSteps
+private struct Climbs: View {
+    @ObservedObject var seen: Steps
+    let animation: Animation
 
     var body: some View {
         Color.clear
-            .modifier(FireStep(progress: seen.climbs ? 1 : 0, seen: seen))
-            .animation(.fire(1), value: seen.climbs)
+            .modifier(Step(progress: seen.climbs ? 1 : 0, seen: seen))
+            .animation(animation, value: seen.climbs)
     }
 }
 
-private struct FireStep: ViewModifier, Animatable {
+private struct Step: ViewModifier, Animatable {
     var progress: CGFloat
-    let seen: FireSteps
+    let seen: Steps
 
     var animatableData: CGFloat {
         get { progress }
