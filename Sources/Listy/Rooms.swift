@@ -121,8 +121,11 @@ extension Room {
 }
 
 extension Config {
-    /// The room that's on: you picked its look, and there's a rail somewhere to hang in it.
-    var room: Room? { hasRail ? railLook.room : nil }
+    /// The look that's on. A room needs a rail somewhere to hang in it: with sticky notes only, the one on Today is steel.
+    var lookNow: RailLook { railLook.room == nil || hasRail ? railLook : .kitchen }
+
+    /// The room that's on.
+    var room: Room? { lookNow.room }
 
     /// Light or dark, for windows. (In the evening café it's always evening.)
     var scheme: ColorScheme { room?.night == true ? .dark : appearance.scheme }
@@ -518,6 +521,8 @@ struct TicketStyle {
     /// For what can't wait: late, due today, a tick, a stamp.
     var pen: Color { room.map { Color(hex: $0.pen) } ?? Ink.red }
     var soon: Color { room == nil ? Ink.soon : pen }
+    /// The paper itself, where it's one flat color.
+    var sheet: Color { Color(hex: room?.paper.0 ?? ReceiptPaper.tones(dark: false).top) }
     /// Your own handwriting.
     var hand: Color { room == nil ? Ink.blue : print.opacity(0.9) }
     /// Small print. (Never so faint in a room that its paper's color swallows it.)

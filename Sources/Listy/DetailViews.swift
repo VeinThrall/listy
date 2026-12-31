@@ -51,11 +51,12 @@ struct ToolButton: View {
     var size: CGFloat = 28
     let action: () -> Void
     @Environment(\.onPaper) private var onPaper
+    @Environment(\.railLook) private var look
 
     var body: some View {
         if onPaper {
             Button(action: action) { mark }
-                .buttonStyle(TicketToolStyle(tint: tint ?? Ink.print))
+                .buttonStyle(TicketToolStyle(tint: tint ?? look.ticket.print))
                 .named(name)
         } else if let symbol {
             IconButton(symbol: symbol, name: name, prominent: prominent, tint: tint, size: size, action: action)
@@ -182,6 +183,7 @@ struct TaskTools: View {
     let act: (TaskTool) -> Void
     @EnvironmentObject var completions: CompletionStore
     @Environment(\.onPaper) private var onPaper
+    @Environment(\.railLook) private var look
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -197,8 +199,8 @@ struct TaskTools: View {
     @ViewBuilder private func first(_ tool: TaskTool) -> some View {
         if onPaper && tool == .done {
             // The same box as on every ticket, with a swipe of highlighter so it's the one you see first.
-            HandCheckButton(ink: Ink.print, tickInk: Ink.red, size: 22, help: tool.name) { act(tool) }
-                .background(HighlighterShape().fill(Color(hex: 0xFFE45C).opacity(0.55)))
+            HandCheckButton(ink: look.ticket.print, tickInk: look.ticket.pen, size: 22, help: tool.name) { act(tool) }
+                .background { if look.room == nil { HighlighterShape().fill(Color(hex: 0xFFE45C).opacity(0.55)) } }
         } else {
             ToolButton(symbol: tool.symbol, name: tool.name, prominent: tool == .done, size: 34) { act(tool) }
         }
@@ -218,8 +220,8 @@ struct TaskTools: View {
 
     private func tint(_ tool: TaskTool) -> Color? {
         switch tool {
-        case .stop: return onPaper ? Ink.soon : Theme.soon
-        case .trash: return onPaper ? Ink.red : Theme.late
+        case .stop: return onPaper ? look.ticket.soon : Theme.soon
+        case .trash: return onPaper ? look.ticket.pen : Theme.late
         default: return nil
         }
     }
@@ -438,11 +440,12 @@ struct TaskNote: View {
     @Binding var draft: String?
     let keep: () -> Void
     @Environment(\.onPaper) private var onPaper
+    @Environment(\.railLook) private var look
 
     var body: some View {
         let note = OwnWords.note(group)
         let font: Font = onPaper ? .hand(14.5) : .callout
-        let ink: Color = onPaper ? Ink.blue : .primary
+        let ink: Color = onPaper ? look.ticket.hand : .primary
         WriteInPlace(hint: "Your note", words: note ?? "", draft: $draft, font: font, ink: ink, keep: keep) {
             if let note {
                 Text(note)
@@ -464,15 +467,16 @@ private struct TaskLine: View {
     let symbol: String
     let text: String
     @Environment(\.onPaper) private var onPaper
+    @Environment(\.railLook) private var look
 
     var body: some View {
         HStack(spacing: 7) {
             Image(systemName: symbol)
                 .font(.system(size: onPaper ? 9.5 : 12, weight: .bold))
                 .frame(width: onPaper ? 12 : 20)
-            Text(text).font(onPaper ? .receipt(11) : .callout)
+            Text(text).font(onPaper ? look.ticket.font(11) : .callout)
         }
-        .foregroundStyle(onPaper ? Ink.print.opacity(0.5) : Color.secondary)
+        .foregroundStyle(onPaper ? look.ticket.print.opacity(0.5) : Color.secondary)
         .padding(.vertical, 2)
     }
 }
@@ -490,6 +494,7 @@ struct TaskSteps: View {
     var tallest: CGFloat = 190
     @EnvironmentObject var completions: CompletionStore
     @Environment(\.onPaper) private var onPaper
+    @Environment(\.railLook) private var look
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var typing: Bool
 
@@ -518,7 +523,7 @@ struct TaskSteps: View {
     }
 
     private var line: some View {
-        let quiet: Color = onPaper ? Ink.print.opacity(0.5) : .secondary
+        let quiet: Color = onPaper ? look.ticket.print.opacity(0.5) : .secondary
         return HStack(spacing: 7) {
             Image(systemName: "plus")
                 .font(.system(size: onPaper ? 9.5 : 12, weight: .bold))
@@ -527,8 +532,8 @@ struct TaskSteps: View {
                 .accessibilityHidden(true)
             TextField("Add a step", text: $draft, prompt: Text("Add a step").foregroundStyle(quiet))
                 .textFieldStyle(.plain)
-                .font(onPaper ? .receipt(11) : .callout)
-                .foregroundStyle(onPaper ? Ink.print : Color.primary)
+                .font(onPaper ? look.ticket.font(11) : .callout)
+                .foregroundStyle(onPaper ? look.ticket.print : Color.primary)
                 .focused($typing)
                 .onSubmit(add)
         }
@@ -551,6 +556,7 @@ private struct StepRow: View {
     let toggle: () -> Void
     let remove: () -> Void
     @Environment(\.onPaper) private var onPaper
+    @Environment(\.railLook) private var look
     @State private var hovering = false
 
     var body: some View {
@@ -559,7 +565,7 @@ private struct StepRow: View {
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
                     box
                     Text(step.text)
-                        .font(onPaper ? .receipt(11.5) : .callout)
+                        .font(onPaper ? look.ticket.font(11.5) : .callout)
                         .strikethrough(step.done)
                         .opacity(step.done ? 0.5 : 0.95)
                         .multilineTextAlignment(.leading)
@@ -582,16 +588,16 @@ private struct StepRow: View {
             .named("Remove this step")
             .opacity(hovering ? 0.6 : 0)
         }
-        .foregroundStyle(onPaper ? Ink.print : Color.primary)
+        .foregroundStyle(onPaper ? look.ticket.print : Color.primary)
         .onHover { hovering = $0 }
     }
 
     @ViewBuilder private var box: some View {
         if onPaper {
             ZStack {
-                HandBox().stroke(Ink.print.opacity(0.6), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
+                HandBox().stroke(look.ticket.print.opacity(0.6), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
                 if step.done {
-                    HandTick().stroke(Ink.red, style: StrokeStyle(lineWidth: 1.9, lineCap: .round, lineJoin: .round))
+                    HandTick().stroke(look.ticket.pen, style: StrokeStyle(lineWidth: 1.9, lineCap: .round, lineJoin: .round))
                 }
             }
             .frame(width: 12, height: 12)

@@ -252,7 +252,7 @@ private struct SchoolPaper: ViewModifier {
 private struct RailLookHere: ViewModifier {
     @EnvironmentObject var store: ConfigStore
 
-    func body(content: Content) -> some View { content.environment(\.railLook, store.config.railLook) }
+    func body(content: Content) -> some View { content.environment(\.railLook, store.config.lookNow) }
 }
 
 /// Does something once Listy is open to you: straight away, or after you've signed in.

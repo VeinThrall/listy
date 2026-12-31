@@ -239,6 +239,7 @@ struct TimerStrip: View {
     /// Only the timer on this task. Nil: whichever is going, with the name of its task.
     var key: String? = nil
     @Environment(\.onPaper) private var onPaper
+    @Environment(\.railLook) private var look
 
     /// Whether there's a timer to show for this task (or for any, with nil).
     nonisolated static func shows(_ key: String?, ticket: String?, going: Bool) -> Bool {
@@ -248,7 +249,7 @@ struct TimerStrip: View {
     var body: some View {
         if Self.shows(key, ticket: cook.ticketKey, going: cook.started || cook.finished) {
             VStack(alignment: .leading, spacing: 9) {
-                if onPaper { DashedRule() }
+                if onPaper { TicketRule() }
                 HStack(spacing: onPaper ? 7 : Space.s) {
                     clock
                     Spacer(minLength: 0)
@@ -260,7 +261,7 @@ struct TimerStrip: View {
         }
     }
 
-    private var tint: Color { onPaper ? Ink.soon : Theme.soon }
+    private var tint: Color { onPaper ? look.ticket.soon : Theme.soon }
 
     private var clock: some View {
         HStack(spacing: 7) {
@@ -269,14 +270,14 @@ struct TimerStrip: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(cook.finished ? "Time's up" : CookTimer.clock(cook.left))
-                    .font(onPaper ? .receipt(17, weight: .bold) : .system(size: 18, weight: .semibold, design: .rounded))
+                    .font(onPaper ? look.ticket.font(17, weight: .bold) : .system(size: 18, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .lineLimit(1)
                     .fixedSize()
                 if key == nil, let title = cook.ticketTitle {
                     Text(title)
-                        .font(onPaper ? .receipt(9.5) : .caption)
-                        .foregroundStyle(onPaper ? Ink.print.opacity(0.65) : Theme.quiet)
+                        .font(onPaper ? look.ticket.font(9.5) : .caption)
+                        .foregroundStyle(onPaper ? look.ticket.print.opacity(0.65) : Theme.quiet)
                         .lineLimit(1)
                 }
             }

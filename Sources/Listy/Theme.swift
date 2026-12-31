@@ -373,17 +373,18 @@ struct WhyEmpty: View {
 /// The same, printed small on paper. (What a paper says when there really is nothing is its own.)
 struct PaperWhy: View {
     let why: EmptyReason
+    @Environment(\.railLook) private var look
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 7) {
                 Image(systemName: EmptyFix.symbol(why))
                     .font(.system(size: 11, weight: .heavy))
-                    .foregroundStyle(Ink.red)
+                    .foregroundStyle(look.ticket.pen)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(why.title).font(.receipt(12, weight: .semibold))
-                    if !why.detail.isEmpty { Text(why.detail).font(.receipt(10.5)).opacity(0.7).lineLimit(4) }
+                    Text(why.title).font(look.ticket.font(12, weight: .semibold))
+                    if !why.detail.isEmpty { Text(why.detail).font(look.ticket.font(10.5)).opacity(0.7).lineLimit(4) }
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }
@@ -391,7 +392,7 @@ struct PaperWhy: View {
                 Button(name) { EmptyFix.run(why) }.buttonStyle(PillButtonStyle(prominent: true))
             }
         }
-        .foregroundStyle(Ink.print)
+        .foregroundStyle(look.ticket.print)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 4)
     }

@@ -672,27 +672,29 @@ struct TicketShape: Shape {
 
 /// The top line of a ticket: its number and station, and how long there's left. (In a room, just the last two, in plain
 /// letters.)
-private struct TicketHead: View {
+struct TicketHead: View {
     let number: String
     let station: StationDef
-    let pinned: Bool
+    var pinned = false
     let countdown: String
     let ink: Color
     let style: TicketStyle
+    /// On the front ticket on Today.
+    var big = false
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 5) {
+        HStack(alignment: .firstTextBaseline, spacing: big ? 6 : 5) {
             if style.room == nil {
                 Text(number)
-                    .font(.receipt(10, weight: .semibold))
-                    .foregroundStyle(Ink.print.opacity(0.5))
+                    .font(.receipt(big ? 11 : 10, weight: .semibold))
+                    .foregroundStyle(Ink.print.opacity(big ? 0.68 : 0.5))
                 Text(station.name.uppercased())
-                    .font(.receipt(10, weight: .bold))
+                    .font(.receipt(big ? 11 : 10, weight: .bold))
                     .padding(.horizontal, 3)
                     .background(HighlighterShape().fill(station.marker))
                     .lineLimit(1)
             } else {
-                Text(station.name).font(style.font(11.5)).lineLimit(1)
+                Text(station.name).font(style.font(big ? 13 : 11.5)).lineLimit(1)
             }
             Spacer(minLength: Space.xs)
             if pinned {
@@ -702,9 +704,10 @@ private struct TicketHead: View {
                     .instantName("On your sticky board on Today")
             }
             Text(style.room == nil ? countdown.uppercased() : countdown)
-                .font(style.font(style.room == nil ? 10.5 : 11.5, weight: .bold))
+                .font(style.font(big ? 13 : (style.room == nil ? 10.5 : 11.5), weight: .bold))
                 .foregroundStyle(ink)
                 .lineLimit(1)
+                .fixedSize(horizontal: big, vertical: false)
         }
     }
 }
