@@ -133,7 +133,14 @@ struct ReceiptBook: Codable, Equatable {
         waiting.removeAll { $0.taskKey == taskKey }
         if !finished { current.removeAll { $0.taskKey == taskKey } }
         if current.isEmpty && !finished { started = nil }
-        return current.count + waiting.count != before
+        let gone = current.count + waiting.count != before
+        fill()
+        return gone
+    }
+
+    /// There's room on the paper again: what waited because it was full prints now, in its turn.
+    private mutating func fill() {
+        while !finished, current.count < Self.maxLines, !waiting.isEmpty { add(waiting.removeFirst()) }
     }
 
     /// PRINT: the totals go on and the receipt is ready to tear off.
