@@ -833,7 +833,7 @@ final class RoomChange: ObservableObject {
         guard next == nil, look != store.config.railLook else { return }
         let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         guard !still, look.room != nil || store.config.room != nil, let window = Self.window() else {
-            store.config.railLook = look
+            put(on: look, in: store)
             return
         }
         let mouse = NSEvent.mouseLocation, f = window.frame
@@ -848,13 +848,19 @@ final class RoomChange: ObservableObject {
             if let room = after.room { wall = await RoomArt.wall(look, RoomLight(room, after.scheme, black: after.appearance == .black)) }
             open = true
             try? await Task.sleep(for: .seconds(Self.seconds))
-            store.config.railLook = look
+            put(on: look, in: store)
             // (A moment for the page to be laid out in the new room.)
             try? await Task.sleep(for: .seconds(0.12))
             open = false
             next = nil
             withExtendedLifetime(wall) {}
         }
+    }
+
+    private func put(on look: RailLook, in store: ConfigStore) {
+        // (Settings stays where it's scrolled to.)
+        SamePlace.Marker.keep()
+        store.config.railLook = look
     }
 
     private static func window() -> NSWindow? {

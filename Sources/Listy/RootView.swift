@@ -278,7 +278,7 @@ struct RootView: View {
         case .prep:
             PrepView(selection: $selection)
         case .report:
-            ReportView(selection: $selection)
+            ReportView(page: $page, selection: $selection, taskList: $taskList, day: $day)
         case .connections:
             ConnectionsView()
         }

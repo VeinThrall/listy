@@ -522,8 +522,7 @@ struct ListWall: View {
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: Space.l) { sheets(of: 3) }
                     .padding(.leading, Space.page)
-                    // (So the last one can be scrolled clear of the rail's spike.)
-                    .padding(.trailing, Space.page + RailRows.spike)
+                    .padding(.trailing, Space.m)
                     .padding(.vertical, Space.m)
             }
         } else {
