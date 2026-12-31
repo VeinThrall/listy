@@ -35,7 +35,12 @@ for look in kitchen cafe pastry evening; do
     shot "behind-$look-writing"
     hand key esc; sleep 0.5
     # Its own button still works.
-    now="$(case "$look" in kitchen) echo "Burn the done tickets now" ;; cafe) echo "Make the coffee now" ;; pastry) echo "Tie up the box now" ;; *) echo "Hand in the card now" ;; esac)"
+    case "$look" in
+        kitchen) now="Burn the done tickets now" ;;
+        cafe) now="Make the coffee now" ;;
+        pastry) now="Tie up the box now" ;;
+        *) now="Hand in the card now" ;;
+    esac
     try B2 "$look: “${now}”" hand click "$now"
     sleep 1.6; shot "behind-$look-now"; sleep 4.5
     try B2 "$look: and it's empty" there "~0 of 7 done tickets"
