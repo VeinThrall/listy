@@ -787,6 +787,18 @@ final class DeskHosting<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
+/// The same for what's in a scroll view. That's a view of its own inside the window, and it would keep the first click on
+/// anything but a button for waking the window up.
+struct FirstClickCounts: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, *) {
+            content.allowsWindowActivationEvents(true)
+        } else {
+            content
+        }
+    }
+}
+
 // MARK: - Moving a desktop window
 
 /// Moves a window with the mouse. The window follows the pointer exactly (no drift), and the place is saved
@@ -1067,7 +1079,7 @@ struct DeskNoteView: View {
     func save(_ g: DeadlineGroup) {
         guard editing else { return }
         editing = false
-        guard var t = DeskPick.mine(g, engine) else {
+        guard let t = DeskPick.mine(g, engine) else {
             // A task from school: what you write is your note on it (the title stays as your school wrote it). Nothing changed
             // is nothing to keep: it may say something else by now, written on your other Mac. (And one of your own that isn't
             // there any more was deleted.)
@@ -1076,17 +1088,17 @@ struct DeskNoteView: View {
             completions.setNote(g, n.isEmpty ? nil : n)
             return
         }
-        let words = BoardText.words(text)
-        if words.title.isEmpty {
+        guard let new = TaskNotes.written(text, on: t, engine: engine, store: store) else {
             // A brand-new note left empty goes away; an emptied note keeps its old words.
             if TaskNotes.isBlank(t) { engine.deleteManual(id: t.id) }
             return
         }
         guard text != wrote else { return }
-        guard t.title != words.title || (t.note ?? "") != (words.note ?? "") else { return }
-        t.title = words.title
-        t.note = words.note
-        engine.saveManual(t)
+        guard t.title != new.title || (t.note ?? "") != (new.note ?? "") else { return }
+        // (One that says it repeats goes by another name from now on. Its note stays where it is.)
+        let name = TaskDates.key(new, stations: Stations.list(store.config), cal: store.calendar)
+        if name != key, let place = DeskPlaces.shared.spot("note:" + key) { DeskPlaces.shared.set("note:" + name, place) }
+        engine.saveManual(new)
     }
 
     // MARK: Done

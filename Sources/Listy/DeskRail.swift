@@ -275,6 +275,7 @@ struct DeskRailView: View {
             }
             // No scroll bar hanging under the tickets: slide with the knobs, a trackpad or Shift-scroll.
             .scrollIndicators(.never)
+            .modifier(FirstClickCounts())
             .onChange(of: target) { _, to in
                 guard let id = to?.id else { return }
                 // Where the first ticket hangs at the start, clear of the end cap.

@@ -207,20 +207,14 @@ struct TodayBoard: View {
     func commit() {
         guard let id = editing else { return }
         editing = nil
-        let words = BoardText.words(text)
-        if var d = draft, d.id == id {
+        if let d = draft, d.id == id {
             draft = nil
-            guard !words.title.isEmpty else { return }
-            d.title = words.title
-            d.note = words.note
-            engine.saveManual(d)
+            if let new = TaskNotes.written(text, on: d, engine: engine, store: store) { engine.saveManual(new) }
             return
         }
-        guard var t = engine.manualTask(id: id), !words.title.isEmpty else { return }
-        guard t.title != words.title || (t.note ?? "") != (words.note ?? "") else { return }
-        t.title = words.title
-        t.note = words.note
-        engine.saveManual(t)
+        guard let t = engine.manualTask(id: id), let new = TaskNotes.written(text, on: t, engine: engine, store: store) else { return }
+        guard t.title != new.title || (t.note ?? "") != (new.note ?? "") else { return }
+        engine.saveManual(new)
     }
 
     func setDue(_ t: ManualTask, _ date: Date?) {

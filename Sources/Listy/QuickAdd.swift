@@ -70,6 +70,8 @@ struct QuickParse: Equatable {
     var stationName: String?
     var due: Date
     var repeatRule: RepeatRule?
+    /// Whether it said anything about when. (If not, `due` is tonight.)
+    var saysWhen = false
 }
 
 /// Reads a task typed the way you'd say it. Mirrors the parser in the preview, which has tests for these examples:
@@ -297,7 +299,8 @@ enum QuickAdd {
             day = addDays(1)
         }
         let due = cal.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: day) ?? day
-        return QuickParse(title: title, course: course, stationID: station?.id, stationName: station?.name, due: due, repeatRule: rule)
+        return QuickParse(title: title, course: course, stationID: station?.id, stationName: station?.name, due: due, repeatRule: rule,
+                          saysWhen: date != nil || time != nil || tonight || rule != nil)
     }
 
     /// "Read chapter 4, no due date" → ("Read chapter 4", true). Also understands "no deadline" and "anytime".

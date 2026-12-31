@@ -43,6 +43,11 @@ hand key cmd+2; sleep 1
 try 20 "and still on your list" there "~Print NSTP waiver"
 hand key cmd+1; sleep 1; hand show "Sticky notes"; sleep 0.4
 try 20 "Delete" pick "Return the lab keys" "Delete"
+sleep 1
+try 20 "another new note" hand press "New note (it's a task too)"
+sleep 0.8; hand type "Essay outline jan 8 5pm"; sleep 0.4; board
+try 20 "that says when it's due: the day is taken out of its title" there "Task note: Essay outline"
+shot board-said
 try 20 "it's gone" gone "~Return the lab keys"
 
 try 22 "a note is ticked" hand press --by "Task note: Email Ms. Reyes" --role button "Done"

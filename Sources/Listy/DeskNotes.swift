@@ -69,7 +69,34 @@ enum TaskNotes {
     }
 
     /// A new note nobody has written on: there's nothing on it to do, or to be done with.
-    static func isBlank(_ t: ManualTask) -> Bool { t.title == "New note" && (t.note ?? "").isEmpty }
+    nonisolated static func isBlank(_ t: ManualTask) -> Bool { t.title == "New note" && (t.note ?? "").isEmpty }
+
+    /// The task with what you wrote on its note: the first line is the title, the rest its note. On a new one the title can
+    /// say when it's due too, as anywhere else you type a task. Nil when there are no words to keep.
+    static func written(_ text: String, on t: ManualTask, engine: SyncEngine, store: ConfigStore, now: Date = Date()) -> ManualTask? {
+        let courses = Array(Set(engine.groups.compactMap { $0.course })).sorted()
+        return written(text, on: t, now: now, cal: store.calendar, stations: Stations.list(store.config), courses: courses)
+    }
+
+    nonisolated static func written(_ text: String, on t: ManualTask, now: Date, cal: Calendar, stations: [StationDef], courses: [String]) -> ManualTask? {
+        let words = BoardText.words(text)
+        guard !words.title.isEmpty else { return nil }
+        var t = t
+        let new = t.title.isEmpty || isBlank(t)
+        t.title = words.title
+        t.note = words.note
+        guard new, let said = NewTask.dated(words.title, now: now, cal: cal, stations: stations, courses: courses) else { return t }
+        t.title = said.title
+        t.course = said.course
+        if said.stationID != nil {
+            t.stationID = said.stationID
+            t.kind = said.kind
+        }
+        t.due = said.due
+        t.noDueDate = said.noDueDate
+        t.repeatRule = said.repeatRule
+        return t
+    }
 
     /// A new note, pinned to the board (and so on the desktop, if that's on).
     static func newTask(engine: SyncEngine, cal: Calendar, title: String = "New note", desk: DeskSpot? = nil) -> ManualTask {
