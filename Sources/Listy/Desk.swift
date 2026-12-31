@@ -155,7 +155,8 @@ final class DeskPlaces {
         save()
     }
 
-    /// Another rail hung under the others, or one taken off.
+    /// Another rail hung under the others, or one taken off. (While the rail waits here because its own screen is unplugged,
+    /// its own place is kept: only how many there are changes.)
     func hung(_ frame: NSRect, rows: Int) {
         guard DeskWindows.railIsHome == false else { return setRail(frame, rows: rows) }
         set("rail:rows", DeskSpot(x: Double(rows), y: 0))
