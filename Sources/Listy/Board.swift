@@ -96,6 +96,7 @@ struct TodayBoard: View {
     @State private var burning: [String: CGFloat] = [:]
     @State private var finishedKey: String?
     @State private var finishedText = ""
+    @State private var board = BoardSize()
 
     var body: some View {
         let shown = notes
@@ -112,25 +113,24 @@ struct TodayBoard: View {
                 }
                 IconButton(symbol: "plus", name: "New note (it's a task too)", action: addNote)
             }
-            GeometryReader { geo in
-                ZStack(alignment: .topLeading) {
-                    BoardSurface()
-                        .contentShape(Rectangle())
-                        .onTapGesture { if editing != nil { commit() } }
-                        .contextMenu { boardMenu }
-                    if shown.isEmpty && draft == nil {
-                        VStack(spacing: Space.xs) {
-                            Image(systemName: "note.text.badge.plus").font(.system(size: 22)).foregroundStyle(.tertiary)
-                            Text("Add a note for anything you need to do.").font(.callout).foregroundStyle(.secondary)
-                        }
-                        .frame(width: geo.size.width, height: geo.size.height)
-                        .allowsHitTesting(false)
+            NoteSpots {
+                BoardSurface()
+                    .contentShape(Rectangle())
+                    .onTapGesture { if editing != nil { commit() } }
+                    .contextMenu { boardMenu }
+                if shown.isEmpty && draft == nil {
+                    VStack(spacing: Space.xs) {
+                        Image(systemName: "note.text.badge.plus").font(.system(size: 22)).foregroundStyle(.tertiary)
+                        Text("Add a note for anything you need to do.").font(.callout).foregroundStyle(.secondary)
                     }
-                    ForEach(shown) { t in note(t, board: geo.size) }
-                    if let d = draft { note(d, board: geo.size) }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .allowsHitTesting(false)
                 }
-                .coordinateSpace(.named(BoardNoteView.space))
+                ForEach(shown) { note($0) }
+                if let d = draft { note(d) }
             }
+            .coordinateSpace(.named(BoardNoteView.space))
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { board.size = $0 }
             .frame(height: BoardLayout.height)
         }
         .card()
@@ -153,7 +153,7 @@ struct TodayBoard: View {
         Button(action: addNote) { Label("New note", systemImage: "plus") }
     }
 
-    func note(_ t: ManualTask, board: CGSize) -> some View {
+    func note(_ t: ManualTask) -> some View {
         // (A repeating task shows its next open date, not its very first.)
         let t = TaskNotes.dated(t, engine: engine, completions: completions, config: store.config)
         return BoardNoteView(
@@ -267,19 +267,57 @@ struct TodayBoard: View {
     }
 }
 
+/// How big the board is, for the note in your hand. (Not a part of what's drawn: when the window gets wider the notes only
+/// move, and nothing on them has to be drawn again.)
+@MainActor
+final class BoardSize {
+    var size = CGSize(width: 600, height: BoardLayout.height)
+}
+
+/// Puts each note where it was stuck up, as parts of the board's width and height. Everything else is as big as the board.
+struct NoteSpots: Layout {
+    struct Spot: LayoutValueKey { static let defaultValue: BoardSpot? = nil }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions(by: CGSize(width: 600, height: BoardLayout.height))
+    }
+
+    func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for v in subviews {
+            guard let spot = v[Spot.self] else {
+                v.place(at: b.origin, proposal: ProposedViewSize(b.size))
+                continue
+            }
+            let c = BoardLayout.center(spot, in: b.size)
+            v.place(at: CGPoint(x: b.minX + c.x, y: b.minY + c.y), anchor: .center, proposal: .unspecified)
+        }
+    }
+}
+
 /// The board itself: a soft dotted surface.
 struct BoardSurface: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.displayScale) private var scale
 
     var body: some View {
-        RoundedRectangle(cornerRadius: Radius.m, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Radius.m, style: .continuous)
+        shape
             .fill(scheme == .dark ? Color.white.opacity(0.035) : Color.black.opacity(0.025))
-            .overlay(
-                PaperPattern(pattern: .dots)
-                    .fill(Color.primary.opacity(0.09))
-                    .clipShape(RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
-            )
-            .overlay(RoundedRectangle(cornerRadius: Radius.m, style: .continuous).strokeBorder(Theme.hairline))
+            .overlay {
+                if let dot = Self.dot(dark: scheme == .dark, scale) {
+                    Image(decorative: dot, scale: scale).resizable(resizingMode: .tile).clipShape(shape)
+                }
+            }
+            .overlay(shape.strokeBorder(Theme.hairline))
+    }
+
+    /// One dot and the room around it, repeated all over the board.
+    private static func dot(dark: Bool, _ scale: CGFloat) -> CGImage? {
+        Kept.shared.picture("board dot, \(dark ? "dark" : "light"), \(scale)") {
+            Easel.picture(CGSize(width: 22, height: 22), air: EdgeInsets(), scale: scale) {
+                $0.fill(Easel.circle(2.4, at: CGPoint(x: 11, y: 11)), dark ? 0xFFFFFF : 0, 0.0765)
+            }
+        }
     }
 }
 
@@ -288,7 +326,7 @@ struct BoardSurface: View {
 struct BoardNoteView: View {
     static let space = "today-board"
     let task: ManualTask
-    let board: CGSize
+    let board: BoardSize
     let editing: Bool
     let crumpling: Bool
     let burn: CGFloat
@@ -321,7 +359,6 @@ struct BoardNoteView: View {
     var spot: BoardSpot { task.board ?? BoardSpot(x: 0.5, y: 0.5, paper: BoardLayout.papers[0], tilt: 0) }
 
     var body: some View {
-        let center = BoardLayout.center(spot, in: board)
         let scale: CGFloat = lifted ? 1.06 : (pressed ? 0.975 : 1)
         let angle: Double = lifted ? spot.tilt * 0.3 : spot.tilt
         let seed: Int = PaperTone.seed(task.id)
@@ -343,18 +380,19 @@ struct BoardNoteView: View {
         .rotationEffect(.degrees(angle))
         .contentShape(Rectangle())
         // One click to write on it; press and drag to move it.
-        .gesture(moveGesture(center: center).exclusively(before: TapGesture().onEnded { if !editing { onEdit() } }), including: mask)
+        .gesture(moveGesture.exclusively(before: TapGesture().onEnded { if !editing { onEdit() } }), including: mask)
         .onChange(of: dragging) { _, down in if !down { putDown() } }
         .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
         .contextMenu { menu }
         .popover(isPresented: $pickingDue, arrowEdge: .bottom) { duePicker }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Task note: \(task.title)")
-        .position(x: center.x + drag.width, y: center.y + drag.height)
+        .offset(drag)
         .zIndex(layer)
         .transition(.scale(scale: 0.6).combined(with: .opacity))
         // Deleted: it comes off the board with its tape, and is scrunched up.
         .onChange(of: crumpling) { _, on in withAnimation(.easeOut(duration: 0.14)) { peel = on ? TapeSpot.held : 0 } }
+        .layoutValue(key: NoteSpots.Spot.self, value: spot)
     }
 
     @ViewBuilder var menu: some View {
@@ -397,12 +435,12 @@ struct BoardNoteView: View {
 
     /// Press and drag: the note comes away with its tape and swings from your pointer; let go and it's taped up where it
     /// is.
-    func moveGesture(center: CGPoint) -> some Gesture {
+    var moveGesture: some Gesture {
         DragGesture(minimumDistance: 3, coordinateSpace: .named(Self.space))
             .updating($dragging) { _, down, _ in down = true }
             .onChanged { v in
                 if !lifted {
-                    let size = BoardLayout.note
+                    let size = BoardLayout.note, center = BoardLayout.center(spot, in: board.size)
                     carrier.grab(grip: CGPoint(x: min(max(v.startLocation.x - center.x + size.width / 2, 0), size.width),
                                                y: min(max(v.startLocation.y - center.y + size.height / 2, 0), size.height)),
                                  jolt: way.jolt, clings: way.peels) {
@@ -415,8 +453,9 @@ struct BoardNoteView: View {
                 carrier.follow()
             }
             .onEnded { v in
+                let center = BoardLayout.center(spot, in: board.size)
                 let dropped = CGPoint(x: center.x + v.translation.width, y: center.y + v.translation.height)
-                onMove(BoardLayout.spot(spot, droppedAt: dropped, in: board))
+                onMove(BoardLayout.spot(spot, droppedAt: dropped, in: board.size))
                 putDown()
             }
     }

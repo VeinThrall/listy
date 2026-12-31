@@ -257,18 +257,14 @@ struct TodayView: View {
         let fmt = Fmt(tz: store.timeZone)
         return VStack(alignment: .leading, spacing: 0) {
             RailBar(inset: 0)
-            HStack(alignment: .top, spacing: Space.xl) {
-                front
-                    .frame(minWidth: 290, idealWidth: 380, maxWidth: 420)
-                HStack(alignment: .top, spacing: Space.s) {
-                    ForEach(week(now: now, cal: cal)) { d in
-                        DayTicket(day: d, today: cal.isDate(d.date, inSameDayAs: now), fmt: fmt) {
-                            day = d.date
-                            page = .calendar
-                        }
+            FrontAndDays {
+                front.frame(maxWidth: .infinity, alignment: .top)
+                ForEach(week(now: now, cal: cal)) { d in
+                    DayTicket(day: d, today: cal.isDate(d.date, inSameDayAs: now), fmt: fmt) {
+                        day = d.date
+                        page = .calendar
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, 18)
             // (What they hang by sits in the rail's groove.)
@@ -336,7 +332,7 @@ struct TodayView: View {
     @ViewBuilder private func lists(_ plan: TodayPlan) -> some View {
         let due: Bool = !plan.today.isEmpty || !plan.tomorrow.isEmpty
         if due || !plan.anytime.isEmpty {
-            HStack(alignment: .top, spacing: Space.l) {
+            SideBySide(spacing: Space.l) {
                 if due {
                     VStack(alignment: .leading, spacing: Space.m) {
                         if !plan.today.isEmpty { rows("Today", "sun.max", plan.today, most: 6) }
@@ -386,6 +382,57 @@ struct TodayView: View {
             }
         }
         .card()
+    }
+}
+
+// MARK: - Side by side
+
+/// The front ticket, and the days beside it on the same rail. (Two rows inside each other would ask every line of print how
+/// wide it could be nine times over for each new width. This works it out and asks once.)
+struct FrontAndDays: Layout {
+    /// How wide the front ticket and a day are, on a rail this long.
+    static func widths(_ rail: CGFloat, days: Int) -> (front: CGFloat, day: CGFloat) {
+        let front = min(max((rail - Space.xl) / 2, 290), 420)
+        guard days > 0 else { return (front, 0) }
+        let rest = rail - Space.xl - front - Space.s * CGFloat(days - 1)
+        return (front, min(max(rest / CGFloat(days), 0), 74))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rail = proposal.replacingUnspecifiedDimensions(by: CGSize(width: 1040, height: 0)).width
+        let w = Self.widths(min(rail, 4000), days: subviews.count - 1)
+        let tall = subviews.indices.map { subviews[$0].sizeThatFits(ProposedViewSize(width: $0 == 0 ? w.front : w.day, height: nil)).height }
+        return CGSize(width: rail, height: tall.max() ?? 0)
+    }
+
+    func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let w = Self.widths(b.width, days: subviews.count - 1)
+        var x = b.minX
+        for i in subviews.indices {
+            let wide = i == 0 ? w.front : w.day
+            subviews[i].place(at: CGPoint(x: x, y: b.minY), proposal: ProposedViewSize(width: wide, height: nil))
+            x += wide + (i == 0 ? Space.xl : Space.s)
+        }
+    }
+}
+
+/// Next to each other from the top, each as wide as the others.
+struct SideBySide: Layout {
+    let spacing: CGFloat
+
+    private func wide(_ all: CGFloat, _ n: Int) -> CGFloat { max(0, (min(all, 4000) - spacing * CGFloat(n - 1)) / CGFloat(max(n, 1))) }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let all = proposal.replacingUnspecifiedDimensions(by: CGSize(width: 1040, height: 0)).width
+        let each = ProposedViewSize(width: wide(all, subviews.count), height: nil)
+        return CGSize(width: all, height: subviews.map { $0.sizeThatFits(each).height }.max() ?? 0)
+    }
+
+    func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let w = wide(b.width, subviews.count)
+        for i in subviews.indices {
+            subviews[i].place(at: CGPoint(x: b.minX + CGFloat(i) * (w + spacing), y: b.minY), proposal: ProposedViewSize(width: w, height: nil))
+        }
     }
 }
 
