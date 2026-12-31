@@ -141,6 +141,8 @@ final class AppleCalendarService: ObservableObject {
         look()
         guard hasAccess else { return [] }
         let wanted = ask(calendarIDs, from, to, writable), reader = self.reader
+        // (For measuring only: answered right here, the way it was before.)
+        if DemoSpeed.tries.contains("here") { return wanted.answer() }
         return await withCheckedContinuation { done in
             DispatchQueue.global(qos: .userInitiated).async { done.resume(returning: reader(wanted)) }
         }

@@ -65,7 +65,8 @@ enum DemoSpeed {
     private static let times = Demo.argument("--demo-speed-times").flatMap(Int.init) ?? 2
 
     /// Leaves something out, to see what it costs (`--demo-try spike,toast`).
-    nonisolated static let tries: Set<String> = Demo.isOn ? Set((Demo.argument("--demo-try") ?? "").split(separator: ",").map(String.init)) : []
+    nonisolated static let tries: Set<String> = Demo.isOn || CommandLine.arguments.contains("--demo-waits")
+        ? Set((Demo.argument("--demo-try") ?? "").split(separator: ",").map(String.init)) : []
 
     private static var began: UInt64 = 0
     private static var turns: [Double] = []

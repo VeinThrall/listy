@@ -29,10 +29,12 @@ for n in range(100):
 json.dump(many, open(at, "w"))
 P
     # again: Listy as it opens on any other day.   heard NAME: what it said while it did that.
-    again() { waits; heard=0; : > "$EVENTS"; real ${WAITS}; sleep "${1:-4}"; }
+    again() { waits; heard=0; : > "$EVENTS"; real ${WAITS} ${also}; sleep 4; }
     step() { local what="$1"; shift; "$@" >/dev/null 2>&1; sleep "${pause:-1.6}"; say "  did  $what"; }
-    for round in 1 2; do
-        again; say "  did  opening it, round $round"
+    # Four rounds: the calendars are read on the main thread in the first and the third, and in the background in the others.
+    for round in 1 2 3 4; do
+        also=""; [ $((round % 2)) = 1 ] && also="--demo-try here"
+        again; say "  did  opening it, round $round ${also:+(read on the main thread)}"
         [ $round = 1 ] && shot term-open
         for n in 2 3 4 5 1; do step "page $n" hand key "cmd+$n"; done
         pause=3 step "Refresh" hand key cmd+r
