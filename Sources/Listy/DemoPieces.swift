@@ -1,29 +1,15 @@
 import AppKit
 import SwiftUI
 
-/// Changes that are being measured against what's there (`--demo-try names,paper`).
-enum Trial {
-    static var on: Set<String> = Demo.isOn ? named(Demo.argument("--demo-try") ?? "") : []
-    static func named(_ s: String) -> Set<String> { Set(s.split(separator: ",").map(String.init)) }
-    static func has(_ name: String) -> Bool { on.contains(name) }
-}
-
 /// `--demo-speed pieces`: twelve of each thing a page is made of, in a window of their own, to see which ones cost the most.
-/// ("ticket+names,menu" is a ticket with those two changes.)
 @MainActor
 final class PieceShow: ObservableObject {
     @Published var name: String?
     @Published var now = Date()
 
-    static let all: [String] = {
-        let old = ["nothing", "ticket", "ticket café", "paper", "paper café", "clip", "clip café", "symbol", "symbol named", "symbol helped", "more", "box", "stamp",
-                   "words", "words system", "head", "rules", "hover", "listeners", "tap", "spoken", "rail", "rail café", "front paper", "row", "chip", "pane café",
-                   "marker"]
-        let new = ["paper+paper", "paper café+paper", "clip+ball", "symbol named+names", "more+menu", "box+names",
-                   "ticket+names", "ticket+menu", "ticket+paper", "ticket+ball", "ticket+names,menu,paper,ball",
-                   "ticket café+names", "ticket café+menu", "ticket café+paper", "ticket café+names,menu,paper,ball"]
-        return old + new + ["nothing", "ticket"]
-    }()
+    static let all = ["nothing", "ticket", "ticket café", "paper", "paper café", "clip", "clip café", "symbol", "symbol named", "symbol helped", "more", "box",
+                      "stamp", "words", "words system", "head", "rules", "hover", "listeners", "tap", "spoken", "rail", "rail café", "front paper", "row", "chip",
+                      "pane café", "marker", "nothing", "ticket"]
 }
 
 struct PiecesPage: View {
@@ -39,8 +25,7 @@ struct PiecesPage: View {
                 ForEach(0..<3, id: \.self) { row in
                     HStack(alignment: .top, spacing: 16) {
                         ForEach(0..<4, id: \.self) { i in
-                            one(name.split(separator: "+").first.map(String.init) ?? name, row * 4 + i)
-                                .frame(maxWidth: 236, alignment: .topLeading)
+                            one(name, row * 4 + i).frame(maxWidth: 236, alignment: .topLeading)
                         }
                     }
                 }
@@ -82,25 +67,23 @@ struct PiecesPage: View {
         case "symbol helped": symbol.help("Start cooking")
         case "marker": Color.clear.frame(width: 20, height: 20).background(Bare())
         case "more":
-            if Trial.has("menu") {
-                Button {} label: { dots }.buttonStyle(.plain).fixedSize()
-            } else {
+            Menu {
+                Button {} label: { Label("Edit", systemImage: "pencil") }
                 Menu {
-                    Button {} label: { Label("Edit", systemImage: "pencil") }
-                    Menu {
-                        ForEach(Rail.holdOptions(for: g, cal: cal, now: show.now), id: \.self) { o in
-                            Button(o.label + " · " + fmt.string(o.date, "EEE MMM d")) {}
-                        }
-                    } label: { Label("Hold until", systemImage: "pause") }
-                    Button {} label: { Label("Details", systemImage: "info.circle") }
-                    Divider()
-                    Button {} label: { Label("Not for me", systemImage: "eye.slash") }
-                } label: { dots }
-                    .menuStyle(.button)
-                    .buttonStyle(.plain)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
+                    ForEach(Rail.holdOptions(for: g, cal: cal, now: show.now), id: \.self) { o in
+                        Button(o.label + " · " + fmt.string(o.date, "EEE MMM d")) {}
+                    }
+                } label: { Label("Hold until", systemImage: "pause") }
+                Button {} label: { Label("Details", systemImage: "info.circle") }
+                Divider()
+                Button {} label: { Label("Not for me", systemImage: "eye.slash") }
+            } label: {
+                Text("···").font(.receipt(13, weight: .bold)).frame(width: 28, height: 24).contentShape(Rectangle())
             }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize()
         case "box": HandCheckButton(size: 21, help: "Done", action: {})
         case "stamp": RubberStamp(text: "LATE", angle: -8)
         default: smaller(name, i, g)
@@ -141,10 +124,6 @@ struct PiecesPage: View {
 
     private var symbol: some View {
         Button {} label: { Image(systemName: "frying.pan") }.buttonStyle(PrintedIconStyle(tint: Ink.print))
-    }
-
-    private var dots: some View {
-        Text("···").font(.receipt(13, weight: .bold)).frame(width: 28, height: 24).contentShape(Rectangle())
     }
 
     private func ticket(_ g: DeadlineGroup) -> some View {

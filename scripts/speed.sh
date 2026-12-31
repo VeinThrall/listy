@@ -1,7 +1,7 @@
 #!/bin/bash
 # How light Listy is on this Mac, with sample data only: opening it, every page, scrolling, typing, finishing tasks, and what it
 # uses while nobody touches it. (GitHub's Macs are several times slower than yours: compare numbers with each other.)
-#   ./scripts/speed.sh "build/Listy.app" window|desk|spots|more|pieces|try-kitchen|try-cafe ["before/Listy.app"]
+#   ./scripts/speed.sh "build/Listy.app" window|desk|spots|more|pieces ["before/Listy.app"]
 # With an earlier app as well the two take turns on the same Mac, so what's different is Listy and not the Mac.
 set -uo pipefail
 APP="${1:?app}"; PART="${2:-window}"; BEFORE="${3:-}"
@@ -143,22 +143,8 @@ case "$PART" in
         spots "desk" 24 10 --demo-page today --demo-year --demo-desk --demo-desk-view both --demo-printer --demo-desk-only --demo-speed desk
         ;;
     pieces)
-        # What each thing on a page costs, and what each change would save on its own.
+        # What each thing on a page costs.
         tour now "$APP" "pieces" "pieces" --demo-page today --demo-year
-        for try in nothing names nothing names; do tour now "$APP" "every page, $try" "pages" --demo-page connections --demo-year --demo-try "$try"; done
-        ;;
-    try-today)
-        # Which part of Today makes a changing window work the hardest.
-        for try in nothing no-header no-rail no-line no-lists no-board no-exams no-header,no-rail,no-line,no-lists,no-board,no-exams nothing; do
-            tour now "$APP" "today, $try" "resize,pages" --demo-speed-on today --demo-speed-times 3 --demo-year --demo-try "$try"
-        done
-        ;;
-    try-*)
-        # Every change on its own and all of them together, on the Tasks page of a room (or the kitchen) with a year in it.
-        look="${PART#try-}"
-        for try in nothing ${TRIES:-names menu paper ball equal shape fit names,menu,paper,ball,equal,shape,fit} nothing; do
-            tour now "$APP" "$look, $try" "pages,scroll,finish,minute,resize" --demo-speed-on orders --demo-year --demo-rail-look "$look" --demo-try "$try"
-        done
         ;;
 esac
 quit

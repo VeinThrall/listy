@@ -231,7 +231,6 @@ enum DemoSpeed {
             return processor() - before
         }
         for name in PieceShow.all {
-            Trial.on = Trial.named(name.split(separator: "+").dropFirst().joined(separator: "+"))
             var costs: [[Double]] = [[], [], [], []], parts = (0, 0)
             for n in 0..<4 {
                 costs[0].append(await cost { show.name = name })
