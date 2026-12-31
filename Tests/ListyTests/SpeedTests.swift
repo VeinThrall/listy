@@ -29,6 +29,7 @@ extension ListyUnitTests {
             let last = try #require(cal.date(from: DateComponents(year: 2027, month: 11, day: 7, hour: 23, minute: 59)))
             #expect(last.timeIntervalSince(first) > 24 * 3600)
             var a = SourceEntry(id: "apple:1", source: .apple, title: "Reflection journal", start: first)
+            a.kind = "Assignment"
             a.allDay = true
             let b = SourceEntry(id: "manual:1", source: .manual, title: "Reflection journal", start: last)
             #expect(Grouper.group([a, b], cal: cal).count == 1)
