@@ -1,7 +1,7 @@
 #!/bin/bash
 # How light Listy is on this Mac, with sample data only: opening it, every page, scrolling, typing, finishing tasks, and what it
 # uses while nobody touches it. (GitHub's Macs are several times slower than yours: compare numbers with each other.)
-#   ./scripts/speed.sh "build/Listy.app" window|desk|spots|more|waits|pieces ["before/Listy.app"]
+#   ./scripts/speed.sh "build/Listy.app" window|desk|spots|more|waits|finish|pieces ["before/Listy.app"]
 # With an earlier app as well the two take turns on the same Mac, so what's different is Listy and not the Mac.
 set -uo pipefail
 APP="${1:?app}"; PART="${2:-window}"; BEFORE="${3:-}"
@@ -158,6 +158,11 @@ case "$PART" in
         both tour "few tasks" "pages,pages,finish" --demo-page today
         both tour "few tasks, café" "pages,finish" --demo-page today --demo-rail-look cafe
         spots "report-and-connections" 14 10 --demo-speed pages --demo-speed-on report --demo-speed-times 9
+        ;;
+    finish)
+        # What the window waits for while a task is finished.
+        spots "finish-few" 13 8 --demo-speed finish --demo-speed-times 5
+        spots "finish-a-year" 13 9 --demo-year --demo-speed finish --demo-speed-times 5
         ;;
     pieces)
         # What each thing on a page costs.
