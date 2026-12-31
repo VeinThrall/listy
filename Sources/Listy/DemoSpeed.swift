@@ -398,6 +398,12 @@ struct OnePiece: ViewModifier {
     }
 }
 
+struct SpikeInOnePiece: ViewModifier {
+    func body(content: Content) -> some View {
+        if DemoSpeed.tries.contains("bits") { content } else { content.compositingGroup() }
+    }
+}
+
 extension Notification.Name {
     /// (For measuring only: the calendar's week, month, on and today.)
     static let listyDemoDays = Notification.Name("listyDemoDays")

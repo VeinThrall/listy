@@ -201,6 +201,19 @@ case "$PART" in
         done
         spots "finish-apart" 13 9 --demo-year --demo-speed finish --demo-speed-times 5
         ;;
+    springs)
+        # Finishing a task, and the fire: with springs that go on for as long as macOS works on them ("longsprings"), and with
+        # a spike that changes bit by bit along with the page ("bits").
+        for t in nothing longsprings bits nothing longsprings bits; do
+            tour now "$APP" "a year, $t" "finish" --demo-page orders --demo-year --demo-speed-times 5 --demo-speed-line --demo-try "$t"
+        done
+        for t in nothing longsprings nothing; do
+            tour now "$APP" "a year, café, $t" "finish" --demo-page orders --demo-year --demo-rail-look cafe --demo-speed-times 5 --demo-speed-line --demo-try "$t"
+        done
+        for t in nothing longsprings bits nothing; do
+            tour now "$APP" "the spike burns, a year, $t" "burn" --demo-page orders --demo-year --demo-speed-times 3 --demo-speed-line --demo-try "$t"
+        done
+        ;;
     days)
         # The calendar: a week, a month, further on and back, with a school year in it, and what takes the time in a month.
         for l in kitchen cafe; do tour now "$APP" "a year, $l" "days" --demo-page calendar --demo-year --demo-rail-look $l --demo-speed-times 3; done

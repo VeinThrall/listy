@@ -129,7 +129,7 @@ private struct SpikeScene: View {
             }
             .frame(width: size.width, height: size.height, alignment: .topLeading)
             // (It shivers as one piece: otherwise every line and shadow on it is worked out again for every picture.)
-            .compositingGroup()
+            .modifier(SpikeInOnePiece())
             .rotationEffect(.degrees(shiver), anchor: UnitPoint(x: rodX / size.width, y: baseY / size.height))
             base
             countTag
@@ -138,7 +138,7 @@ private struct SpikeScene: View {
         .frame(width: size.width, height: size.height, alignment: .topLeading)
         // (What a done ticket changes here is just there: a number or a line of print that changes bit by bit holds up the
         // whole window.)
-        .transaction(value: slips.map(\.id)) { $0.animation = nil }
+        .transaction(value: slips.map(\.id)) { if !DemoSpeed.tries.contains("bits") { $0.animation = nil } }
         .onAppear {
             // What's already on the spike when the page opens just sits there.
             landed = Set(slips.map(\.id))
@@ -288,7 +288,7 @@ private struct SpikeScene: View {
             .shadow(color: Color.black.opacity(0.16), radius: 1.6, y: 1.2)
             .rotationEffect(.degrees(one.angle * 0.8), anchor: pivot)
             // (It comes down as one piece, from above the rod's point.)
-            .compositingGroup()
+            .modifier(SpikeInOnePiece())
             .offset(y: isDown ? 0 : tipY - 70 - restY(i))
             .opacity(isDown ? 1 : 0)
             .position(x: rodX, y: centerY)
@@ -441,7 +441,9 @@ struct EndsSooner: CustomAnimation {
 
 extension Animation {
     /// The same motion, over after `seconds`: for springs, when what's left of them is too little to see.
-    func over(after seconds: Double) -> Animation { Animation(EndsSooner(of: self, seconds: seconds)) }
+    func over(after seconds: Double) -> Animation {
+        DemoSpeed.tries.contains("longsprings") ? self : Animation(EndsSooner(of: self, seconds: seconds))
+    }
 }
 
 /// Runs `work` on the main thread after a moment (used for the spike's little animations).
