@@ -392,7 +392,11 @@ struct DeskListView: View {
         guard !completions.isDone(g) else { return }
         completions.toggle(g, cal: store.calendar, spike: false)
         if engine.demo { Demo.log("desk list ticked") }
-        DeskUndo.shared.offer(g.title) { [completions] in completions.undo(g.taskKey) }
+        DeskUndo.shared.offer(g.title) { [completions] in
+            // (Taken back before the list had closed up: it isn't crossed out any more, or it couldn't be ticked again.)
+            crossed[key] = nil
+            completions.undo(g.taskKey)
+        }
     }
 
     /// Listy is closing, or the list goes: what's crossed out is done, and what you wrote is kept.
@@ -408,6 +412,12 @@ struct DeskListView: View {
         DeskWindows.writeOnList = false
         window.window?.orderFrontRegardless()
         window.window?.makeKey()
+        if let p = window.window as? NotePanel, !carrier.held {
+            // The list may have grown past the bottom of the screen: it comes up, so you see what you write. (Its own place
+            // stays the one you left it in.)
+            let under = DeskWindows.freeScreen(of: p.paper).minY - p.paper.minY
+            if under > 0 { p.slide(to: p.frame.offsetBy(dx: 0, dy: under)) }
+        }
         writing = true
         if engine.demo { Demo.log("desk list writing") }
         runAfter(0.05) { focused = true }
