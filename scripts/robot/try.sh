@@ -88,7 +88,8 @@ quit() {
 start() {
     quit
     : > "$EVENTS"
-    open -n "$APP" --args -ApplePersistenceIgnoreState YES --demo "$@"
+    # (LOAD: something that's loaded into the walk's copy of Listy, see 90-wander.sh.)
+    open -n ${LOAD:+--env "DYLD_INSERT_LIBRARIES=$LOAD" --env "LISTY_THROWN=$WORK/who-threw.txt"} "$APP" --args -ApplePersistenceIgnoreState YES --demo "$@"
     for _ in $(seq 1 40); do PID="$(pgrep -n -x Listy)" && break; sleep 0.25; done
     sleep 3
     alive || return 1

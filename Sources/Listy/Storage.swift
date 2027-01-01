@@ -354,8 +354,11 @@ enum Storage {
     }
 
     static func reveal(_ url: URL) {
-        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        NSWorkspace.shared.activateFileViewerSelecting([url])
+        // (On the side: macOS may ask first whether Listy may use your Documents folder.)
+        DispatchQueue.global(qos: .userInitiated).async {
+            try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            DispatchQueue.main.async { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+        }
     }
 
     /// Safe file and folder names: no slashes or colons, nothing hidden, not too long.

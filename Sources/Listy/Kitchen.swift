@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Combine
 
 /// The lists every screen shows (open tickets, missed, exams coming up, no due date, this week's counts),
@@ -24,6 +24,7 @@ final class Kitchen: ObservableObject {
     private let store: ConfigStore
     private var watch: AnyCancellable?
     private var clock: Timer?
+    private var jumps: AnyCancellable?
 
     /// (For measuring how the spike burns, with sample data only: six done tickets. A seventh would light the lighter by itself.)
     func fillSpike() { completions.loadDemoSpike(Array(Demo.spike(now: Date(), 7).dropFirst(completions.spike.count + 1))) }
@@ -42,6 +43,13 @@ final class Kitchen: ObservableObject {
         }
         // (A few seconds either way let macOS do this together with other small jobs, which saves battery.)
         clock?.tolerance = 8
+        // That clock stands still while the Mac sleeps, so in the morning it has up to a minute to go. The time is looked at as
+        // soon as the Mac wakes, when the day turns, and when its clock is set. (They come together, and on any thread.)
+        jumps = Publishers.Merge3(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification),
+                                  NotificationCenter.default.publisher(for: .NSCalendarDayChanged),
+                                  NotificationCenter.default.publisher(for: .NSSystemClockDidChange))
+            .debounce(for: .milliseconds(100), scheduler: DispatchQueue.main)
+            .sink { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
     }
 
     /// A minute has gone by.

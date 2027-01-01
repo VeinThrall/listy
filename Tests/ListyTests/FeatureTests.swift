@@ -120,6 +120,39 @@ extension ListyUnitTests {
             #expect(try Data(contentsOf: dir.appendingPathComponent("Reviewer.pdf")) == Data("reviewer".utf8))
         }
 
+        /// The first time, macOS asks whether Listy may use your Documents folder, and whoever writes there waits for your
+        /// answer. So Listy's windows never do that themselves.
+        @MainActor
+        @Test func testAPrepSheetIsWrittenOnTheSide() async {
+            final class Seen: @unchecked Sendable {
+                private let lock = NSLock()
+                private var all: [Bool] = []
+                func add(_ main: Bool) { lock.withLock { all.append(main) } }
+                var list: [Bool] { lock.withLock { all } }
+            }
+            let seen = Seen(), answer = DispatchSemaphore(value: 0)
+            let quiz = SourceEntry(id: "q", source: .apple, title: "Quiz 4", start: at(2026, 12, 18))
+            let p = PrepBuilder.build(group: DeadlineGroup(entries: [quiz]), headsUpDays: 3, cal: cal)
+            let saver = PrepSaver(), fmt = Fmt(tz: tz)
+            saver.write = { _, _, _ in
+                seen.add(Thread.isMainThread)
+                answer.wait()
+                throw CocoaError(.fileWriteNoPermission)
+            }
+            let first = Task { await saver.save(p, fmt: fmt) }
+            for _ in 0..<500 where seen.list.isEmpty { try? await Task.sleep(nanoseconds: 10_000_000) }
+            // (Another press while macOS is still asking writes nothing more.)
+            await saver.save(p, fmt: fmt)
+            #expect(saver.problems.isEmpty)
+            answer.signal()
+            await first.value
+            #expect(seen.list == [false])
+            #expect(saver.problems[p.id] != nil, "it says why it didn't save")
+            saver.write = { _, _, _ in }
+            await saver.save(p, fmt: fmt)
+            #expect(saver.problems[p.id] == nil)
+        }
+
         @MainActor
         @Test func testPacksGetReadyInsideTheReviewWindow() {
             let now = at(2026, 12, 15, 9)
