@@ -538,7 +538,8 @@ private struct StepRow: View {
             .buttonStyle(.plain)
             .accessibilityAddTraits(step.done ? .isSelected : [])
             .accessibilityAction(named: "Remove this step", remove)
-            Button(action: remove) {
+            // (Not with the second half of a double click: by then the next step has moved up under the pointer.)
+            Button { if !TaskListSheet.isSecondClickNow { remove() } } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 8.5, weight: .bold))
                     .frame(width: 22, height: 18)

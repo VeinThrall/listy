@@ -139,6 +139,8 @@ struct OnboardingView: View {
     }
 
     private func next() {
+        // (One step for a double click: the arrow is at the same place on the next one.)
+        if let click = NSApp.currentEvent, click.type == .leftMouseUp, click.clickCount == 2 { return }
         // The look that's picked when you go on is yours, on the Tasks page and on the desktop.
         if step == .look { LookQuestion.answer(&store.config) }
         guard let after = step.next(1) else {

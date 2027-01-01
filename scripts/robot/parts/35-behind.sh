@@ -69,8 +69,9 @@ try B3 "a ticket hangs behind the flame (${ticket:0:60})" test -n "$ticket"
 if [ -n "$ticket" ]; then
     before="$(events "ticket writing")"
     hand hoverat "$((x + w / 2 - 60))" "$((y + h / 2 - 50))"; sleep 0.8
-    hand click "Burn the done tickets now"; sleep 1.2; shot behind-flame
-    try B3 "a click on the flame isn't one on the ticket" is "$(events "ticket writing")" "$before"
+    # (A double click, as some people do everywhere: the flame goes with the first half.)
+    hand double "Burn the done tickets now" --pause 0.3; sleep 1.2; shot behind-flame
+    try B3 "a double click on the flame isn't one on the ticket" is "$(events "ticket writing")" "$before"
     sleep 4.5
     try B3 "and the spike burns" there "~0 of 7 done tickets"
 fi

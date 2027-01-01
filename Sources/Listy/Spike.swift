@@ -49,7 +49,9 @@ struct SpikeView: View {
                 if apart { Apart { scene } } else { scene }
             }
             .allowsHitTesting(false)
-            if !slips.isEmpty && !burning && held == nil { burnButton }
+            if !slips.isEmpty && held == nil {
+                if burning { flamePlace } else { burnButton }
+            }
         }
         .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
         .accessibilityElement(children: .contain)
@@ -68,6 +70,16 @@ struct SpikeView: View {
         .buttonStyle(.plain)
         .instantName("Burn the done tickets now")
         .position(x: Self.flame.midX, y: Self.flame.midY)
+    }
+
+    /// While it burns, clicks there are for nothing: the second half of a double click isn't meant for a ticket behind it.
+    private var flamePlace: some View {
+        Color.clear
+            .frame(width: Self.flame.width, height: Self.flame.height)
+            .contentShape(Rectangle())
+            .onTapGesture {}
+            .position(x: Self.flame.midX, y: Self.flame.midY)
+            .accessibilityHidden(true)
     }
 
     /// How far the fire is up a pile of this many. A higher pile takes longer, but its lowest edge catches just as soon.
