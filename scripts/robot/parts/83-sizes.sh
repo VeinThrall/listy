@@ -24,14 +24,15 @@ for kind in "" main; do
             hand drag "Drag to move the rail" 200 -100 0.8; sleep 0.8
         fi
         where > "$WORK/places.txt"; cat "$WORK/places.txt"
-        kill -USR1 $SCREEN; sleep 5; tail -3 "$WORK/screens.txt"; where; shot "sizes-${k// /-}"
+        kill -USR1 $SCREEN; sleep 9; tail -3 "$WORK/screens.txt"; where; shot "sizes-${k// /-}"
         try U7 "$k: Listy keeps running" alive
         for w in "${all[@]}"; do try U7 "$k: “${w}” shows" shows "$(win "$w")"; done
         was="$(events "desk ticket spiked")"; hand click --in "Listy rail" --by "~Business Case Analysis, due" --role button "Done"; sleep 2.5
         try U7 "$k: a tick counts" test "$(events "desk ticket spiked")" -gt "$was"
-        kill -USR1 $SCREEN; sleep 5; tail -3 "$WORK/screens.txt"; where; shot "sizes-${k// /-}-back"
+        kill -USR1 $SCREEN; sleep 9; tail -3 "$WORK/screens.txt"; where; shot "sizes-${k// /-}-back"
         for w in "${all[@]}"; do try U7 "$k and back: “${w}” shows" shows "$(win "$w")"; done
-        for w in "$n" "Listy spike" "Listy receipt printer"; do try U7 "$k and back: “${w}” is where it was" near "$(sed -n "s/^$w: //p" "$WORK/places.txt")" "$(win "$w")" 4; done
+        for w in "${all[@]}"; do try U7 "$k and back: “${w}” is where it was" near "$(sed -n "s/^$w: //p" "$WORK/places.txt")" "$(win "$w")" 4; done
+        try U7 "$k and back: the rail is as long as it was" is "$(win "Listy rail" | cut -d' ' -f3)" "$(sed -n "s/^Listy rail: //p" "$WORK/places.txt" | cut -d' ' -f3)"
         kill $SCREEN; wait $SCREEN 2>/dev/null; sleep 3; where
         try U7 "$k, unplugged: Listy keeps running" alive
         for w in "${all[@]}"; do try U7 "$k, unplugged: “${w}” shows" shows "$(win "$w")"; done
