@@ -15,6 +15,6 @@ after() { # after HISTORY TRY
     sleep 4.5
     try F2 "$history, $try: and the spike burns" there "~0 of 7 done tickets" 2
 }
-for t in noexclude "noexclude,loose" "noexclude,together" flame; do after written "$t"; done
-after seen noexclude
-after nothing noexclude
+for t in now loose together "together,loose"; do after written "$t"; done
+after seen now
+after nothing now
