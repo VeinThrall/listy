@@ -542,6 +542,8 @@ eq "Uninstaller finishes" "$code" "0"
 t "Uninstaller removed the app" test ! -e "$DEST"
 t "Uninstaller removed saved data" test ! -e "$HOME/Library/Application Support/Listy"
 t "Uninstaller removed the Desktop shortcut" test ! -L "$HOME/Desktop/$APP_NAME"
+# (The Dock starts again and takes a few seconds over its list.)
+for _ in $(seq 1 30); do [ "$(dock_tiles)" = "0" ] && break; sleep 1; done
 eq "Uninstaller removed the Dock icon" "$(dock_tiles)" "0"
 eq "Still no crash reports" "$(crash_reports)" "$before_crashes"
 
