@@ -285,7 +285,12 @@ func key(_ combo: String) {
     var flags: CGEventFlags = []
     let held: [(String, CGEventFlags, CGKeyCode)] = [("cmd", .maskCommand, 55), ("shift", .maskShift, 56), ("alt", .maskAlternate, 58), ("ctrl", .maskControl, 59)]
     let down = held.filter { parts.contains($0.0) }, goal = counted(.keyUp) + 1
-    defer { through(.keyUp, goal) }
+    defer {
+        through(.keyUp, goal)
+        // (And until ⌘ or ⇧ is let go: held down for good, it would change everything that's typed or clicked later.)
+        let began = Date(), all = down.reduce(into: CGEventFlags()) { $0.insert($1.1) }
+        while !CGEventSource.flagsState(.combinedSessionState).isDisjoint(with: all), Date().timeIntervalSince(began) < 5 { rest(0.01) }
+    }
     for (_, f, c) in down {
         flags.insert(f)
         let e = CGEvent(keyboardEventSource: source, virtualKey: c, keyDown: true)
