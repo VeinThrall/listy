@@ -87,9 +87,17 @@ extension ListyUnitTests {
                 Storage.drivePlace = drive
                 let due = Date(timeIntervalSince1970: 1_800_000_000)
                 let old = ManualTask(title: "Before", due: due), new = ManualTask(title: "Meanwhile", due: due)
+                func slip(_ id: String, _ after: Double) -> SpikeSlip {
+                    SpikeSlip(id: id, title: id, course: nil, kind: "Quiz", at: due.addingTimeInterval(after), angle: 0)
+                }
+                var there = TicketExtras(), meanwhile = TicketExtras()
+                there.spike = [slip("earlier", 0), slip("on your other Mac", 20)]
+                meanwhile.spike = [slip("earlier", 0), slip("burned on your other Mac", 5), slip(new.id, 10)]
                 ManualTaskFile.save([old])
+                Storage.save(there, to: "tickets.json")
                 Storage.drivePlace = drive.appendingPathComponent("gone")
                 ManualTaskFile.save([new])
+                Storage.save(meanwhile, to: "tickets.json")
                 Storage.save([CompletedTask(id: new.id, title: new.title, due: due, completedAt: due)], to: "completed.json")
                 #expect(fm.fileExists(atPath: here.appendingPathComponent(ManualTaskFile.name).path))
 
@@ -102,6 +110,7 @@ extension ListyUnitTests {
                 #expect(ManualTaskFile.load().map(\.title) == ["Before", "Meanwhile"], "in iCloud Drive")
                 #expect(engine.manualTasks.allSatisfy { $0.board == nil }, "none of them is pinned up by this")
                 #expect(done.isDone(key: new.id))
+                #expect(done.spike.map(\.id) == ["earlier", new.id, "on your other Mac"], "its ticket is on the spike")
                 #expect(!fm.fileExists(atPath: here.appendingPathComponent(ManualTaskFile.name).path), "and not here any more")
                 #expect(!WhileOff.bring(into: engine), "only once")
             }

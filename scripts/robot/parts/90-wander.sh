@@ -44,7 +44,7 @@ while read -r name args <&3; do
         why="$(grep -E "^LOST" "$WORK/wander.txt" | head -2 | tr '\n' ' ')"
         if [ -n "$why" ]; then bad W3 "$name: nothing is lost beside the screen"; else good W3 "$name: nothing is lost beside the screen"; fi
         why="${before} → ${after} MB"
-        if [ "${after:-0}" -lt 900 ]; then good W4 "$name: its memory stays in bounds"; else bad W4 "$name: its memory stays in bounds"; fi
+        if [ "${after:-9999}" -lt 900 ]; then good W4 "$name: its memory stays in bounds"; else bad W4 "$name: its memory stays in bounds"; fi
         why=""
         shot "wander-$n" 1100
     fi
@@ -58,6 +58,7 @@ while read -r name args <&3; do
         | tail -n +2 | cut -c1-260 | head -90 > "$WORK/thrown.txt"
     if [ -s "$WORK/thrown.txt" ]; then echo "::group::thrown"; cat "$WORK/thrown.txt"; echo "::endgroup::"; fi
     why="$(grep -iE "Exception|cycle|view update|occurs multiple times|unsatisfiable" "$WORK/said.txt" | head -2 | tr '\n' ' ' | cut -c1-300)"
+    [ -n "$why" ] || why="$(grep -iE "Exception" "$WORK/thrown.txt" | head -1 | cut -c1-300)"
     if [ -n "$why" ]; then
         bad W5 "$name: no complaints about how it draws"
         echo "::group::who it was"

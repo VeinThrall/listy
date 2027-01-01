@@ -156,6 +156,10 @@ final class CompletionStore: ObservableObject {
 
     /// What you did on this Mac while iCloud Drive was off goes with what's there. Says whether it's saved.
     func bring(_ ticks: [CompletedTask], _ more: TicketExtras) -> Bool {
+        // (Their tickets go back on the spike. Others that were on it here may have burned on your other Mac.)
+        let did = Set(ticks.map(\.id)).subtracting(items.keys)
+        extras.spike.append(contentsOf: more.spike.filter { s in did.contains(s.id) && !extras.spike.contains { $0.id == s.id } })
+        extras.spike.sort { $0.at < $1.at }
         for t in ticks where items[t.id] == nil { items[t.id] = t }
         extras.steps.merge(more.steps, uniquingKeysWith: Self.joined)
         extras.held.merge(more.held) { there, _ in there }
