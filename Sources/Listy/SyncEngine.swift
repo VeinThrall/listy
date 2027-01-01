@@ -205,6 +205,7 @@ final class SyncEngine: ObservableObject {
             newStatus[.apple] = .error("Listy isn't allowed to read your Mac's calendars any more. Allow it again in Connections.")
         }
 
+        Storage.tryAgain()
         // Changed on another Mac meanwhile (iCloud Drive)? On this one you may never open the window.
         catchUp()
         completions?.catchUp()
@@ -533,6 +534,7 @@ final class SyncEngine: ObservableObject {
         wake.append(NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
+                Storage.tryAgain()
                 // Your own tasks or ticks changed on another Mac (iCloud Drive): read them again.
                 let tasks = self.catchUp(), ticks = self.completions?.catchUp() ?? false
                 if tasks || ticks { self.regroup() }

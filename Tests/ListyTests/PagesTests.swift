@@ -117,6 +117,8 @@ extension ListyUnitTests {
             let g = task("next", at(22, 18))
             #expect(TodayFirst.of(g, nothingSetUp: true, waiting: true, everRead: false, problem: "Offline") == .task(g), "a task always wins")
             #expect(TodayFirst.of(nil, nothingSetUp: true, waiting: false, everRead: true, problem: nil) == .setUp)
+            #expect(TodayFirst.of(nil, nothingSetUp: true, waiting: false, everRead: true, problem: "Damaged") == .trouble("Damaged"),
+                    "your file is there, but can't be read")
             #expect(TodayFirst.of(nil, nothingSetUp: false, waiting: true, everRead: false, problem: nil) == .reading)
             #expect(TodayFirst.of(nil, nothingSetUp: false, waiting: true, everRead: true, problem: "Offline") == .trouble("Offline"))
             #expect(TodayFirst.of(nil, nothingSetUp: false, waiting: true, everRead: true, problem: nil) == .clear)
