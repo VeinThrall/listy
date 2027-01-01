@@ -4,6 +4,8 @@ if [ "$(defaults read com.apple.WindowManager EnableStandardClickToShowDesktop 2
     defaults write com.apple.WindowManager EnableStandardClickToShowDesktop -bool false
     killall WindowManager 2>/dev/null; sleep 2
 fi
+# (Nor may a Finder window of an earlier part lie over it: paper on the desktop is behind every window.)
+osascript -e 'tell application "Finder" to close every window' > /dev/null 2>&1
 # (GitHub's Macs come with Reduce Motion on. Here things fly and slide, as on most Macs.)
 [ -n "${USUAL:-}" ] || { ./scripts/usual-mac.sh; USUAL=1; }
 # desk ARGS…: only the paper, without Listy's window.

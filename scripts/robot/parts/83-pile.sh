@@ -4,7 +4,9 @@
 topmost() { hand windows | grep -oE "Listy note: .*" | head -1; }
 # burned HOW_MANY SECONDS
 burned() { local end=$((SECONDS + $2)); while [ "$(events "desk note burned")" -lt "$1" ]; do [ $SECONDS -lt $end ] || return 1; sleep 0.25; done; }
-for round in 1 2 3 4 5 6 7 8; do
+# "pile starts=2": only that often. The very first click on a fresh Mac is the one that's easily lost.
+starts="$(sed -nE 's/.* starts=([0-9]+) .*/\1/p' <<< " $PARTS ")"
+for round in $(seq 1 "${starts:-8}"); do
     desk --demo-year --demo-desk --demo-desk-view notes --demo-desk-count 0 --demo-printer
     sleep 4; shot pile 300
     for i in 1 2 3; do
@@ -17,9 +19,11 @@ for round in 1 2 3 4 5 6 7 8; do
         hand under 9 $at > "$WORK/under.txt" 2>&1 & eye=$!
         sleep 1
         # Looked for again and clicked at once (that keeps Listy busy for seconds, with so many), and then only clicked.
+        : > "$EVENTS"; was=0
         # shellcheck disable=SC2086
         if [ $i -lt 3 ]; then hand click --in "$top" "Done"; else hand clickat $at; fi
         if burned $((was + 1)) 8; then good U9 "$round.$i: a click on the ✓ of “${top}” counts"
+            [ "$round.$i" != 1.1 ] || { echo "##[group]the very first"; cat "$WORK/heard.txt"; head -60 "$EVENTS"; echo "##[endgroup]"; }
         else
             bad U9 "$round.$i: a click on the ✓ of “${top}” counts"
             echo "##[group]what came of the click at $at"; cat "$WORK/heard.txt"; echo "--"; cat "$WORK/under.txt"; echo "--"; tail -60 "$EVENTS"; echo "##[endgroup]"
