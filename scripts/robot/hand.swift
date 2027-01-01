@@ -401,9 +401,10 @@ case "show":
     let f = shown(name).frame
     print(Int(f.minX), Int(f.minY), Int(f.width), Int(f.height))
 case "more", "less":
-    // The way VoiceOver turns a stepper, a slider or a date up or down.
-    let n = one(name)
-    guard AXUIElementPerformAction(n.e, (command == "more" ? kAXIncrementAction : kAXDecrementAction) as CFString) == .success else { fail("can't be turned: \(name)") }
+    // The way VoiceOver turns a stepper, a slider or a date up or down. (macOS can say that it failed and turn it all the same,
+    // as it does for a time with motion on. So it says what macOS said; what came of it is for the script to see.)
+    let said = AXUIElementPerformAction(one(name).e, (command == "more" ? kAXIncrementAction : kAXDecrementAction) as CFString)
+    if said != .success { FileHandle.standardError.write(Data("(the turn said \(said.rawValue))\n".utf8)) }
 case "act":
     // One of the actions something offers besides being pressed, such as a notice's buttons.
     let n = one(name), wish = args.count > 2 ? args[2] : ""
