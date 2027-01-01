@@ -1,7 +1,9 @@
 # Ticking one after the other without looking: every tick has to land on the task that was there when you started.
 # boxes TASK…: where each one's box is. quick: clicks there, half a second apart.
 boxes() { spots=(); local t; for t in "$@"; do spots+=("$(hand show --by "~$t" --role button "Done" | awk '{ print int($1 + $3 / 2), int($2 + $4 / 2) }')"); done; echo "boxes: ${spots[*]}"; }
-quick() { local s; for s in "${spots[@]}"; do hand clickat $s || return 1; sleep 0.25; done; }
+# (In one call: with one for each click, a slow Mac took up to 1.7 s between two, and by then the list has closed up.)
+# shellcheck disable=SC2048,SC2086
+quick() { hand clicksat ${spots[*]} --pause 0.5; }
 
 start --demo-page orders --demo-tasks-view notes --demo-notes-style list
 boxes "Reflection Journal: Week 10" "Business Case Analysis" "Quiz 4: Ratio Analysis"
