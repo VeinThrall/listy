@@ -2,9 +2,11 @@
 . "$HERE/real.sh"
 make_real; wipe; calendars make > /dev/null
 swiftc -O "$HERE/odd.swift" -o "$WORK/odd" || exit 1
-odd() { local app="$WORK/Odd.app"; [ -d "$app" ] || { cp -R "$MAKER" "$app"; cp "$WORK/odd" "$app/Contents/MacOS/maker"; codesign --force --sign - "$app" 2>/dev/null; }
+odd() { local app="$WORK/Odd.app"; [ -d "$app" ] || { cp -R "$MAKER" "$app"; cp "$WORK/odd" "$app/Contents/MacOS/maker"
+        plutil -replace CFBundleIdentifier -string local.robot.odd "$app/Contents/Info.plist"; codesign --force --sign - "$app"; answer local.robot.odd yes; }
     rm -f "$WORK/odd.txt"; open -n "$app" --args "$WORK/odd.txt" "$1"; for _ in $(seq 1 120); do [ -f "$WORK/odd.txt" ] && break; sleep 0.5; done; cat "$WORK/odd.txt"; }
-odd make
+made="$(odd make)"; echo "$made"
+try 145 "1,500 events are made" has "$made" made
 answer "$ID" yes
 real; paste_invite "$(invite 30)"; there "Skip the setup"; hand press "Skip the setup"; sleep 1.5
 hand menu Go Connections; sleep 1.2

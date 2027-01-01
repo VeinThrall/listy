@@ -5,12 +5,13 @@ import Foundation
 
 let out = URL(fileURLWithPath: CommandLine.arguments[1]), store = EKEventStore()
 var said = "", answered = false
-store.requestFullAccessToEvents { _, _ in DispatchQueue.main.async { answered = true } }
-while !answered { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+store.requestFullAccessToEvents { ok, _ in DispatchQueue.main.async { said = "allowed: \(ok)\n"; answered = true } }
+for _ in 0..<200 where !answered { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+if !answered { said = "macOS never answered\n" }
 do {
     if CommandLine.arguments[2] == "gone" {
         for c in store.calendars(for: .event) where c.title.hasPrefix("Robot odd") { try store.removeCalendar(c, commit: true) }
-        said = "gone\n"
+        said += "gone\n"
     } else {
         let c = EKCalendar(for: .event, eventStore: store)
         c.title = "Robot odd " + String(repeating: "very long name ", count: 12)
@@ -39,7 +40,7 @@ do {
         try add("Final exam robots, all week", 30, 24 * 5, allDay: true)
         try add("a\u{0}b robots", 10, 1)
         try store.commit()
-        said = "made\n"
+        said += "made\n"
     }
-} catch { said = "couldn't: \(error)\n" }
+} catch { said += "couldn't: \(error)\n" }
 try? said.write(to: out, atomically: true, encoding: .utf8)
