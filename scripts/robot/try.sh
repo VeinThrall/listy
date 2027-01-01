@@ -97,6 +97,26 @@ busy() {
     grep -A25 "^Sort by top of stack" "$1" | tail -n +2 | cut -c1-160
 }
 
+# debugger [PID]: watches that Listy, or the next one that opens: a layout in the middle of a layout, what's thrown, and where it
+# crashes. undebug: lets go of it, and says what there was.
+debugger() {
+    rm -f "$WORK/lldb"; mkfifo "$WORK/lldb"
+    lldb < "$WORK/lldb" > "$WORK/debug.txt" 2>&1 &
+    exec 9> "$WORK/lldb"
+    if [ -n "${1:-}" ]; then echo "process attach --pid $1" >&9; else echo "process attach --name Listy --waitfor" >&9; fi
+    cat >&9 <<'LLDB'
+breakpoint set -n _NSDetectedLayoutRecursion -G true -C "bt 90"
+breakpoint set -n objc_exception_throw -G true -C "expression -l objc -O -- (id)$arg1" -C "bt 150"
+continue
+LLDB
+}
+undebug() {
+    [ -p "$WORK/lldb" ] || return 0
+    # (Still held by the debugger? Then it has crashed there, and this says where.)
+    printf 'thread info\nbt 150\nimage lookup -a $pc\n' >&9; sleep 8; printf 'detach\nquit\n' >&9; exec 9>&-; sleep 2; rm -f "$WORK/lldb"
+    echo "::group::in the debugger"; python3 -I "$HERE/faults.py" debugger < "$WORK/debug.txt"; echo "::endgroup::"
+}
+
 part() { [[ " $PARTS " == *" all "* || " $PARTS " == *" $1 "* ]]; }
 if [[ " $PARTS " == *" motion "* ]]; then ./scripts/usual-mac.sh; USUAL=1; fi
 for f in "$HERE"/parts/*.sh; do
