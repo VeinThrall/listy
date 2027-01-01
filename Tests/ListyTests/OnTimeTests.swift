@@ -98,6 +98,40 @@ extension ListyUnitTests {
             }
         }
 
+        /// It moves while its card is up, while its line is ticked, or with its reminder still showing: each of those had it by
+        /// its old time, and still means the same exam.
+        @Test func testAnEventThatMovedIsStillFound() throws {
+            let old = DeadlineGroup(entries: [event("a", at(2027, 3, 10, 9))])
+            let moved = DeadlineGroup(entries: [event("a", at(2027, 3, 11, 10))]), law = DeadlineGroup(entries: [event("b", at(2027, 3, 12, 9), "Law exam")])
+            let now = [law, moved]
+            #expect(TaskFind.group(old.taskKey, in: now)?.taskKey == moved.taskKey)
+            #expect(TaskFind.latest(old, in: now).taskKey == moved.taskKey)
+            #expect(TaskFind.known([old, law], in: now).map(\.taskKey) == [moved.taskKey, law.taskKey])
+            #expect(Notice.isAbout(old.taskKey, moved), "Done on its reminder is for this one")
+            // Another date of one that repeats is another exam, and of two with one name it can't be told which it was.
+            let weekly = DeadlineGroup(entries: [event("a", at(2027, 3, 17, 9), repeats: true)])
+            #expect(TaskFind.group(old.taskKey, in: [weekly]) == nil)
+            let again = DeadlineGroup(entries: [event("a", at(2027, 3, 19, 9))])
+            #expect(TaskFind.group(old.taskKey, in: [moved, again]) == nil)
+            #expect(TaskFind.group(old.taskKey, in: [law]) == nil, "it was deleted")
+        }
+
+        /// An exam moved in the Calendar app: its note on the desktop stays where you put it.
+        @Test func testTheNoteOfAnEventThatMovedStaysWhereItWas() throws {
+            try withListy { engine, _, _ in
+                let places = DeskPlaces.shared, spot = DeskSpot(x: 210, y: 340)
+                engine.loadDemo(dated: [event("placed", at(2027, 3, 10, 9))])
+                let old = try #require(engine.groups.first).taskKey
+                defer { places.forget() }
+                places.set("note:" + old, spot)
+                engine.loadDemo(dated: [event("placed", at(2027, 3, 11, 10))])
+                let new = try #require(engine.groups.first).taskKey
+                #expect(new != old)
+                #expect(places.spot("note:" + new) == spot)
+                #expect(places.spot("note:" + old) == nil)
+            }
+        }
+
         /// Of an event that repeats, each date stands by itself: last week's tick isn't this week's.
         @Test func testARepeatingEventsTickStaysOnItsDate() throws {
             try withListy { engine, done, _ in

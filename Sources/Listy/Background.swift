@@ -576,8 +576,7 @@ enum Notice {
         app.engine?.start()
         Demo.log("notice answered")
         switch answer {
-        // (Exactly the one the notice was about, never the next date of a task that repeats.)
-        case .done(let key): if let g = app.task(key), g.taskKey == key || g.entries.contains(where: { $0.id == key }) { app.finish(g) }
+        case .done(let key): if let g = app.task(key), isAbout(key, g) { app.finish(g) }
         case .later(let key): if let g = app.task(key) { Reminders.again(g) }
         case .timer(let key): if let g = app.task(key) { app.focus(on: g) }
         case .again(let key): another(key)
@@ -590,6 +589,12 @@ enum Notice {
         case .window: app.open()
         case .nothing: break
         }
+    }
+
+    /// Whether a notice with this key was about exactly this task, and not about an earlier date of one that repeats. (An event
+    /// that has moved since is still the one.)
+    static func isAbout(_ key: String, _ g: DeadlineGroup) -> Bool {
+        g.taskKey == key || g.entries.contains { $0.id == key } || !key.hasPrefix("manual:")
     }
 
     /// Ten more minutes. (You may have started on something else since: that makes way.)

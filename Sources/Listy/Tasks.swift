@@ -291,12 +291,15 @@ final class CompletionStore: ObservableObject {
         }
     }
 
-    /// Everything you did something with, by its key.
+    /// Everything you did something with, by its key. (Putting its note somewhere on the desktop counts too, and so does
+    /// a timer that's on it.)
     private var usedKeys: Set<String> {
         var all = Set(items.keys).union(fired.keys).union(extras.steps.keys).union(extras.notes.keys)
         all.formUnion(extras.held.keys)
         all.formUnion(extras.voided.keys)
         all.formUnion(extras.cooked.compactMap(\.key))
+        all.formUnion(DeskPlaces.shared.placedNotes)
+        if let timed = AppModel.shared.cook?.ticketKey { all.insert(timed) }
         return all
     }
 
@@ -334,6 +337,7 @@ final class CompletionStore: ObservableObject {
         if let v = extras.held.removeValue(forKey: old), extras.held[new] == nil { extras.held[new] = v }
         if let v = extras.voided.removeValue(forKey: old), extras.voided[new] == nil { extras.voided[new] = v }
         if let v = fired.removeValue(forKey: old), fired[new] == nil { fired[new] = v }
+        DeskPlaces.shared.follow(note: old, to: new)
         for i in extras.cooked.indices where extras.cooked[i].key == old { extras.cooked[i].key = new }
         if let i = extras.spike.firstIndex(where: { $0.id == old }), !extras.spike.contains(where: { $0.id == new }) { extras.spike[i].id = new }
     }
