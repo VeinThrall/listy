@@ -24,21 +24,11 @@ while read -r name args <&3; do
     try W0 "$name: it opens" start $args
     before="$(memory "$PID")"; began=$(date +%s); mine="$PID"
     if [ -n "$(given debug "")" ]; then
-        rm -f "$WORK/lldb"; mkfifo "$WORK/lldb"
-        lldb -p "$PID" < "$WORK/lldb" > "$WORK/debug.txt" 2>&1 &
-        exec 9> "$WORK/lldb"
-        cat >&9 <<'LLDB'
-breakpoint set -n _NSDetectedLayoutRecursion -G true -C "bt 90"
-breakpoint set -n objc_exception_throw -G true -C "expression -l objc -O -- (id)$arg1" -C "bt 150"
-continue
-LLDB
+        debugger "$PID"
         sleep 12
     fi
     hand wander "$WALK" "$walk" "$OUT/wander-$n.log" > "$WORK/wander.txt" 2>&1; code=$?
-    if [ -p "$WORK/lldb" ]; then
-        # (Still held by the debugger? Then it has crashed there, and this says where.)
-        printf 'thread info\nbt 150\nimage lookup -a $pc\n' >&9; sleep 8; printf 'detach\nquit\n' >&9; exec 9>&-; sleep 2; rm -f "$WORK/lldb"
-    fi
+    undebug
     after="$(memory "$mine")"; took=$((($(date +%s) - began) / 60 + 1))
     echo "-- $name, seed $walk: $(tail -1 "$WORK/wander.txt"). Memory ${before} → ${after:-gone} MB"
     [ $code -eq 0 ] || cat "$WORK/wander.txt"
@@ -57,9 +47,6 @@ LLDB
         if [ "${after:-0}" -lt 900 ]; then good W4 "$name: its memory stays in bounds"; else bad W4 "$name: its memory stays in bounds"; fi
         why=""
         shot "wander-$n" 1100
-    fi
-    if [ -s "$WORK/debug.txt" ]; then
-        echo "::group::in the debugger"; python3 -I "$HERE/faults.py" debugger < "$WORK/debug.txt"; echo "::endgroup::"; : > "$WORK/debug.txt"
     fi
     complaints "$mine" "${took}m" > "$WORK/said.txt"
     echo "::group::what macOS said about it"; cat "$WORK/said.txt"; echo "::endgroup::"

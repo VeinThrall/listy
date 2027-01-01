@@ -46,15 +46,18 @@ def log(walk, program):
 
 def debugger():
     """Each stop once, with how often: why it stopped, what was thrown, and the way there. What nobody asked for comes first."""
+    said = sys.stdin.read()
+    for end in re.findall(r"^Process \d+ exited[^\n]*", said, flags=re.M):
+        print(end)
     stacks, first = collections.Counter(), {}
-    for stop in re.split(r"(?=^\* thread #)", sys.stdin.read(), flags=re.M):
+    for stop in re.split(r"(?=^\* thread #)", said, flags=re.M):
         frames = re.findall(r"frame #\d+: 0x[0-9a-f]+ ([^\n]+)", stop)
         if not frames:
             continue
         reason = (re.search(r"stop reason = ([^\n]+)", stop) or [None, "?"])[1]
         thrown = "objc_exception_throw" in frames[0]
         unasked = "breakpoint" not in reason and "SIGSTOP" not in reason
-        keep = [f"      {f[:170]}" for i, f in enumerate(frames) if i < 9 or thrown or unasked or f.startswith("Listy`")]
+        keep = [f"      {f[:170]}" for i, f in enumerate(frames) if i < 30 or thrown or unasked or f.startswith("Listy`")]
         what = (re.search(r"expression -l objc[^\n]*\n(.*?)(?=\n\(lldb\)|\n\* thread|\Z)", stop, flags=re.S) or [None, ""])[1].strip()
         key = "\n".join([f"   {re.sub(r'0x[0-9a-f]+', '0x…', reason)[:200]}"] + ([f"   thrown: {what[:700]}"] if thrown else []) + keep[:110])
         stacks[key] += 1

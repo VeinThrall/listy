@@ -16,7 +16,7 @@ waits() {
     done
     say "  $what:$all ms"
 }
-zones() { if hand find --role menubutton "Time zone" > /dev/null 2>&1; then waits "$1" 4 --role menubutton "Time zone"; else waits "$1" 4 --role popupbutton "Asia/Manila"; fi; }
+zones() { waits "$1" 4 --role popupbutton "Asia/Manila"; }
 start --demo-settings general
 zones "time zones, the first menu of all"
 waits "the shortcut, after them" 4 --role popupbutton --by "Shortcut" "~⌃⌥"

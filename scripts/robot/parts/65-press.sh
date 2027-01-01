@@ -11,7 +11,6 @@ changes() {
 }
 # menu_of LABEL ITEM NOW: the menu in that row, which says NOW.
 menu_of() { hand press --role popupbutton --by "$1" "$3" || return 1; sleep 0.7; hand press --role menuitem "$2"; }
-zone_of() { hand press --role menubutton "Time zone" || return 1; sleep 0.7; hand choose "$@"; }
 settings_page General
 echo '::group::General'; hand tree; echo '::endgroup::'
 changes "Shortcut" peekKey menu_of "Shortcut" "⌃⌥L" "⌃⌥Space"
@@ -26,7 +25,7 @@ changes "Look back" daysBack hand less --role incrementor --by "~Look back" "14"
 changes "Refresh" refreshMinutes hand more --role incrementor --by "~Refresh every" "15"
 changes "Term starts" termStart hand less --role incrementor --by "Term starts" "~"
 changes "Term ends" termEnd hand more --role incrementor --by "Term ends" "~"
-changes "Time zone" timeZoneID zone_of "Asia" "Tokyo"
+changes "Time zone" timeZoneID menu_of "Time zone" "Asia/Tokyo" "Asia/Manila"
 hand tree | grep -i "stepper\|incrementor\|datefield\|slider\|popup" | head -30
 shot press-general
 

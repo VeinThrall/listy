@@ -107,6 +107,52 @@ extension ListyUnitTests {
             }
         }
 
+        /// What you changed on a task that's in iCloud Drive already, and what you wrote on it, comes along too. Nothing that was
+        /// there goes.
+        @Test func testWhatYouChangedWhileICloudDriveWasOffGoesThere() throws {
+            try withFolders { drive, _ in
+                let before = (Storage.demoFolder, Storage.current, Storage.drivePlace), fm = FileManager.default
+                let here = Storage.applicationSupport
+                defer {
+                    (Storage.demoFolder, Storage.current, Storage.drivePlace) = before
+                    for name in Storage.dataFiles { try? fm.removeItem(at: here.appendingPathComponent(name)) }
+                }
+                Storage.demoFolder = nil
+                Storage.current = .iCloud
+                Storage.drivePlace = drive
+                let due = Date(timeIntervalSince1970: 1_800_000_000)
+                let old = ManualTask(title: "Essay", due: due)
+                var changed = old
+                changed.title = "Final essay"
+                changed.due = due.addingTimeInterval(86_400)
+                var there = TicketExtras(), meanwhile = TicketExtras()
+                there.steps[old.id] = [TicketStep(text: "Outline")]
+                there.notes[old.id] = "Ask for the rubric"
+                meanwhile.steps[old.id] = [TicketStep(text: "Outline", done: true), TicketStep(text: "Sources")]
+                meanwhile.notes[old.id] = "Room 302"
+                ManualTaskFile.save([old])
+                Storage.save(there, to: "tickets.json")
+                try fm.setAttributes([.modificationDate: Date().addingTimeInterval(-3600)], ofItemAtPath: Storage.url(ManualTaskFile.name).path)
+                Storage.drivePlace = drive.appendingPathComponent("gone")
+                ManualTaskFile.save([changed])
+                Storage.save(meanwhile, to: "tickets.json")
+
+                Storage.drivePlace = drive
+                let store = ConfigStore(demo: true, initial: { var c = Config(); c.dataLocation = .iCloud; return c }())
+                let engine = SyncEngine(config: store, apple: AppleCalendarService()), done = CompletionStore(demo: true)
+                engine.reloadManual()
+                engine.completions = done
+                done.catchUp()
+                #expect(engine.manualTasks.map(\.title) == ["Essay"])
+                #expect(WhileOff.bring(into: engine))
+                #expect(engine.manualTasks.map(\.title) == ["Final essay"])
+                #expect(ManualTaskFile.load().map(\.due) == [changed.due])
+                #expect(done.extras.steps[old.id]?.map(\.text) == ["Outline", "Sources"])
+                #expect(done.extras.steps[old.id]?.first?.done == true)
+                #expect(done.extras.notes[old.id] == "Ask for the rubric\nRoom 302")
+            }
+        }
+
         /// Opened from the .dmg and then from Applications, the last one stays.
         @Test func testOnlyTheListyYouOpenedLastStays() {
             func copy(_ pid: pid_t, _ path: String, _ at: Double?) -> OneListy.Copy {

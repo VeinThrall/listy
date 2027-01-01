@@ -422,11 +422,14 @@ final class SyncEngine: ObservableObject {
         if isNew { Sounds.play(.add) }
     }
 
-    /// Puts tasks on your list quietly, at the end and each only once. Says whether they're in the saved file.
-    func bring(_ tasks: [ManualTask], onBoard: Bool = true) -> Bool {
+    /// Puts tasks on your list quietly, at the end and each only once. Says whether they're in the saved file. `newer`: one
+    /// that's there already is as it is in these.
+    func bring(_ tasks: [ManualTask], onBoard: Bool = true, newer: Bool = false) -> Bool {
         let fresh = tasks.filter { t in !manualTasks.contains { $0.id == t.id } }
-        guard !fresh.isEmpty else { return true }
+        let changed = newer ? tasks.filter { t in manualTasks.contains { $0.id == t.id && $0 != t } } : []
+        guard !(fresh.isEmpty && changed.isEmpty) else { return true }
         let before = manualTasks
+        for t in changed { if let i = manualTasks.firstIndex(where: { $0.id == t.id }) { manualTasks[i] = t } }
         for var t in fresh {
             if onBoard { t.board = BoardLayout.free(among: manualTasks.compactMap(\.board), seed: manualTasks.count) }
             manualTasks.append(t)

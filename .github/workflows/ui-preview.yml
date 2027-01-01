@@ -107,7 +107,7 @@ jobs:
         run: ./scripts/check-private.sh
       - name: Build the app
         env:
-          KEEP_NAMES: ${{ (inputs.speed || contains(inputs.robot, 'wander') || contains(inputs.robot, 'waits')) && '1' || '' }}
+          KEEP_NAMES: ${{ (inputs.speed || contains(inputs.robot, 'wander') || contains(inputs.robot, 'waits') || contains(inputs.robot, 'debug=1')) && '1' || '' }}
           UNIVERSAL: ${{ inputs.universal && '1' || '0' }}
         run: ./scripts/build-app.sh && lipo -archs build/Listy.app/Contents/MacOS/Listy
       - name: Nothing of Listy Admin is in the app

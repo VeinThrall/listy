@@ -157,10 +157,10 @@ final class CompletionStore: ObservableObject {
     /// What you did on this Mac while iCloud Drive was off goes with what's there. Says whether it's saved.
     func bring(_ ticks: [CompletedTask], _ more: TicketExtras) -> Bool {
         for t in ticks where items[t.id] == nil { items[t.id] = t }
-        extras.steps.merge(more.steps) { there, _ in there }
+        extras.steps.merge(more.steps, uniquingKeysWith: Self.joined)
         extras.held.merge(more.held) { there, _ in there }
         extras.voided.merge(more.voided) { there, _ in there }
-        extras.notes.merge(more.notes) { there, _ in there }
+        extras.notes.merge(more.notes, uniquingKeysWith: Self.joined)
         extras.cooked += more.cooked.filter { !extras.cooked.contains($0) }
         let saved = Storage.save(Array(items.values), to: "completed.json")
         return Storage.save(extras, to: "tickets.json") && saved
@@ -347,20 +347,21 @@ final class CompletionStore: ObservableObject {
 
     /// (What you wrote is never thrown away: with something there already, it goes under that.)
     private func moveWords(_ old: String, _ new: String) {
-        if let v = extras.steps.removeValue(forKey: old) {
-            var all = extras.steps[new] ?? []
-            for s in v {
-                if let i = all.firstIndex(where: { $0.text == s.text }) { all[i].done = all[i].done || s.done } else { all.append(s) }
-            }
-            extras.steps[new] = all
+        if let v = extras.steps.removeValue(forKey: old) { extras.steps[new] = Self.joined(extras.steps[new] ?? [], v) }
+        if let v = extras.notes.removeValue(forKey: old) { extras.notes[new] = extras.notes[new].map { Self.joined($0, v) } ?? v }
+    }
+
+    private static func joined(_ there: [TicketStep], _ more: [TicketStep]) -> [TicketStep] {
+        var all = there
+        for s in more {
+            if let i = all.firstIndex(where: { $0.text == s.text }) { all[i].done = all[i].done || s.done } else { all.append(s) }
         }
-        if let v = extras.notes.removeValue(forKey: old) {
-            if let there = extras.notes[new], there != v, !v.contains(there) {
-                extras.notes[new] = there.contains(v) ? there : there + "\n" + v
-            } else {
-                extras.notes[new] = v
-            }
-        }
+        return all
+    }
+
+    private static func joined(_ there: String, _ more: String) -> String {
+        if there.isEmpty || more.contains(there) { return more }
+        return there.contains(more) ? there : there + "\n" + more
     }
 
     /// A repeating task is on other days now: what you wrote on a day that's gone goes to the one nearest to it. (What was on
