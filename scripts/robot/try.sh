@@ -118,15 +118,22 @@ undebug() {
     echo "::group::in the debugger"; python3 -I "$HERE/faults.py" debugger < "$WORK/debug.txt"; echo "::endgroup::"
 }
 
+# What SwiftUI and macOS complained about since then (a time), each once, with how often.
+complaints() {
+    log show --start "$1" --style compact --predicate "process == 'Listy' AND (eventMessage CONTAINS 'Publishing changes' OR eventMessage CONTAINS 'Modifying state' OR eventMessage CONTAINS 'cycle detected' OR eventMessage CONTAINS 'Update Constraints in Window passes' OR eventMessage CONTAINS 'layoutSubtreeIfNeeded' OR eventMessage CONTAINS 'NaN')" 2>/dev/null \
+        | tail -n +2 | sed -E 's/^[0-9-]+ [0-9:.]+ +//; s/Listy\[[0-9:a-f]+\]//; s/0x[0-9a-f]+/0x…/g' | cut -c1-220 | sort | uniq -c | sort -rn | head -6
+}
+
 part() { [[ " $PARTS " == *" all "* || " $PARTS " == *" $1 "* ]]; }
 if [[ " $PARTS " == *" motion "* ]]; then ./scripts/usual-mac.sh; USUAL=1; fi
 for f in "$HERE"/parts/*.sh; do
     name="$(basename "$f" .sh)"; name="${name#*-}"
     if [ "$name" = look ]; then [[ " $PARTS " == *" look "* ]] || continue; else part "$name" || continue; fi
-    say "== $name"
+    say "== $name"; since="$(date '+%Y-%m-%d %H:%M:%S')"
     # shellcheck disable=SC1090
     . "$f"
     if [ -n "$PID" ] && ! kill -0 "$PID" 2>/dev/null; then why="it had stopped by the end"; bad "$name" "Listy keeps running"; why=""; fi
+    said="$(complaints "$since")"; [ -z "$said" ] || { echo "::group::complaints in $name"; echo "$said"; echo "::endgroup::"; }
     quit
 done
 
