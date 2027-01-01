@@ -109,6 +109,10 @@ sleep 0.8; hand tree | grep MenuItem | head -12
 hand press --role menuitem --nth 2 "~before"; sleep 1.5; setting reminderLead; shot reminders-on
 hand tree | grep -i "notifications are off"
 
+try 115 "About Listy" hand menu Listy "About Listy"
+try 115 "is there" there "~CC BY" 20
+shot about; hand key cmd+w; sleep 0.8
+
 mkdir -p "$HOME/Documents/Listy Prep"
 settings_page Privacy
 try 136 "Delete all my data" hand press "~Delete all my data"

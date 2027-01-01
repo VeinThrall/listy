@@ -26,13 +26,4 @@ hand key cmd+w; sleep 0.5; hand key cmd+w; sleep 1
 try 8 "it keeps running with the window closed" alive
 open "$APP"; sleep 2
 try 8 "opening it again starts no second one" is "$(pgrep -x Listy | wc -l | tr -d ' ')" 1
-# (Last: on GitHub's Macs the service that draws an app's icon can take minutes the first time. Then this says where it waits.)
-try 115 "About Listy" hand menu Listy "About Listy"
-sleep 2; shot about
-if there "~CC BY" 20; then
-    try 115 "is there" there "~CC BY" 1
-else
-    sample "$PID" 1 -mayDie 2>/dev/null | grep "^    +" | tail -25 | sed 's/^[ +!:|]*//' | cut -c1-150
-    try 115 "is there, once macOS has the icon" there "~CC BY" 240
-fi
-kill -9 "$PID" 2>/dev/null; PID=""
+# (About Listy is in part "settings": on GitHub's Macs its icon takes macOS minutes, and there Listy has empty ones.)
