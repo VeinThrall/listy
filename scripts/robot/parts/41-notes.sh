@@ -24,6 +24,9 @@ j="$(hand windows | grep -o "Listy note: Reflection.*")"
 try 81 "a note on a calendar task" hand click --in "$j" "~Reflection Journal"
 sleep 0.6; hand type "Two pages"; hand key cmd+return; sleep 0.6
 try 81 "is kept with ⌘↩" there "Two pages"
+sleep 0.6; hand click --in "$j" "~Reflection Journal"; sleep 0.8; hand key cmd+a; hand type "Three pages"; hand key esc
+try 81 "Esc puts the pen down" gone "~Keep it, or just click away" 3 --in "$j"
+try 81 "and keeps it" there "Three pages"
 
 for way in left right together; do
     desk --demo-desk --demo-desk-view notes --demo-desk-count 1 --demo-tape $way
