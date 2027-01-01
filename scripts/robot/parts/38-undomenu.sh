@@ -10,7 +10,7 @@ after() {
     local wait="$1" ear came=""
     if [ "$wait" != never ]; then
         hand press --by "~Reflection Journal: Week 10" --role button "Done" || return 1
-        sleep 1.5
+        hand wait "Undo" 6 && sleep 1.5
         hand press "Undo" && hand wait "~Reflection Journal: Week 10" 6 --role button || return 1
         sleep "$wait"
     fi

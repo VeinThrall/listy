@@ -102,7 +102,7 @@ busy() {
     grep -A25 "^Sort by top of stack" "$1" | tail -n +2 | cut -c1-160
 }
 
-# debugger [PID]: watches that Listy, or the next one that opens: a layout in the middle of a layout, what's thrown, and where it
+# debugger [PID [COMMAND…]]: watches that Listy, or the next one that opens: a layout in the middle of a layout, what's thrown, and where it
 # crashes. undebug: lets go of it, and says what there was.
 debugger() {
     rm -f "$WORK/lldb"; mkfifo "$WORK/lldb"
@@ -113,8 +113,9 @@ debugger() {
 breakpoint set -n _NSDetectedLayoutRecursion -G true -C "bt 90"
 breakpoint set -n objc_exception_throw -G true -C "expression -l objc -O -- (id)$arg1" -C "bt 150"
 breakpoint set -n _os_log_fault_impl -G true -C "bt 90"
-continue
 LLDB
+    [ $# -lt 2 ] || printf '%s\n' "${@:2}" >&9
+    echo continue >&9
 }
 undebug() {
     [ -p "$WORK/lldb" ] || return 0
