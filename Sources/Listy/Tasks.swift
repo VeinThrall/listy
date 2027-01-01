@@ -315,7 +315,16 @@ final class CompletionStore: ObservableObject {
             t.id = new
             items[new] = t
         }
-        // (What you wrote is never thrown away: with something there already, it goes under that.)
+        moveWords(old, new)
+        if let v = extras.held.removeValue(forKey: old), extras.held[new] == nil { extras.held[new] = v }
+        if let v = extras.voided.removeValue(forKey: old), extras.voided[new] == nil { extras.voided[new] = v }
+        if let v = fired.removeValue(forKey: old), fired[new] == nil { fired[new] = v }
+        for i in extras.cooked.indices where extras.cooked[i].key == old { extras.cooked[i].key = new }
+        if let i = extras.spike.firstIndex(where: { $0.id == old }), !extras.spike.contains(where: { $0.id == new }) { extras.spike[i].id = new }
+    }
+
+    /// (What you wrote is never thrown away: with something there already, it goes under that.)
+    private func moveWords(_ old: String, _ new: String) {
         if let v = extras.steps.removeValue(forKey: old) {
             var all = extras.steps[new] ?? []
             for s in v {
@@ -330,11 +339,20 @@ final class CompletionStore: ObservableObject {
                 extras.notes[new] = v
             }
         }
-        if let v = extras.held.removeValue(forKey: old), extras.held[new] == nil { extras.held[new] = v }
-        if let v = extras.voided.removeValue(forKey: old), extras.voided[new] == nil { extras.voided[new] = v }
-        if let v = fired.removeValue(forKey: old), fired[new] == nil { fired[new] = v }
-        for i in extras.cooked.indices where extras.cooked[i].key == old { extras.cooked[i].key = new }
-        if let i = extras.spike.firstIndex(where: { $0.id == old }), !extras.spike.contains(where: { $0.id == new }) { extras.spike[i].id = new }
+    }
+
+    /// A repeating task is on other days now: what you wrote on a day that's gone goes to the one nearest to it. (What was on
+    /// hold or skipped was that day, so that doesn't.)
+    func keepWords(from before: [DeadlineGroup], on now: [DeadlineGroup]) {
+        let keys = Set(now.map(\.taskKey)), open = now.filter { !isDone($0) }, days = open.isEmpty ? now : open
+        let gone = before.filter { !keys.contains($0.taskKey) && !isDone($0) && !(steps($0).isEmpty && note($0) == nil) }
+        guard !gone.isEmpty, !days.isEmpty, Self.canSave() else { return }
+        catchUp()
+        for g in gone {
+            func away(_ other: DeadlineGroup) -> TimeInterval { abs(other.start.timeIntervalSince(g.start)) }
+            if let near = days.min(by: { away($0) < away($1) }) { moveWords(g.taskKey, near.taskKey) }
+        }
+        saveExtras(notify: true)
     }
 
     private func saveMoved() {

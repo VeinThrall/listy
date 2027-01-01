@@ -162,6 +162,26 @@ extension ListyUnitTests {
             }
         }
 
+        /// Every Tuesday instead of every Monday: what's written on the third Monday is on the third Tuesday, and goes back with it.
+        @Test func testEveryDateKeepsItsWords() throws {
+            var t = ManualTask(id: "manual:gym", due: Date().addingTimeInterval(2 * 86_400))
+            t.title = "Gym"
+            t.repeatRule = .weekly
+            try withListy([t]) { engine, done, settings in
+                let third = try #require(TaskNotes.groups(for: t, engine: engine).dropFirst(2).first)
+                done.addStep(third, "Pack shoes")
+                done.setNote(third, "Locker 12")
+                var later = t
+                later.due = t.due.addingTimeInterval(86_400)
+                NewTaskSheet.change(t, to: later, engine: engine, completions: done, store: settings)
+                let now = TaskNotes.groups(for: later, engine: engine)
+                #expect(now.map { done.steps($0).map(\.text) }.prefix(4) == [[], [], ["Pack shoes"], []])
+                #expect(now.compactMap { done.note($0) } == ["Locker 12"])
+                NewTaskSheet.change(later, to: t, engine: engine, completions: done, store: settings)
+                #expect(done.steps(third).map(\.text) == ["Pack shoes"] && done.note(third) == "Locker 12")
+            }
+        }
+
         /// It stops repeating: the date that's next stays, not the first one there ever was.
         @Test func testItStopsRepeating() throws {
             var t = ManualTask(id: "manual:gym", due: Date().addingTimeInterval(-20 * 86_400))

@@ -245,6 +245,7 @@ struct NewTaskSheet: View {
     @MainActor
     static func change(_ was: ManualTask, to new: ManualTask, engine: SyncEngine, completions: CompletionStore, store: ConfigStore) {
         let before = TaskNotes.group(for: was, engine: engine, completions: completions, config: store.config)
+        let days = TaskNotes.groups(for: was, engine: engine)
         var t = new
         if let rule = was.repeatRule, t.repeatRule == nil, !t.isUndated, t.due == was.due {
             // The day that's next is the one that stays, not the first one there ever was.
@@ -257,6 +258,7 @@ struct NewTaskSheet: View {
         let after = TaskNotes.group(for: t, engine: engine, completions: completions, config: store.config)
         let old = before.taskKey
         AppModel.shared.cook?.rename(old, to: t.title)
+        defer { completions.keepWords(from: days, on: TaskNotes.groups(for: t, engine: engine)) }
         guard after.taskKey != old, !(engine.groups + engine.anytime).contains(where: { $0.taskKey == old }) else { return }
         completions.carry(from: old, to: after.taskKey)
         AppModel.shared.cook?.follow(old, to: after.taskKey)

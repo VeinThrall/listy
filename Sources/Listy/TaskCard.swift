@@ -206,11 +206,13 @@ final class CardState: ObservableObject {
         if date == nil && t.isUndated { return }
         if let date, !g.undated, date == g.start { return }
         let cal = store.calendar
-        let moved = TaskDates.moved(t, to: date, shown: g.start, cal: cal)
+        let moved = TaskDates.moved(t, to: date, shown: g.start, cal: cal), days = TaskNotes.groups(for: t, engine: engine)
         engine.saveManual(moved)
         // Another time on the same day: every date is still there, and so is this one.
         guard !TaskDates.onlyTime(t, shown: g.start, to: date, cal: cal) else { return }
         let name = TaskDates.key(moved, stations: Stations.list(store.config), cal: cal)
+        // (What you wrote on its other dates stays too.)
+        defer { completions.keepWords(from: days, on: TaskNotes.groups(for: moved, engine: engine)) }
         // A timer that's going for it goes on for it.
         app.cook?.follow(g.taskKey, to: name)
         if t.repeatRule != nil { offerBack(t, from: g.taskKey, to: name, undated: date == nil) }
@@ -234,8 +236,10 @@ final class CardState: ObservableObject {
             now.repeatRule = t.repeatRule
             now.zone = t.zone
             if let place = DeskWindows.place(ofNote: new) { DeskPlaces.shared.set("note:" + old, place) }
+            let days = TaskNotes.groups(for: now, engine: engine)
             engine.saveManual(now)
             app.completions?.carry(from: new, to: old)
+            app.completions?.keepWords(from: days, on: TaskNotes.groups(for: now, engine: engine))
             app.cook?.follow(new, to: old)
         }
     }

@@ -294,7 +294,9 @@ extension ListyUnitTests {
                     for t in engine.manualTasks {
                         let own = all.filter { g in g.entries.contains { $0.source == .manual && $0.externalID == t.id } }
                         #expect(!own.isEmpty, "“\(t.title)” is on no ticket, \(story)")
-                        if let note = wrote[t.id] { #expect(done.note(ticket(t))?.contains(note) == true, "“\(t.title)” has lost \(note), \(story)") }
+                        // (A repeating one has it on the date you wrote it on, as long as there is one.)
+                        let words = (TaskNotes.groups(for: t, engine: engine) + [ticket(t)]).compactMap { done.note($0) }
+                        if let note = wrote[t.id] { #expect(words.contains { $0.contains(note) }, "“\(t.title)” has lost \(note), \(story)") }
                         guard t.repeatRule == nil || t.isUndated, let g = own.first else { continue }
                         #expect(own.count == 1, "“\(t.title)” is on \(own.count) tickets, \(story)")
                         if !t.isUndated, !done.isDone(g), !done.isParked(g, now: later) {
