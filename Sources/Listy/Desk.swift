@@ -840,6 +840,14 @@ final class DeskWindows {
 /// Done, a checkbox or a drag works on the first click instead of only waking the window up.
 final class DeskHosting<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    /// Once it's in a window, only Listy decides how big that is. Left to itself, SwiftUI makes the window bigger when something
+    /// on the paper needs more room, in the middle of macOS laying it out. When Listy then makes it what it should be, the two go
+    /// on like that until macOS gives up with an exception, and Listy doesn't get over that: it stood still or crashed later on.
+    override func viewWillMove(toWindow window: NSWindow?) {
+        if window != nil { sizingOptions = [] }
+        super.viewWillMove(toWindow: window)
+    }
 }
 
 /// The same for what's in a scroll view. That's a view of its own inside the window, and it would keep the first click on

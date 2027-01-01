@@ -286,6 +286,14 @@ struct LookSettings: View {
     }
 }
 
+private extension Binding {
+    /// Sets it a moment later. macOS's row of buttons says what you picked while SwiftUI is drawing, and a setting changes half
+    /// of Listy: that has to wait until it's done.
+    var afterDrawing: Binding<Value> {
+        Binding(get: { wrappedValue }, set: { new in DispatchQueue.main.async { wrappedValue = new } })
+    }
+}
+
 /// A row with a few things to pick from, side by side.
 private struct SettingSwitch<Choice: Hashable>: View {
     let text: String
@@ -297,7 +305,7 @@ private struct SettingSwitch<Choice: Hashable>: View {
 
     var body: some View {
         if store.config.room == nil {
-            Picker(selection: $picked) {
+            Picker(selection: $picked.afterDrawing) {
                 ForEach(choices, id: \.self) { c in Text(title(c)).tag(c) }
             } label: { SettingLabel(text, symbol) }
             .pickerStyle(.segmented)

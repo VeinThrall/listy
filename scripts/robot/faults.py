@@ -57,11 +57,12 @@ def debugger():
         reason = (re.search(r"stop reason = ([^\n]+)", stop) or [None, "?"])[1]
         thrown = "objc_exception_throw" in frames[0]
         unasked = "breakpoint" not in reason and "SIGSTOP" not in reason
-        keep = [f"      {f[:170]}" for i, f in enumerate(frames) if i < 30 or thrown or unasked or f.startswith("Listy`")]
+        fault = "_os_log_fault_impl" in frames[0]
+        keep = [f"      {f[:170]}" for i, f in enumerate(frames) if i < 30 or thrown or unasked or fault or f.startswith("Listy`")]
         what = (re.search(r"expression -l objc[^\n]*\n(.*?)(?=\n\(lldb\)|\n\* thread|\Z)", stop, flags=re.S) or [None, ""])[1].strip()
         key = "\n".join([f"   {re.sub(r'0x[0-9a-f]+', '0x…', reason)[:200]}"] + ([f"   thrown: {what[:700]}"] if thrown else []) + keep[:110])
         stacks[key] += 1
-        first.setdefault(key, (0 if unasked else 1 if thrown else 2, stop if thrown or unasked else ""))
+        first.setdefault(key, (0 if unasked else 1 if thrown else 2 if fault else 3, stop if thrown or unasked else ""))
     for key, n in sorted(stacks.items(), key=lambda kv: (first[kv[0]][0], -kv[1]))[:10]:
         print(f"{n} times:\n{key}")
 

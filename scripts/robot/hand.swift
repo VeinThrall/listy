@@ -398,8 +398,9 @@ func wander(seconds: Double, seed: UInt64, log: String) {
     }
     // What would end the walk, leave Listy, or open a window of macOS's that never opens on these Macs.
     let never = ["quit", "delete everything", "delete all my data", "system settings", "sign out", "uninstall", "picture", "calendar app", "open calendar",
-                 "services", "hide", "full screen", "dictation", "emoji", "minimize", "show in finder", "link", "about listy", "export", "import"]
+                 "services", "hide", "full screen", "dictation", "emoji", "minimize", "show in finder", "link", "about listy", "export", "import", "restore the default"]
     // (Into the Dock takes any app 8 seconds on GitHub's Macs, TextEdit too.)
+    // (A question with Listy's icon on it takes minutes to open there, see noicons.m. Part "settings" asks them.)
     func allowed(_ n: Node) -> Bool {
         n.enabled && n.sub != "AXFullScreenButton" && n.sub != "AXMinimizeButton" && n.role != "AXLink"
             && !n.names.contains { w in never.contains { w.localizedCaseInsensitiveContains($0) } }

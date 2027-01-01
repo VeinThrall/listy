@@ -60,9 +60,11 @@ For invited testers. You need the invite you were sent; invites for 1.2.0 alpha 
 - After a game or a projector made your screen smaller for a while, the rail is as long as before, and notes and the spike are back in their places
 - Move a repeating task to other days, and the steps you wrote on its later dates go along
 - When your disk is full, Listy saves what it couldn't as soon as there's room again
-- What you add while iCloud Drive is off is on your list when it's back on
+- What you add or change while iCloud Drive is off is on your list when it's back on
+- The rail on your desktop makes its printer sound only for a ticket you put there, not by itself
 - Open Listy from the disk image and then from Applications, and only the last one stays open
 - Listy opens with your tasks on it, not with "Nothing cooking" for a moment
+- A task with a long title, many steps and a full note opens like any other. Listy could stop minutes after that
 - An event you move in Calendar keeps its note's place on your desktop, and a midterm in your calendar is an exam too
 - Days that the clocks change on are counted right, and the focus timer isn't confused by it
 
