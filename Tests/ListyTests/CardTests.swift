@@ -64,6 +64,9 @@ extension ListyUnitTests {
             let grown = CardPlace.ticket(in: window, height: 500)
             #expect(grown.maxY == ticket.maxY, "taller, its top stays")
             #expect(window.contains(CardPlace.ticket(in: window, height: CardPlace.tallest)))
+            let tall = NSRect(x: 300, y: 100, width: CardPlace.width, height: 873.4)
+            #expect(CardPlace.window(tall).insetBy(dx: CardPlace.room - 0.01, dy: CardPlace.room - 0.01).contains(tall), "a taller one has room too, for its shadow as well")
+            #expect(abs(CardPlace.ticket(in: CardPlace.window(tall), height: 873.4).maxY - tall.maxY) < 0.01)
         }
 
         @Test func testThePointersScreen() {
