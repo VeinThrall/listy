@@ -1,0 +1,55 @@
+# Hours of use in a quarter of an hour: the same things again and again, without opening Listy anew. Nothing may pile up.
+. "$HERE/desk.sh"
+# memory: what Listy takes, in kilobytes.
+memory() { sudo vmmap --summary "$PID" 2>/dev/null | awk '/^Physical footprint:/ { v = $3; u = substr(v, length(v)); n = v + 0; print int(u == "G" ? n * 1048576 : u == "M" ? n * 1024 : n); exit }'; }
+# things FILE: how many there are of everything that's in its memory.
+things() { sudo heap "$PID" 2>/dev/null | awk '$1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ { n = $1; $1 = $2 = $3 = ""; c[$0] += n } END { for (k in c) print c[k] "\t" k }' > "$1"; }
+many() { awk -F'\t' -v w="$1" '$2 ~ w { n += $1 } END { print n + 0 }' "$2"; }
+# over WHAT TIMES COMMAND…: does it three times to warm up, and then that many times more, and says what's come on top.
+over() {
+    local what="$1" times="$2" i lost=0 before after; shift 2
+    for i in 1 2 3; do "$@" > /dev/null 2>&1; done; sleep 7
+    before="$(memory)"; things "$WORK/before.txt"
+    for i in $(seq 1 "$times"); do "$@" > /dev/null 2> "$WORK/why.txt" || { lost=$((lost + 1)); tail -1 "$WORK/why.txt"; }; done; sleep 7
+    after="$(memory)"; things "$WORK/after.txt"
+    say "  $what, $times times ($lost didn't work): memory $before, then $after KB"
+    awk -F'\t' 'NR == FNR { b[$2] = $1; next } $1 - b[$2] >= '"$times"' { print $1 - b[$2], "more:", $2 }' "$WORK/before.txt" "$WORK/after.txt" | sort -rn | head -14
+    try U1 "$what: it works every time" test "$lost" -eq 0
+    try U1 "$what: no windows pile up ($(many NotePanel "$WORK/before.txt"), then $(many NotePanel "$WORK/after.txt"))" test "$(many NotePanel "$WORK/after.txt")" -le "$(($(many NotePanel "$WORK/before.txt") + 1))"
+    try U1 "$what: nor memory" test "$((after - before))" -lt "$((8000 + times * 200))"
+}
+rest() {
+    local a b; a="$(ps -o cputime= -p "$PID" | awk -F'[:.]' '{ print ($1 * 60 + $2) * 100 + $3 }')"; sleep 10
+    b="$(ps -o cputime= -p "$PID" | awk -F'[:.]' '{ print ($1 * 60 + $2) * 100 + $3 }')"
+    try U2 "at rest it does next to nothing ($((b - a)) hundredths of a second in ten)" test $((b - a)) -lt 60
+}
+undo() { there "~Undo" 8 --in "Listy: Undo" && hand press --in "Listy: Undo" --role button "~Undo"; }
+s="Listy spike"; base="Drag the base to move the spike"; r="Listy rail"; n="Listy note: Buy index cards"; p="Listy receipt printer"
+
+desk --demo-desk --demo-desk-view both --demo-printer
+rest
+burns() { hand click --in "$n" "Done" && undo && up "$n" && sleep 1; }
+over "a note burned and brought back" 12 burns
+ticks() { hand click --in "$r" --by "~Business Case Analysis, due" --role button "Done" && undo && there "~Business Case Analysis, due" 6 --in "$r" && sleep 1; }
+over "a ticket ticked and brought back" 12 ticks
+views() { on "$s" "$base" "On your desktop" "Rail" && away "$n" && on "$s" "$base" "On your desktop" "Both" && up "$n" && sleep 0.5; }
+over "the notes gone and back" 10 views
+list() { on "$n" "Buy index cards" "On your desktop" "Notes" "One list" && up "Listy list" && sleep 0.5 && on "Listy list" "To do" "On your desktop" "Notes" "One each" && up "$n" && sleep 0.5; }
+over "one list and back" 8 list
+looks() { on "$s" "$base" "On your desktop" "Rail look" "Pastry case" && sleep 1.5 && on "$s" "$base" "On your desktop" "Rail look" "Kitchen" && sleep 1.5; }
+over "another look and back" 8 looks
+burnt() { local was; was="$(events "spike burned")"; ticks_only && on "$s" "$base" "Burn now" && for _ in $(seq 1 30); do [ "$(events "spike burned")" -gt "$was" ] && break; sleep 0.25; done; [ "$(events "spike burned")" -gt "$was" ] && undo_or_not; }
+ticks_only() { local was; was="$(events "desk ticket spiked")"; hand click --in "$r" --by "~Business Case Analysis, due" --role button "Done"; for _ in $(seq 1 16); do [ "$(events "desk ticket spiked")" -gt "$was" ] && return 0; sleep 0.25; done; return 1; }
+undo_or_not() { hand press --in "Listy: Undo" --role button "~Undo" && there "~Business Case Analysis, due" 6 --in "$r" && sleep 1; }
+over "the spike burned, and the ticket brought back after" 8 burnt
+receipt() { hand click "What did you do?" && hand type "Nap" && hand key return && sleep 1 && read -r -a w <<< "$(win "$p")" && pick $((w[0] + 121)) $((w[1] + 158)) "Rip it off" && sleep 1.2 && read -r -a c <<< "$(win "~Listy receipt 1")" ; local k; k="$(hand windows | grep -oE "Listy receipt [0-9]+" | head -1)"; [ -n "$k" ] && read -r -a c <<< "$(win "$k")" && pick $((c[0] + c[2] / 2)) $((c[1] + 150)) "Throw away" && away "$k"; }
+over "a receipt printed, ripped off and thrown away" 8 receipt
+card() { hand click --in "$r" --role menubutton --by "~Business Case Analysis, due" "More" && sleep 0.7 && hand choose "Details" && sleep 1 && hand key esc && sleep 0.8; }
+over "a card opened and closed" 10 card
+peek() { hand key ctrl+alt+space && there "Quick bar" 4 && hand key esc && sleep 0.8; }
+over "the quick bar up and down" 12 peek
+bar() { hand status && sleep 0.8 && hand key esc && sleep 0.5; }
+over "the menu bar's ticket opened and closed" 12 bar
+rest
+try U2 "Listy keeps running" alive
+shot long-end
