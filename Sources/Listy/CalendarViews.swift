@@ -143,12 +143,13 @@ struct CalendarPane: View {
             .readable()
             Spacer(minLength: Space.s)
             HStack(spacing: Space.s) {
-                IconButton(symbol: "chevron.left", name: "Back", keys: "⌘←") { step(-1) }
-                    .keyboardShortcut(.leftArrow, modifiers: [.command])
-                // (Only when today isn't already in view.)
+                // (Only when today isn't already in view. It's left of both arrows, so they stay where they are when it comes
+                // up: between them, it took the second of two clicks on the left one.)
                 if !CalDays.showsToday(day, mode: mode, cal: cal, now: Date()) {
                     Button("Today") { day = Date() }.buttonStyle(PillButtonStyle())
                 }
+                IconButton(symbol: "chevron.left", name: "Back", keys: "⌘←") { step(-1) }
+                    .keyboardShortcut(.leftArrow, modifiers: [.command])
                 IconButton(symbol: "chevron.right", name: "Forward", keys: "⌘→") { step(1) }
                     .keyboardShortcut(.rightArrow, modifiers: [.command])
             }
