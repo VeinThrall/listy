@@ -54,7 +54,11 @@ wipe() {
 real() {
     quit
     pkill -x Listy; sleep 0.5
-    open --env DYLD_INSERT_LIBRARIES="$WORK/noicons.dylib" "$REAL" --args -ApplePersistenceIgnoreState YES "$@"
+    if [ -n "${TREE:-}" ]; then
+        open --env DYLD_INSERT_LIBRARIES="$WORK/noicons.dylib" --env SWIFTUI_PRINT_TREE=1 --stdout "$WORK/tree.txt" --stderr "$WORK/tree-err.txt" "$REAL" --args -ApplePersistenceIgnoreState YES "$@"
+    else
+        open --env DYLD_INSERT_LIBRARIES="$WORK/noicons.dylib" "$REAL" --args -ApplePersistenceIgnoreState YES "$@"
+    fi
     for _ in $(seq 1 40); do PID="$(pgrep -n -x Listy)" && break; sleep 0.25; done
     sleep 3
     alive
