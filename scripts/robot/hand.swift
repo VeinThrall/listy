@@ -538,10 +538,7 @@ func wander(seconds: Double, seed: UInt64, log: String) {
         let said = AXUIElementCopyAttributeValue(app, kAXRoleAttribute as CFString, &v), took = Date().timeIntervalSince(asked)
         looking.cancel()
         guard alive() else { stopped() }
-        // (Those Macs have no graphics chip and share their processor: a menu with every time zone, or another room, can take
-        // them 2 to 3 seconds, and a Mac of your own a tenth of that.)
-        if took > 2, took <= 4, said != .cannotComplete { note("\(did) (answers after \(String(format: "%.1f", took)) s)") }
-        if took > 4 || said == .cannotComplete {
+        if took > 2 || said == .cannotComplete {
             slow += 1
             print("SLOW: \(String(format: "%.1f", took)) s to answer (\(said.rawValue)) after:")
             for l in told.suffix(4) { print("   " + l) }

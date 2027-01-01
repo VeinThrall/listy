@@ -1,5 +1,5 @@
 # Someone who has no idea what Listy is clicks, types, drags and scrolls at random, for minutes, in every room. Listy has to go
-# on running, answer within 4 seconds, keep its paper on the screen and its memory in bounds, and macOS mustn't have
+# on running, answer within 2 seconds, keep its paper on the screen and its memory in bounds, and macOS mustn't have
 # anything to say about how it draws. Each run walks another way, and says with which seed.
 #   "wander seed=123 way=desktop walk=600": that walk again, only on the desktop, for 600 seconds.
 #   "wander debug=1": also who it was that laid out a window in the middle of laying it out.
@@ -13,6 +13,16 @@ memory() { ps -o rss= -p "$1" 2>/dev/null | awk '{ print int($1 / 1024) }'; }
 complaints() {
     log show --last "$2" --style compact --predicate "processID == $1 AND (messageType == fault OR subsystem == 'com.apple.runtime-issues' OR eventMessage CONTAINS[c] 'AttributeGraph' OR eventMessage CONTAINS[c] 'occurs multiple times' OR eventMessage CONTAINS[c] 'view update' OR eventMessage CONTAINS[c] 'layoutSubtree' OR eventMessage CONTAINS[c] 'unsatisfiable')" 2>/dev/null \
         | tail -n +2 | sed -E 's/^[0-9-]+ [0-9:.]+ +//; s/Listy\[[0-9:a-f]+\]//; s/0x[0-9a-f]+/0x…/g; s/[0-9]{3,}/#/g' | cut -c1-260 | sort | uniq -c | sort -rn | head -25
+}
+# What a sample says Listy was busy with: Listy's own functions on the main thread, and what they all ended in. The number in
+# front is in how many of the pictures (one each millisecond) it was there. The whole tree is too wide and too long to print.
+busy() {
+    grep -m1 -E "^ +[0-9]+ Thread_" "$1"
+    echo "Listy's own:"
+    awk '/^ +[0-9]+ Thread_/ { n++ } n > 1 || /^Total number/ { exit } /\(in Listy\)/' "$1" \
+        | sed -E 's/^[^0-9]*([0-9]+) +/\1 /; s/  \[0x[0-9a-f,x.]+\]//' | sort -rn | awk '!seen[$0]++' | head -45 | cut -c1-260
+    echo "All of it ended in:"
+    grep -A25 "^Sort by top of stack" "$1" | tail -n +2 | cut -c1-160
 }
 n=0
 while read -r name args <&3; do
@@ -37,9 +47,9 @@ while read -r name args <&3; do
     if [ $code -ne 3 ]; then
         why="$(grep -cE "^SLOW" "$WORK/wander.txt") times slow"
         if grep -qE "^SLOW" "$WORK/wander.txt"; then
-            bad W2 "$name: it always answers within 4 seconds"
-            for f in "$OUT/wander-$n.log".sample*.txt; do [ -f "$f" ] && { echo "::group::$(basename "$f")"; grep -A110 "Call graph" "$f" | cut -c1-170; echo "::endgroup::"; }; done
-        else why=""; good W2 "$name: it always answers within 4 seconds"; fi
+            bad W2 "$name: it always answers within 2 seconds"
+            for f in "$OUT/wander-$n.log".sample*.txt; do [ -f "$f" ] && { echo "::group::$(basename "$f")"; busy "$f"; echo "::endgroup::"; }; done
+        else why=""; good W2 "$name: it always answers within 2 seconds"; fi
         why="$(grep -E "^LOST" "$WORK/wander.txt" | head -2 | tr '\n' ' ')"
         if [ -n "$why" ]; then bad W3 "$name: nothing is lost beside the screen"; else good W3 "$name: nothing is lost beside the screen"; fi
         why="${before} → ${after} MB"
