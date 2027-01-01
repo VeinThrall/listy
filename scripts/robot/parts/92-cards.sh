@@ -1,7 +1,7 @@
 # Cards that have to move while they're being laid out: opened low on the screen, and growing with every step you add. Nothing may
 # be thrown inside macOS's layout by that: it goes on afterwards, but Listy is half done from then on, and can crash much later.
 #   "cards debug=1": in the debugger, which says who did it.
-cards_debug=""; case " $PARTS " in *" cards "*" debug=1 "*) cards_debug=1 ;; esac
+cards_debug=""; part "debug=1" && cards_debug=1
 # What macOS wrote down about it while this Listy ran.
 thrown() {
     log show --last 3m --style compact --predicate "processID == $PID AND (category == 'DisplayCycle' OR category == 'HIExceptions' OR eventMessage CONTAINS 'NSGenericException' OR eventMessage CONTAINS 'Publishing changes' OR eventMessage CONTAINS 'layoutSubtreeIfNeeded')" 2>/dev/null \

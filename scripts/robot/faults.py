@@ -57,7 +57,7 @@ def debugger():
         reason = (re.search(r"stop reason = ([^\n]+)", stop) or [None, "?"])[1]
         thrown = "objc_exception_throw" in frames[0]
         unasked = "breakpoint" not in reason and "SIGSTOP" not in reason
-        keep = [f"      {f[:170]}" for i, f in enumerate(frames) if i < 9 or thrown or unasked or f.startswith("Listy`")]
+        keep = [f"      {f[:170]}" for i, f in enumerate(frames) if i < 30 or thrown or unasked or f.startswith("Listy`")]
         what = (re.search(r"expression -l objc[^\n]*\n(.*?)(?=\n\(lldb\)|\n\* thread|\Z)", stop, flags=re.S) or [None, ""])[1].strip()
         key = "\n".join([f"   {re.sub(r'0x[0-9a-f]+', '0x…', reason)[:200]}"] + ([f"   thrown: {what[:700]}"] if thrown else []) + keep[:110])
         stacks[key] += 1
