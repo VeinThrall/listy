@@ -618,7 +618,8 @@ final class DeskWindows {
     /// Where note `index` goes the first time: in rows from the top right, a little off the grid like notes put up
     /// by hand. When the right side is full, the next ones pile on a little lower and to the left, and at the edge of the screen
     /// from the top again: with its ✓ behind the Dock, a note couldn't be ticked.
-    static func noteOrigin(index: Int, on s: NSRect = screen) -> NSPoint {
+    static func noteOrigin(index: Int, on screen: NSRect? = nil) -> NSPoint {
+        let s = screen ?? Self.screen
         let w = noteArea.width + 34
         let h = noteArea.height + 26
         let perRow = max(1, min(4, Int((s.width * 0.6) / w)))
@@ -757,7 +758,8 @@ final class DeskWindows {
     }
 
     /// With every place taken they pile up. Never one exactly on another, or you'd only see the top one.
-    static func pileOrigin(among notes: [NSPoint], on screen: NSRect = screen) -> NSPoint {
+    static func pileOrigin(among notes: [NSPoint], on screen: NSRect? = nil) -> NSPoint {
+        let screen = screen ?? Self.screen
         let spots = (notes.count..<notes.count + 200).lazy.map { noteOrigin(index: $0, on: screen) }
         return spots.first { s in !notes.contains { hypot($0.x - s.x, $0.y - s.y) < 16 } } ?? noteOrigin(index: notes.count, on: screen)
     }
