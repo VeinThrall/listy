@@ -11,6 +11,10 @@ if [ -x "$WORK/lab" ]; then
         echo "LAB $v: $how, frames $(grep -c '^View 0x' "$WORK/lab.txt"), drawings $(grep -c '(drawing' "$WORK/lab.txt"), with offset $(grep -c '(drawing #:offset' "$WORK/lab.txt"), flattened $(grep -c '(flattened' "$WORK/lab.txt"), texts $(grep -c '(text ' "$WORK/lab.txt")"
         grep -m 1 '(drawing' "$WORK/lab.txt" | sed 's/^ */LAB    first drawing: /' | cut -c1-160
         grep -m 1 '(flattened' "$WORK/lab.txt" | sed 's/^ */LAB    first flattened: /' | cut -c1-160
+        case "$v" in glide-*)
+            # How many places the big symbol was drawn at: two means it jumped, many means it glided.
+            sed -n 's/.*(frame (\([-0-9.]*\) [-0-9.]*; \([0-9.]*\) \([0-9.]*\)).*/\2x\3 \1/p' "$WORK/lab.txt" | sort -u | awk '{n[$1]++} END {for (k in n) printf "LAB    size %s at %d places\n", k, n[k]}' ;;
+        esac
         [ "$code" -eq 0 ] || grep -m 3 -i 'error\|fail\|abort' "$WORK/lab-err.txt" | sed 's/^/LAB    said: /' | cut -c1-200
         sleep 1
     done

@@ -12,6 +12,9 @@ let names = [
     "text-color", "text-newcolor", "text-weight", "text-strike", "text-size", "text-unmoved",
     "symbol-still", "symbol-plain", "symbol-identity", "symbol-replace", "symbol-newfor", "symbol-pair", "symbol-color",
     "symbol-weight", "symbol-fades", "button-title", "label-title", "piece-id", "number-plain", "number-newfor",
+    "symbol-id", "symbol-noanim", "symbol-animnil", "symbol-fill", "symbol-color-id", "symbol-color-noanim", "symbol-weight-id",
+    "symbol-in-button", "symbol-in-text", "symbol-palette", "symbol-moves", "symbol-comes", "symbol-grows",
+    "glide-plain", "glide-newfor", "glide-id", "glide-noanim",
 ]
 
 extension View {
@@ -34,6 +37,14 @@ struct Lab: View {
         .animation(what == "text-byvalue" ? .easeOut(duration: 0.3) : nil, value: what == "text-byvalue" ? n : 0)
         .onReceive(timer) { _ in
             if what == "text-byvalue" || what == "text-unmoved" { on.toggle(); n += 1 } else { withAnimation(.easeOut(duration: 0.3)) { on.toggle(); n += 1 } }
+        }
+    }
+
+    private func pushed<V: View>(_ it: V) -> some View {
+        HStack(spacing: 0) {
+            Color.clear.frame(width: on ? 150 : 0, height: 1)
+            it
+            Spacer(minLength: 0)
         }
     }
 
@@ -79,6 +90,25 @@ struct Lab: View {
         case "symbol-color": return AnyView(Image(systemName: "plus").foregroundStyle(on ? Color.red : Color.blue))
         case "symbol-weight": return AnyView(Image(systemName: "plus").fontWeight(on ? .bold : .regular))
         case "symbol-fades": return AnyView(Image(systemName: "plus").opacity(on ? 1 : 0.3))
+        case "symbol-id": return AnyView(Image(systemName: symbol).id(symbol))
+        case "symbol-noanim": return AnyView(Image(systemName: symbol).transaction { $0.animation = nil })
+        case "symbol-animnil": return AnyView(Image(systemName: symbol).animation(nil, value: symbol))
+        case "symbol-fill": return AnyView(Image(systemName: on ? "star.fill" : "star"))
+        case "symbol-color-id": return AnyView(Image(systemName: "plus").foregroundStyle(on ? Color.red : Color.blue).id(on))
+        case "symbol-color-noanim": return AnyView(Image(systemName: "plus").foregroundStyle(on ? Color.red : Color.blue).transaction { $0.animation = nil })
+        case "symbol-weight-id": return AnyView(Image(systemName: "plus").fontWeight(on ? .bold : .regular).id(on))
+        case "symbol-in-button": return AnyView(Button {} label: { Image(systemName: symbol) })
+        case "symbol-in-text": return AnyView(Text("\(Image(systemName: symbol)) Undo"))
+        case "symbol-palette":
+            return AnyView(Image(systemName: "checkmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(.white, on ? Color.red : Color.blue))
+        case "symbol-moves": return AnyView(Image(systemName: "plus").offset(x: on ? 40 : -40))
+        case "symbol-comes": return AnyView(ZStack { if on { Image(systemName: "plus").transition(.opacity) } })
+        case "symbol-grows": return AnyView(Image(systemName: "plus").scaleEffect(on ? 1.4 : 1))
+        // Does it still glide along when what it stands in moves? (A symbol of a size nothing else has, pushed aside.)
+        case "glide-plain": return AnyView(pushed(Image(systemName: "plus").font(.system(size: 33))))
+        case "glide-newfor": return AnyView(pushed(Image(systemName: "plus").font(.system(size: 33)).newFor("plus")))
+        case "glide-id": return AnyView(pushed(Image(systemName: "plus").font(.system(size: 33)).id("plus")))
+        case "glide-noanim": return AnyView(pushed(Image(systemName: "plus").font(.system(size: 33)).transaction { $0.animation = nil }))
         // What Listy is made of.
         case "button-title": return AnyView(Button(on ? "Start using Listy" : "Next") {})
         case "label-title": return AnyView(Label(words, systemImage: symbol))
