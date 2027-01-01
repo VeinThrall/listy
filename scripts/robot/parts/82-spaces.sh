@@ -28,6 +28,7 @@ int main(int n, char **a) { CoreDockSendNotification(n > 1 ? CFSTR("com.apple.sh
 C
 clang -framework ApplicationServices "$WORK/expose.c" -o "$WORK/expose" 2>&1 | grep error
 "$WORK/expose"; sleep 2.5; shot spaces-mission
+hand --app Dock find "~add desktop" > /dev/null 2>&1 || { hand key ctrl+up; sleep 2.5; shot spaces-mission-key; }
 hand --app Dock tree | head -40
 hand hoverat 960 12; sleep 1.5; hand --app Dock press "~add desktop"; sleep 1.5; shot spaces-added
 hand --app Dock tree | head -40

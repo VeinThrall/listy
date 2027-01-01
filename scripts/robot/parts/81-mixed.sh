@@ -23,7 +23,9 @@ step() {
     esac
 }
 left() { on "$s" "$base" "On your desktop" "Sticky notes" && sleep 1.5; notes | wc -l | tr -d ' '; }
-for seed in ${SEEDS:-11 22 33 44 55 66}; do
+# ("mixed seed33" takes that one only. Three fit in a run's hour.)
+only="$(echo "$PARTS" | grep -oE "seed[0-9]+" | tr -d 'a-z' | tr '\n' ' ')"
+for seed in ${only:-11 22 33}; do
     RANDOM=$seed; undone=0
     desk --demo-desk --demo-desk-view both --demo-desk-count 0 --demo-spike 2 --demo-printer
     first="$(left)"
@@ -31,7 +33,7 @@ for seed in ${SEEDS:-11 22 33 44 55 66}; do
     notes | sort > "$WORK/first.txt"
     on "$(notes | head -1)" "$(notes | head -1 | sed 's/^Listy note: //')" "On your desktop" "Both"; sleep 1
     for round in 1 2 3; do
-        for _ in $(seq 1 12); do step; done
+        for _ in $(seq 1 12); do step > "$WORK/said.txt"; cat "$WORK/said.txt"; watch "$(cat "$WORK/said.txt")"; done
         sleep 8
         try U3 "$seed, round $round: Listy keeps running" alive || break
         t0="$(date +%s)"; hand find "$base" > /dev/null; t1="$(date +%s)"
