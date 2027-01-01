@@ -20,9 +20,13 @@ over() {
     try U1 "$what: no windows pile up ($(many NotePanel "$WORK/before.txt"), then $(many NotePanel "$WORK/after.txt"))" test "$(many NotePanel "$WORK/after.txt")" -lt "$(($(many NotePanel "$WORK/before.txt") + times / 2))"
     try U1 "$what: nor memory" test "$((after - before))" -lt "$((8000 + times * ${each:-200}))"
 }
+# (Right after it has started for the first time, a fresh Mac still has things to do for it: up to three times ten seconds.)
 rest() {
-    local a b; a="$(ps -o cputime= -p "$PID" | awk -F'[:.]' '{ print ($1 * 60 + $2) * 100 + $3 }')"; sleep 10
-    b="$(ps -o cputime= -p "$PID" | awk -F'[:.]' '{ print ($1 * 60 + $2) * 100 + $3 }')"
+    local a b i; for i in 1 2 3; do
+        a="$(ps -o cputime= -p "$PID" | awk -F'[:.]' '{ print ($1 * 60 + $2) * 100 + $3 }')"; sleep 10
+        b="$(ps -o cputime= -p "$PID" | awk -F'[:.]' '{ print ($1 * 60 + $2) * 100 + $3 }')"
+        [ $((b - a)) -lt 60 ] && break; say "  ($((b - a)) hundredths of a second in the first $((i * 10)) seconds)"
+    done
     try U2 "at rest it does next to nothing ($((b - a)) hundredths of a second in ten)" test $((b - a)) -lt 60
 }
 undo() { there "~Undo" 8 --in "Listy: Undo" && hand press --in "Listy: Undo" --role button "~Undo"; }

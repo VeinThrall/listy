@@ -21,6 +21,7 @@
 //   hand opens NAME                 clicks it, and says how long Listy didn't answer then at the most, in milliseconds
 //   hand windows                    every window: layer, frame, name
 //   hand under SECONDS X Y [X Y]    which window a click there would get, each time that changes
+//   hand heard SECONDS              every press and letting go, and which program and window macOS hands it to
 //   hand solid [NAME]               whether clicks on it reach Listy, wherever on it (without NAME: on every button and field).
 //                                   With --in WINDOW they have to reach that window, and not another of Listy's behind it
 //   hand map WINDOW [STEP]          a window's places: # a click gets it, + another of Listy's gets it, . it goes through
@@ -807,6 +808,21 @@ case "under":
         }
         usleep(3000)
     }
+case "heard":
+    // Every press and letting go for a while, as macOS hands them out: to which program, and to which of its windows.
+    guard let seconds = number(1) else { fail("how long?") }
+    let mask = CGEventMask(1 << CGEventType.leftMouseDown.rawValue | 1 << CGEventType.leftMouseUp.rawValue)
+    guard let tap = CGEvent.tapCreate(tap: .cgAnnotatedSessionEventTap, place: .tailAppendEventTap, options: .listenOnly, eventsOfInterest: mask, callback: { _, type, e, _ in
+        let id = e.getIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent)
+        let w = (CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(max(0, id))) as? [[String: Any]])?.first
+        print(String(format: "%.3f %@ at %.0f,%.0f for", ProcessInfo.processInfo.systemUptime, type == .leftMouseDown ? "down" : "up", e.location.x, e.location.y),
+              NSRunningApplication(processIdentifier: pid_t(e.getIntegerValueField(.eventTargetUnixProcessID)))?.localizedName ?? "nobody",
+              "“\(w?[kCGWindowName as String] as? String ?? "no window")”")
+        fflush(stdout)
+        return Unmanaged.passUnretained(e)
+    }, userInfo: nil) else { fail("macOS doesn't let it listen") }
+    CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
+    CFRunLoopRunInMode(.defaultMode, Double(seconds), false)
 case "solid":
     // (Without pointing at them first: what only comes up under the pointer doesn't count.)
     _ = NSApplication.shared
