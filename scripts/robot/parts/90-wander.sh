@@ -11,7 +11,7 @@ given() { local v; v="$(sed -nE "s/.* $1=([^ ]+) .*/\1/p" <<< " $PARTS ")"; echo
 SEED="$(given seed "${GITHUB_RUN_ID:-1}")"; WALK="$(given walk 240)"; WAY="$(given way "")"
 memory() { ps -o rss= -p "$1" 2>/dev/null | awk '{ print int($1 / 1024) }'; }
 # What macOS and SwiftUI complained about while that copy of Listy ran, each once, with how often.
-complaints() {
+complained() {
     log show --last "$2" --style compact --predicate "processID == $1 AND (messageType == fault OR subsystem == 'com.apple.runtime-issues' OR eventMessage CONTAINS[c] 'AttributeGraph' OR eventMessage CONTAINS[c] 'occurs multiple times' OR eventMessage CONTAINS[c] 'view update' OR eventMessage CONTAINS[c] 'layoutSubtree' OR eventMessage CONTAINS[c] 'unsatisfiable')" 2>/dev/null \
         | tail -n +2 | sed -E 's/^[0-9-]+ [0-9:.]+ +//; s/Listy\[[0-9:a-f]+\]//; s/0x[0-9a-f]+/0x…/g; s/[0-9]{3,}/#/g' | cut -c1-260 | sort | uniq -c | sort -rn | head -25
 }
@@ -48,7 +48,7 @@ while read -r name args <&3; do
         why=""
         shot "wander-$n" 1100
     fi
-    complaints "$mine" "${took}m" > "$WORK/said.txt"
+    complained "$mine" "${took}m" > "$WORK/said.txt"
     echo "::group::what macOS said about it"; cat "$WORK/said.txt"; echo "::endgroup::"
     # (layoutSubtreeIfNeeded is SwiftUI's own: it makes a window as large as what's in it while that is being laid out. In the
     # debugger none of it is Listy's.)
@@ -56,7 +56,8 @@ while read -r name args <&3; do
     # laid out is left half done, and SwiftUI takes every later change for one made while it's drawing.
     log show --last "${took}m" --style compact --predicate "processID == $mine AND (category == 'DisplayCycle' OR category == 'HIExceptions' OR eventMessage CONTAINS 'NSGenericException' OR eventMessage CONTAINS[c] 'uncaught exception' OR eventMessage CONTAINS 'An exception was thrown')" 2>/dev/null \
         | tail -n +2 | cut -c1-260 | head -90 > "$WORK/thrown.txt"
-    if [ -s "$WORK/thrown.txt" ]; then echo "::group::thrown"; cat "$WORK/thrown.txt"; echo "::endgroup::"; fi
+    if [ -s "$WORK/thrown.txt" ]; then echo "::group::thrown"; cat "$WORK/thrown.txt"; echo "::endgroup::"
+        echo "just before that:"; at="$(head -1 "$WORK/thrown.txt" | cut -c12-19)"; awk -v at="$at" '$1 <= at' "$OUT/wander-$n.log" | tail -4; fi
     why="$(grep -iE "Exception|cycle|view update|occurs multiple times|unsatisfiable" "$WORK/said.txt" | head -2 | tr '\n' ' ' | cut -c1-300)"
     [ -n "$why" ] || why="$(grep -iE "Exception" "$WORK/thrown.txt" | head -1 | cut -c1-300)"
     if [ -n "$why" ]; then
