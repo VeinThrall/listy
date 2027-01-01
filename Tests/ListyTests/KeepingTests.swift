@@ -8,12 +8,13 @@ extension ListyUnitTests {
     struct KeepingTests {
         // MARK: Where your files are
 
-        /// Two empty folders, thrown away afterwards.
+        /// Two empty folders, thrown away afterwards. (And nothing is known of an iCloud Drive yet.)
         func withFolders(_ body: (URL, URL) throws -> Void) throws {
             let fm = FileManager.default
             let top = fm.temporaryDirectory.appendingPathComponent("listy-keeping-\(UUID().uuidString)")
             let a = top.appendingPathComponent("a"), b = top.appendingPathComponent("b")
             for folder in [a, b] { try fm.createDirectory(at: folder, withIntermediateDirectories: true) }
+            UserDefaults.standard.removeObject(forKey: "filesInICloudDrive")
             defer { try? fm.removeItem(at: top) }
             try body(a, b)
         }
@@ -159,6 +160,60 @@ extension ListyUnitTests {
                 #expect(done.extras.steps[old.id]?.map(\.text) == ["Outline", "Sources"])
                 #expect(done.extras.steps[old.id]?.first?.done == true)
                 #expect(done.extras.notes[old.id] == "Ask for the rubric\nRoom 302")
+            }
+        }
+
+        /// With only your calendars' tasks in iCloud Drive there's no file with your own in it. One you added while it was off
+        /// never got there. One that's only late is waited for.
+        @Test func testTheFirstTaskYouAddWhileICloudDriveIsOffGoesThereToo() throws {
+            try withFolders { drive, _ in
+                let before = (Storage.demoFolder, Storage.current, Storage.drivePlace), fm = FileManager.default
+                let here = Storage.applicationSupport
+                defer {
+                    (Storage.demoFolder, Storage.current, Storage.drivePlace) = before
+                    for name in Storage.dataFiles { try? fm.removeItem(at: here.appendingPathComponent(name)) }
+                }
+                Storage.demoFolder = nil
+                Storage.current = .iCloud
+                Storage.drivePlace = drive
+                let due = Date(timeIntervalSince1970: 1_800_000_000), away = drive.appendingPathComponent("gone")
+                Storage.save([CompletedTask(id: "quiz", title: "Quiz", due: due, completedAt: due)], to: "completed.json")
+                let store = ConfigStore(demo: true, initial: { var c = Config(); c.dataLocation = .iCloud; return c }())
+                let engine = SyncEngine(config: store, apple: AppleCalendarService()), done = CompletionStore(demo: true)
+                engine.reloadManual()
+                engine.completions = done
+                #expect(!WhileOff.bring(into: engine), "nothing is waiting")
+
+                // Listy stays open all the time.
+                Storage.drivePlace = away
+                engine.saveManual(ManualTask(title: "First", due: due))
+                #expect(fm.fileExists(atPath: here.appendingPathComponent(ManualTaskFile.name).path))
+                Storage.drivePlace = drive
+                let ticks = Storage.url("completed.json"), late = drive.appendingPathComponent("late")
+                try fm.moveItem(at: ticks, to: late)
+                #expect(!WhileOff.bring(into: engine), "what was there before isn't here yet")
+                #expect(!fm.fileExists(atPath: Storage.url(ManualTaskFile.name).path) && !fm.fileExists(atPath: ticks.path))
+                try fm.moveItem(at: late, to: ticks)
+                #expect(WhileOff.bring(into: engine))
+                #expect(engine.manualTasks.map(\.title) == ["First"])
+                #expect(ManualTaskFile.load().map(\.title) == ["First"], "in iCloud Drive")
+                #expect(done.isDone(key: "quiz"))
+                #expect(!fm.fileExists(atPath: here.appendingPathComponent(ManualTaskFile.name).path), "and not here any more")
+
+                // From now on there is one, so it's waited for.
+                #expect(!WhileOff.bring(into: engine), "only once")
+                Storage.drivePlace = away
+                engine.saveManual(ManualTask(title: "Second", due: due))
+                Storage.drivePlace = drive
+                let file = Storage.url(ManualTaskFile.name)
+                try fm.moveItem(at: file, to: late)
+                #expect(!WhileOff.bring(into: engine))
+                #expect(!fm.fileExists(atPath: file.path), "nothing is written in its place")
+                try fm.moveItem(at: late, to: file)
+                try fm.setAttributes([.modificationDate: Date().addingTimeInterval(-60)], ofItemAtPath: file.path)
+                engine.reloadManual()
+                #expect(WhileOff.bring(into: engine))
+                #expect(ManualTaskFile.load().map(\.title) == ["First", "Second"])
             }
         }
 

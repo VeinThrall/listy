@@ -20,9 +20,9 @@ picked() {
         bad 78 "$what"
         echo "##[group]opened at $from, clicked by $clicked"; cat "$WORK/menus.txt"; echo "--"; cat "$WORK/heard.txt"; echo "--"; hand windows; echo "--"; tail -15 "$EVENTS"; echo "##[endgroup]"
         hand rightat "$x" "$y"; sleep 0.8; shot "after-$failed" 1100; hand key esc esc; sleep 0.5
-        # Once more, the same.
+        # Once more right away, only to tell whether the menu works at all: what was counted stays counted.
         hand rightat "$x" "$y"; sleep 0.8; hand choose "$@"; sleep 0.6
-        "${check[@]}" 2>/dev/null && say "  (the second time it works)" || say "  (not the second time either)"
+        "${check[@]}" 2>/dev/null && say "  (a quick second time it works)" || say "  (not a quick second time either)"
     fi
     kill "$ear" 2>/dev/null; wait "$ear" 2>/dev/null
 }

@@ -19,13 +19,13 @@ try 30 "and it is gone from the page" gone "~Reflection Journal" 4 --in "Tasks"
 hold() { hand press --by "~Business Case Analysis" --role menubutton "More" && sleep 0.7 && hand --pause 66 choose "Hold until" "~Tomorrow" && sleep 1; }
 try 30 "a ticket's Hold until, open for over a minute" hold
 try 30 "and it is gone from the page" gone "~Business Case Analysis" 4 --in "Tasks"
-# bluer: how much more blue than red there is in that note. (Without pointing at it.)
+# bluer: how much more blue than red there is in that note, or 0 without a picture. (Without pointing at it.)
 bluer() {
     local f; read -r -a f <<< "$(hand find "Task note: $1")"; [ "${#f[@]}" -eq 4 ] || { echo 0; return; }
-    hand hoverat 20 500; sleep 0.6
+    hand hoverat 20 500; sleep 0.6; rm -f "${WORK:?}/note.png" "${WORK:?}/note.bmp"
     screencapture -x -R "$((f[0] + 20)),$((f[1] + 30)),$((f[2] - 40)),$((f[3] - 60))" "$WORK/note.png"
     sips -z 1 1 -s format bmp "$WORK/note.png" --out "$WORK/note.bmp" > /dev/null 2>&1
-    local p; p="$(tail -c 4 "$WORK/note.bmp" | xxd -p)"; echo "$((16#${p:0:2} - 16#${p:4:2}))"
+    local p; p="$(tail -c 4 "$WORK/note.bmp" 2>/dev/null | xxd -p)"; [ "${#p}" -eq 8 ] || { echo 0; return; }; echo "$((16#${p:0:2} - 16#${p:4:2}))"
 }
 hand key cmd+1; sleep 1
 was="$(bluer "Email Ms. Reyes")"
