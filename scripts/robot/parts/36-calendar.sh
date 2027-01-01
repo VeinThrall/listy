@@ -9,6 +9,14 @@ try 57 "another week shows" test "$first" != "$(hand names "~ – " --role headi
 try 57 "Today comes up" hand press --role button "Today"
 sleep 0.6
 try 57 "and goes back" is "$(hand names "~ – " --role heading | head -1)" "$first"
+# (The arrows stay where they are when Today comes up, so two clicks at the same place go two weeks.)
+for arrow in Back Forward; do
+    read -r x y w h <<< "$(hand find "$arrow")"
+    for _ in 1 2; do hand clickat "$((x + w / 2))" "$((y + h / 2))"; sleep 0.5; done
+    try 57 "two clicks on $arrow don't bring this week back" test "$first" != "$(hand names "~ – " --role heading | head -1)"
+    shot "calendar-two-$arrow"
+    hand press --role button "Today"; sleep 0.6
+done
 hand key cmd+right; sleep 0.6
 try 57 "⌘→ too" test "$first" != "$(hand names "~ – " --role heading | head -1)"
 hand key cmd+left; sleep 0.6
