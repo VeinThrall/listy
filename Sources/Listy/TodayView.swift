@@ -150,7 +150,7 @@ struct TodayView: View {
     @Binding var selection: DeadlineGroup?
     @Binding var taskList: TaskListKind?
     /// Where the calendar opens.
-    @Binding var day: Date
+    let day: CalendarDay
     @EnvironmentObject var kitchen: Kitchen
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var store: ConfigStore
@@ -264,7 +264,7 @@ struct TodayView: View {
                 front.frame(maxWidth: .infinity, alignment: .top)
                 ForEach(week(now: now, cal: cal)) { d in
                     DayTicket(day: d, today: cal.isDate(d.date, inSameDayAs: now), fmt: fmt) {
-                        day = d.date
+                        day.date = d.date
                         page = .calendar
                     }
                 }

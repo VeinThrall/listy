@@ -88,6 +88,9 @@ enum DemoSpeed {
     }
 
     /// How far opening Listy has come.
+    /// For measuring only: what to leave out this time (`--demo-try together,loose`).
+    nonisolated static let tries: Set<String> = Demo.isOn ? Set((Demo.argument("--demo-try") ?? "").split(separator: ",").map(String.init)) : []
+
     static func mark(_ name: String) {
         guard !parts.isEmpty, !opened else { return }
         Demo.log(String(format: "SPEED opening, %@: after %.0f ms, %.0f ms of processor time", name, age() * 1000, processor()))
@@ -243,6 +246,25 @@ enum DemoSpeed {
                 await time("desk pull the rail", settle: 4) { NotificationCenter.default.post(name: .listyDemoStretch, object: nil) }
                 await time("desk finish a task", settle: 6) { NotificationCenter.default.post(name: .listyDemoFinish, object: nil) }
             case "pieces": await pieces()
+            case "days":
+                go(.calendar)
+                await wait(1.5)
+                func days(_ what: String) { NotificationCenter.default.post(name: .listyDemoDays, object: what) }
+                for n in 1...times {
+                    for (what, name) in [("month", "a month"), ("on", "the next month"), ("today", "this month again"), ("week", "a week"), ("on", "the next week"), ("today", "this week again")] {
+                        await time("\(name) \(n)") { days(what) }
+                    }
+                }
+            case "general":
+                guard let store = AppModel.shared.store else { continue }
+                Demo.defaults.set("general", forKey: "settingsTab")
+                go(.connections)
+                await wait(1)
+                for n in 1...times {
+                    await time("Settings open \(n)", settle: 1.5) { AppModel.shared.settings() }
+                    for i in 1...3 { await time("a setting with Settings open \(n).\(i)", settle: 0.6) { store.config.soundVolume = i % 2 == 0 ? 0.5 : 0.6 } }
+                    await time("Settings close \(n)", settle: 1) { OwnWindows.shared.settings?.close() }
+                }
             default: break
             }
         }
@@ -367,4 +389,22 @@ private final class ScreenBeats: NSObject {
         return String(format: "%d, one every %.1f ms, late %d, stood still for %.0f ms in all, the longest at %@", gaps.count, usual * 1000, late.count,
                       late.reduce(0) { $0 + ($1.long - usual) * 1000 }, worst.isEmpty ? "none" : worst.joined(separator: ", "))
     }
+}
+
+/// For measuring only: a ticket as one piece, or not.
+struct OnePiece: ViewModifier {
+    func body(content: Content) -> some View {
+        if DemoSpeed.tries.contains("loose") { content } else { content.compositingGroup() }
+    }
+}
+
+struct SpikeInOnePiece: ViewModifier {
+    func body(content: Content) -> some View {
+        if DemoSpeed.tries.contains("bits") { content } else { content.compositingGroup() }
+    }
+}
+
+extension Notification.Name {
+    /// (For measuring only: the calendar's week, month, on and today.)
+    static let listyDemoDays = Notification.Name("listyDemoDays")
 }

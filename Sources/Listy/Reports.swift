@@ -304,7 +304,7 @@ struct ReportView: View {
     @Binding var selection: DeadlineGroup?
     @Binding var taskList: TaskListKind?
     /// The day the calendar opens on.
-    @Binding var day: Date
+    let day: CalendarDay
     /// The week you're looking at, when it isn't the one your report comes for.
     @State private var other: ReportDay?
 
@@ -332,7 +332,7 @@ struct ReportView: View {
     }
 
     private func calendar(_ date: Date) {
-        day = date
+        day.date = date
         page = .calendar
     }
 }
