@@ -13,7 +13,10 @@ hand dragat $x $y $x 4 0.9
 try 91 "let go behind the menu bar, it comes back" event "rail back in reach"
 sleep 0.8
 read -r -a f <<< "$(win "$r")"
-try 91 "below it (${f[1]:-})" test "${f[1]:-0}" -ge 20
+# (How high the menu bar is depends on the macOS. The first 8 points of the rail's window are above the bar you catch it by.)
+bar="$(osascript -l JavaScript -e 'ObjC.import("AppKit"); var s = $.NSScreen.mainScreen; Math.round(s.frame.size.height - s.visibleFrame.size.height - s.visibleFrame.origin.y)' 2>/dev/null)"
+case "$bar" in ''|*[!0-9]*) bar=25 ;; esac
+try 91 "below it (${f[1]:-}, and the menu bar ends at $bar)" test "${f[1]:-0}" -ge "$((bar - 8))"
 read -r -a b <<< "$(hand find "Drag to move the rail")"; x=$((b[0] + b[2] / 2)); y=$((b[1] + b[3] / 2))
 hand dragat $x $y $x 1075 1; sleep 1.2
 read -r -a f <<< "$(win "$r")"

@@ -319,9 +319,21 @@ func shown(_ name: String) -> Node {
         let y = n.frame.midY, room: CGFloat = min(50, n.frame.height / 2 + 6)
         if y > area.minY + room + 20, y < area.maxY - room { return n }
         wheel(area.midY - y, at: CGPoint(x: area.midX, y: area.midY))
-        n = one(name)
+        n = still(one(name), name)
     }
     return n
+}
+/// The same thing, once it stands still. (With motion on, a page can go on moving for a moment after the wheel has stopped:
+/// a click at where the thing was then lands beside it.)
+func still(_ n: Node, _ name: String) -> Node {
+    var last = n
+    for _ in 0..<15 {
+        rest(0.1)
+        let now = look(last.e, last.depth)?.0 ?? one(name)
+        if now.frame == last.frame { return now }
+        last = now
+    }
+    return last
 }
 func press(_ n: Node) {
     // (A menu keeps the app busy until it closes: that takes a real click.)
