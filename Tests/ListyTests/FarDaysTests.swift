@@ -51,6 +51,41 @@ extension ListyUnitTests {
             #expect(read.end >= at(2027, 4, 30))
         }
 
+        /// "This term" counts a task that repeats from the term's first day, not only the last two months of it, and its weeks
+        /// are in the calendar as far back as you look.
+        @Test func testARepeatingTaskCountsForTheWholeTerm() throws {
+            try withFolder {
+                let today = cal.startOfDay(for: Date())
+                func day(_ n: Int) -> Date { cal.date(byAdding: .day, value: n, to: today)! }
+                var c = Config()
+                c.soundEffects = false
+                c.appleEnabled = false
+                c.overviewRange = .term
+                c.termStart = day(-100)
+                c.termEnd = day(5)
+                let settings = ConfigStore(demo: true, initial: c)
+                let engine = SyncEngine(config: settings, apple: AppleCalendarService(), demo: true), done = CompletionStore(demo: true)
+                engine.completions = done
+                var log = ManualTask(due: day(-98).addingTimeInterval(20 * 3600))
+                log.title = "Reading log"
+                log.repeatRule = .weekly
+                engine.saveManual(log)
+                let first = try #require(engine.groups.first { $0.start > day(-92) && $0.start < day(-90) }, "its second date is there")
+                done.toggle(first, cal: cal)
+                let counted = Overview.compute(groups: engine.groups, completions: done, config: c, cal: cal)
+                #expect(counted.completed.count == 1)
+                #expect(counted.total == 15)
+            }
+        }
+
+        /// A new Listy goes by the Mac's own time. (It was always Manila's: "3 pm" came at another hour anywhere else.)
+        @Test func testANewListyGoesByTheMacsTime() {
+            let zone = TimeZone(identifier: "America/New_York")!
+            #expect(Config.fresh(zone).timeZoneID == "America/New_York")
+            #expect(Config.fresh().timeZoneID == TimeZone.current.identifier)
+            #expect(ConfigStore(demo: true, initial: Config.fresh(zone)).timeZone == zone)
+        }
+
         /// The calendar goes to any week, and a task of yours that repeats is on it there too.
         @Test func testTheCalendarHasWhatsOnAFarWeek() throws {
             try withFolder {

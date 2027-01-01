@@ -433,7 +433,7 @@ extension Config {
     /// Settings as last saved, for places outside SwiftUI (the app delegate).
     static func stored() -> Config {
         guard let d = UserDefaults.standard.data(forKey: "config"),
-              let c = try? JSONDecoder().decode(Config.self, from: d) else { return Config() }
+              let c = try? JSONDecoder().decode(Config.self, from: d) else { return .fresh() }
         return c
     }
 }
