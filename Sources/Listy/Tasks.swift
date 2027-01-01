@@ -602,7 +602,7 @@ struct TaskListRow<Action: View>: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: Space.m) {
-            Image(systemName: symbol)
+            Symbol(symbol)
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(tint)
                 .frame(width: 22)

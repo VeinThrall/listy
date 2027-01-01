@@ -247,7 +247,7 @@ private struct PaperChip: View {
     var body: some View {
         let style = look.ticket
         HStack(spacing: 4) {
-            if let symbol { Image(systemName: symbol).font(.system(size: 9, weight: .bold)).opacity(0.7) }
+            if let symbol { Symbol(symbol).font(.system(size: 9, weight: .bold)).opacity(0.7) }
             Text(text).font(style.font(10.5, weight: .bold)).lineLimit(1)
         }
         .foregroundStyle(style.print)

@@ -670,7 +670,7 @@ private struct OnTheStove: View {
 
     private func small(_ symbol: String, _ name: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 9, weight: .bold))
+            Symbol(symbol).font(.system(size: 9, weight: .bold))
                 .frame(width: 26, height: 24)
                 .contentShape(Rectangle())
         }
@@ -950,7 +950,7 @@ struct TicketView: View {
                         } label: { Label("Hold until", systemImage: "pause") }
                         if let pinned = onBoard {
                             Button { onPin(!pinned) } label: {
-                                Label(pinned ? "Take off the board" : "Pin to Today's board", systemImage: pinned ? "pin.slash" : "pin")
+                                if pinned { Label("Take off the board", systemImage: "pin.slash") } else { Label("Pin to Today's board", systemImage: "pin") }
                             }
                         }
                         Button(action: onOpen) { Label("Details", systemImage: "info.circle") }
@@ -1141,7 +1141,7 @@ struct CounterBar: View {
             Button(action: action) {
                 HStack(spacing: 5) {
                     // (Its mark has a color of its own: cut out, it can't be seen over a dark background.)
-                    Image(systemName: symbol).font(.system(size: 13)).symbolRenderingMode(.palette).foregroundStyle(mark, color)
+                    Symbol(symbol).font(.system(size: 13)).symbolRenderingMode(.palette).foregroundStyle(mark, color)
                     Text("\(n)").font(.system(size: 12, weight: .semibold).monospacedDigit())
                 }
                 .padding(.horizontal, Space.s)

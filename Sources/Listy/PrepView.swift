@@ -205,7 +205,7 @@ private struct PrepRow: View {
 
     private func line(goes: Bool) -> some View {
         HStack(spacing: Space.m) {
-            Image(systemName: symbol).foregroundStyle(Theme.ink).frame(width: 20).accessibilityHidden(true)
+            Symbol(symbol).foregroundStyle(Theme.ink).frame(width: 20).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.callout).lineLimit(1).truncationMode(.middle)
                 if let detail { Text(detail).font(.caption).foregroundStyle(Theme.quiet).lineLimit(1).truncationMode(.middle) }

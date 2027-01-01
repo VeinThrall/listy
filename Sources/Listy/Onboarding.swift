@@ -197,7 +197,7 @@ struct OnboardingView: View {
                                       @ViewBuilder action: () -> Action) -> some View {
         let button = action(), style = look.ticket
         return SetupTicket(seed: seed) {
-            Image(systemName: symbol)
+            Symbol(symbol)
                 .font(.system(size: 42))
                 .foregroundStyle(Theme.ink)
                 .frame(height: 74)
