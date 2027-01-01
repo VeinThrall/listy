@@ -19,7 +19,8 @@ for look in cafe tiles pastry evening; do
     try L2 "$look: it hangs on the rail" there "~Lab safety quiz"
     from="$(win "$r")"
     try L3 "$look: the rail is dragged" hand drag "Drag to move the rail" 60 -300 0.9; sleep 1
-    try L3 "$look: and stays" near "$(moved "$from" 60 -300)" "$(win "$r")" 4
+    # (Within 6: with motion on, a slow Mac lets go of the rail one picture behind the pointer, 5 points at this speed.)
+    try L3 "$look: and stays" near "$(moved "$from" 60 -300)" "$(win "$r")" 6
     try L3 "$look: another rail" hand drag "Number of rails" 0 70 0.6; sleep 1.2; shot "look-$look-two"
     # The seventh one burns them all.
     try L4 "$look: the seventh" hand click --in "$r" --by "~Reflection Journal: Week 10, due" --role button "Done"
