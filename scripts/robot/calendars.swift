@@ -1,6 +1,6 @@
 // Calendars for the test copy of Listy to read, on GitHub's Macs. Runs inside a little app of its own, because macOS only lets
 // an app with a reason ask.   Results go to the file named first.
-//   make             two calendars, "Robot school" and "Robot home", with an event on each, today and tomorrow
+//   make             two calendars, "Robot school" and "Robot home", with an event on each, today and tomorrow (this week)
 //   add              one more event on "Robot school", later today
 //   travel           on "Robot school": an exam for a whole day in three days, one at nine tomorrow, and one every week at seven
 //   later            the one at nine tomorrow is a day later
@@ -32,7 +32,11 @@ if a[2] == "make" {
             e.calendar = c
             e.title = i == 0 ? "Quiz 7 robots" : "Dentist robots"
             e.notes = "Bring a pencil"
-            e.startDate = Date().addingTimeInterval(i == 0 ? 7200 : 86_400)
+            // (In the week Listy's calendar opens with, also on a Saturday: that one is Manila's, from Sunday on.)
+            var manila = Calendar(identifier: .gregorian)
+            manila.timeZone = TimeZone(identifier: "Asia/Manila")!
+            let times = (i == 0 ? [7200, 1200] : [86_400, 10_800, 1800]).map { Date().addingTimeInterval($0) }
+            e.startDate = times.first { manila.isDate($0, equalTo: Date(), toGranularity: .weekOfYear) } ?? times[0]
             e.endDate = e.startDate.addingTimeInterval(3600)
             try store.save(e, span: .thisEvent, commit: true)
         } catch { said += "couldn't: \(error)\n" }
