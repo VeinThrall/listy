@@ -566,6 +566,7 @@ private struct StepRow: View {
         } else {
             Image(systemName: step.done ? "checkmark.square.fill" : "square")
                 .font(.system(size: 14))
+                .switchesAtOnce()
                 .foregroundStyle(step.done ? Theme.accent : Color.secondary)
                 .frame(width: 20)
         }
