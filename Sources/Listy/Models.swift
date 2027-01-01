@@ -264,7 +264,8 @@ enum Grouper {
     /// are better than a task that's hidden in another.
     private static func match(_ g: [Said], _ e: Said) -> Match? {
         let lead = g[0].entry, new = e.entry
-        if let a = lead.course, let b = new.course, a != b { return nil }
+        // (Any of them: "Quiz 3" that names no class can be there already together with FDNACCT's, and NSTP101's is another one.)
+        if let b = new.course, g.contains(where: { ($0.entry.course ?? b) != b }) { return nil }
         // An event never takes in a task ("Christmas" and "Buy Christmas gifts"): events aren't on any list of things to do.
         if new.isTask && !lead.isTask { return nil }
         if !lead.allDay && !new.allDay && abs(lead.start.timeIntervalSince(new.start)) > 3 * 3600 { return nil }

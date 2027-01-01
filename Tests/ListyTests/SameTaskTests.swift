@@ -51,6 +51,18 @@ extension ListyUnitTests {
 
         // MARK: Found in two places
 
+        /// A quiz that names no class is found again as one class's, and then another class has a quiz with the same name: that
+        /// one gets a ticket of its own.
+        @Test func testTwoClassesNeverShareATicket() {
+            let day = at(2026, 12, 18, 9)
+            var mine = entry("apple:2", .apple, "Quiz 3", day, kind: "Quiz", calendar: "b"), other = entry("apple:3", .apple, "Quiz 3", day, kind: "Quiz", calendar: "c")
+            mine.course = "FDNACCT"
+            other.course = "NSTP101"
+            let groups = Grouper.group([entry("apple:1", .apple, "Quiz 3", day, kind: "Quiz", calendar: "a"), mine, other], cal: cal)
+            #expect(groups.count == 2)
+            #expect(groups.allSatisfy { Set($0.entries.compactMap(\.course)).count == 1 })
+        }
+
         /// Two words out of three are the same, and still they're two things to do.
         @Test func testAlikeIsntTheSame() {
             let day = at(2026, 12, 18, 23, 59)
