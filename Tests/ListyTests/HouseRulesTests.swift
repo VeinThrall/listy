@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+@testable import Listy
 
 extension ListyUnitTests {
     /// Things that went wrong once and must never come back, looked for in the source itself.
@@ -30,6 +31,14 @@ extension ListyUnitTests {
             #expect(files(with: "applicationIconImage").isEmpty)
             let icon = Self.root.appendingPathComponent("Support/Icon/AppIcon.icns")
             #expect(FileManager.default.fileExists(atPath: icon.path))
+        }
+
+        /// The flags for pictures and checks only count together with `--demo`, so Listy opened as usual has none.
+        @Test func testFlagsNeedSampleData() {
+            #expect(Demo.argument("--demo-page", in: ["Listy", "--demo", "--demo-page", "prep"]) == "prep")
+            #expect(Demo.argument("--demo-page", in: ["Listy", "--demo-page", "prep"]) == nil)
+            #expect(Demo.argument("--desk-level", in: ["Listy", "--desk-level", "900"]) == nil)
+            #expect(Demo.argument("--demo-page", in: ["Listy", "--demo", "--demo-page"]) == nil)
         }
 
         /// Making invites takes a private key. That's Listy Admin's work, in a repository of its own (scripts/check-separate.sh

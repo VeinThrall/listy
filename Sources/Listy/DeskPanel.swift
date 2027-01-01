@@ -8,14 +8,10 @@ enum DeskLevel {
     /// of them all, and so is a note made meanwhile.
     static var paper: NSWindow.Level { Peek.shared.up ? Peek.front : behind }
 
-    /// `--desk-level N` (N layers above the icons) is for trying other levels while testing.
+    /// `--desk-level N` (N layers above the icons) is for trying other levels with sample data.
     static let behind: NSWindow.Level = {
         let icons = Int(CGWindowLevelForKey(.desktopIconWindow))
-        let args = CommandLine.arguments
-        if let i = args.firstIndex(of: "--desk-level"), i + 1 < args.count, let n = Int(args[i + 1]) {
-            return NSWindow.Level(rawValue: icons + n)
-        }
-        return NSWindow.Level(rawValue: icons + 1)
+        return NSWindow.Level(rawValue: icons + (Demo.argument("--desk-level").flatMap(Int.init) ?? 1))
     }()
 }
 
