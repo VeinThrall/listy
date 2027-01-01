@@ -179,6 +179,138 @@ extension ListyUnitTests {
             }
         }
 
+        /// Add, change, tick, undo, hold, skip, write on, delete, another time zone, and a calendar that changes meanwhile, in any
+        /// order: each task of yours is on one ticket, it's somewhere you can see it, what you wrote on it is still there, and
+        /// all of it is in the saved files.
+        @Test func testWhateverYouDoNothingIsLost() throws {
+            var dice = Dice(state: Self.seed &+ 5)
+            let before = Storage.demoFolder, rules: [RepeatRule?] = [nil, .daily, .weekly, .biweekly, .monthly]
+            let what = ["Quiz 3", "Essay", "Read", "FDNACCT quiz", "Lab"]
+            let when = ["tomorrow 9am", "fri", "every monday 8am", "anytime", "in 3 days", "daily", "jan 31 monthly", "in 200 days", ""]
+            defer {
+                Storage.demoFolder = before
+                Sounds.enabled = true
+                _ = ConfigStore(demo: true)
+            }
+            for round in 0..<(20 * Self.rounds) {
+                let dir = FileManager.default.temporaryDirectory.appendingPathComponent("listy-random-\(UUID().uuidString)")
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                defer { try? FileManager.default.removeItem(at: dir) }
+                Storage.demoFolder = dir
+                var c = Config()
+                c.soundEffects = false
+                let settings = ConfigStore(demo: true, initial: c)
+                let engine = SyncEngine(config: settings, apple: AppleCalendarService(), demo: true), done = CompletionStore(demo: true)
+                engine.completions = done
+                var wrote: [String: String] = [:], did: [String] = [], events: [SourceEntry] = [], made = 0
+                func said(_ t: ManualTask) -> String {
+                    let when = t.isUndated ? "anytime" : "\(t.due)", how: String = t.repeatRule?.rawValue ?? "once"
+                    return "“\(t.title)” \(when) \(how)" + (t.allDay ? " all day" : "")
+                }
+                func ticket(_ t: ManualTask) -> DeadlineGroup { TaskNotes.group(for: t, engine: engine, completions: done, config: settings.config) }
+                for _ in 0..<40 {
+                    let t = engine.manualTasks.randomElement(using: &dice), now = Date()
+                    switch (Int.random(in: 0..<16, using: &dice), t) {
+                    case (0...2, _), (_, nil):
+                        let words = what.randomElement(using: &dice)! + " " + when.randomElement(using: &dice)!
+                        did.append("adds “\(words)”")
+                        NewTask.add(words, engine: engine, store: settings)
+                    case (3...4, let t?):
+                        let g = ticket(t)
+                        did.append("ticks “\(t.title)” \(g.taskKey)")
+                        let was = done.isDone(g), spike = done.spike.map(\.id)
+                        done.toggle(g, cal: settings.calendar)
+                        #expect(done.isDone(g) != was, "\(did), seed \(Self.seed)")
+                        if Bool.random(using: &dice), !was {
+                            did.append("and takes it back")
+                            done.undo(g.taskKey)
+                            #expect(!done.isDone(g) && done.spike.map(\.id) == spike, "\(did), seed \(Self.seed)")
+                        } else if t.repeatRule != nil {
+                            // (The next day is another ticket.)
+                            wrote[t.id] = nil
+                        }
+                    case (5, let t?):
+                        did.append("holds “\(t.title)”")
+                        done.hold(ticket(t), until: now.addingTimeInterval(Double(Int.random(in: 1...200, using: &dice)) * 3600))
+                    case (6, let t?):
+                        did.append("skips “\(t.title)”")
+                        done.void(ticket(t))
+                    case (7, let t?):
+                        did.append("brings “\(t.title)” back")
+                        done.release(ticket(t).taskKey)
+                    case (8...9, let t?):
+                        made += 1
+                        did.append("writes note \(made) on “\(t.title)”")
+                        wrote[t.id] = "note \(made)."
+                        done.setNote(ticket(t), wrote[t.id])
+                        done.addStep(ticket(t), "step \(made)")
+                    case (10...12, let t?):
+                        var new = t
+                        switch Int.random(in: 0..<5, using: &dice) {
+                        case 0: new.title = ["Quiz 4", "Essay draft", "Read", "Lab report"].randomElement(using: &dice)!
+                        case 1: new.due = t.due.addingTimeInterval(Double(Int.random(in: -30...40, using: &dice)) * 43_200)
+                        case 2: new.repeatRule = rules.randomElement(using: &dice)!
+                        case 3:
+                            new.allDay.toggle()
+                            if new.allDay { new.due = settings.calendar.startOfDay(for: new.due) }
+                        default: new.noDueDate = !t.isUndated
+                        }
+                        did.append("changes \(said(t)) to \(said(new))")
+                        NewTaskSheet.change(t, to: new, engine: engine, completions: done, store: settings)
+                    case (13, let t?):
+                        did.append("deletes “\(t.title)”")
+                        engine.deleteManual(id: t.id)
+                        wrote[t.id] = nil
+                    case (14, _):
+                        let old = settings.timeZone, new = Self.calendar(&dice).timeZone
+                        did.append("goes from \(old.identifier) to \(new.identifier)")
+                        settings.config.timeZoneID = new.identifier
+                        engine.keepAllDay(from: old, to: new)
+                    default:
+                        // (Something in the calendar is new, moved or gone.)
+                        if events.count > 3 || (!events.isEmpty && Bool.random(using: &dice)) {
+                            let i = Int.random(in: events.indices, using: &dice)
+                            if Bool.random(using: &dice) { events.remove(at: i) } else {
+                                let start = events[i].start.addingTimeInterval(3600 * Double(Int.random(in: -50...50, using: &dice)))
+                                events[i].id = AppleCalendarService.entryID(events[i].externalID ?? "x", start)
+                                events[i].start = start
+                            }
+                        } else {
+                            made += 1
+                            let like = engine.manualTasks.randomElement(using: &dice)
+                            var e = SourceEntry(id: AppleCalendarService.entryID("event\(made)", like?.due ?? now), source: .apple, title: like?.title ?? "Quiz 3", start: like?.due ?? now)
+                            (e.externalID, e.calendarID, e.kind, e.repeats) = ("event\(made)", "a", "Quiz", false)
+                            events.append(e)
+                        }
+                        did.append("has in the calendar: \(events.map { "“\($0.title)” \($0.start)" })")
+                        engine.loadDemo(dated: events)
+                    }
+                    // What has to be so, whatever that was.
+                    let story = "round \(round), seed \(Self.seed): \(did.suffix(14).joined(separator: ", "))"
+                    let all = engine.groups + engine.anytime, cal = settings.calendar, later = Date()
+                    let rail = Set(Rail.tickets(groups: engine.groups, completions: done, config: settings.config, cal: cal, now: later).map(\.taskKey))
+                    let missed = Set(Rail.missed(groups: engine.groups, completions: done, cal: cal, now: later).map(\.taskKey))
+                    let horizon = cal.date(byAdding: .day, value: settings.config.daysAhead, to: cal.startOfDay(for: later)) ?? later
+                    for t in engine.manualTasks {
+                        let own = all.filter { g in g.entries.contains { $0.source == .manual && $0.externalID == t.id } }
+                        #expect(!own.isEmpty, "“\(t.title)” is on no ticket, \(story)")
+                        if let note = wrote[t.id] { #expect(done.note(ticket(t))?.contains(note) == true, "“\(t.title)” has lost \(note), \(story)") }
+                        guard t.repeatRule == nil || t.isUndated, let g = own.first else { continue }
+                        #expect(own.count == 1, "“\(t.title)” is on \(own.count) tickets, \(story)")
+                        if !t.isUndated, !done.isDone(g), !done.isParked(g, now: later) {
+                            #expect(rail.contains(g.taskKey) || missed.contains(g.taskKey) || g.due(cal: cal, now: later) > horizon, "“\(t.title)” shows nowhere, \(story)")
+                        }
+                    }
+                    let ids = Set(engine.manualTasks.map(\.id))
+                    #expect(all.allSatisfy { $0.entries.allSatisfy { $0.source != .manual || ids.contains($0.externalID ?? "") } }, "a deleted task is still there, \(story)")
+                    let saved = CompletionStore(demo: true)
+                    #expect(Set(saved.items.keys) == Set(done.items.keys) && saved.extras.notes == done.extras.notes && saved.extras.steps == done.extras.steps
+                        && Set(saved.extras.voided.keys) == Set(done.extras.voided.keys), "not saved, \(story)")
+                    #expect(Set(ManualTaskFile.load().map(\.id)) == ids, "not in the file, \(story)")
+                }
+            }
+        }
+
         /// An invite with something changed in it never opens Listy, and never stops it.
         @Test func testNoChangedInviteOpens() throws {
             var dice = Dice(state: Self.seed &+ 4)
