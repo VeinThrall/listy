@@ -40,7 +40,8 @@ enum TodayFirst: Equatable {
 
     static func of(_ first: DeadlineGroup?, nothingSetUp: Bool, waiting: Bool, everRead: Bool, problem: String?) -> TodayFirst {
         if let first { return .task(first) }
-        if nothingSetUp { return .setUp }
+        // (Tasks of yours that couldn't be read aren't none.)
+        if nothingSetUp && problem == nil { return .setUp }
         if waiting && !everRead { return .reading }
         if let problem { return .trouble(problem) }
         return .clear
@@ -250,8 +251,7 @@ struct TodayView: View {
 
     private var nothingSetUp: Bool {
         let c = store.config
-        // (Tasks of yours that couldn't be read aren't none.)
-        return !c.readsAnything && files.tasks == nil && engine.manualTasks.isEmpty && engine.groups.isEmpty && !engine.demo
+        return !c.readsAnything && engine.manualTasks.isEmpty && engine.groups.isEmpty && !engine.demo
     }
 
     /// What's next on the front ticket, and the next seven days beside it.
