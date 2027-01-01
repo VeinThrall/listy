@@ -853,6 +853,29 @@ final class DeskHosting<Content: View>: NSHostingView<Content> {
         if window != nil { sizingOptions = [] }
         super.viewWillMove(toWindow: window)
     }
+
+    /// The right-click menu that's open, with what SwiftUI made it from: its items only know weakly what they do.
+    private var shown: (menu: NSMenu, from: NSMenu, doing: [AnyObject])?
+
+    /// SwiftUI builds a menu anew whenever something on the paper is drawn again, also while it's open, and then the menu inside it
+    /// that you're in closes under the pointer. (The printer's did each time its clock went on.) So what opens is a copy, which
+    /// stays as it is.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let made = super.menu(for: event) else { return nil }
+        guard let menu = made.copy() as? NSMenu else { return made }
+        shown = (menu, made, Self.doing(made))
+        return menu
+    }
+
+    override func didCloseMenu(_ menu: NSMenu, with event: NSEvent?) {
+        super.didCloseMenu(menu, with: event)
+        // (What you picked is done after this.)
+        runAfter(1) { [weak self] in if self?.shown?.menu === menu { self?.shown = nil } }
+    }
+
+    private static func doing(_ menu: NSMenu) -> [AnyObject] {
+        menu.items.flatMap { (i: NSMenuItem) -> [AnyObject] in (i.target.map { [$0] } ?? []) + (i.submenu.map(doing) ?? []) }
+    }
 }
 
 /// The same for what's in a scroll view. That's a view of its own inside the window, and it would keep the first click on

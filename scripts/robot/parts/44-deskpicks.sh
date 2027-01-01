@@ -1,5 +1,5 @@
-# What you pick in a right-click menu on the desktop is picked, every time: right after something else changed, and with the menu open
-# while the minute turns (the printer's clock and the notes' times are drawn again then). Twice in many runs a pick did nothing.
+# What you pick in a right-click menu on the desktop is picked, every time: right after something else changed, and after it was open for
+# over a minute. (What SwiftUI draws anew while it is open closed the menu inside it: the printer's clock did that each minute.)
 . "$HERE/desk.sh"
 times="$(sed -nE 's/.* times=([0-9]+) .*/\1/p' <<< " $PARTS ")"
 desk --demo-desk --demo-desk-view notes --demo-desk-count 4 --demo-printer

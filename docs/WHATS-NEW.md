@@ -63,6 +63,7 @@ For invited testers. You need the invite you were sent; invites for 1.2.0 alpha 
 - What you add or change while iCloud Drive is off is on your list when it's back on
 - The rail on your desktop makes its printer sound only for a ticket you put there, not by itself
 - Open Listy from the disk image and then from Applications, and only the last one stays open
+- A right-click menu on your desktop stays open until you've picked something, also while the minute turns
 - Listy opens with your tasks on it, not with "Nothing cooking" for a moment
 - A task with a long title, many steps and a full note opens like any other. Listy could stop minutes after that
 - An event you move in Calendar keeps its note's place on your desktop, and a midterm in your calendar is an exam too
