@@ -33,6 +33,7 @@ bad() {
     failed=$((failed + 1)); say "  FAIL [$1] $2${why:+ ($why)}"
     shot "fail-$failed-$1" 1100
     hand tree > "$OUT/fail-$failed-$1.txt" 2>/dev/null
+    [ -s "$WORK/told.txt" ] && { echo "what the hand said: $(tail -20 "$WORK/told.txt" | cut -c1-200)"; }
     echo "::group::what was on the screen"; head -150 "$OUT/fail-$failed-$1.txt"; echo "::endgroup::"
     # Listy stopped by itself: why, once. (macOS takes up to half a minute to write it down.)
     if [ -n "${PID:-}" ] && ! kill -0 "$PID" 2>/dev/null && [ "$PID" != "${told:-}" ]; then
@@ -48,10 +49,10 @@ bad() {
 why=""
 try() {
     local n="$1" what="$2" code; shift 2
-    "$@" > /dev/null 2> "$WORK/why.txt"; code=$?
+    "$@" > "$WORK/told.txt" 2> "$WORK/why.txt"; code=$?
     why="$(tail -1 "$WORK/why.txt")"
     if [ $code -eq 0 ]; then good "$n" "$what"; else bad "$n" "$what"; fi
-    why=""
+    why=""; rm -f "$WORK/told.txt"
 }
 is() { [ "$1" = "$2" ] || { echo "it's “$1”, not “$2”" >&2; return 1; }; }
 has() { [[ "$1" == *"$2"* ]] || { echo "“$2” isn't in “${1:0:300}”" >&2; return 1; }; }
