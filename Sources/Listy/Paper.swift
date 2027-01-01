@@ -666,6 +666,7 @@ struct HandCheckButton: View {
     var body: some View {
         let drawn = ticked || onFire || line?.crossed == true
         Button {
+            Demo.at("CHECK pressed, drawn \(drawn)")
             if line?.takeBack() == true { ticked = false }
             guard !drawn else { return }
             withAnimation(.easeOut(duration: 0.22)) { ticked = true }
@@ -693,6 +694,7 @@ struct HandCheckButton: View {
         }
         .buttonStyle(.plain)
         .onHover { h in
+            Demo.at("CHECK pointed at \(h)")
             withAnimation(.easeOut(duration: 0.12)) { hovering = h }
             line?.point(h)
         }

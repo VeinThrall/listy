@@ -32,7 +32,30 @@ enum Demo {
         }
     }
 
+    static func at(_ event: String) { log(String(format: "%.3f ", ProcessInfo.processInfo.systemUptime) + event) }
+    nonisolated(unsafe) static var beat = 0.0
+    @MainActor static func clicks() {
+        let t = Timer(timeInterval: 0.01, repeats: true) { _ in
+            let now = ProcessInfo.processInfo.systemUptime
+            if beat > 0, now - beat > 0.05 { at("   busy for \(Int((now - beat) * 1000)) ms") }
+            beat = now
+        }
+        RunLoop.main.add(t, forMode: .common)
+        NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { e in
+            MainActor.assumeIsolated {
+                let hit = e.window?.contentView?.hitTest(e.locationInWindow)
+                at(String(format: "%@ %@ sent %.3f at %.0f,%.0f in “%@” key %@ on %@", e.type == .leftMouseDown ? "DOWN" : "UP", "\(e.clickCount)", e.timestamp,
+                          e.locationInWindow.x, e.locationInWindow.y, e.window?.title ?? "none", e.window?.isKeyWindow == true ? "yes" : "no", hit.map { String(describing: type(of: $0)) } ?? "nothing"))
+            }
+            return e
+        }
+        NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { e in
+            MainActor.assumeIsolated { at("ELSEWHERE \(e.type == .leftMouseDown ? "down" : "up") \(NSEvent.mouseLocation)") }
+        }
+    }
+
     @MainActor static func afterLaunch() {
+        clicks()
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             // `--demo-wait 8`: time to get ready before anything moves.

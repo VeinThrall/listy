@@ -991,7 +991,7 @@ struct DeskNoteView: View {
         let angle: Double = lifted || editing ? tilt * 0.3 : tilt
         let mask: GestureMask = editing ? .subviews : (finishing ? .none : .all)
         // One click to write on it; press and drag to move it.
-        let click = TapGesture().onEnded { begin(g) }
+        let click = TapGesture().onEnded { Demo.at("NOTE clicked"); begin(g) }
         return face(g)
             .frame(width: DeskWindows.notePaper.width, height: DeskWindows.notePaper.height)
             .overlay(alignment: .top) {
@@ -1172,6 +1172,7 @@ struct DeskNoteView: View {
 
     /// Done: the lighter catches, and the note burns away from the bottom where it hangs. (Tickets go on the spike.)
     func finish(_ g: DeadlineGroup) {
+        Demo.at("FINISH finishing \(finishing) mine \(DeskPick.isMine(g)) found \(DeskPick.mine(g, engine) != nil)")
         guard !finishing else { return }
         if editing { save(g) }
         if DeskPick.isMine(g) {
