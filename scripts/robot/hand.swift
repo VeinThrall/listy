@@ -545,7 +545,7 @@ func wander(seconds: Double, seed: UInt64, log: String) {
         guard alive() else { stopped() }
         if took > 2 || said == .cannotComplete {
             slow += 1
-            print("SLOW: \(String(format: "%.1f", took)) s to answer (\(said.rawValue)) after:")
+            print("SLOW: \(String(format: "%.1f", took)) s to answer (\(said.rawValue)), asked at \(Int(asked.timeIntervalSince1970)), after:")
             for l in told.suffix(4) { print("   " + l) }
             if slow <= 4 { looking.wait() }
         }
