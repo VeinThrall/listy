@@ -2,6 +2,9 @@
 // an app with a reason ask.   Results go to the file named first.
 //   make             two calendars, "Robot school" and "Robot home", with an event on each, today and tomorrow
 //   add              one more event on "Robot school", later today
+//   travel           on "Robot school": an exam for a whole day in three days, one at nine tomorrow, and one every week at seven
+//   later            the one at nine tomorrow is a day later
+//   drop             the one for a whole day is deleted
 //   list             every event from yesterday to thirty days on: calendar | title | start | end | all day | notes
 import AppKit
 import EventKit
@@ -42,6 +45,32 @@ if a[2] == "add", let c = store.calendars(for: .event).first(where: { $0.title =
     e.startDate = Date().addingTimeInterval(9000)
     e.endDate = e.startDate.addingTimeInterval(3600)
     do { try store.save(e, span: .thisEvent, commit: true) } catch { said += "couldn't: \(error)\n" }
+}
+let school = store.calendars(for: .event).first { $0.title == "Robot school" }
+/// The next one with that name.
+func find(_ title: String) -> EKEvent? {
+    store.events(matching: store.predicateForEvents(withStart: Date(), end: Date().addingTimeInterval(20 * 86_400), calendars: nil)).first { $0.title == title }
+}
+if a[2] == "travel", let school {
+    let cal = Calendar.current, today = cal.startOfDay(for: Date())
+    for (name, day, hour) in [("Final exam robots", 3, nil), ("Midterm robots", 1, 9), ("Weekly exam robots", 2, 19)] as [(String, Int, Int?)] {
+        let e = EKEvent(eventStore: store), on = cal.date(byAdding: .day, value: day, to: today)!
+        e.calendar = school
+        e.title = name
+        e.isAllDay = hour == nil
+        e.startDate = hour.flatMap { cal.date(bySettingHour: $0, minute: 0, second: 0, of: on) } ?? on
+        e.endDate = hour == nil ? on : e.startDate.addingTimeInterval(3600)
+        if day == 2 { e.addRecurrenceRule(EKRecurrenceRule(recurrenceWith: .weekly, interval: 1, end: nil)) }
+        do { try store.save(e, span: .futureEvents, commit: true) } catch { said += "couldn't: \(error)\n" }
+    }
+}
+if a[2] == "later", let e = find("Midterm robots") {
+    e.startDate = e.startDate.addingTimeInterval(86_400)
+    e.endDate = e.endDate.addingTimeInterval(86_400)
+    do { try store.save(e, span: .thisEvent, commit: true) } catch { said += "couldn't: \(error)\n" }
+}
+if a[2] == "drop", let e = find("Final exam robots") {
+    do { try store.remove(e, span: .thisEvent, commit: true) } catch { said += "couldn't: \(error)\n" }
 }
 let all = store.predicateForEvents(withStart: Date().addingTimeInterval(-86_400), end: Date().addingTimeInterval(30 * 86_400), calendars: nil)
 for e in store.events(matching: all) {

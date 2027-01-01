@@ -107,8 +107,22 @@ P
 }
 # windows_of_macos: whose windows are on the screen now, to find the one macOS asks in.
 windows_of_macos() { swift "$HERE/whose.swift"; }
-# A Listy that's just been signed in to, past the setup.
-fresh() { make_real && wipe && real && paste_invite "$(invite 30)" && there "Skip the setup" && hand press "Skip the setup" && sleep 1.5; }
+# put NAME VALUE: changes one of the settings. (Only while Listy is closed.)
+put() {
+    python3 - "$ID" "$1" "$2" <<'P'
+import json, plistlib, subprocess, sys
+me, name, value = sys.argv[1:]
+d = plistlib.loads(subprocess.check_output(["defaults", "export", me, "-"]))
+c = json.loads(d["config"]); c[name] = value
+d["config"] = json.dumps(c).encode()
+subprocess.run(["defaults", "import", me, "-"], input=plistlib.dumps(d), check=True)
+P
+}
+# A Listy that's just been signed in to, past the setup, and on Manila's time. (This Mac's own is another one.)
+fresh() {
+    make_real && wipe && real && paste_invite "$(invite 30)" && there "Skip the setup" && hand press "Skip the setup" && sleep 1.5
+    quit; put timeZoneID Asia/Manila; real
+}
 new_task() { hand key cmd+n && sleep 1.2 && hand type "$1" && sleep 0.6 && hand key return && sleep 1.5; }
 kept_task() { for _ in $(seq 1 12); do grep -rqs "$1" "$DATA" && return 0; sleep 0.25; done; echo "“$1” isn't in Listy's files" >&2; return 1; }
 
