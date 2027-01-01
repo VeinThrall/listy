@@ -1,5 +1,7 @@
 import AppKit
+import Combine
 import Foundation
+import SwiftUI
 import Testing
 @testable import Listy
 
@@ -70,6 +72,49 @@ extension ListyUnitTests {
             #expect(CardPlace.screen(NSPoint(x: 700, y: 100), among: [screen, left]) == 0)
             #expect(CardPlace.screen(NSPoint(x: 1440.5, y: 100), among: [screen, left]) == 0, "a hair outside is still that screen")
             #expect(CardPlace.screen(.zero, among: []) == nil)
+        }
+
+        /// A ticket with everything on it (a long title, many steps, a full note) is taller than most. All of it is in its window,
+        /// and only Listy decides how big that is: when SwiftUI made it bigger and Listy smaller, in turns while macOS laid it
+        /// out, macOS gave up with an exception, and Listy stood still or crashed minutes later.
+        @Test func testATallTicketIsAllThereAndItsWindowKeepsStill() async throws {
+            let hunt = DeskHuntTests()
+            var t = hunt.task(Array(repeating: "Finish the group report on market structures", count: 7).joined(separator: ", "))
+            t.note = "Ana has the numbers."
+            let desk = try DeskHuntTests.Desk(.off, tasks: [t])
+            defer { desk.clear() }
+            let app = AppModel.shared
+            let was = (app.engine, app.completions, app.store)
+            defer { (app.engine, app.completions, app.store) = was }
+            (app.engine, app.completions, app.store) = (desk.engine, desk.done, desk.store)
+            let g = try #require(desk.kitchen.open.first)
+            for i in 1...20 { desk.done.addStep(g, "Part \(i) of the report") }
+            /// How tall the ticket is with what's on it now, without any window.
+            func tall() -> CGFloat {
+                let ticket = TaskCardView(card: CardState(key: g.taskKey), still: true).fixedSize()
+                return NSHostingView(rootView: desk.wrap(AnyView(ticket))).fittingSize.height - CardPlace.room * 2
+            }
+
+            TaskCard.shared.start(wrap: { desk.wrap($0) })
+            defer { TaskCard.shared.stop() }
+            TaskCard.shared.open(g.taskKey)
+            let window = try #require(NSApp.windows.first { $0 is CardPanel && $0.isVisible })
+            var changes = 0
+            let watch = NotificationCenter.default.publisher(for: NSWindow.didResizeNotification, object: window).sink { _ in changes += 1 }
+            defer { watch.cancel() }
+            await hunt.wait(0.8)
+            // (Now it has to grow while it's up, past the height that windows of cards used to have.)
+            t = try #require(desk.engine.manualTask(for: g))
+            t.note = Array(repeating: "Print two copies, bring the consent forms and ask Ana for the numbers of last year.", count: 9).joined(separator: "\n")
+            desk.engine.saveManual(t)
+            desk.kitchen.recompute()
+            await hunt.wait(1.2)
+            let height = tall()
+            #expect(height > 660, "it's a tall one: \(height)")
+            #expect(abs(window.frame.width - CardPlace.width - CardPlace.room * 2) <= 1, "as wide as Listy made it: \(window.frame.width)")
+            #expect(window.frame.height >= height + CardPlace.room * 2 - 1, "all of it is in there: \(window.frame.height) for \(height)")
+            #expect(window.frame.height <= height + CardPlace.room * 2 + 1, "and it's no bigger: \(window.frame.height) for \(height)")
+            #expect(changes <= 2, "made bigger once or twice, not in turns: \(changes)")
         }
 
         // MARK: Finding the task
