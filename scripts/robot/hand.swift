@@ -18,6 +18,7 @@
 //   hand menu File "New Task"       hand choose ITEM [ITEM]   in a menu that's open (and in the one that opens from it)
 //   hand show NAME                  scrolls until it can be seen (clicks and drags do that by themselves)
 //   hand status                     clicks the menu bar's ticket
+//   hand opens NAME                 clicks a button with a menu, and says in how many milliseconds Listy answers again
 //   hand windows                    every window: layer, frame, name
 //   hand under SECONDS X Y [X Y]    which window a click there would get, each time that changes
 //   hand solid [NAME]               whether clicks on it reach Listy, wherever on it (without NAME: on every button and field).
@@ -745,7 +746,11 @@ case "choose":
             let p = CGPoint(x: item.frame.midX, y: item.frame.midY)
             // (Straight across into a submenu first, so no other item is passed on the way.)
             if i > 0, let now = CGEvent(source: nil)?.location { move(CGPoint(x: p.x, y: now.y)) }
-            if last { click(p) } else { move(p); rest(0.6) }
+            // (A long menu goes on beyond the screen. A click there would land in the Dock, and open something else.)
+            if !CGDisplayBounds(CGMainDisplayID()).insetBy(dx: 2, dy: 2).contains(p) {
+                print("(beyond the edge of the screen, so it's pressed: \(step))")
+                guard AXUIElementPerformAction(item.e, kAXPressAction as CFString) == .success else { key("esc"); fail("can't be pressed: \(step)") }
+            } else if last { click(p) } else { move(p); rest(0.6) }
         } else {
             print("(with the keyboard: \(step))")
             let plain = step.replacingOccurrences(of: "~", with: "")
@@ -755,6 +760,22 @@ case "choose":
             rest(0.4)
         }
     }
+case "opens":
+    // Clicks a button with a menu, and says how many milliseconds it took until Listy answered again with the menu up.
+    let n = one(name), p = CGPoint(x: n.frame.midX, y: n.frame.midY)
+    guard let pid = processID() else { fail("it isn't running") }
+    let app = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(app, 30)
+    move(p)
+    let began = Date()
+    mouse(.leftMouseDown, p)
+    rest(0.03)
+    mouse(.leftMouseUp, p)
+    rest(0.05)
+    var role: CFTypeRef?
+    let said = AXUIElementCopyAttributeValue(app, kAXRoleAttribute as CFString, &role)
+    guard said == .success else { fail("no answer: \(said.rawValue)") }
+    print(Int(Date().timeIntervalSince(began) * 1000))
 case "front":
     // Which app is in front.
     print(NSWorkspace.shared.frontmostApplication?.localizedName ?? "")
