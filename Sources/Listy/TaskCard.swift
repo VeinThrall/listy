@@ -39,10 +39,11 @@ enum CardPlace {
         return t
     }
 
-    /// Its window: the ticket at the top, with room to grow downwards. (What's empty is see-through, to the mouse too.)
+    /// Its window: the ticket at the top, with room to grow downwards. (What's empty is see-through, to the mouse too.) It's on
+    /// whole points, which the pointer isn't: its words are sharp there, and macOS leaves the window where it's put.
     static func window(_ ticket: NSRect) -> NSRect {
         let height = max(tallest, ticket.height.rounded(.up)) + room * 2
-        return NSRect(x: ticket.minX - room, y: ticket.maxY + room - height, width: ticket.width + room * 2, height: height)
+        return NSRect(x: (ticket.minX - room).rounded(), y: (ticket.maxY + room).rounded() - height, width: ticket.width + room * 2, height: height)
     }
 
     /// The ticket in that window, at the height it is now.
@@ -316,7 +317,7 @@ final class TaskCard {
     // MARK: Opening and closing
 
     /// Opens the card for a task, beside where you clicked. Another card that's up makes way for it.
-    func open(_ key: String) {
+    func open(_ key: String, at pointer: NSPoint = NSEvent.mouseLocation) {
         guard let wrap else { return }
         putAway(fading: false)
         let card = CardState(key: key)
@@ -324,7 +325,6 @@ final class TaskCard {
         // (`minHeight`: for the moment that it's taller than its window, what's too much hangs out at the foot.)
         let ticket = TaskCardView(card: card).frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
         let view = DeskHosting(rootView: wrap(AnyView(ticket)))
-        let pointer = NSEvent.mouseLocation
         // (How tall it is with what's on it now. If that's off by a little, `measured` puts it right.)
         let height = max(120, view.fittingSize.height - CardPlace.room * 2)
         let spot = CardPlace.frame(CGSize(width: CardPlace.width, height: height), pointer: pointer, screen: Self.screen(pointer))
