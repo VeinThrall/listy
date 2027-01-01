@@ -188,7 +188,8 @@ struct WeekGrid: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: Space.s) {
-            ForEach(days, id: \.self) { day in column(day) }
+            // (By their places: another week changes what's on the days, which is less work than all new ones.)
+            ForEach(Array(days.enumerated()), id: \.offset) { _, day in column(day) }
         }
         .modifier(RoomBehind())
     }
@@ -206,12 +207,18 @@ struct WeekGrid: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
-            ScrollView {
-                VStack(alignment: .leading, spacing: Space.xs) {
-                    ForEach(items) { g in EventChip(group: g, fmt: fmt, wrap: true, begins: cal.isDate(g.start, inSameDayAs: day)) { selection = g } }
+            ScrollViewReader { list in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Space.xs) {
+                        ForEach(Array(items.enumerated()), id: \.offset) { _, g in
+                            EventChip(group: g, fmt: fmt, wrap: true, begins: cal.isDate(g.start, inSameDayAs: day)) { selection = g }
+                        }
+                    }
                 }
+                .scrollIndicators(.never)
+                // (Another day's list begins at its top.)
+                .onChange(of: day) { _, _ in list.scrollTo(0, anchor: .top) }
             }
-            .scrollIndicators(.never)
         }
         .padding(Space.s)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -260,7 +267,7 @@ struct MonthGrid: View {
                 let tall = Self.row(in: room.size.height, weeks: days.count / 7)
                 ScrollView {
                     LazyVGrid(columns: Self.columns, spacing: Space.xs) {
-                        // (By their places: another month changes what's on the days, which is less work than all new ones.)
+                        // (By their places, like a week's.)
                         ForEach(Array(days.enumerated()), id: \.offset) { _, day in cell(day, tall: tall) }
                     }
                     .modifier(RoomBehind())
