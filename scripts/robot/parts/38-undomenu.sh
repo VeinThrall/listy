@@ -5,21 +5,30 @@ case " $PARTS " in *" undomenu "*) ;; *) return 0 ;; esac
 times="$(sed -nE 's/.* times=([0-9]+) .*/\1/p' <<< " $PARTS ")"
 RANGE="~Change how far ahead this counts"
 start --demo-page today; sleep 2
-# idle=N: without the Undo, that often, each time after seven quiet seconds, and with the debugger: what closes the menu.
+# idle=N: without the Undo, that often from each place the pointer can come from: a control that says its name, words, nothing, and
+# where the menu's own item was. When the menu isn't open a moment later: which windows there were, and what macOS wrote down.
 idle="$(sed -nE 's/.* idle=([0-9]+) .*/\1/p' <<< " $PARTS ")"
 if [ -n "$idle" ]; then
-    debugger "$PID" 'breakpoint set -r "cancelTracking" -s AppKit -G true -C "bt 60"' 'breakpoint set -n CancelMenuTracking -G true -C "bt 60"'; sleep 15
-    quiet() {
-        local ear open=""
-        hand heard 4 > "$WORK/heard.txt" 2>&1 & ear=$!
+    stays() {
+        local from="$1" ear at
+        case "$from" in name) hand hover --role button "~ done" ;; words) hand hover "New task" --role textfield ;; nothing) hand hoverat 1000 1000 ;;
+            item) hand press "$RANGE" --role menubutton; sleep 1; hand choose "This week" ;; esac
+        sleep 2
+        hand heard 3 > "$WORK/heard.txt" 2>&1 & ear=$!
+        sleep 0.5; hand windows; at="$(date '+%Y-%m-%d %H:%M:%S')"
         hand press "$RANGE" --role menubutton
         for _ in 1 2 3 4 5 6; do echo "$(date +%T) $(hand windows | awk '$4 != 1220' | tr '\n' '|')"; sleep 0.1; done
-        hand windows | grep -q '^101 ' && open=1
-        hand key esc; wait "$ear" 2>/dev/null; cat "$WORK/heard.txt"
-        [ -n "$open" ] || { echo "the menu isn't open any more" >&2; return 1; }
+        hand windows | grep -q '^101 ' && { hand key esc; wait "$ear" 2>/dev/null; return 0; }
+        wait "$ear" 2>/dev/null; cat "$WORK/heard.txt"
+        log show --start "$at" --info --debug --style compact --predicate "process == 'Listy'" 2>/dev/null | cut -c1-230 | head -150 > "$WORK/log.txt"
+        echo "the menu isn't open any more" >&2; return 1
     }
-    for i in $(seq 1 "$idle"); do sleep 7; try 19 "$i: the menu stays open" quiet; done
-    undebug; quit
+    for i in $(seq 1 "$idle"); do for from in name words nothing item; do
+        rm -f "$WORK/log.txt"; try 19 "$i: the menu stays open, the pointer coming from $from" stays "$from"
+        [ -s "$WORK/log.txt" ] && { echo "::group::what macOS wrote down"; cat "$WORK/log.txt"; echo "::endgroup::"; }
+        sleep 2
+    done; done
+    quit
     return 0
 fi
 # after SECONDS: ticks the first task, takes it back, and picks in the menu that long afterwards. "never": without the tick.
