@@ -18,12 +18,18 @@ extension DeadlineGroup {
     /// and once that's over, on its last.
     func due(cal: Calendar, now: Date = Date()) -> Date {
         guard allDay else { return start }
-        let first = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: start)) ?? start
+        let first = cal.endOfDay(for: start)
         guard let end, first <= now else { return first }
         // (Some calendars end it at midnight, and some a second before.)
-        let last = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: end.addingTimeInterval(-1))) ?? first
+        let last = cal.endOfDay(for: end.addingTimeInterval(-1))
         return max(first, last)
     }
+}
+
+extension Calendar {
+    /// The midnight that ends this day. (Where the clocks change at midnight, a day can begin at one: a day after that is one at
+    /// night, and not the next day's beginning.)
+    func endOfDay(for date: Date) -> Date { dateInterval(of: .day, for: date)?.end ?? date }
 }
 
 // MARK: - Ticket extras: steps, hold, void and time cooked
@@ -542,7 +548,7 @@ enum Overview {
             let s = c.termStart ?? cal.date(byAdding: .day, value: -30, to: now) ?? now
             let e = c.termEnd ?? cal.date(byAdding: .day, value: 75, to: now) ?? now
             let start = cal.startOfDay(for: min(s, e))
-            let end = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: max(s, e))) ?? max(s, e)
+            let end = cal.endOfDay(for: max(s, e))
             return DateInterval(start: start, end: end)
         }
     }

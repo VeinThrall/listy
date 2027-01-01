@@ -75,8 +75,8 @@ final class Kitchen: ObservableObject {
         .sorted { $0.start < $1.start })
         set(\.anytime, engine.anytime.filter { !completions.isDone($0) && !completions.isParked($0, now: now) })
         let start = cal.startOfDay(for: now)
-        let day2 = cal.date(byAdding: .day, value: 1, to: start) ?? start
-        let day3 = cal.date(byAdding: .day, value: 2, to: start) ?? start
+        let day2 = cal.endOfDay(for: start)
+        let day3 = cal.endOfDay(for: day2)
         let wasDueToday = today.count
         // (An exam week is on every one of its days.)
         set(\.today, CalDays.things(on: start, hanging, cal: cal))

@@ -390,7 +390,7 @@ struct RailView: View {
                 onOpen: { selection = $0 },
                 onFire: { completions.toggleFire($0) },
                 onHold: { g in
-                    let tomorrow = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: Date())) ?? Date().addingTimeInterval(86_400)
+                    let tomorrow = cal.endOfDay(for: Date())
                     completions.hold(g, until: tomorrow)
                     show(RailToast(kind: .held, key: g.taskKey, text: "Until tomorrow"))
                 },

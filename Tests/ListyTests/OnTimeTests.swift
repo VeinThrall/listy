@@ -409,6 +409,21 @@ extension ListyUnitTests {
             #expect(TaskNotes.next([try day(14), try day(15)], now: night, cal: york)?.id == "manual:a@15")
         }
 
+        /// In Cairo and Havana the clocks change at midnight, so one day a year begins at one. What's for that day is due as it
+        /// ends, and not an hour into the next.
+        @Test func testADayThatBeginsAtOneEndsAtMidnight() {
+            for (zone, y, m, d) in [("Africa/Cairo", 2027, 4, 30), ("America/Havana", 2027, 3, 14)] {
+                var there = Calendar(identifier: .gregorian)
+                there.timeZone = TimeZone(identifier: zone)!
+                let noon = there.date(from: DateComponents(year: y, month: m, day: d, hour: 12))!
+                let day = there.startOfDay(for: noon), next = there.date(from: DateComponents(year: y, month: m, day: d + 1))!
+                #expect(there.component(.hour, from: day) == 1, "\(zone) has such a day")
+                var e = SourceEntry(id: "manual:d", source: .manual, title: "Essay", start: day)
+                e.allDay = true
+                #expect(DeadlineGroup(entries: [e]).due(cal: there, now: noon) == there.startOfDay(for: next), "\(zone)")
+            }
+        }
+
         /// The night the clocks go back, a day has 25 hours, and what you focused in the last one is today's too.
         @Test func testALongDayCountsItsLastHour() throws {
             try withListy { _, done, _ in
