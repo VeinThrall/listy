@@ -507,6 +507,12 @@ private struct PillFace: View {
     }
 }
 
+extension View {
+    /// For a symbol that can become another one while something around it moves: the new one is just there. Otherwise macOS bends
+    /// the old one into it, which holds the window up for a moment the first time, and stops Listy on the macOS 15 test Macs.
+    func switchesAtOnce() -> some View { contentTransition(.identity) }
+}
+
 /// A round button that's just an icon. Its name shows the moment you point at it, and VoiceOver reads it.
 struct IconButton: View {
     let symbol: String
@@ -523,6 +529,7 @@ struct IconButton: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: size * 0.42, weight: .semibold))
+                .switchesAtOnce()
                 .frame(width: size, height: size)
         }
         .buttonStyle(RoundIconStyle(prominent: prominent, tint: tint))

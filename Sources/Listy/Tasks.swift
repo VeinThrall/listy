@@ -575,11 +575,14 @@ struct CheckButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: done ? "checkmark.circle.fill" : "circle")
-                .font(.system(size: 17, weight: .regular))
-                .foregroundStyle(done ? Theme.ink : Theme.quiet)
-                .frame(width: 28, height: 28)
-                .contentTransition(.symbolEffect(.replace))
+            // (One grows in over the other. macOS's own way of replacing a symbol holds the window up for a moment the first time.)
+            ZStack {
+                Image(systemName: "circle").foregroundStyle(Theme.quiet).opacity(done ? 0 : 1)
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.ink).scaleEffect(done ? 1 : 0.6).opacity(done ? 1 : 0)
+            }
+            .font(.system(size: 17, weight: .regular))
+            .frame(width: 28, height: 28)
+            .animation(.easeOut(duration: 0.16), value: done)
         }
         .buttonStyle(RowStyle(radius: 14))
         .instantName(done ? "Not done after all" : "Done")

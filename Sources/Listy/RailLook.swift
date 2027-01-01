@@ -596,6 +596,7 @@ struct CordEnd: View {
             Circle().strokeBorder(Color.black.opacity(0.22), lineWidth: 0.6)
             Image(systemName: up ? "chevron.up" : "chevron.down")
                 .font(.system(size: 8.5, weight: .black))
+                .switchesAtOnce()
                 .foregroundStyle(ink)
                 .offset(y: up ? -0.6 : 0.6)
         }

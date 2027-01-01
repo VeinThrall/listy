@@ -1409,8 +1409,10 @@ struct UndoSlip: View {
     var body: some View {
         let style = look.ticket
         HStack(spacing: 9) {
+            // (The next thing you do comes up in the same slip.)
             Image(systemName: symbol)
                 .font(.system(size: 11, weight: .heavy))
+                .switchesAtOnce()
                 .foregroundStyle(style.pen)
                 .accessibilityLabel(label)
             Text(text)
