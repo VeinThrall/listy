@@ -4,6 +4,11 @@ fresh; quit
 rm -rf "$DATA"; mkdir -p "$DATA"
 defaults write "$ID" config -data "$(python3 "$HERE/older.py" "$DATA")"
 done_before="$(grep -c completedAt "$DATA/completed.json")"
+# What you see while it opens, a picture as often as this Mac can.
+open --env DYLD_INSERT_LIBRARIES="$WORK/noicons.dylib" "$REAL" --args -ApplePersistenceIgnoreState YES
+for i in $(seq 10 33); do screencapture -x "$WORK/open-$i.png"; sleep 0.15; done
+for i in $(seq 10 33); do sips -Z 700 -s format jpeg -s formatOptions 50 "$WORK/open-$i.png" --out "$OUT/open-$i.jpg" >/dev/null; echo "$(stat -f %Fm "$WORK/open-$i.png") open-$i"; done
+PID="$(pgrep -n -x Listy)"
 try 141 "Listy opens with what an older one left" real
 shot older-today
 try 141 "the setup doesn't come back" gone "Skip the setup" 2

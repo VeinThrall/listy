@@ -17,7 +17,8 @@ try 142 "the new task is kept" there "~Second homework"
 quit
 # One that can't be opened at all.
 f="$(grep -rl "Second homework" "$DATA" | head -1)"; chmod 000 "$f"
-real; shot unreadable
+real; hand key cmd+1; sleep 1; shot unreadable
+try 142 "and not that there's nothing yet" gone "Nothing here yet" 2
 try 142 "a file it may not read: it says so" there "~couldn't read"
 new_task "Third homework tomorrow 7pm"; quit
 chmod 600 "$DATA"/*; find "$DATA" -type f

@@ -250,7 +250,8 @@ struct TodayView: View {
 
     private var nothingSetUp: Bool {
         let c = store.config
-        return !c.readsAnything && engine.manualTasks.isEmpty && engine.groups.isEmpty && !engine.demo
+        // (Tasks of yours that couldn't be read aren't none.)
+        return !c.readsAnything && files.tasks == nil && engine.manualTasks.isEmpty && engine.groups.isEmpty && !engine.demo
     }
 
     /// What's next on the front ticket, and the next seven days beside it.

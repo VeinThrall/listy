@@ -10,18 +10,20 @@ sleep 1; hand key cmd+3; sleep 1
 try 122 "an event shows" there "~Dentist robots" 8
 new_task "Robot homework tomorrow 5pm"
 
-answer "$ID" no; away
+# (Apps hear of a change from macOS. One written into its file is only heard of after this.)
+told() { notifyutil -p com.apple.tcc.access.changed; notifyutil -p com.apple.TCC.access.changed; sleep 1; }
+answer "$ID" no; told; away
 connections; shot changes-refused
 try 122 "taken back while it's open, it says so" there "~allowed" 8
 hand key cmd+1; sleep 1; shot changes-refused-today
 try 122 "your own task is still there" there "~Robot homework"
-answer "$ID" yes; away
+answer "$ID" yes; told; away
 hand key cmd+3; sleep 1
 try 122 "given again, the events are back" there "~Dentist robots" 12
-answer "$ID" ask; away
+echo "macOS's own way of taking it back:"; tccutil reset Calendar "$ID"; away
 hand key cmd+1; sleep 1; shot changes-ask
 try 122 "asked anew, it keeps running" alive
-answer "$ID" yes; away
+answer "$ID" yes; told; away
 hand key cmd+3; sleep 1
 try 122 "and the events come back after that" there "~Dentist robots" 12
 
