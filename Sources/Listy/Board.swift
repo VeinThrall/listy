@@ -235,7 +235,7 @@ struct TodayBoard: View {
         burning[t.id] = 0.001
         runAfter(NoteFire.catches) {
             Sounds.play(.burn)
-            withAnimation(.easeIn(duration: NoteFire.seconds)) { burning[t.id] = 1 }
+            withAnimation(.fire(NoteFire.seconds)) { burning[t.id] = 1 }
         }
         runAfter(NoteFire.all) {
             let key = TaskNotes.finish(now, engine: engine, completions: completions, store: store)

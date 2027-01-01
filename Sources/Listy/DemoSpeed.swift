@@ -66,6 +66,11 @@ enum DemoSpeed {
 
     private static var began: UInt64 = 0
     private static var turns: [Double] = []
+    /// When each of those began, counted from what was just done, and how much of it was waiting for somebody else.
+    private static var begins: [Double] = []
+    private static var waited: [Double] = []
+    private static var asked: UInt64 = 0
+    private static var worked: UInt64 = 0
     private static var opened = false
     private static var kitchen: Kitchen?
     private static var wrap: (AnyView) -> AnyView = { $0 }
@@ -94,7 +99,10 @@ enum DemoSpeed {
         kitchen = k
         self.wrap = wrap
         let woke = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.afterWaiting.rawValue, true, CFIndex.min) { _, _ in
-            MainActor.assumeIsolated { began = DispatchTime.now().uptimeNanoseconds }
+            MainActor.assumeIsolated {
+                began = DispatchTime.now().uptimeNanoseconds
+                worked = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            }
         }
         // (Last of all, once everything's laid out and handed over to be shown.)
         let rests = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, CFIndex.max) { _, _ in
@@ -107,7 +115,12 @@ enum DemoSpeed {
     }
 
     private static func rested() {
-        if began > 0 { turns.append(Double(DispatchTime.now().uptimeNanoseconds - began) / 1_000_000) }
+        if began > 0 {
+            let long = Double(DispatchTime.now().uptimeNanoseconds - began) / 1_000_000
+            turns.append(long)
+            begins.append(began > asked ? Double(began - asked) / 1_000_000 : 0)
+            waited.append(max(0, long - Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - worked) / 1_000_000))
+        }
         began = 0
         guard !opened, OwnWindows.shared.main?.isVisible == true else { return }
         opened = true
@@ -130,12 +143,28 @@ enum DemoSpeed {
     /// Does something, lets it settle, and notes what it cost.
     private static func time(_ name: String, settle: Double = 0.8, _ work: () async -> Void) async {
         turns = []
+        begins = []
+        waited = []
+        asked = DispatchTime.now().uptimeNanoseconds
+        let line = CommandLine.arguments.contains("--demo-speed-line"), beat = line ? ScreenBeats() : nil
         let before = processor()
+        beat?.start()
         await work()
         await wait(settle)
+        beat?.stop()
         let late = turns.filter { $0 > 16.7 }.count, felt = turns.filter { $0 > 100 }.count
-        Demo.log(String(format: "SPEED %@: processor %.0f ms, main thread %.0f ms, longest %.0f ms, late %d, felt %d, turns %d",
-                        name, processor() - before, turns.reduce(0, +), turns.max() ?? 0, late, felt, turns.count))
+        let longest: [String] = turns.indices.sorted { turns[$0] > turns[$1] }.prefix(4).map { String(format: "%.0f (%.0f)", begins[$0], turns[$0]) }
+        Demo.log(String(format: "SPEED %@: processor %.0f ms, main thread %.0f ms, longest %.0f ms, late %d, felt %d, turns %d, the longest at %@",
+                        name, processor() - before, turns.reduce(0, +), turns.max() ?? 0, late, felt, turns.count, longest.joined(separator: ", ")))
+        guard line else { return }
+        if let beat { Demo.log("SPEED \(name), pictures: \(beat.words)") }
+        // How busy it was in each tenth of a second, and how long it waited.
+        func tenths(_ what: [Double]) -> String {
+            var all = [Double](repeating: 0, count: Int(settle * 10) + 1)
+            for (at, long) in zip(begins, what) { all[min(all.count - 1, Int(at / 100))] += long }
+            return all.map { String(format: "%.0f", $0) }.joined(separator: " ")
+        }
+        Demo.log("SPEED \(name), each tenth of a second: \(tenths(turns)), waited: \(tenths(waited))")
     }
 
     private static func go(_ page: Page) { Demo.defaults.set(page.rawValue, forKey: "page") }
@@ -166,6 +195,13 @@ enum DemoSpeed {
                 go(.orders)
                 await wait(1)
                 for n in 1...times { await time("finish \(n)", settle: 2.5) { NotificationCenter.default.post(name: .listyDemoServe, object: nil) } }
+            case "burn":
+                go(.orders)
+                for n in 1...times {
+                    kitchen?.fillSpike()
+                    await wait(2.5)
+                    await time("burn \(n)", settle: 4.5) { NotificationCenter.default.post(name: .listyBurnSpike, object: nil) }
+                }
             case "minute":
                 for p in [Page.today, .orders, .calendar] where pages.contains(p) {
                     go(p)
@@ -293,5 +329,42 @@ enum DemoSpeed {
             s.reflectScrolledClipView(s.contentView)
             await wait(0.016)
         }
+    }
+}
+
+/// Asks to be told each time the screen can show a new picture. When Listy is too busy to answer, that's a hitch you can see.
+@MainActor
+private final class ScreenBeats: NSObject {
+    private var link: CADisplayLink?
+    private var began = 0.0, last = 0.0, usual = 1.0 / 60
+    private var gaps: [(at: Double, long: Double)] = []
+
+    func start() {
+        guard let view = OwnWindows.shared.main?.contentView else { return }
+        began = CACurrentMediaTime()
+        last = began
+        let l = view.displayLink(target: self, selector: #selector(beat(_:)))
+        l.add(to: .main, forMode: .common)
+        link = l
+    }
+
+    func stop() {
+        link?.invalidate()
+        link = nil
+    }
+
+    @objc private func beat(_ link: CADisplayLink) {
+        let now = CACurrentMediaTime()
+        if link.duration > 0 { usual = link.duration }
+        gaps.append((last - began, now - last))
+        last = now
+    }
+
+    /// How many it could answer, how many came late, and how long the screen stood still for them.
+    var words: String {
+        let late = gaps.filter { $0.long > usual * 1.5 }
+        let worst: [String] = late.sorted { $0.long > $1.long }.prefix(5).map { String(format: "%.0f (%.0f)", $0.at * 1000, $0.long * 1000) }
+        return String(format: "%d, one every %.1f ms, late %d, stood still for %.0f ms in all, the longest at %@", gaps.count, usual * 1000, late.count,
+                      late.reduce(0) { $0 + ($1.long - usual) * 1000 }, worst.isEmpty ? "none" : worst.joined(separator: ", "))
     }
 }

@@ -25,6 +25,9 @@ final class Kitchen: ObservableObject {
     private var watch: AnyCancellable?
     private var clock: Timer?
 
+    /// (For measuring how the spike burns, with sample data only: six done tickets. A seventh would light the lighter by itself.)
+    func fillSpike() { completions.loadDemoSpike(Array(Demo.spike(now: Date(), 7).dropFirst(completions.spike.count + 1))) }
+
     init(engine: SyncEngine, completions: CompletionStore, store: ConfigStore) {
         self.engine = engine
         self.completions = completions

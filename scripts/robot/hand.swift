@@ -13,6 +13,7 @@
 //   hand click|double|right|hover NAME [DX DY]                with the pointer, in its middle (or that far from it)
 //   hand clickat|rightat|hoverat X Y [SECONDS]               (how long the button stays down)
 //   hand drag NAME DX DY [SECONDS]  hand dragat X Y X2 Y2 [SECONDS]
+//   hand wheelat X Y DY             scrolls with the pointer there: what's under it moves up by DY (or down, with a minus)
 //   hand type TEXT                  hand key cmd+shift+n      hand set NAME TEXT
 //   hand menu File "New Task"       hand choose ITEM [ITEM]   in a menu that's open (and in the one that opens from it)
 //   hand show NAME                  scrolls until it can be seen (clicks and drags do that by themselves)
@@ -50,6 +51,8 @@ func option(_ name: String) -> String? {
 }
 let appName = option("--app"), roleWanted = option("--role"), near = option("--by"), within = option("--in")
 let nth = option("--nth").flatMap(Int.init) ?? 1
+// For "double": how many clicks, and how long between them.
+let times = option("--times").flatMap(Int.init) ?? 2, pause = option("--pause").flatMap(Double.init) ?? 0.07
 
 func fail(_ why: String) -> Never {
     FileHandle.standardError.write(Data((why + "\n").utf8))
@@ -214,13 +217,13 @@ func move(_ p: CGPoint) {
     }
     rest(0.12)
 }
-func click(_ p: CGPoint, _ button: CGMouseButton = .left, times: Int = 1, held: Double = 0.06) {
+func click(_ p: CGPoint, _ button: CGMouseButton = .left, times: Int = 1, pause: Double = 0.07, held: Double = 0.06) {
     move(p)
     for i in 1...times {
         mouse(button == .left ? .leftMouseDown : .rightMouseDown, p, button, clicks: Int64(i))
         rest(held)
         mouse(button == .left ? .leftMouseUp : .rightMouseUp, p, button, clicks: Int64(i))
-        rest(0.07)
+        rest(pause)
     }
 }
 func drag(_ a: CGPoint, _ b: CGPoint, _ seconds: Double) {
@@ -316,9 +319,21 @@ func shown(_ name: String) -> Node {
         let y = n.frame.midY, room: CGFloat = min(50, n.frame.height / 2 + 6)
         if y > area.minY + room + 20, y < area.maxY - room { return n }
         wheel(area.midY - y, at: CGPoint(x: area.midX, y: area.midY))
-        n = one(name)
+        n = still(one(name), name)
     }
     return n
+}
+/// The same thing, once it stands still. (With motion on, a page can go on moving for a moment after the wheel has stopped:
+/// a click at where the thing was then lands beside it.)
+func still(_ n: Node, _ name: String) -> Node {
+    var last = n
+    for _ in 0..<15 {
+        rest(0.1)
+        let now = look(last.e, last.depth)?.0 ?? one(name)
+        if now.frame == last.frame { return now }
+        last = now
+    }
+    return last
 }
 func press(_ n: Node) {
     // (A menu keeps the app busy until it closes: that takes a real click.)
@@ -400,7 +415,7 @@ case "act":
 case "click":
     click(spot(shown(name), 2))
 case "double":
-    click(spot(shown(name), 2), times: 2)
+    click(spot(shown(name), 2), times: times, pause: pause)
 case "right":
     click(spot(shown(name), 2), .right)
 case "hover":
@@ -409,6 +424,24 @@ case "clickat", "rightat", "hoverat":
     guard let x = number(1), let y = number(2) else { fail("where?") }
     let p = CGPoint(x: x, y: y)
     if command == "hoverat" { move(p) } else { click(p, command == "clickat" ? .left : .right, held: number(3) ?? 0.06) }
+case "clicksat":
+    // Several places, one after the other, in one go: each click comes `--pause` after the one before, however long this Mac
+    // takes to start the robot's hand. (Ticking quickly without looking. One call for each click was up to 1.7 s apart.)
+    var places: [CGPoint] = []
+    var i = 1
+    while let x = number(i), let y = number(i + 1) {
+        places.append(CGPoint(x: x, y: y))
+        i += 2
+    }
+    guard !places.isEmpty else { fail("where?") }
+    for (n, p) in places.enumerated() {
+        // (A click takes 0.35 s itself: the pointer goes there first.)
+        if n > 0 { rest(max(0, pause - 0.35)) }
+        click(p)
+    }
+case "wheelat":
+    guard let x = number(1), let y = number(2), let dy = number(3) else { fail("where, and how far?") }
+    wheel(-dy, at: CGPoint(x: x, y: y))
 case "drag":
     guard let dx = number(2), let dy = number(3) else { fail("where to?") }
     let f = shown(name).frame, a = CGPoint(x: f.midX, y: f.midY)
@@ -418,6 +451,25 @@ case "dragat":
     drag(CGPoint(x: x, y: y), CGPoint(x: x2, y: y2), Double(number(5) ?? 0.7))
 case "type":
     type(name)
+case "typing":
+    // Waits until the keyboard is in a field. (What's typed before that goes nowhere: with motion on, a new note takes a
+    // moment to open.) The same field twice: one that's about to hand the keyboard on doesn't count.
+    guard let pid = processID() else { fail("Listy isn't running") }
+    let app = AXUIElementCreateApplication(pid)
+    let end = Date().addingTimeInterval(Double(number(1) ?? 4))
+    var last: AXUIElement?
+    repeat {
+        var v: CFTypeRef?
+        var now: AXUIElement?
+        if AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &v) == .success, let v, CFGetTypeID(v) == AXUIElementGetTypeID() {
+            let e = v as! AXUIElement
+            if let n = look(e, 0)?.0, ["AXTextField", "AXTextArea", "AXComboBox"].contains(n.role) { now = e }
+        }
+        if let now, let last, CFEqual(now, last) { exit(0) }
+        last = now
+        rest(0.25)
+    } while Date() < end
+    fail("the keyboard isn't in a field")
 case "key":
     for k in args.dropFirst() {
         key(k)

@@ -594,7 +594,7 @@ struct CordEnd: View {
             case .brass: ball(Color(hex: 0xFFF6D8), Color(hex: 0xDDB967), Color(hex: 0x8A6826))
             }
             Circle().strokeBorder(Color.black.opacity(0.22), lineWidth: 0.6)
-            Image(systemName: up ? "chevron.up" : "chevron.down")
+            Symbol(up ? "chevron.up" : "chevron.down")
                 .font(.system(size: 8.5, weight: .black))
                 .foregroundStyle(ink)
                 .offset(y: up ? -0.6 : 0.6)

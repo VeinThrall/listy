@@ -299,7 +299,7 @@ struct TimerStrip: View {
 
     private var clock: some View {
         HStack(spacing: 7) {
-            Image(systemName: cook.finished ? "bell.fill" : (cook.running ? "timer" : "pause.fill"))
+            Symbol(cook.finished ? "bell.fill" : (cook.running ? "timer" : "pause.fill"))
                 .font(.system(size: 13, weight: .semibold))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
@@ -552,7 +552,7 @@ struct CookButton: View {
         Button(action: action) {
             Group {
                 if let symbol {
-                    Image(systemName: symbol).font(.system(size: size * 0.36, weight: .bold))
+                    Symbol(symbol).font(.system(size: size * 0.36, weight: .bold))
                 } else {
                     Text(text ?? "").font(.system(size: size * 0.32, weight: .bold, design: .rounded))
                 }

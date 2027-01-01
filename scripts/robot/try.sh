@@ -33,6 +33,15 @@ bad() {
     shot "fail-$failed-$1" 1100
     hand tree > "$OUT/fail-$failed-$1.txt" 2>/dev/null
     echo "::group::what was on the screen"; head -150 "$OUT/fail-$failed-$1.txt"; echo "::endgroup::"
+    # Listy stopped by itself: why, once. (macOS takes up to half a minute to write it down.)
+    if [ -n "${PID:-}" ] && ! kill -0 "$PID" 2>/dev/null && [ "$PID" != "${told:-}" ]; then
+        told="$PID"
+        for _ in $(seq 1 25); do
+            [ -n "$(find "$HOME/Library/Logs/DiagnosticReports" -name "Listy*" -mmin -1 2>/dev/null)" ] && break
+            sleep 1
+        done
+        python3 scripts/crashdump.py
+    fi
 }
 # try LINE WHAT COMMAND…: whether that command works.
 why=""
@@ -83,7 +92,7 @@ for f in "$HERE"/parts/*.sh; do
     say "== $name"
     # shellcheck disable=SC1090
     . "$f"
-    if [ -n "$PID" ] && ! kill -0 "$PID" 2>/dev/null; then why="it had stopped by the end"; bad "$name" "Listy keeps running"; python3 scripts/crashdump.py; why=""; fi
+    if [ -n "$PID" ] && ! kill -0 "$PID" 2>/dev/null; then why="it had stopped by the end"; bad "$name" "Listy keeps running"; why=""; fi
     quit
 done
 

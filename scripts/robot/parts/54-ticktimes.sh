@@ -24,5 +24,14 @@ hand clickat $one; sleep 1.6; shot ticktimes-low
 read -r -a slip <<< "$(win "Listy: Undo")"
 try L8 "the Undo slip comes up (${slip[*]:-})" test "${#slip[@]}" -eq 4
 y="${one#* }"; [ "${#slip[@]}" -eq 4 ] && try L8 "clear of the boxes (they're at $y)" test "$((slip[1] + slip[3]))" -lt "$y" -o "${slip[1]}" -gt "$y"
-hand clickat $two; sleep 2.4
+# (By now the rail may have closed up, and while it does a click doesn't count: Ticking.swift. So its box is looked for
+# again, and clicked until the ticket is on its way.)
+was="$(events "desk ticket spiked")"
+for _ in 1 2 3; do
+    two="$(box "Group case presentation")"; [ -n "$two" ] || break
+    # shellcheck disable=SC2086
+    hand clickat $two
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do [ "$(events "desk ticket spiked")" -gt "$was" ] && break 2; sleep 0.25; done
+done
+sleep 2.4
 try L8 "and the next one is ticked" is "$(hand count --in "$r" "Data Privacy Notice form")$(hand count --in "$r" "Group case presentation")" 00

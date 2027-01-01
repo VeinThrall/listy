@@ -13,8 +13,98 @@ struct SpikeView: View {
     let onBurned: (Set<String>) -> Void
     /// How long a done ticket takes to get here: its slip comes down the rod then.
     var wait: Double = 0
+    /// Held at one moment of the fire (0...1), for the sheets that show every stage of it.
+    var held: CGFloat?
+    /// On a page it's in a view of its own. (On the desktop it has a whole window to itself.)
+    var apart = false
 
+    @State private var burning = false
+    /// Goes up when you press Burn.
+    @State private var lights = 0
+
+    static let size = CGSize(width: 176, height: 258)
+    /// When a spike last started burning (there can be two: on the Tasks page and on the desktop).
+    static var lastBurn: Date?
+    /// When each slip last made its click landing on a spike.
+    static var dropSounds: [String: Date] = [:]
+    static let slip = CGSize(width: 122, height: 66)
+    /// Where the spike pierces each slip, from its top edge.
+    static let holeY: CGFloat = 15
+    /// Where the rod stands, where it meets the base, and how high its point is.
+    static let rodX: CGFloat = 88
+    static let baseY: CGFloat = 238
+    /// The little flame at its foot, that lights it.
+    static let flame = CGRect(x: rodX + 43, y: baseY - 7, width: 22, height: 22)
+    static let tipY: CGFloat = 12
+    /// Where slip `i`'s hole sits on the rod (0 = the oldest, at the bottom).
+    static func restY(_ i: Int) -> CGFloat { baseY - 60 - CGFloat(i) * step }
+    /// How much further up each slip sits than the one below it.
+    static let step: CGFloat = 8
+
+    var body: some View {
+        let scene = SpikeScene(slips: slips, stripe: stripe, onBurned: onBurned, wait: wait, held: held, lights: lights) { burning = $0 }
+        ZStack(alignment: .topLeading) {
+            // It sits in front of the rail but never blocks a ticket's buttons; only the Burn button takes clicks.
+            Group {
+                if apart { Apart { scene } } else { scene }
+            }
+            .allowsHitTesting(false)
+            if !slips.isEmpty && held == nil {
+                if burning { flamePlace } else { burnButton }
+            }
+        }
+        .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Order spike, \(slips.count) of \(CompletionStore.spikeHolds) done tickets")
+    }
+
+    /// Light it now, without waiting for seven.
+    private var burnButton: some View {
+        Button { lights += 1 } label: {
+            Image(systemName: "flame.fill")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(Color(hex: 0xFF7A2B))
+                .frame(width: Self.flame.width, height: Self.flame.height)
+                .background(Color(hex: 0x2C3237).opacity(0.08), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .instantName("Burn the done tickets now")
+        .position(x: Self.flame.midX, y: Self.flame.midY)
+    }
+
+    /// While it burns, clicks there are for nothing: the second half of a double click isn't meant for a ticket behind it.
+    private var flamePlace: some View {
+        Color.clear
+            .frame(width: Self.flame.width, height: Self.flame.height)
+            .contentShape(Rectangle())
+            .onTapGesture {}
+            .position(x: Self.flame.midX, y: Self.flame.midY)
+            .accessibilityHidden(true)
+    }
+
+    /// How far the fire is up a pile of this many. A higher pile takes longer, but its lowest edge catches just as soon.
+    nonisolated static func climbed(_ burn: CGFloat, sheets: Int) -> CGFloat {
+        let more = CGFloat(max(0, sheets - 1))
+        let up = burn * 1.6 / (1 + 0.08 * more)
+        return min(1, up + min(0.012 * more, up) * max(0, 1 - up))
+    }
+}
+
+/// The spike and everything that happens on it. It's only to look at.
+private struct SpikeScene: View {
+    let slips: [SpikeSlip]
+    let stripe: (SpikeSlip) -> Color
+    let onBurned: (Set<String>) -> Void
+    let wait: Double
+    let held: CGFloat?
+    let lights: Int
+    /// Told when it starts to burn, and when that's over.
+    let burns: (Bool) -> Void
+
+    /// The slips that are on the rod, or coming down it.
     @State private var landed: Set<String> = []
+    /// The slips that lie still. Only then does one cover the slip under it, so that's when that one changes: nobody sees it.
+    @State private var resting: Set<String> = []
     @State private var ready = false
     @State private var burning = false
     /// The slips that are burning. One that's done meanwhile isn't in the fire: it comes down once that's out.
@@ -29,61 +119,57 @@ struct SpikeView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.railLook) private var look
 
-    static let size = CGSize(width: 176, height: 258)
-    /// When a spike last started burning (there can be two: on the Tasks page and on the desktop).
-    static var lastBurn: Date?
-    /// When each slip last made its click landing on a spike.
-    static var dropSounds: [String: Date] = [:]
-    static let slip = CGSize(width: 122, height: 66)
-    /// Where the spike pierces each slip, from its top edge.
-    static let holeY: CGFloat = 15
-    /// Where the rod stands, where it meets the base, and how high its point is.
-    static let rodX: CGFloat = 88
-    static let baseY: CGFloat = 238
-    static let tipY: CGFloat = 12
-    private var rodX: CGFloat { Self.rodX }
-    private var baseY: CGFloat { Self.baseY }
-    private var tipY: CGFloat { Self.tipY }
+    /// A slip coming down the rod, the rod shivering, and the lighter sliding in. They end when nobody could see them move
+    /// any more: a fifth of a point is left then.
+    private static let drop: Animation = .spring(response: 0.42, dampingFraction: 0.62).over(after: 0.8)
+    private static let shivers: Animation = .interpolatingSpring(stiffness: 900, damping: 9).over(after: 0.8)
+    private static let slide: Animation = .spring(response: 0.6, dampingFraction: 0.82).over(after: 1)
+    private var onFire: Bool { burning || held != nil }
+    private var size: CGSize { SpikeView.size }
+    private var slip: CGSize { SpikeView.slip }
+    private var rodX: CGFloat { SpikeView.rodX }
+    private var baseY: CGFloat { SpikeView.baseY }
+    private var tipY: CGFloat { SpikeView.tipY }
+    private func restY(_ i: Int) -> CGFloat { SpikeView.restY(i) }
 
     var body: some View {
         let shown: [SpikeSlip] = Array((burning ? slips.filter { fire.contains($0.id) } : slips).suffix(CompletionStore.spikeHolds))
         let full: Bool = slips.count >= CompletionStore.spikeHolds
         ZStack(alignment: .topLeading) {
             ZStack(alignment: .topLeading) {
-                ZStack(alignment: .topLeading) {
-                    rod
-                    ForEach(Array(shown.enumerated()), id: \.element.id) { i, slip in
-                        slipView(slip, index: i, depth: shown.count - 1 - i)
-                    }
-                    rodThrough(top: shown.lastIndex { landed.contains($0.id) })
-                }
-                .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
-                .rotationEffect(.degrees(shiver), anchor: UnitPoint(x: rodX / Self.size.width, y: baseY / Self.size.height))
-                base
-                countTag
-                lighter
+                rod
+                pile(shown)
+                rodThrough(top: shown.lastIndex { resting.contains($0.id) })
             }
-            // It sits in front of the rail but never blocks a ticket's buttons; only the Burn button takes clicks.
-            .allowsHitTesting(false)
-            burnButton
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
+            // (It shivers as one piece: otherwise every line and shadow on it is worked out again for every picture.)
+            .compositingGroup()
+            .rotationEffect(.degrees(shiver), anchor: UnitPoint(x: rodX / size.width, y: baseY / size.height))
+            base
+            countTag
+            lighter
         }
-        .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Order spike, \(slips.count) of \(CompletionStore.spikeHolds) done tickets")
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
+        // (What a done ticket changes here is just there: a number or a line of print that changes bit by bit holds up the
+        // whole window.)
+        .transaction(value: slips.map(\.id)) { $0.animation = nil }
         .onAppear {
             // What's already on the spike when the page opens just sits there.
             landed = Set(slips.map(\.id))
+            resting = landed
             ready = true
         }
         .onChange(of: burning ? nil : slips.map(\.id)) { _, ids in
             guard ready, let ids else { return }
             dropNew(ids)
         }
+        .onChange(of: burning) { _, now in burns(now) }
+        .onChange(of: lights) { startBurn() }
         // The burn follows the data: whenever the spike is full (when the page opens, after a Done here,
         // or after Dones on Today, the desktop, Siri or the widget), the lighter comes. It never reads an
         // old copy of the list.
         .task(id: full ? fires : -1) {
-            guard full else { return }
+            guard full, held == nil else { return }
             try? await Task.sleep(nanoseconds: 700_000_000)
             // (Undo took one off meanwhile, so it isn't full any more.)
             guard !Task.isCancelled else { return }
@@ -92,16 +178,18 @@ struct SpikeView: View {
         .onReceive(NotificationCenter.default.publisher(for: .listyBurnSpike)) { _ in startBurn() }
     }
 
-    func dropNew(_ ids: [String]) {
+    private func dropNew(_ ids: [String]) {
         let fresh = ids.filter { !landed.contains($0) }
         landed.formIntersection(ids)
-        let drop: Animation = reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.42, dampingFraction: 0.62)
+        resting.formIntersection(ids)
+        let drop: Animation = reduceMotion ? .easeOut(duration: 0.15) : Self.drop
         for (n, id) in fresh.enumerated() {
             let delay = wait + 0.08 + Double(n) * 0.16
             runAfter(delay) {
                 withAnimation(drop) { _ = landed.insert(id) }
             }
             runAfter(delay + 0.2) {
+                if landed.contains(id) { resting.insert(id) }
                 shake()
                 // With the spike on the Tasks page and on the desktop, each slip clicks on once.
                 let now = Date()
@@ -114,16 +202,16 @@ struct SpikeView: View {
     }
 
     /// A quick shiver that dies away, like any thin steel rod that's been knocked.
-    func shake() {
+    private func shake() {
         guard !reduceMotion else { return }
         shiver = 1.5
-        withAnimation(.interpolatingSpring(stiffness: 900, damping: 9)) { shiver = 0 }
+        withAnimation(Self.shivers) { shiver = 0 }
     }
 
     // MARK: The spike
 
     /// The rod, down to the nut that holds it.
-    var rod: some View {
+    private var rod: some View {
         let length: CGFloat = baseY - 9 - tipY
         return ChefSpikeRod()
             .frame(height: length)
@@ -132,8 +220,8 @@ struct SpikeView: View {
     }
 
     /// The part of the rod above the top slip that's down, drawn in front of it, so the slips look pierced.
-    @ViewBuilder func rodThrough(top: Int?) -> some View {
-        if let top, !burning {
+    @ViewBuilder private func rodThrough(top: Int?) -> some View {
+        if let top, !onFire {
             let holeY: CGFloat = restY(top)
             let length: CGFloat = max(0, holeY - tipY)
             // Its shadow lies across the slip, down and to the right.
@@ -160,13 +248,13 @@ struct SpikeView: View {
         }
     }
 
-    var base: some View {
+    private var base: some View {
         SpikeStand(look: look).position(x: rodX, y: baseY - 1)
     }
 
     /// "4/7": how close the stack is to burning.
-    @ViewBuilder var countTag: some View {
-        if !slips.isEmpty && !burning {
+    @ViewBuilder private var countTag: some View {
+        if !slips.isEmpty && !onFire {
             Text("\(min(slips.count, CompletionStore.spikeHolds))/\(CompletionStore.spikeHolds)")
                 .font(.system(size: 9.5, weight: .bold, design: .rounded))
                 .monospacedDigit()
@@ -180,70 +268,67 @@ struct SpikeView: View {
         }
     }
 
-    /// Light it now, without waiting for seven.
-    @ViewBuilder var burnButton: some View {
-        if !slips.isEmpty && !burning {
-            Button(action: startBurn) {
-                Image(systemName: "flame.fill")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Color(hex: 0xFF7A2B))
-                    .frame(width: 22, height: 22)
-                    .background(Color(hex: 0x2C3237).opacity(0.08), in: Circle())
-            }
-            .buttonStyle(.plain)
-            .instantName("Burn the done tickets now")
-            .position(x: rodX + 54, y: baseY + 4)
-        }
-    }
-
     // MARK: Slips
 
-    /// Where slip `i`'s hole sits on the rod (0 = the oldest, at the bottom).
-    static func restY(_ i: Int) -> CGFloat { baseY - 60 - CGFloat(i) * 8 }
-    private func restY(_ i: Int) -> CGFloat { Self.restY(i) }
+    /// The slips, one above the other. They burn as one pile: the fire goes up through all of them at the same height.
+    private func pile(_ shown: [SpikeSlip]) -> some View {
+        let more = CGFloat(max(0, shown.count - 1))
+        let side: CGFloat = rodX - slip.width / 2
+        let top: CGFloat = restY(shown.count - 1) - SpikeView.holeY
+        let paper = EdgeInsets(top: top, leading: side, bottom: size.height - top - slip.height - more * SpikeView.step,
+                               trailing: size.width - side - slip.width)
+        return ZStack(alignment: .topLeading) {
+            ForEach(Array(shown.enumerated()), id: \.element.id) { i, one in
+                slipView(one, index: i, depth: shown[(i + 1)...].filter { resting.contains($0.id) }.count)
+            }
+        }
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
+        // (The lighter is on the right, so that side catches first.)
+        .modifier(BurnAway(progress: SpikeView.climbed(held ?? burn, sheets: shown.count), seed: PaperTone.seed(shown.first?.id ?? ""), slant: 0.55,
+                           sheets: max(1, shown.count), around: paper))
+    }
 
-    func slipView(_ slip: SpikeSlip, index i: Int, depth: Int) -> some View {
-        let isDown: Bool = landed.contains(slip.id)
-        // Each slip catches a moment after the one below it.
-        let local: CGFloat = max(0, min(1, burn * 1.6 - CGFloat(i) * 0.08))
-        let holeY: CGFloat = isDown ? restY(i) : tipY - 70
+    /// `depth`: how many lie on it.
+    private func slipView(_ one: SpikeSlip, index i: Int, depth: Int) -> some View {
+        let isDown: Bool = landed.contains(one.id)
         // A slip pivots on the rod, so it's placed by its hole.
-        let centerY: CGFloat = holeY + Self.slip.height / 2 - Self.holeY
+        let centerY: CGFloat = restY(i) + slip.height / 2 - SpikeView.holeY
         let shade: Double = min(0.22, Double(depth) * 0.035)
-        let pivot = UnitPoint(x: 0.5, y: Self.holeY / Self.slip.height)
-        return SpikeSlipFace(slip: slip, stripe: stripe(slip), stamped: depth == 0)
-            .frame(width: Self.slip.width, height: Self.slip.height)
+        let pivot = UnitPoint(x: 0.5, y: SpikeView.holeY / slip.height)
+        return SpikeSlipFace(slip: one, stripe: stripe(one), stamped: depth == 0)
+            .frame(width: slip.width, height: slip.height)
             // Older slips sit lower in the stack and look a little worn.
-            .overlay(ReceiptShape(seed: PaperTone.seed(slip.id), tooth: 3).fill(Color.black.opacity(shade)))
-            // The lighter is on the right, so that side catches first.
-            .modifier(BurnAway(progress: local, embers: i == 0, seed: PaperTone.seed(slip.id), slant: 0.55))
+            .overlay(ReceiptShape(seed: PaperTone.seed(one.id), tooth: 3).fill(Color.black.opacity(shade)))
             .shadow(color: Color.black.opacity(0.16), radius: 1.6, y: 1.2)
-            .rotationEffect(.degrees(slip.angle * 0.8), anchor: pivot)
-            .position(x: rodX, y: centerY)
+            .rotationEffect(.degrees(one.angle * 0.8), anchor: pivot)
+            // (It comes down as one piece, from above the rod's point.)
+            .compositingGroup()
+            .offset(y: isDown ? 0 : tipY - 70 - restY(i))
             .opacity(isDown ? 1 : 0)
+            .position(x: rodX, y: centerY)
     }
 
     // MARK: The lighter
 
-    var lighter: some View {
+    private var lighter: some View {
         LighterShape(lit: lit)
             .rotationEffect(.degrees(-32), anchor: .bottom)
             .position(x: rodX + 65, y: baseY - 68)
             .offset(x: lighterIn ? 0 : 560)
             .opacity(lighterIn ? 1 : 0)
-            .allowsHitTesting(false)
     }
 
     /// The lighter slides in, clicks, and the stack burns from the bottom up.
-    func startBurn() {
-        guard !burning, !slips.isEmpty else { return }
+    private func startBurn() {
+        guard !onFire, !slips.isEmpty else { return }
         burning = true
         fire = Set(slips.map(\.id))
         landed = fire
+        resting = fire
         // The spike on the desktop and the one on the Tasks page burn together: one set of sounds.
         let loud = SpikeView.lastBurn.map { Date().timeIntervalSince($0) > 5 } ?? true
         SpikeView.lastBurn = Date()
-        let slide: Animation = reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.6, dampingFraction: 0.82)
+        let slide: Animation = reduceMotion ? .easeOut(duration: 0.2) : Self.slide
         withAnimation(slide) { lighterIn = true }
         runAfter(0.55) {
             if loud { Sounds.play(.lighter) }
@@ -251,7 +336,7 @@ struct SpikeView: View {
         }
         runAfter(0.85) {
             if loud { Sounds.play(.burn) }
-            withAnimation(.easeIn(duration: 2.4)) { burn = 1 }
+            withAnimation(.fire(2.4)) { burn = 1 }
         }
         runAfter(3.4) {
             withAnimation(.easeOut(duration: 0.2)) { lit = false }
@@ -262,6 +347,7 @@ struct SpikeView: View {
             burning = false
             burn = 0
             landed = []
+            resting = []
             fire = []
             fires += 1
         }
@@ -354,6 +440,22 @@ struct Flame: Shape {
         p.closeSubpath()
         return p
     }
+}
+
+/// An animation that's over after a while. macOS goes on with a spring about twice as long as you can see it move, and all
+/// that time it goes through the whole window for every picture on the screen.
+struct EndsSooner: CustomAnimation {
+    let of: Animation
+    let seconds: Double
+
+    func animate<V: VectorArithmetic>(value: V, time: TimeInterval, context: inout AnimationContext<V>) -> V? {
+        time < seconds ? of.animate(value: value, time: time, context: &context) : nil
+    }
+}
+
+extension Animation {
+    /// The same motion, over after `seconds`: for springs, when what's left of them is too little to see.
+    func over(after seconds: Double) -> Animation { Animation(EndsSooner(of: self, seconds: seconds)) }
 }
 
 /// Runs `work` on the main thread after a moment (used for the spike's little animations).

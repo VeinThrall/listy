@@ -293,6 +293,7 @@ shot "printer-with-notes" screen $P --demo-desk --demo-desk-view both
 CROP="0 0 760 800" SHOT_WAIT=5 shot "printer-task" screen --demo-page today --demo-printer --demo-desk --demo-desk-only --demo-desk-count 2 --demo-finish
 # Burning, drawn by the app itself at fixed moments: a ticket, a spike slip, a note, a receipt.
 shot "burn-sheet" screen --demo-page today --demo-desk-only --demo-burn-sheet
+shot "burn-pile" screen --demo-page today --demo-desk-only --demo-burn-pile
 # Paper being carried: every pose inside its window's outline, and the tape at each stage of coming off with the note.
 shot "paper-sheet" screen --demo-page today --demo-desk-only --demo-paper-sheet
 # Paper being scrunched up, stage by stage; and the menu bar's icon and panel, in Light and Dark Mode.

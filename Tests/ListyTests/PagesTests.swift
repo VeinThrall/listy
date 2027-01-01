@@ -172,6 +172,38 @@ extension ListyUnitTests {
             #expect(CalDays.showsToday(at(1), mode: .month, cal: cal, now: now))
         }
 
+        /// A day with many tasks scrolls. Another week begins at the top of every day, though it's in the same seven columns.
+        @Test func testAnotherWeekBeginsAtTheTop() throws {
+            let desk = try DeskHuntTests.Desk()
+            defer { desk.clear() }
+            let days = CalDays.week(of: now, cal: cal), next = CalDays.week(of: at(29), cal: cal)
+            let groups = (days + next).flatMap { d in (0..<20).map { task("\(d) \($0)", d.addingTimeInterval(9 * 3600)) } }
+            let week = ShownWeek(days)
+            let host = NSHostingView(rootView: desk.wrap(AnyView(WeekPage(week: week, groups: groups, cal: cal).frame(width: 900, height: 420))))
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 420), styleMask: [.borderless], backing: .buffered, defer: true)
+            w.isReleasedWhenClosed = false
+            w.contentView = host
+            defer { w.contentView = nil }
+            func lists(_ v: NSView) -> [NSScrollView] { ((v as? NSScrollView).map { [$0] } ?? []) + v.subviews.flatMap { lists($0) } }
+            func soon(_ done: () -> Bool) -> Bool {
+                let end = Date().addingTimeInterval(6)
+                while Date() < end, !done() {
+                    host.needsLayout = true
+                    host.layoutSubtreeIfNeeded()
+                    RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+                }
+                return done()
+            }
+            #expect(soon { lists(host).count == 7 && lists(host).allSatisfy { ($0.documentView?.frame.height ?? 0) > 700 } }, "more than there's room for")
+            let monday = try #require(lists(host).first)
+            monday.contentView.scroll(to: NSPoint(x: 0, y: 200))
+            monday.reflectScrolledClipView(monday.contentView)
+            #expect(soon { monday.contentView.bounds.minY == 200 })
+            week.days = next
+            #expect(soon { monday.contentView.bounds.minY == 0 }, "\(monday.contentView.bounds.minY) from the top")
+            #expect(lists(host).contains { $0 === monday }, "the same column, with another day in it")
+        }
+
         // MARK: Names
 
         @Test func testANameStaysWholeOnTheScreen() {
@@ -283,4 +315,19 @@ extension ListyUnitTests {
             }
         }
     }
+}
+
+/// The week that's showing, for a test that goes on to another one.
+@MainActor
+private final class ShownWeek: ObservableObject {
+    @Published var days: [Date]
+    init(_ days: [Date]) { self.days = days }
+}
+
+private struct WeekPage: View {
+    @ObservedObject var week: ShownWeek
+    let groups: [DeadlineGroup]
+    let cal: Calendar
+
+    var body: some View { WeekGrid(days: week.days, groups: groups, cal: cal, fmt: Fmt(tz: cal.timeZone), selection: .constant(nil)) }
 }

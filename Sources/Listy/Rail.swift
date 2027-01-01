@@ -280,7 +280,8 @@ struct RailView: View {
             RoomDone(room: room, slips: completions.spike, onEmptied: { completions.burnSpike($0) }, wait: wait, black: store.config.appearance == .black)
                 .padding(.trailing, RoomDone.trailing)
         } else {
-            SpikeView(slips: completions.spike, stripe: { Rail.slipStripe($0, engine: engine, list: list) }, onBurned: { completions.burnSpike($0) }, wait: wait)
+            SpikeView(slips: completions.spike, stripe: { Rail.slipStripe($0, engine: engine, list: list) }, onBurned: { completions.burnSpike($0) }, wait: wait,
+                      apart: true)
                 .padding(.trailing, SpikeFlight.corner.width)
                 .padding(.bottom, SpikeFlight.corner.height)
         }
@@ -345,6 +346,8 @@ struct RailView: View {
                                                     // (A ticket that goes from under the pointer doesn't say that you left it, and
                                                     // the spike would stay see-through.)
                                                     .onDisappear { aside.point(.ended) }
+                                                    // (It moves as one piece, not letter by letter and line by line.)
+                                                    .compositingGroup()
                                                     .transition(PaperMove(key: g.taskKey, moves: moves, completions: completions,
                                                                           step: TicketView.width + fit.gap, room: room, calm: reduceMotion))
                                                     // (On its way to the spike it passes in front of the ones after it.)
@@ -657,7 +660,8 @@ private struct OnTheStove: View {
                 FlickerFlame(style: look.ticket, size: look.room == nil ? 10 : 11)
                 Text(look.room == nil ? since.uppercased() : "Since " + since).help("Cooking since \(since)")
                 Spacer(minLength: 0)
-                small("xmark", "Stop cooking", action: stop)
+                // (It comes up where "Stop the timer" was: the second half of a double click there isn't for this.)
+                small("xmark", "Stop cooking") { if !TaskListSheet.isSecondClickNow { stop() } }
             }
             .font(look.ticket.font(look.room == nil ? 10 : 11, weight: .bold))
             .foregroundStyle(look.ticket.soon)
@@ -666,7 +670,7 @@ private struct OnTheStove: View {
 
     private func small(_ symbol: String, _ name: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 9, weight: .bold))
+            Symbol(symbol).font(.system(size: 9, weight: .bold))
                 .frame(width: 26, height: 24)
                 .contentShape(Rectangle())
         }
@@ -946,7 +950,7 @@ struct TicketView: View {
                         } label: { Label("Hold until", systemImage: "pause") }
                         if let pinned = onBoard {
                             Button { onPin(!pinned) } label: {
-                                Label(pinned ? "Take off the board" : "Pin to Today's board", systemImage: pinned ? "pin.slash" : "pin")
+                                if pinned { Label("Take off the board", systemImage: "pin.slash") } else { Label("Pin to Today's board", systemImage: "pin") }
                             }
                         }
                         Button(action: onOpen) { Label("Details", systemImage: "info.circle") }
@@ -1137,7 +1141,7 @@ struct CounterBar: View {
             Button(action: action) {
                 HStack(spacing: 5) {
                     // (Its mark has a color of its own: cut out, it can't be seen over a dark background.)
-                    Image(systemName: symbol).font(.system(size: 13)).symbolRenderingMode(.palette).foregroundStyle(mark, color)
+                    Symbol(symbol).font(.system(size: 13)).symbolRenderingMode(.palette).foregroundStyle(mark, color)
                     Text("\(n)").font(.system(size: 12, weight: .semibold).monospacedDigit())
                 }
                 .padding(.horizontal, Space.s)

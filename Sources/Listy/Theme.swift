@@ -265,7 +265,7 @@ struct SectionHeading<Trailing: View>: View {
     var body: some View {
         HStack(spacing: Space.s) {
             if let symbol {
-                Image(systemName: symbol)
+                Symbol(symbol)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Theme.quiet)
                     .accessibilityHidden(true)
@@ -324,7 +324,7 @@ struct EmptyState: View {
 
     var body: some View {
         VStack(spacing: Space.s) {
-            Image(systemName: symbol)
+            Symbol(symbol)
                 .font(.system(size: 24, weight: .medium))
                 .foregroundStyle(Theme.ink)
                 .frame(width: 52, height: 52)
@@ -412,7 +412,7 @@ struct PaperWhy: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 7) {
-                Image(systemName: EmptyFix.symbol(why))
+                Symbol(EmptyFix.symbol(why))
                     .font(.system(size: 11, weight: .heavy))
                     .foregroundStyle(look.ticket.pen)
                     .accessibilityHidden(true)
@@ -453,7 +453,7 @@ struct Chip: View {
 
     var body: some View {
         HStack(spacing: Space.xs) {
-            if let symbol { Image(systemName: symbol).font(.system(size: 9, weight: .bold)) }
+            if let symbol { Symbol(symbol).font(.system(size: 9, weight: .bold)) }
             Text(text).lineLimit(1)
         }
         .font(.system(size: 11, weight: .medium).monospacedDigit())
@@ -507,6 +507,20 @@ private struct PillFace: View {
     }
 }
 
+/// A symbol, by its name. Use it wherever the name isn't written out right there, so wherever it can become another one.
+/// Each name is a view of its own: inside a motion the old symbol fades out and the new one fades in.
+/// Left as one `Image`, macOS redraws the old symbol into the new one through a picture of both (RenderBox). That holds the
+/// window up for a moment the first time, and it stops Listy on GitHub's Macs with macOS 15, whose graphics chip can't do it.
+/// (`.contentTransition(.identity)` doesn't prevent that. Words that change are fine, and so is a symbol that only changes
+/// its color or weight.)
+struct Symbol: View {
+    let name: String
+
+    init(_ name: String) { self.name = name }
+
+    var body: some View { Image(systemName: name).id(name) }
+}
+
 /// A round button that's just an icon. Its name shows the moment you point at it, and VoiceOver reads it.
 struct IconButton: View {
     let symbol: String
@@ -521,7 +535,7 @@ struct IconButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol)
+            Symbol(symbol)
                 .font(.system(size: size * 0.42, weight: .semibold))
                 .frame(width: size, height: size)
         }

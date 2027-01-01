@@ -9,7 +9,7 @@ struct TasksViewPicker: View {
 
     var body: some View {
         let now = store.config.paper
-        Button { open.toggle() } label: { Label("How your tasks look", systemImage: now.symbol) }
+        Button { open.toggle() } label: { Label { Text("How your tasks look") } icon: { Symbol(now.symbol) } }
             .instantName("How your tasks look")
             .accessibilityValue(now.short)
             .popover(isPresented: $open, arrowEdge: .bottom) {
@@ -195,7 +195,7 @@ struct StickyTaskCard: View {
         burn = 0.001
         runAfter(NoteFire.catches) {
             Sounds.play(.burn)
-            withAnimation(.easeIn(duration: NoteFire.seconds)) { burn = 1 }
+            withAnimation(.fire(NoteFire.seconds)) { burn = 1 }
         }
         runAfter(NoteFire.all) { onDone() }
     }
