@@ -22,23 +22,6 @@ step() {
     19) echo "burn"; on "$s" "$base" "Burn now" ;;
     esac
 }
-# Once the whole screen went white and stayed so, also with Listy opened again. This says at which step, and what macOS says about it.
-white() {
-    screencapture -x "$WORK/w.png" && sips -z 4 4 -s format bmp "$WORK/w.png" --out "$WORK/w.bmp" > /dev/null 2>&1 || return 1
-    [ -z "$(tail -c 40 "$WORK/w.bmp" | xxd -p | tr -d 'f\n')" ]
-}
-asked=""
-watch() {
-    [ -z "$asked" ] && white || return 0
-    asked=1; echo "WHITE after: $1"
-    echo "##[group]what macOS says"
-    ps -Ao pid,pcpu,rss,etime,comm | grep -E "WindowServer|Listy|Dock|WindowManager|screencapture" | grep -v grep
-    ls -lt /Library/Logs/DiagnosticReports "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null | head -12
-    /usr/bin/log show --last 90s --style compact --predicate 'process == "WindowServer" OR (process == "Listy" AND messageType >= 16)' 2>/dev/null | grep -v "^Timestamp" | cut -c1-260 | tail -150
-    echo "##[endgroup]"
-    sleep 15; white && echo "WHITE still, after 15 s" || echo "NOT WHITE any more, after 15 s"
-    kill -STOP "$PID"; sleep 2; white && echo "WHITE with Listy paused"; kill -CONT "$PID"
-}
 left() { on "$s" "$base" "On your desktop" "Sticky notes" && sleep 1.5; notes | wc -l | tr -d ' '; }
 # ("mixed seed33" takes that one only. Three fit in a run's hour.)
 only="$(echo "$PARTS" | grep -oE "seed[0-9]+" | tr -d 'a-z' | tr '\n' ' ')"
