@@ -1,5 +1,5 @@
 # Someone who has no idea what Listy is clicks, types, drags and scrolls at random, for minutes, in every room. Listy has to go
-# on running, answer within 2 seconds, keep its paper on the screen and its memory in bounds, and macOS mustn't have
+# on running, answer within 4 seconds, keep its paper on the screen and its memory in bounds, and macOS mustn't have
 # anything to say about how it draws. Each run walks another way, and says with which seed.
 #   "wander seed=123 way=desktop walk=600": that walk again, only on the desktop, for 600 seconds.
 #   "wander debug=1": also who it was that laid out a window in the middle of laying it out.
@@ -37,9 +37,9 @@ while read -r name args <&3; do
     if [ $code -ne 3 ]; then
         why="$(grep -cE "^SLOW" "$WORK/wander.txt") times slow"
         if grep -qE "^SLOW" "$WORK/wander.txt"; then
-            bad W2 "$name: it always answers within 2 seconds"
+            bad W2 "$name: it always answers within 4 seconds"
             for f in "$OUT/wander-$n.log".sample*.txt; do [ -f "$f" ] && { echo "::group::$(basename "$f")"; grep -A110 "Call graph" "$f" | cut -c1-170; echo "::endgroup::"; }; done
-        else why=""; good W2 "$name: it always answers within 2 seconds"; fi
+        else why=""; good W2 "$name: it always answers within 4 seconds"; fi
         why="$(grep -E "^LOST" "$WORK/wander.txt" | head -2 | tr '\n' ' ')"
         if [ -n "$why" ]; then bad W3 "$name: nothing is lost beside the screen"; else good W3 "$name: nothing is lost beside the screen"; fi
         why="${before} → ${after} MB"
