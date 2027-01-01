@@ -401,17 +401,9 @@ case "show":
     let f = shown(name).frame
     print(Int(f.minX), Int(f.minY), Int(f.width), Int(f.height))
 case "more", "less":
-    // The way VoiceOver turns a stepper, a slider or a date up or down. (One that's still coming in can't be turned yet.)
-    let turn = (command == "more" ? kAXIncrementAction : kAXDecrementAction) as CFString
-    var tries = 1
-    while AXUIElementPerformAction(one(name).e, turn) != .success {
-        guard tries < 8 else { fail("can't be turned: \(name)") }
-        tries += 1
-        rest(0.25)
-    }
-    // (For finding out only: how long it took.)
-    let told = (try? String(contentsOfFile: "/tmp/hand-waited.txt", encoding: .utf8)) ?? ""
-    try? (told + "turned at try \(tries): \(name)\n").write(toFile: "/tmp/hand-waited.txt", atomically: true, encoding: .utf8)
+    // The way VoiceOver turns a stepper, a slider or a date up or down.
+    let n = one(name)
+    guard AXUIElementPerformAction(n.e, (command == "more" ? kAXIncrementAction : kAXDecrementAction) as CFString) == .success else { fail("can't be turned: \(name)") }
 case "act":
     // One of the actions something offers besides being pressed, such as a notice's buttons.
     let n = one(name), wish = args.count > 2 ? args[2] : ""
