@@ -61,22 +61,23 @@ try 126 "what's finished is still finished" is "$(ticks)" "$done_before"
 quit; mac_clock "$(manila -v+1m -v1d -v-1d +%Y-%m-%d) 23:57:40"; notice
 echo "now it's $(date)"
 calendars travel
-real; hand key cmd+1; sleep 2; shot night-before
+# (No pictures before the last one: a month on, macOS asks again whether this may look at the screen, over everything.)
+real; hand key cmd+1; sleep 2
 today="$(manila "+%A, %B %-d")"
 try 50 "Today says $today" there "$today"
 new_task "Robot breakfast tomorrow 8am"
-hand menu Go "Exam Prep"; sleep 1.5; shot prep-before
+hand menu Go "Exam Prep"; sleep 1.5
 hand press --role button "~Final exam robots"; sleep 1
 try 65 "Exam Prep counts the days" there "~in 3 days"
 while [ "$(manila +%H)" = 23 ]; do sleep 2; done
-sleep 80; shot prep-after
+sleep 80
 echo "now it's $(date)"
 try 65 "past midnight it's a day less, with the page still open" there "~in 2 days" 5
-hand key cmd+1; sleep 1.5; shot night-after
+hand key cmd+1; sleep 1.5
 tomorrow="$(manila "+%A, %B %-d")"
 try 50 "Today says $tomorrow" there "$tomorrow"
 try 50 "what was for tomorrow is for today" there "~Robot breakfast"
-hand key cmd+3; sleep 1; shot night-calendar; hand names "~ – " --role heading
+hand key cmd+3; sleep 1; hand names "~ – " --role heading; shot night-calendar
 quit
 sudo date -u "$(date -u -r $((really + $(steady) - from)) +%m%d%H%M%Y.%S)"
 sudo systemsetup -setusingnetworktime on 2>&1 | head -1
