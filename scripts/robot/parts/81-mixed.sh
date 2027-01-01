@@ -23,7 +23,7 @@ step() {
     esac
 }
 left() { on "$s" "$base" "On your desktop" "Sticky notes" && sleep 1.5; notes | wc -l | tr -d ' '; }
-for seed in ${SEEDS:-11 22 33}; do
+for seed in ${SEEDS:-11 22 33 44 55 66}; do
     RANDOM=$seed; undone=0
     desk --demo-desk --demo-desk-view both --demo-desk-count 0 --demo-spike 2 --demo-printer
     first="$(left)"
