@@ -62,6 +62,9 @@ there() { hand wait "$1" "${2:-6}" "${@:3}"; }
 gone() { hand gone "$1" "${2:-6}" "${@:3}"; }
 # Opens a task's ⋯ menu and picks something in it (and in the menu that opens from that).
 menu() { local t="$1"; shift; hand press --by "~$t" --role menubutton "More" && sleep 0.7 && hand choose "$@" && sleep 0.5; }
+# when DAYS [HOUR]: how a ticket says that day, so many days from now ("Mon Jan 4, 8:00 AM"). (The samples are in Manila.)
+manila() { TZ=Asia/Manila date "$@"; }
+when() { manila -v"$(printf '%+d' "$1")d" -v"${2:-8}H" -v0M "+%a %b %-d, %-I:%M %p"; }
 event() { for _ in $(seq 1 24); do grep -q "$1" "$EVENTS" 2>/dev/null && return 0; sleep 0.25; done; echo "no “$1” happened" >&2; return 1; }
 
 # A picture of the whole screen, into the log too.
