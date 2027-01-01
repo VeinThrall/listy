@@ -1,6 +1,7 @@
 // What closes a right-click menu of SwiftUI's while it's open? One window for each way, the menu opened by the program itself.
 import AppKit
 import SwiftUI
+import Combine
 
 final class Model: ObservableObject { @Published var minute = 0; @Published var pick = 1 }
 let model = Model()
@@ -76,61 +77,54 @@ let ways: [(String, AnyView)] = [
 ]
 
 final class Panel: NSPanel { override var canBecomeKey: Bool { true } }
-final class Host<C: View>: NSHostingView<C> { override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true } }
-
-var opened = Date(), by: [String] = []
-extension NSMenu {
-    @objc func told_cancelTracking() { by.append("cancelTracking\n" + Thread.callStackSymbols.dropFirst().prefix(28).joined(separator: "\n")); told_cancelTracking() }
-    @objc func told_cancelWithout() { by.append("cancelTrackingWithoutAnimation\n" + Thread.callStackSymbols.dropFirst().prefix(28).joined(separator: "\n")); told_cancelWithout() }
+class Host<C: View>: NSHostingView<C> { override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true } }
+/// Hands out a copy of SwiftUI's menu, which SwiftUI doesn't know and can't change while it's open.
+final class CopyHost<C: View>: Host<C> {
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let m = super.menu(for: event)
+        if let m { tell("  its menu: \(type(of: m)), delegate \(m.delegate.map { "\(type(of: $0))" } ?? "none"); " + m.items.map { "\($0.title)[\($0.submenu.map { "\($0.items.count) inside, delegate \($0.delegate.map { "\(type(of: $0))" } ?? "none")" } ?? "-")] target \($0.target.map { "\(type(of: $0))" } ?? "none")" }.joined(separator: " | ")) }
+        return m?.copy() as? NSMenu
+    }
 }
-func swap(_ a: Selector, _ b: Selector) { if let x = class_getInstanceMethod(NSMenu.self, a), let y = class_getInstanceMethod(NSMenu.self, b) { method_exchangeImplementations(x, y) } }
-swap(#selector(NSMenu.cancelTracking), #selector(NSMenu.told_cancelTracking))
-swap(#selector(NSMenu.cancelTrackingWithoutAnimation), #selector(NSMenu.told_cancelWithout))
+func tell(_ s: String) { print(s); fflush(stdout) }
+
+// What's done to a menu while it's open.
+var open = false, told = 0
+func note(_ what: String) {
+    guard open, told < 6 else { return }
+    told += 1
+    tell("  while open: \(what)")
+    if told == 1 { tell(Thread.callStackSymbols.dropFirst(2).prefix(22).map { String($0.dropFirst(4).prefix(150)) }.joined(separator: "\n")) }
+}
+extension NSMenu {
+    @objc func t_removeAll() { note("removeAllItems “\(title)”"); t_removeAll() }
+    @objc func t_remove(_ i: Int) { note("removeItem \(i)"); t_remove(i) }
+    @objc func t_insert(_ x: NSMenuItem, _ i: Int) { note("insertItem “\(x.title)” \(i)"); t_insert(x, i) }
+    @objc func t_cancel() { note("cancelTracking"); t_cancel() }
+    @objc func t_cancelW() { note("cancelTrackingWithoutAnimation"); t_cancelW() }
+}
+extension NSMenuItem { @objc func t_sub(_ m: NSMenu?) { note("setSubmenu on “\(title)”"); t_sub(m) } }
+func swap(_ c: AnyClass, _ a: String, _ b: Selector) { if let x = class_getInstanceMethod(c, NSSelectorFromString(a)), let y = class_getInstanceMethod(c, b) { method_exchangeImplementations(x, y) } else { tell("no \(a)") } }
+swap(NSMenu.self, "removeAllItems", #selector(NSMenu.t_removeAll)); swap(NSMenu.self, "removeItemAtIndex:", #selector(NSMenu.t_remove(_:)))
+swap(NSMenu.self, "insertItem:atIndex:", #selector(NSMenu.t_insert(_:_:))); swap(NSMenu.self, "cancelTracking", #selector(NSMenu.t_cancel))
+swap(NSMenu.self, "cancelTrackingWithoutAnimation", #selector(NSMenu.t_cancelW)); swap(NSMenuItem.self, "setSubmenu:", #selector(NSMenuItem.t_sub(_:)))
 
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 let beat = Timer(timeInterval: 2, repeats: true) { _ in model.minute += 1 }
 RunLoop.main.add(beat, forMode: .common)
-var shown = false
-var root: NSMenu?
-NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { n in if root == nil { root = n.object as? NSMenu; opened = Date() } }
-
-/// How many menus are on the screen (each is a window).
-func menus() -> Int {
-    (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []).filter { $0[kCGWindowOwnerPID as String] as? Int32 == getpid() && $0[kCGWindowLayer as String] as? Int == Int(CGWindowLevelForKey(.popUpMenuWindow)) }.count
-}
-func key(_ code: CGKeyCode) { for down in [true, false] { CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)?.post(tap: .cghidEventTap) } }
-func run(_ i: Int) {
-    guard i < ways.count else { exit(0) }
-    let (name, view) = ways[i]
-    let p = Panel(contentRect: NSRect(x: 300, y: 400, width: 260, height: 170), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-    p.isReleasedWhenClosed = false
-    p.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
-    p.contentView = Host(rootView: view.padding(20).environmentObject(model))
-    p.orderFrontRegardless()
-    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-        root = nil; by = []
-        // (If nothing closes it, this does.)
-        let end = Timer(timeInterval: 7, repeats: false) { _ in by.append("the program"); root?.cancelTracking() }
-        RunLoop.main.add(end, forMode: .common)
-        // Down, down, right: that opens the one inside. Then how many there are, twice a second.
-        var seen = ""
-        for (n, code) in [125, 125, 124].enumerated() {
-            RunLoop.main.add(Timer(timeInterval: 0.4 + 0.15 * Double(n), repeats: false) { _ in key(CGKeyCode(code)) }, forMode: .common)
-        }
-        let look = Timer(timeInterval: 0.5, repeats: true) { _ in seen += "\(menus())" }
-        RunLoop.main.add(look, forMode: .common)
-        let at = NSPoint(x: 130, y: 110)
-        let e = NSEvent.mouseEvent(with: .rightMouseDown, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: p.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
-        p.sendEvent(e)
-        let open = Date().timeIntervalSince(opened)
-        end.invalidate(); look.invalidate()
-        print(root == nil ? "NO MENU" : by.first == "the program" ? "stays open" : String(format: "CLOSES after %.1f s", open), seen, "-", name)
-        if let why = by.first, why != "the program" { print(why) }
-        fflush(stdout)
-        p.orderOut(nil)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { run(i + 1) }
-    }
-}
-DispatchQueue.main.async { run(0) }
+NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { _ in open = true }
+NotificationCenter.default.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: nil) { _ in open = false }
+let n = Int(CommandLine.arguments[1]) ?? 0, copied = CommandLine.arguments.count > 2
+guard n < ways.count else { exit(9) }
+tell("== \(n) \(ways[n].0)\(copied ? ", and a copy of the menu" : "")")
+let p = Panel(contentRect: NSRect(x: 300, y: 400, width: 260, height: 170), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+p.isReleasedWhenClosed = false
+p.title = "Trial"
+p.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
+let v = AnyView(ways[n].1.padding(20).environmentObject(model))
+p.contentView = copied ? CopyHost(rootView: v) : Host(rootView: v)
+p.orderFrontRegardless()
+let was = model.pick
+let watch = model.$pick.dropFirst().sink { tell("  PICKED \($0)") }
 app.run()
