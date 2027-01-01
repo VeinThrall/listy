@@ -93,6 +93,32 @@ extension ListyUnitTests {
             (0..<n).map { SpikeSlip(id: "old\($0)", title: "Old \($0)", course: nil, kind: "To-do", at: Date(), angle: 0) }
         }
 
+        // MARK: Names
+
+        /// What marks a control's place can take a moment to get there on a busy Mac. Its name comes all the same.
+        @Test func testANameWaitsForItsPlace() async throws {
+            let window = NSWindow(contentRect: NSRect(x: 300, y: 300, width: 200, height: 200), styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            let control = NSView(frame: NSRect(x: 80, y: 80, width: 40, height: 40))
+            window.contentView?.addSubview(control)
+            window.orderFrontRegardless()
+            defer {
+                NameTag.shared.close()
+                window.close()
+            }
+            func names() -> [NSWindow] {
+                NSApplication.shared.windows.filter { $0.isVisible && $0.level.rawValue == Int(CGWindowLevelForKey(.helpWindow)) }
+            }
+            let spot = ScreenSpot()
+            NameTag.shared.point(at: spot, words: NameTag.Words(name: "Late"), side: .below, wait: 0)
+            await wait(0.4)
+            #expect(names().isEmpty, "it has no place yet")
+            spot.view = control
+            #expect(await soon(2) { names().count == 1 })
+            NameTag.shared.leave(spot)
+            #expect(names().isEmpty)
+        }
+
         // MARK: The spike
 
         /// A ticket that's done while the seven before it burn wasn't in the fire: it stays on the spike.
