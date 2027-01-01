@@ -93,6 +93,10 @@ busy() {
     echo "Listy's own:"
     awk '/^ +[0-9]+ Thread_/ { n++ } n > 1 || /^Total number/ { exit } /\(in Listy\)/' "$1" \
         | sed -E 's/^[^0-9]*([0-9]+) +/\1 /; s/  \[0x[0-9a-f,x.]+\]//' | sort -rn | awk '!seen[$0]++' | head -45 | cut -c1-260
+    echo "Most of the time it was here:"
+    # (The first way down the tree is the one it was on most. Its end says what it waited for.)
+    awk '/^ +[0-9]+ Thread_/ { n++; if (n > 1) exit; next } n == 1 { match($0, /[0-9]/); if (RSTART <= deep) exit; deep = RSTART; print }' "$1" \
+        | sed -E 's/^[^0-9]*([0-9]+) +/   \1 /; s/  \[0x[0-9a-f,x.]+\]//' | tail -24 | cut -c1-170
     echo "All of it ended in:"
     grep -A25 "^Sort by top of stack" "$1" | tail -n +2 | cut -c1-160
 }
