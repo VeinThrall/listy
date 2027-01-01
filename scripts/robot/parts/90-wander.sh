@@ -15,16 +15,6 @@ complaints() {
     log show --last "$2" --style compact --predicate "processID == $1 AND (messageType == fault OR subsystem == 'com.apple.runtime-issues' OR eventMessage CONTAINS[c] 'AttributeGraph' OR eventMessage CONTAINS[c] 'occurs multiple times' OR eventMessage CONTAINS[c] 'view update' OR eventMessage CONTAINS[c] 'layoutSubtree' OR eventMessage CONTAINS[c] 'unsatisfiable')" 2>/dev/null \
         | tail -n +2 | sed -E 's/^[0-9-]+ [0-9:.]+ +//; s/Listy\[[0-9:a-f]+\]//; s/0x[0-9a-f]+/0x…/g; s/[0-9]{3,}/#/g' | cut -c1-260 | sort | uniq -c | sort -rn | head -25
 }
-# What a sample says Listy was busy with: Listy's own functions on the main thread, and what they all ended in. The number in
-# front is in how many of the pictures (one each millisecond) it was there. The whole tree is too wide and too long to print.
-busy() {
-    grep -m1 -E "^ +[0-9]+ Thread_" "$1"
-    echo "Listy's own:"
-    awk '/^ +[0-9]+ Thread_/ { n++ } n > 1 || /^Total number/ { exit } /\(in Listy\)/' "$1" \
-        | sed -E 's/^[^0-9]*([0-9]+) +/\1 /; s/  \[0x[0-9a-f,x.]+\]//' | sort -rn | awk '!seen[$0]++' | head -45 | cut -c1-260
-    echo "All of it ended in:"
-    grep -A25 "^Sort by top of stack" "$1" | tail -n +2 | cut -c1-160
-}
 n=0
 while read -r name args <&3; do
     n=$((n + 1))
