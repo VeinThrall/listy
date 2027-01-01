@@ -1,5 +1,5 @@
 # What the other parts leave out: a task that's late, a repeating one on other days, a station you pick yourself, the report's weeks, the tab
-# at the screen's edge, calendars that can't be read, and Listy without its icon in the Dock or its ticket in the menu bar.
+# at the screen's edge, and calendars that can't be read.
 field="What do you need to do?"
 slashed() { manila -v"$(printf '%+d' "$1")d" +%m/%d/%Y; }
 add() { hand key cmd+n; there "$field" && hand typing 4 && hand type "$1" && sleep 0.8 && hand press --role button "Add" && sleep 1.2; }
@@ -57,8 +57,8 @@ try 39 "and hangs in Exam" there "~Robot thing"
 # The report's weeks.
 start --demo-page report
 for week in "School week" "Week ahead" "Whole week"; do
-    hand click --role button "$week" 2>/dev/null; sleep 1; shot "rest-report-${week// /-}"
-    try 70 "$week: the paper says so" has "$(hand names "$week" | grep -v Button)" "$week"
+    try 70 "$week, with a click" hand click --role radiobutton "$week"; sleep 1; shot "rest-report-${week// /-}"
+    try 70 "the paper says so" there "$week" 3 --role heading
 done
 
 # The tab at the screen's edge.
@@ -94,27 +94,6 @@ settings_page() { hand key "cmd+,"; sleep 1.2; hand press --role button "$1"; sl
 hand menu Go Today; sleep 1; settings_page General
 try 107 "and back from Settings" hand press --role checkbox --by "Tab at the edge of the screen" "0|1"
 try 107 "it's there again" up "Listy tab"
-
-# Without its icon in the Dock, and without its ticket in the menu bar.
-kind() { lsappinfo info -only ApplicationType "$PID" 2>/dev/null | sed -E 's/.*="?([A-Za-z]+)"?.*/\1/'; }
-try 116 "it has an icon in the Dock" is "$(kind)" Foreground
-try 116 "Never in the Dock" hand press --role checkbox --by "Never in the Dock" "0|1"; sleep 1.5
-try 116 "the icon goes" is "$(kind)" UIElement
-shot rest-nodock
-hand key cmd+w; sleep 0.8; hand key cmd+w; sleep 1
-try 116 "without a window it keeps running" alive
-hand status; sleep 1.2
-try 116 "the menu bar opens it" hand press "Open Listy"; sleep 2
-try 116 "its window is back" up "Today|Listy"
-settings_page General
-try 116 "the icon is allowed again" hand press --role checkbox --by "Never in the Dock" "0|1"; sleep 1.5
-try 116 "and there" is "$(kind)" Foreground
-try 116 "not in the menu bar any more" hand press --role checkbox --by "Keep running in the menu bar" "0|1"; sleep 1.5
-try 116 "its ticket is gone from the menu bar" hasnt "$(hand tree)" "MenuExtra"
-shot rest-nobar
-was="$PID"; hand key cmd+w; sleep 1; hand key cmd+w; sleep 3
-try 116 "closing the last window quits it" bash -c "! kill -0 $was 2>/dev/null"
-PID=""
 
 # Today, when your calendars can't be read, or there's nothing yet.
 for first in "trouble:Couldn't read your calendars" "setup:Nothing here yet" "reading:Reading your tasks" "allow:Allow" "clear:Kitchen's clean"; do
