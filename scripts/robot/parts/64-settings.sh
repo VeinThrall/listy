@@ -28,12 +28,11 @@ for how in click press; do
     hand names --role checkbox "Sounds"; shot "sounds-$how"
     [ "$(setting soundEffects)" = true ] || { hand click --role checkbox "Sounds"; sleep 0.6; }
 done
-# (In one long menu, as it was until 1 January 2027, or by part of the world.)
-hand find --role menubutton "Time zone" > /dev/null 2>&1 && zones=(--role menubutton "Time zone") || zones=(--role popupbutton "Asia/Manila")
-for _ in 1 2 3 4 5; do echo "the menu with the time zones: $(hand opens "${zones[@]}" 2>&1) ms"; sleep 1; hand key esc; sleep 0.8; done
-hand press "${zones[@]}"; sleep 0.8; shot zones
-if [ "${zones[1]}" = menubutton ]; then try 128 "another time zone" hand choose "Pacific" "Honolulu"
-else try 128 "another time zone" hand press --role menuitem "~Honolulu"; fi
+# (By part of the world, tried on 1 January 2027, it wasn't faster: 2.0 and 2.6 s the first time on GitHub's Macs, against 1.0
+# to 1.4 s for the one long menu. After that both take 0.1 to 0.3 s.)
+for _ in 1 2 3; do echo "the menu with the time zones: $(hand opens --role popupbutton "Asia/Manila" 2>&1) ms"; sleep 1; hand key esc; sleep 0.8; done
+hand press --role popupbutton "Asia/Manila"; sleep 0.8
+try 128 "another time zone" hand press --role menuitem "~Honolulu"
 sleep 1; shot time-zone
 try 128 "is kept" saved timeZoneID "Pacific/Honolulu"
 grep -rh "Robot homework" "$DATA" | head -c 600; echo
