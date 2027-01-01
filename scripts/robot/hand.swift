@@ -774,7 +774,16 @@ case "choose":
             if !CGDisplayBounds(CGMainDisplayID()).insetBy(dx: 2, dy: 2).contains(p) {
                 print("(beyond the edge of the screen, so it's pressed: \(step))")
                 guard AXUIElementPerformAction(item.e, kAXPressAction as CFString) == .success else { key("esc"); fail("can't be pressed: \(step)") }
-            } else if last { click(p) } else { move(p); rest(0.6) }
+            } else if last {
+                move(p)
+                // (Whether the menu has noticed the pointer: only then does a click pick it.)
+                var lit: CFTypeRef?
+                let asked = AXUIElementCopyAttributeValue(item.e, kAXSelectedAttribute as CFString, &lit)
+                print("\(step): \(asked == .success ? (lit as? Bool == true ? "lit" : "not lit") : "no answer") at \(Int(p.x)),\(Int(p.y))")
+                // (`--pause 20`: it stays open that long first.)
+                if pause > 1 { rest(pause) }
+                click(p)
+            } else { move(p); rest(0.6) }
         } else {
             print("(with the keyboard: \(step))")
             let plain = step.replacingOccurrences(of: "~", with: "")

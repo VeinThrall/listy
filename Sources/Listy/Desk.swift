@@ -616,9 +616,9 @@ final class DeskWindows {
     static var noteWindow: NSSize { NSSize(width: noteArea.width + margin * 2, height: noteArea.height + margin * 2) }
 
     /// Where note `index` goes the first time: in rows from the top right, a little off the grid like notes put up
-    /// by hand. When the right side is full, the next ones pile on a little lower and to the left.
-    static func noteOrigin(index: Int) -> NSPoint {
-        let s = screen
+    /// by hand. When the right side is full, the next ones pile on a little lower and to the left, and at the edge of the screen
+    /// from the top again: with its ✓ behind the Dock, a note couldn't be ticked.
+    static func noteOrigin(index: Int, on s: NSRect = screen) -> NSPoint {
         let w = noteArea.width + 34
         let h = noteArea.height + 26
         let perRow = max(1, min(4, Int((s.width * 0.6) / w)))
@@ -630,7 +630,10 @@ final class DeskWindows {
         let row = CGFloat(slot / perRow)
         let jx = CGFloat((index * 37) % 31) - 15
         let jy = CGFloat((index * 53) % 23) - 11
-        return NSPoint(x: s.maxX + 18 - margin - (col + 1) * w + jx - pile * 24, y: s.maxY + 10 - margin - (row + 1) * h + jy - pile * 20)
+        let x = s.maxX + 18 - margin - (col + 1) * w + jx, y = s.maxY + 10 - margin - (row + 1) * h + jy
+        // How far its paper can go from there.
+        let left = x + noteInset.width - s.minX - 8, down = y + noteInset.height - s.minY - 8
+        return NSPoint(x: x - (pile * 24).truncatingRemainder(dividingBy: max(24, left)), y: y - (pile * 20).truncatingRemainder(dividingBy: max(20, down)))
     }
 
     /// The list's window, from where its paper's top left corner is, and back. (Its window has room for the longest list; the
@@ -754,9 +757,9 @@ final class DeskWindows {
     }
 
     /// With every place taken they pile up. Never one exactly on another, or you'd only see the top one.
-    static func pileOrigin(among notes: [NSPoint]) -> NSPoint {
-        let spots = (notes.count..<notes.count + 200).lazy.map { noteOrigin(index: $0) }
-        return spots.first { s in !notes.contains { hypot($0.x - s.x, $0.y - s.y) < 16 } } ?? noteOrigin(index: notes.count)
+    static func pileOrigin(among notes: [NSPoint], on screen: NSRect = screen) -> NSPoint {
+        let spots = (notes.count..<notes.count + 200).lazy.map { noteOrigin(index: $0, on: screen) }
+        return spots.first { s in !notes.contains { hypot($0.x - s.x, $0.y - s.y) < 16 } } ?? noteOrigin(index: notes.count, on: screen)
     }
 
     private func openNote(_ g: DeadlineGroup, fresh: Bool = false) {

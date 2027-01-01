@@ -237,6 +237,22 @@ extension ListyUnitTests {
             }
         }
 
+        /// A year of tasks as notes: on any screen, all of each paper is on it. (With its ✓ behind the Dock, a note couldn't be
+        /// ticked.)
+        @Test func testHoweverManyNotesThereAreEachOneIsOnTheScreen() {
+            for size in [NSSize(width: 1920, height: 955), NSSize(width: 1440, height: 795), NSSize(width: 1280, height: 700), NSSize(width: 1024, height: 663)] {
+                let screen = NSRect(origin: NSPoint(x: 0, y: 90), size: size)
+                var up: [NSPoint] = []
+                for _ in 0..<200 {
+                    let next = DeskWindows.pileOrigin(among: up, on: screen)
+                    let paper = NSRect(origin: next, size: DeskWindows.noteWindow).insetBy(dx: DeskWindows.noteInset.width, dy: DeskWindows.noteInset.height)
+                    #expect(screen.contains(paper), "note \(up.count + 1) on \(size)")
+                    #expect(up.allSatisfy { hypot($0.x - next.x, $0.y - next.y) >= 16 }, "note \(up.count + 1) on \(size)")
+                    up.append(next)
+                }
+            }
+        }
+
         /// scripts/verify-mac.sh counts what's on the desktop, and tells the windows apart by these sizes.
         @Test func testTheMacChecksKnowTheseWindows() {
             let note = DeskWindows.noteWindowFrame(NSRect(origin: .zero, size: DeskWindows.noteWindow)).size
