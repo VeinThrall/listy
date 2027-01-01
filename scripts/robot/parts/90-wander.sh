@@ -80,7 +80,7 @@ while read -r name args <&3; do
     log show --last "${took}m" --style compact --predicate "processID == $mine AND (category == 'DisplayCycle' OR category == 'HIExceptions' OR eventMessage CONTAINS 'NSGenericException' OR eventMessage CONTAINS[c] 'uncaught exception' OR eventMessage CONTAINS 'An exception was thrown')" 2>/dev/null \
         | tail -n +2 | cut -c1-260 | head -90 > "$WORK/thrown.txt"
     if [ -s "$WORK/thrown.txt" ]; then echo "::group::thrown"; cat "$WORK/thrown.txt"; echo "::endgroup::"
-        echo "just before that:"; at="$(head -1 "$WORK/thrown.txt" | cut -c12-19)"; awk -v at="$at" '$1 <= at' "$OUT/wander-$n.log" | tail -4; fi
+        echo "just before that:"; at="$(head -1 "$WORK/thrown.txt" | cut -c12-19)"; awk -v at="$at" '$1 <= at' "$OUT/wander-$n.log" | tail -30; fi
     if [ -s "$WORK/who-threw.txt" ]; then echo "::group::who threw it"; cut -c1-170 "$WORK/who-threw.txt" | head -240; echo "::endgroup::"; fi
     why="$(grep -iE "Exception|cycle|view update|occurs multiple times|unsatisfiable" "$WORK/said.txt" | head -2 | tr '\n' ' ' | cut -c1-300)"
     [ -n "$why" ] || why="$(grep -iE "Exception" "$WORK/thrown.txt" | head -1 | cut -c1-300)"
