@@ -20,10 +20,11 @@ try U8 "it's up" up "Listy rail"
 sleep 1.5; shot crowd-rail
 for i in $(seq 1 12); do hand click "More tickets" || break; sleep 0.3; done; sleep 1.5; shot crowd-rail-far
 grep "rail: to" "$EVENTS" | tail -1
-# The first one that's wholly on the screen, far along the rail.
-name="$(hand tree | sed -n 's/^ *Group \([0-9-]*\),[0-9]* [0-9x]* “\(.*\), due .*/\1 \2/p' | awk '$1 > 330 && $1 < 1300' | head -1 | cut -d' ' -f2-)"
+# The first box that's on the screen now. (Many have the same name there.)
+at="$(hand names --in "Listy rail" --role button "Done" | sed -E 's/^[^0-9-]*(-?[0-9]+),(-?[0-9]+) ([0-9]+)x([0-9]+).*/\1 \2 \3 \4/' | awk '$1 > 330 && $1 < 1300 { print int($1 + $3 / 2), int($2 + $4 / 2); exit }')"
 was="$(events "desk ticket spiked")"
-try U8 "far along, “${name}” is ticked" hand click --in "Listy rail" --by "~${name}, due" --role button "Done"
+# shellcheck disable=SC2086
+try U8 "far along, a ticket is ticked (at $at)" hand clickat $at
 sleep 3; try U8 "it's on the spike" test "$(events "desk ticket spiked")" -gt "$was"
 shot crowd-rail-after
 # Light and dark while it's all up.
