@@ -10,5 +10,5 @@ flame() { # flame WHAT args…
     sleep 4.5
     try F1 "$what: and the spike burns" there "~0 of 7 done tickets" 2
 }
-flame few
-for t in nothing together loose together,loose; do flame "year-$t" --demo-year --demo-size 1240x820 --demo-try "$t"; done
+[ -n "${FLAME_TRIES:-}" ] || FLAME_TRIES="nothing noexclude flameview,noexclude flameshape,noexclude flameview"
+for t in $FLAME_TRIES; do flame "few-$t" --demo-try "$t"; flame "year-$t" --demo-year --demo-size 1240x820 --demo-try "$t"; done

@@ -49,7 +49,16 @@ struct SpikeView: View {
                 if apart { Apart { scene } } else { scene }
             }
             .allowsHitTesting(false)
-            if !slips.isEmpty && !burning && held == nil { burnButton }
+            if !slips.isEmpty && !burning && held == nil {
+                Group {
+                    if DemoSpeed.tries.contains("flameview") {
+                        Apart(clicks: true) { burnButton }.frame(width: Self.flame.width, height: Self.flame.height)
+                    } else {
+                        burnButton
+                    }
+                }
+                .position(x: Self.flame.midX, y: Self.flame.midY)
+            }
         }
         .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
         .accessibilityElement(children: .contain)
@@ -59,15 +68,15 @@ struct SpikeView: View {
     /// Light it now, without waiting for seven.
     private var burnButton: some View {
         Button { lights += 1 } label: {
-            Image(systemName: "flame.fill")
+            let face = Image(systemName: "flame.fill")
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(Color(hex: 0xFF7A2B))
                 .frame(width: Self.flame.width, height: Self.flame.height)
                 .background(Color(hex: 0x2C3237).opacity(0.08), in: Circle())
+            if DemoSpeed.tries.contains("flameshape") { face.contentShape(Circle()) } else { face }
         }
         .buttonStyle(.plain)
         .instantName("Burn the done tickets now")
-        .position(x: Self.flame.midX, y: Self.flame.midY)
     }
 
     /// How far the fire is up a pile of this many. A higher pile takes longer, but its lowest edge catches just as soon.
