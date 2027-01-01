@@ -58,6 +58,12 @@ changes "Save my prep sheet" autoPrep switch "Save my prep sheet that day"
 changes "Daily report" dailyReport hand press --role checkbox "Daily report"
 changes "Daily report again" dailyReport hand press --role checkbox "Daily report"
 changes "Daily report at" dailyReportMinute hand more --role incrementor --by "Daily report at" "0.5"
+# (For finding out only: off, on again, and turned at once, three times over.)
+for _ in 1 2 3; do
+    hand press --role checkbox "Daily report"; sleep 0.6; hand press --role checkbox "Daily report"
+    hand more --role incrementor --by "Daily report at" "0.5"; echo "WAITED turn said $?"
+done
+sed 's/^/WAITED /' /tmp/hand-waited.txt
 changes "Weekly" reportDay menu_of "Weekly" "~Friday" "Sunday evening"
 shot press-reminders
 
