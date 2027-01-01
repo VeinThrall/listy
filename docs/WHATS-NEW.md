@@ -57,5 +57,10 @@ For invited testers. You need the invite you were sent; invites for 1.2.0 alpha 
 - Listy no longer quits on macOS 15 when a symbol changes in the middle of a motion
 - The second of two quick clicks goes where you meant it, not to what has just come up under the pointer: a station's arrows and bin, a step's cross, the calendar's back arrow, the spike's flame
 - The rail on your desktop closes up when the last ticket on it is done, and "More tickets" goes on from where you swiped it
+- After a game or a projector made your screen smaller for a while, the rail is as long as before, and notes and the spike are back in their places
+- Move a repeating task to other days, and the steps you wrote on its later dates go along
+- When your disk is full, Listy saves what it couldn't as soon as there's room again
+- An event you move in Calendar keeps its note's place on your desktop, and a midterm in your calendar is an exam too
+- Days that the clocks change on are counted right, and the focus timer isn't confused by it
 
 Your tasks, notes and settings carry over. Nothing about you leaves your Mac: see Settings → Privacy.

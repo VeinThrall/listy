@@ -45,6 +45,9 @@ on:
       region:
         description: "Unit tests on a Mac from elsewhere: its region and its time zone (th_TH@calendar=buddhist Pacific/Auckland)"
         default: ""
+      seed:
+        description: "The same random things again: the seed a failed one said"
+        default: ""
 
 permissions:
   contents: read
@@ -63,7 +66,7 @@ jobs:
           FILTER: ${{ inputs.filter }}
           SANITIZE: ${{ inputs.sanitize }}
           # RandomTests try other things in each run, and say which when one fails.
-          LISTY_SEED: ${{ github.run_id }}
+          LISTY_SEED: ${{ inputs.seed || github.run_id }}
           LISTY_ROUNDS: ${{ inputs.rounds || '1' }}
           REGION: ${{ inputs.region }}
         run: |
@@ -83,7 +86,7 @@ jobs:
             code=1
           fi
           # Every failed check with its file and line first (the end of the log alone can cut them off).
-          grep -E "error: |' failed \(|✘|recorded an issue" tests.log | head -60
+          grep -A1 -E "error: |' failed \(|✘|recorded an issue" tests.log | grep -v '^--$' | cut -c1-3000 | head -80
           tail -80 tests.log
           if [ $code -ne 0 ]; then ./scripts/test-backtrace.sh; fi
           exit $code

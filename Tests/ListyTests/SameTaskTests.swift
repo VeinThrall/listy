@@ -201,6 +201,25 @@ extension ListyUnitTests {
             }
         }
 
+        /// It stops repeating, and the only date there was is done already: it stays done, with what you wrote on it.
+        @Test func testWhatsDoneStaysDoneWhenItStopsRepeating() throws {
+            var t = ManualTask(id: "manual:gym", due: Date().addingTimeInterval(200 * 86_400))
+            t.title = "Gym"
+            t.repeatRule = .weekly
+            try withListy([t]) { engine, done, settings in
+                let only = try #require(engine.groups.first)
+                #expect(engine.groups.count == 1)
+                done.setNote(only, "Locker 12")
+                done.toggle(only, cal: settings.calendar)
+                var once = t
+                once.repeatRule = nil
+                NewTaskSheet.change(t, to: once, engine: engine, completions: done, store: settings)
+                let now = try #require(engine.groups.first)
+                #expect(now.taskKey == "manual:gym" && now.start == only.start)
+                #expect(done.isDone(now) && done.note(now) == "Locker 12")
+            }
+        }
+
         /// 11:59 PM in Manila is the next day in Tokyo. What you ticked stays ticked.
         @Test func testAnotherTimeZoneKeepsTheTicks() throws {
             let today = cal.startOfDay(for: Date())
