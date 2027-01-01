@@ -161,6 +161,28 @@ extension ListyUnitTests {
             }
         }
 
+        /// On a full Mac nothing can be saved. What you did meanwhile is, once there's room, without another change.
+        @Test func testWhatCouldntBeSavedIsSavedLater() throws {
+            try withFolder { dir in
+                defer { Storage.deleteAllData(includingPrep: false) }
+                let full = dir.appendingPathComponent("full")
+                try Data("in the way".utf8).write(to: full)
+                Storage.demoFolder = full
+                let due = Date(timeIntervalSince1970: 1_800_000_000)
+                #expect(!ManualTaskFile.save([ManualTask(title: "First", due: due)]))
+                #expect(!ManualTaskFile.save([ManualTask(title: "First", due: due), ManualTask(title: "Second", due: due)]))
+                Storage.tryAgain()
+                #expect(Storage.trouble?.contains("couldn't save") == true, "there's still no room")
+                try FileManager.default.removeItem(at: full)
+                Storage.tryAgain()
+                #expect(Storage.trouble == nil)
+                #expect(ManualTaskFile.load().map(\.title) == ["First", "Second"], "as it was last")
+                ManualTaskFile.save([])
+                Storage.tryAgain()
+                #expect(ManualTaskFile.load().isEmpty, "and only once")
+            }
+        }
+
         @Test func testKeptFilesNeverReplaceEachOther() throws {
             try withFolder { dir in
                 let file = dir.appendingPathComponent("notes.json")

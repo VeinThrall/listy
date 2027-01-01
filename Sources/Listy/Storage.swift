@@ -133,6 +133,15 @@ enum Storage {
     private static var unread: Set<String> = []
     static func isUnread(_ file: String) -> Bool { unread.contains(file) }
 
+    /// What couldn't be saved yet, as it is by now, to be tried again.
+    private static var waiting: [String: () -> Bool] = [:]
+
+    /// Saves what couldn't be saved before. (You may have made room since, and nothing else would write it until you change
+    /// something again.) One that another Mac wrote meanwhile is left: that's read first.
+    static func tryAgain() {
+        for (file, save) in waiting where !changedElsewhere(file) { _ = save() }
+    }
+
     // MARK: Saying what went wrong
 
     private enum Trouble: Equatable { case unread, setAside, unsaved }
@@ -219,6 +228,7 @@ enum Storage {
             return nil
         }
         unread.remove(file)
+        waiting[file] = nil
         note(nil, file)
         return value
     }
@@ -245,11 +255,14 @@ enum Storage {
             try data.write(to: url(file), options: [.atomic])
             try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url(file).path)
             seen[file] = modified(file)
+            waiting[file] = nil
             if file == SourceCache.file { forgetSharedCache() }
             // (That an old one had to be set aside is still worth knowing.)
             if troubles[file] != .setAside { note(nil, file) }
             return true
         } catch {
+            // (What was read from your calendars is only read again.)
+            if file != SourceCache.file { waiting[file] = { save(value, to: file) } }
             note(.unsaved, file)
             return false
         }
@@ -261,6 +274,7 @@ enum Storage {
     static func move(from old: DataLocation, to new: DataLocation) throws {
         let src = folder(for: old), dst = folder(for: new)
         guard src != dst else { return }
+        tryAgain()
         try bring(dataFiles.filter { $0 != SourceCache.file }, from: src, to: dst, leaving: old == .iCloud)
         forgetSharedCache()
     }
@@ -311,6 +325,7 @@ enum Storage {
         }
         seen = [:]
         unread = []
+        waiting = [:]
         troubles = [:]
         tellTrouble()
         // (Sheets stay where they were saved when you change where your data is kept.)

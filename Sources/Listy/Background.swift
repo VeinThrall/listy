@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         TicketTrip.land()
         NotificationCenter.default.post(name: .listyStopWriting, object: nil)
         AppModel.shared.cook?.putAway()
+        Storage.tryAgain()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
