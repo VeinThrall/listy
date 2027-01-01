@@ -89,9 +89,10 @@ final class AppModel {
     /// A task whose details should open once the main window is up (it may still be opening).
     var pendingTask: String?
 
-    /// Opens a task: its card, right where you are. In Listy's own window its details open instead.
+    /// Opens a task: its card, right where you are. In Listy's own window its details open instead. (Not with something open in
+    /// front of its pages: there they would only turn up once that closes.)
     func showTask(_ key: String) {
-        guard OwnWindows.shared.mainIsKey else {
+        guard OwnWindows.shared.mainIsKey, OwnWindows.shared.main?.attachedSheet == nil else {
             TaskCard.shared.open(key)
             return
         }

@@ -810,18 +810,23 @@ case "under":
     }
 case "heard":
     // Every press and letting go for a while, as macOS hands them out: to which program, and to which of its windows.
+    // (It's looked up on the side: macOS stops telling a listener that takes its time.)
     guard let seconds = number(1) else { fail("how long?") }
     let mask = CGEventMask(1 << CGEventType.leftMouseDown.rawValue | 1 << CGEventType.leftMouseUp.rawValue)
     guard let tap = CGEvent.tapCreate(tap: .cgAnnotatedSessionEventTap, place: .tailAppendEventTap, options: .listenOnly, eventsOfInterest: mask, callback: { _, type, e, _ in
-        let id = e.getIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent)
-        let w = (CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(max(0, id))) as? [[String: Any]])?.first
-        print(String(format: "%.3f %@ at %.0f,%.0f for", ProcessInfo.processInfo.systemUptime, type == .leftMouseDown ? "down" : "up", e.location.x, e.location.y),
-              NSRunningApplication(processIdentifier: pid_t(e.getIntegerValueField(.eventTargetUnixProcessID)))?.localizedName ?? "nobody",
-              "“\(w?[kCGWindowName as String] as? String ?? "no window")”")
-        fflush(stdout)
+        let id = e.getIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent), at = e.location, now = ProcessInfo.processInfo.systemUptime
+        let who = pid_t(e.getIntegerValueField(.eventTargetUnixProcessID))
+        let what = type == .leftMouseDown ? "down" : type == .leftMouseUp ? "up" : "macOS stopped telling (\(type.rawValue))"
+        DispatchQueue.main.async {
+            let w = (CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(max(0, id))) as? [[String: Any]])?.first
+            print(String(format: "%.3f %@ at %.0f,%.0f for", now, what, at.x, at.y),
+                  NSRunningApplication(processIdentifier: who)?.localizedName ?? "nobody", "“\(w?[kCGWindowName as String] as? String ?? "no window")”")
+            fflush(stdout)
+        }
         return Unmanaged.passUnretained(e)
     }, userInfo: nil) else { fail("macOS doesn't let it listen") }
-    CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
+    let ear = CFMachPortCreateRunLoopSource(nil, tap, 0)
+    Thread { CFRunLoopAddSource(CFRunLoopGetCurrent(), ear, .commonModes); CFRunLoopRun() }.start()
     CFRunLoopRunInMode(.defaultMode, Double(seconds), false)
 case "solid":
     // (Without pointing at them first: what only comes up under the pointer doesn't count.)

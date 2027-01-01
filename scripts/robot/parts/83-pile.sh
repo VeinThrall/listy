@@ -22,12 +22,14 @@ for round in 1 2 3 4 5 6 7 8; do
         if burned $((was + 1)) 8; then good U9 "$round.$i: a click on the ✓ of “${top}” counts"
         else
             bad U9 "$round.$i: a click on the ✓ of “${top}” counts"
-            echo "##[group]what came of the click at $at"; cat "$WORK/heard.txt"; echo "--"; cat "$WORK/under.txt"; echo "--"; tail -12 "$EVENTS"; echo "##[endgroup]"
+            echo "##[group]what came of the click at $at"; cat "$WORK/heard.txt"; echo "--"; cat "$WORK/under.txt"; echo "--"; tail -60 "$EVENTS"; echo "##[endgroup]"
             # shellcheck disable=SC2086
             hand clickat $at
             burned $((was + 1)) 8 && say "  (the second click counts)" || say "  (the second click doesn't either)"
         fi
         kill "$ear" "$eye" 2>/dev/null; wait "$ear" "$eye" 2>/dev/null
+        # (Its window is there a moment longer than the note.)
+        for _ in $(seq 1 20); do [ "$(topmost)" = "$top" ] || break; sleep 0.25; done
     done
 done
 try U9 "Listy keeps running" alive
