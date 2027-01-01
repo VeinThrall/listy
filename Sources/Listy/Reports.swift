@@ -297,6 +297,8 @@ enum Report {
 
 /// Your day and your week, printed on two receipts like a till's at the end of a shift.
 struct ReportView: View {
+    /// (For its clock: today's receipt is another one after midnight.)
+    @EnvironmentObject var kitchen: Kitchen
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var completions: CompletionStore

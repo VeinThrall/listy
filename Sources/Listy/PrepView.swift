@@ -13,7 +13,7 @@ struct PrepView: View {
             if let g = current {
                 HStack(spacing: 0) {
                     list.frame(width: 272)
-                    PrepPackView(pack: pack(for: g), selection: $selection)
+                    PrepPackView(pack: pack(for: g), now: Date(), selection: $selection)
                         .id(g.taskKey)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -42,7 +42,7 @@ struct PrepView: View {
             VStack(alignment: .leading, spacing: Space.xs) {
                 ForEach(kitchen.exams) { g in
                     let on: Bool = g.taskKey == current?.taskKey
-                    Button { prepSelection = g.taskKey } label: { ExamListRow(group: g, selected: on) }
+                    Button { prepSelection = g.taskKey } label: { ExamListRow(group: g, selected: on, now: Date()) }
                         .buttonStyle(RowStyle())
                         .accessibilityAddTraits(on ? .isSelected : [])
                 }
@@ -58,6 +58,7 @@ struct PrepView: View {
 struct ExamListRow: View {
     let group: DeadlineGroup
     let selected: Bool
+    let now: Date
     @EnvironmentObject var store: ConfigStore
 
     var body: some View {
@@ -70,7 +71,7 @@ struct ExamListRow: View {
                     .lineLimit(1)
             }
             Spacer(minLength: Space.s)
-            Chip(text: Countdown.text(to: group.due(cal: store.calendar)), color: Countdown.color(to: group.due(cal: store.calendar))).fixedSize()
+            Chip(text: Countdown.text(to: group.due(cal: store.calendar), now: now), color: Countdown.color(to: group.due(cal: store.calendar), now: now)).fixedSize()
         }
         .padding(Space.m)
         .background(selected ? Theme.accentSoft : Color.clear, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
@@ -80,6 +81,7 @@ struct ExamListRow: View {
 /// One quiz or exam's prep pack.
 struct PrepPackView: View {
     let pack: PrepPack
+    let now: Date
     @Binding var selection: DeadlineGroup?
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var saver: PrepSaver
@@ -106,7 +108,7 @@ struct PrepPackView: View {
         return VStack(alignment: .leading, spacing: Space.s) {
             HStack(spacing: Space.s) {
                 Text(metaLine(g.course, g.kind)).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.quiet).lineLimit(1)
-                Chip(text: Countdown.text(to: g.due(cal: store.calendar)), color: Countdown.color(to: g.due(cal: store.calendar))).fixedSize()
+                Chip(text: Countdown.text(to: g.due(cal: store.calendar), now: now), color: Countdown.color(to: g.due(cal: store.calendar), now: now)).fixedSize()
             }
             Text(g.title).font(.pageTitle).foregroundStyle(Theme.title).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             HStack(spacing: Space.l) {

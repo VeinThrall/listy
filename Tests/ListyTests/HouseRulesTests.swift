@@ -75,6 +75,27 @@ extension ListyUnitTests {
             }
         }
 
+        /// "In 3 hours" goes stale by itself: a view is only drawn again when something it's given is different. So each view that
+        /// says how long there's left, or what today is, watches the kitchen's clock or is given the time by one that does.
+        /// (Exam Prep said "in 3 days" for as long as the page was open. One that's given something to do is always drawn again.)
+        @Test func testWhatGoesByTheTimeIsDrawnAgain() throws {
+            let view = try NSRegularExpression(pattern: #"(?ms)^(?:private |fileprivate )?struct (\w+)[^\n]*: View \{\n(.*?)^\}$"#)
+            func stale(_ code: String) -> [String] {
+                view.matches(in: code, range: NSRange(code.startIndex..., in: code)).compactMap { m in
+                    guard let name = Range(m.range(at: 1), in: code), let inside = Range(m.range(at: 2), in: code) else { return nil }
+                    let body = String(code[inside])
+                    let goesByTime = ["Countdown.text(", "timeIntervalSinceNow", "Rail.span(", "Rail.tickets(", "Report.daily("].contains { body.contains($0) }
+                    let isTold = body.contains("var kitchen: Kitchen") || body.contains("    let now: Date\n")
+                        || body.range(of: #"(?m)^    (let|var) \w+: .*->"#, options: .regularExpression) != nil
+                    return goesByTime && !isTold ? String(code[name]) : nil
+                }
+            }
+            #expect(stale("struct A: View {\n    let g: G\n    var body: some View { Text(Countdown.text(to: g.due)) }\n}\n") == ["A"])
+            #expect(stale("struct A: View {\n    let now: Date\n    var body: some View { Text(Countdown.text(to: g.due)) }\n}\n").isEmpty)
+            // (The page of pieces is only for pictures.)
+            #expect(Self.sources.filter { $0.name != "DemoPieces.swift" }.flatMap { stale($0.code) }.sorted() == [])
+        }
+
         /// A symbol that becomes another one inside a motion is redrawn by macOS through a picture of both, and that stopped
         /// Listy on GitHub's Macs with macOS 15. `Symbol` is safe there: each name is a view of its own. So every symbol whose
         /// name isn't written out right there is a `Symbol`. (Menus are drawn by macOS itself: their labels may take any name.)

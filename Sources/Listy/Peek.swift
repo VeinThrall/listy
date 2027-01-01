@@ -1058,7 +1058,7 @@ struct EdgeTabView: View {
             // Easy to catch: a little wider than the paper that shows.
             Color.black.opacity(0.012)
                 .frame(width: TabLayout.catches, height: TabLayout.slip.height + 8)
-            TabSlip(group: next, why: why, right: right)
+            TabSlip(group: next, why: why, right: right, now: Date())
                 .offset(x: tab.out ? 0 : away)
                 // (With Reduce Motion it fades from one to the other instead of sliding.)
                 .id(reduceMotion && tab.out)
@@ -1105,6 +1105,7 @@ private struct TabSlip: View {
     let why: EmptyReason
     /// Whether it comes out of the right edge.
     let right: Bool
+    let now: Date
     @EnvironmentObject var store: ConfigStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.railLook) private var look
@@ -1138,7 +1139,7 @@ private struct TabSlip: View {
         ZStack {
             Rectangle().fill(color)
             if let group {
-                if group.due(cal: store.calendar).timeIntervalSinceNow < 86_400 {
+                if group.due(cal: store.calendar).timeIntervalSince(now) < 86_400 {
                     Circle().fill(style.pen).frame(width: 6, height: 6)
                 }
             } else {
@@ -1186,7 +1187,6 @@ private struct TabSlip: View {
     }
 
     private func task(_ g: DeadlineGroup) -> some View {
-        let now = Date()
         let due = g.due(cal: store.calendar)
         let words: String = Countdown.text(to: due, now: now)
         return HStack(spacing: 3) {
