@@ -3,6 +3,7 @@
 # FAIL, with the line's number in the written list, and it keeps pictures. Never run this on your own Mac: it empties
 # Listy's data there, and it clicks.
 #   ./scripts/robot/try.sh build/Listy.app "today tasks"      (or: all, or: look, which only prints what's on every screen)
+#   "motion today tasks": with Reduce Motion off from the start, as on most people's Macs. (GitHub's have it on.)
 set -uo pipefail
 [ -n "${GITHUB_ACTIONS:-}" ] || { echo "Only on GitHub's Macs: it clicks, types, and empties Listy's data."; exit 1; }
 cd "$(dirname "$0")/../.." || exit 1
@@ -86,6 +87,7 @@ start() {
 alive() { [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null || { echo "Listy isn't running" >&2; return 1; }; }
 
 part() { [[ " $PARTS " == *" all "* || " $PARTS " == *" $1 "* ]]; }
+if [[ " $PARTS " == *" motion "* ]]; then ./scripts/usual-mac.sh; USUAL=1; fi
 for f in "$HERE"/parts/*.sh; do
     name="$(basename "$f" .sh)"; name="${name#*-}"
     if [ "$name" = look ]; then [[ " $PARTS " == *" look "* ]] || continue; else part "$name" || continue; fi
