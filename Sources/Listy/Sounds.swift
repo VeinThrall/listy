@@ -54,6 +54,8 @@ enum Sounds {
     private static let player = SoundPlayer()
     private static var files: [SoundEffect: [URL]] = [:]
     private static var lastPlayed: [SoundEffect: (at: Date, take: Int)] = [:]
+    /// When each was last asked for, also with the sounds off.
+    static var asked: [SoundEffect: Date] = [:]
 
     static func url(_ effect: SoundEffect, take: Int = 1) -> URL? {
         let name = take == 1 ? effect.rawValue : "\(effect.rawValue)-\(take)"
@@ -76,7 +78,14 @@ enum Sounds {
         runAfter(4) { player.open(SoundEffect.allCases.flatMap(takes)) }
     }
 
+    /// Whether you've just done something that puts a task on your list: a new one, or one you took back. A ticket that comes up
+    /// by itself (a calendar that's read again, a new day, your Mac waking up) is none of those, and comes without a sound.
+    static func broughtByYou(now: Date = Date()) -> Bool {
+        [.add, .undo].contains { (e: SoundEffect) in asked[e].map { abs(now.timeIntervalSince($0)) < 2 } ?? false }
+    }
+
     static func play(_ effect: SoundEffect) {
+        asked[effect] = Date()
         guard enabled && volume > 0 else { return }
         // One click can change two things at once: the same sound twice within 60 ms plays once.
         let now = Date(), last = lastPlayed[effect]

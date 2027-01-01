@@ -96,9 +96,10 @@ struct DeskRailView: View {
             // came up. And fewer may fit on this screen than on the one you hung them on.)
             rows = min(DeskPlaces.shared.railRows, RailStretch.most(on: screen))
         }
-        // A ticket that arrives (or comes back with Undo) prints, with the printer's sound.
+        // A ticket that arrives prints. With the printer's sound when you put it there (a new one, or Undo): nobody wants to
+        // hear a printer at midnight, or when a calendar is read again.
         .onChange(of: tickets.map(\.id)) { old, new in
-            if !Set(new).subtracting(old).isEmpty { Sounds.play(.printLine) }
+            if !Set(new).subtracting(old).isEmpty, Sounds.broughtByYou() { Sounds.play(.printLine) }
             arrivals.known = Set(new)
         }
         .onReceive(NotificationCenter.default.publisher(for: .listyNewTicket)) { _ in write() }

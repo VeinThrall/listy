@@ -256,6 +256,41 @@ extension ListyUnitTests {
             #expect(places.spot("rail") == DeskSpot(x: Double(s.minX) + 20, y: Double(s.minY) + 30))
         }
 
+        /// A ticket that comes up by itself (a calendar that's read, an event that moved, a new day) makes no sound. The printer
+        /// is heard for one you put there: a new task, or one you take back.
+        @Test func testOnlyATicketYouPutThereIsHeard() async throws {
+            let desk = try Desk(.rail)
+            defer { desk.clear() }
+            let windows = desk.windows
+            windows.start()
+            defer { windows.stop() }
+            func printed() -> Bool { Sounds.asked[.printLine] != nil }
+            func read(_ id: String, days: Double) {
+                var e = SourceEntry(id: id, source: .apple, title: "Essay", start: Date().addingTimeInterval(days * 86_400))
+                e.kind = "Assignment"
+                desk.engine.loadDemo(dated: [e])
+            }
+            await wait(0.6)
+            Sounds.asked = [:]
+            read("essay-1", days: 1)
+            await wait(0.8)
+            #expect(desk.kitchen.open.count == 1, "it's on the rail")
+            #expect(!printed(), "your calendar was read")
+            read("essay-2", days: 2)
+            await wait(0.8)
+            #expect(desk.kitchen.open.first?.id == "essay-2")
+            #expect(!printed(), "the event moved")
+            desk.engine.saveManual(task("Buy paper"))
+            #expect(await soon(3) { printed() }, "a new one of yours")
+            await wait(2.2)
+            let g = try #require(desk.kitchen.open.first { $0.title == "Buy paper" })
+            desk.done.toggle(g, cal: desk.store.calendar)
+            await wait(0.6)
+            Sounds.asked = [:]
+            desk.done.undo(g.taskKey)
+            #expect(await soon(3) { printed() }, "one you took back")
+        }
+
         /// The screen was smaller for a while (a game, a projector): the rail is as long as you'd pulled it again after, and
         /// everything that macOS moved meanwhile is back in its place.
         @Test func testASmallerScreenForAWhileChangesNothing() async throws {
