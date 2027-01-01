@@ -1,0 +1,58 @@
+# Someone who has no idea what Listy is clicks, types, drags and scrolls at random, for minutes, in every room. Listy has to go
+# on running, answer within 2 seconds, keep its paper on the screen and its memory in bounds, and macOS mustn't have
+# anything to say about how it draws. Each run walks another way, and says with which seed.
+#   "wander seed=123 way=desktop walk=600": that walk again, only on the desktop, for 600 seconds.
+#   Not part of "all": with every way below it takes about 40 minutes.
+case " $PARTS " in *" wander "*) ;; *) return 0 ;; esac
+# given NAME OTHERWISE: what was asked for.
+given() { local v; v="$(sed -nE "s/.* $1=([^ ]+) .*/\1/p" <<< " $PARTS ")"; echo "${v:-$2}"; }
+SEED="$(given seed "${GITHUB_RUN_ID:-1}")"; WALK="$(given walk 240)"; WAY="$(given way "")"
+memory() { ps -o rss= -p "$1" 2>/dev/null | awk '{ print int($1 / 1024) }'; }
+# What macOS and SwiftUI complained about while that copy of Listy ran, each once, with how often.
+complaints() {
+    log show --last "$2" --style compact --predicate "processID == $1 AND (messageType == fault OR subsystem == 'com.apple.runtime-issues' OR eventMessage CONTAINS[c] 'AttributeGraph' OR eventMessage CONTAINS[c] 'occurs multiple times' OR eventMessage CONTAINS[c] 'view update' OR eventMessage CONTAINS[c] 'layoutSubtree' OR eventMessage CONTAINS[c] 'unsatisfiable')" 2>/dev/null \
+        | tail -n +2 | sed -E 's/^[0-9-]+ [0-9:.]+ +//; s/Listy\[[0-9:a-f]+\]//; s/0x[0-9a-f]+/0x…/g; s/[0-9]{3,}/#/g' | cut -c1-260 | sort | uniq -c | sort -rn | head -25
+}
+n=0
+while read -r name args <&3; do
+    n=$((n + 1))
+    [ -z "$WAY" ] || [ "$WAY" = "$name" ] || continue
+    walk=$((SEED + n * 1009))
+    # shellcheck disable=SC2086
+    try W0 "$name: it opens" start $args
+    before="$(memory "$PID")"; began=$(date +%s); mine="$PID"
+    hand wander "$WALK" "$walk" "$OUT/wander-$n.log" > "$WORK/wander.txt" 2>&1; code=$?
+    after="$(memory "$mine")"; took=$((($(date +%s) - began) / 60 + 1))
+    echo "-- $name, seed $walk: $(tail -1 "$WORK/wander.txt"). Memory ${before} → ${after:-gone} MB"
+    [ $code -eq 0 ] || cat "$WORK/wander.txt"
+    why="$(grep -E "^(Listy stopped|SLOW|LOST)" "$WORK/wander.txt" | head -2 | tr '\n' ' ')"
+    if [ $code -eq 3 ]; then bad W1 "$name: Listy keeps running"; else why=""; good W1 "$name: Listy keeps running"; fi
+    why=""
+    if [ $code -ne 3 ]; then
+        why="$(grep -cE "^SLOW" "$WORK/wander.txt") times slow"
+        if grep -qE "^SLOW" "$WORK/wander.txt"; then
+            bad W2 "$name: it always answers within 2 seconds"
+            for f in "$OUT/wander-$n.log".sample*.txt; do [ -f "$f" ] && { echo "::group::$(basename "$f")"; head -70 "$f"; echo "::endgroup::"; }; done
+        else why=""; good W2 "$name: it always answers within 2 seconds"; fi
+        why="$(grep -E "^LOST" "$WORK/wander.txt" | head -2 | tr '\n' ' ')"
+        if [ -n "$why" ]; then bad W3 "$name: nothing is lost beside the screen"; else good W3 "$name: nothing is lost beside the screen"; fi
+        why="${before} → ${after} MB"
+        if [ "${after:-0}" -lt 900 ]; then good W4 "$name: its memory stays in bounds"; else bad W4 "$name: its memory stays in bounds"; fi
+        why=""
+        shot "wander-$n" 1100
+    fi
+    complaints "$mine" "${took}m" > "$WORK/said.txt"
+    echo "::group::what macOS said about it"; cat "$WORK/said.txt"; echo "::endgroup::"
+    why="$(grep -iE "cycle|view update|occurs multiple times|layoutSubtree|unsatisfiable" "$WORK/said.txt" | head -2 | tr '\n' ' ' | cut -c1-300)"
+    if [ -n "$why" ]; then bad W5 "$name: no complaints about how it draws"; else good W5 "$name: no complaints about how it draws"; fi
+    why=""
+done 3<<'WAYS'
+kitchen --demo-page today
+tasks --demo-page orders --demo-tasks-view both --demo-year
+desktop --demo-page today --demo-desk --demo-desk-view both --demo-printer --demo-receipt --demo-rails 2
+cafe --demo-page orders --demo-tasks-view both --demo-rail-look cafe --demo-desk --demo-desk-view rail --demo-serve 4
+list --demo-page today --demo-desk --demo-desk-view notes --demo-notes-style list --demo-printer
+evening --demo-page calendar --demo-rail-look evening --demo-desk --demo-desk-view rail --demo-appearance dark
+setup --demo-page today --demo-onboarding
+settings --demo-page today --demo-settings general --demo-desk --demo-desk-view both
+WAYS
