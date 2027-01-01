@@ -2,8 +2,6 @@
 . "$HERE/real.sh"
 # mac_zone ZONE: this Mac is there now, as when you land.
 mac_zone() { sudo systemsetup -settimezone "$1" 2>&1 | grep -v "^Set TimeZone\|Error:-99"; sudo notifyutil -p com.apple.system.timezone; sleep 3; echo "this Mac: $(date)"; }
-# mac_clock "YYYY-MM-DD HH:MM:SS": it's then, in Manila.
-mac_clock() { sudo date -u "$(TZ=Asia/Manila date -j -f "%Y-%m-%d %H:%M:%S" "$1" +%s | xargs -I{} date -u -r {} +%m%d%H%M%Y.%S)"; }
 # read_events: what Listy read last, a line for each of the robots' exams: title, when it starts, and what it goes by.
 read_events() {
     python3 - "$DATA/sources-cache.json" <<'P'
@@ -13,10 +11,7 @@ for e in sorted(json.load(open(sys.argv[1]))["dated"], key=lambda e: (e["title"]
 P
 }
 ticks() { python3 -c 'import json,sys; print(sorted(t["id"] for t in json.load(open(sys.argv[1]))))' "$DATA/completed.json"; }
-manila() { TZ=Asia/Manila date "$@"; }
-steady() { python3 -c "import time; print(int(time.monotonic()))"; }   # (Goes on, whatever the clock says.)
-really="$(date -u +%s)"; from="$(steady)"
-sudo systemsetup -setusingnetworktime off 2>&1 | head -1
+own_clock
 was_zone="$(readlink /etc/localtime | sed 's|.*zoneinfo/||')"
 mac_zone Asia/Manila
 
@@ -79,7 +74,6 @@ try 50 "Today says $tomorrow" there "$tomorrow"
 try 50 "what was for tomorrow is for today" there "~Robot breakfast"
 hand key cmd+3; sleep 1; hand names "~ – " --role heading; shot night-calendar
 quit
-sudo date -u "$(date -u -r $((really + $(steady) - from)) +%m%d%H%M%Y.%S)"
-sudo systemsetup -setusingnetworktime on 2>&1 | head -1
+true_clock
 mac_zone "${was_zone:-GMT}"
 offline
