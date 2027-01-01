@@ -33,6 +33,8 @@ struct SpikeView: View {
     /// Where the rod stands, where it meets the base, and how high its point is.
     static let rodX: CGFloat = 88
     static let baseY: CGFloat = 238
+    /// The little flame at its foot, that lights it.
+    static let flame = CGRect(x: rodX + 43, y: baseY - 7, width: 22, height: 22)
     static let tipY: CGFloat = 12
     /// Where slip `i`'s hole sits on the rod (0 = the oldest, at the bottom).
     static func restY(_ i: Int) -> CGFloat { baseY - 60 - CGFloat(i) * step }
@@ -60,12 +62,12 @@ struct SpikeView: View {
             Image(systemName: "flame.fill")
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(Color(hex: 0xFF7A2B))
-                .frame(width: 22, height: 22)
+                .frame(width: Self.flame.width, height: Self.flame.height)
                 .background(Color(hex: 0x2C3237).opacity(0.08), in: Circle())
         }
         .buttonStyle(.plain)
         .instantName("Burn the done tickets now")
-        .position(x: Self.rodX + 54, y: Self.baseY + 4)
+        .position(x: Self.flame.midX, y: Self.flame.midY)
     }
 
     /// How far the fire is up a pile of this many. A higher pile takes longer, but its lowest edge catches just as soon.
