@@ -341,7 +341,8 @@ extension ListyUnitTests {
                 await wait(pause)
                 DeskUndo.shared.undoNow()
                 #expect(!desk.done.isDone(key: key))
-                await wait(1)
+                // (A tick counts again 0.9 s after the list has closed up. A slow Mac needs more than a moment on top of that.)
+                await wait(1.6)
             }
             NotificationCenter.default.post(name: .listyDemoFinish, object: nil)
             await wait(0.1)

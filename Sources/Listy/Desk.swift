@@ -172,7 +172,7 @@ final class DeskPlaces {
     /// How many rails you've hung. (`--demo-rails 2`: in the demo, this many.)
     var railRows: Int {
         if Demo.isOn, let n = Demo.argument("--demo-rails").flatMap(Int.init) { return max(1, min(RailStretch.mostEver, n)) }
-        return max(1, min(RailStretch.mostEver, Int(spot("rail:rows")?.x ?? 1)))
+        return Int(max(1, min(Double(RailStretch.mostEver), spot("rail:rows")?.x ?? 1)))
     }
 
     /// A place is its window's bottom-left corner. Windows that grew (version 2: more room around a note for it to
