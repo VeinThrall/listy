@@ -335,6 +335,8 @@ final class AtLogin: ObservableObject {
     @Published private(set) var isOn = false
     /// How many of your changes macOS is still busy with.
     private var changes = 0
+    /// Which change was the last. (Two answers that are ready at the same moment can come back here in either order.)
+    private var last = 0
     private let turnIt: @Sendable (Bool) -> Void
     private let answer: @Sendable () -> Bool
     /// (One after the other, so the last answer is the one that counts.)
@@ -357,12 +359,14 @@ final class AtLogin: ObservableObject {
     func turn(_ on: Bool) async -> Bool? {
         isOn = on
         changes += 1
+        last += 1
+        let mine = last
         let now = await onTheSide { [turnIt, answer] in
             turnIt(on)
             return answer()
         }
         changes -= 1
-        guard changes == 0 else { return nil }
+        guard mine == last else { return nil }
         if now != isOn { isOn = now }
         return now
     }

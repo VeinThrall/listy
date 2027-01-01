@@ -2,6 +2,7 @@
 # on running, answer within 2 seconds, keep its paper on the screen and its memory in bounds, and macOS mustn't have
 # anything to say about how it draws. Each run walks another way, and says with which seed.
 #   "wander seed=123 way=desktop walk=600": that walk again, only on the desktop, for 600 seconds.
+#   "wander debug=1": also who it was that laid out a window in the middle of laying it out.
 #   Not part of "all": with every way below it takes about 40 minutes.
 case " $PARTS " in *" wander "*) ;; *) return 0 ;; esac
 # given NAME OTHERWISE: what was asked for.
@@ -21,6 +22,11 @@ while read -r name args <&3; do
     # shellcheck disable=SC2086
     try W0 "$name: it opens" start $args
     before="$(memory "$PID")"; began=$(date +%s); mine="$PID"
+    if [ -n "$(given debug "")" ]; then
+        { echo 'breakpoint set -n _NSDetectedLayoutRecursion -G true -C "bt 90"'; echo continue; sleep $((WALK + 40)); } \
+            | lldb -p "$PID" > "$WORK/debug.txt" 2>&1 &
+        sleep 12
+    fi
     hand wander "$WALK" "$walk" "$OUT/wander-$n.log" > "$WORK/wander.txt" 2>&1; code=$?
     after="$(memory "$mine")"; took=$((($(date +%s) - began) / 60 + 1))
     echo "-- $name, seed $walk: $(tail -1 "$WORK/wander.txt"). Memory ${before} → ${after:-gone} MB"
@@ -32,7 +38,7 @@ while read -r name args <&3; do
         why="$(grep -cE "^SLOW" "$WORK/wander.txt") times slow"
         if grep -qE "^SLOW" "$WORK/wander.txt"; then
             bad W2 "$name: it always answers within 2 seconds"
-            for f in "$OUT/wander-$n.log".sample*.txt; do [ -f "$f" ] && { echo "::group::$(basename "$f")"; head -70 "$f"; echo "::endgroup::"; }; done
+            for f in "$OUT/wander-$n.log".sample*.txt; do [ -f "$f" ] && { echo "::group::$(basename "$f")"; grep -A110 "Call graph" "$f" | cut -c1-170; echo "::endgroup::"; }; done
         else why=""; good W2 "$name: it always answers within 2 seconds"; fi
         why="$(grep -E "^LOST" "$WORK/wander.txt" | head -2 | tr '\n' ' ')"
         if [ -n "$why" ]; then bad W3 "$name: nothing is lost beside the screen"; else good W3 "$name: nothing is lost beside the screen"; fi
@@ -40,6 +46,9 @@ while read -r name args <&3; do
         if [ "${after:-0}" -lt 900 ]; then good W4 "$name: its memory stays in bounds"; else bad W4 "$name: its memory stays in bounds"; fi
         why=""
         shot "wander-$n" 1100
+    fi
+    if [ -s "$WORK/debug.txt" ]; then
+        echo "::group::in the debugger"; grep -vE '^\s*$' "$WORK/debug.txt" | cut -c1-260 | head -260; echo "::endgroup::"; : > "$WORK/debug.txt"
     fi
     complaints "$mine" "${took}m" > "$WORK/said.txt"
     echo "::group::what macOS said about it"; cat "$WORK/said.txt"; echo "::endgroup::"

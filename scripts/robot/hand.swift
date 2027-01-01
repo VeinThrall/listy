@@ -407,6 +407,7 @@ func wander(seconds: Double, seed: UInt64, log: String) {
                 "alt+left", "shift+right", "cmd+return", "cmd+delete", "cmd+f", "cmd+."]
     let screen = CGDisplayBounds(CGMainDisplayID())
     let end = Date().addingTimeInterval(seconds)
+    var all: [Node] = []
     while Date() < end {
         guard alive() else { stopped() }
         if NSWorkspace.shared.frontmostApplication?.processIdentifier != pid {
@@ -418,7 +419,8 @@ func wander(seconds: Double, seed: UInt64, log: String) {
             running.activate()
             rest(0.3)
         }
-        let all = everything()
+        // (Reading all of it takes longer than a click. A place that has changed since is as good as any other.)
+        if all.isEmpty || chance(0.4) { all = everything() }
         guard alive() else { stopped() }
         // (Its window was closed: the way back is the Dock.)
         if !all.contains(where: { $0.role == "AXWindow" && $0.frame.width > 500 && $0.sub == "AXStandardWindow" }), chance(0.3), let at = running.bundleURL {
@@ -519,21 +521,27 @@ func wander(seconds: Double, seed: UInt64, log: String) {
         }
         rest(Double.random(in: 0.02...0.35, using: &dice))
         // Does it still answer, and how fast?
+        // (When it doesn't, what it's busy with is looked at while it still is.)
         let asked = Date()
         var v: CFTypeRef?
+        let looking = DispatchWorkItem {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/sample")
+            p.arguments = ["\(pid)", "1", "-mayDie", "-file", log + ".sample\(Int(Date().timeIntervalSince1970)).txt"]
+            p.standardOutput = FileHandle.nullDevice
+            p.standardError = FileHandle.nullDevice
+            try? p.run()
+            p.waitUntilExit()
+        }
+        if slow < 4 { DispatchQueue.global().asyncAfter(deadline: .now() + 1.2, execute: looking) }
         let said = AXUIElementCopyAttributeValue(app, kAXRoleAttribute as CFString, &v), took = Date().timeIntervalSince(asked)
+        looking.cancel()
         guard alive() else { stopped() }
         if took > 2 || said == .cannotComplete {
             slow += 1
             print("SLOW: \(String(format: "%.1f", took)) s to answer (\(said.rawValue)) after:")
             for l in told.suffix(4) { print("   " + l) }
-            if slow <= 3 {
-                let p = Process()
-                p.executableURL = URL(fileURLWithPath: "/usr/bin/sample")
-                p.arguments = ["\(pid)", "1", "-mayDie", "-file", log + ".sample\(slow).txt"]
-                try? p.run()
-                p.waitUntilExit()
-            }
+            if slow <= 4 { looking.wait() }
         }
     }
     // Whatever is open is closed again, and nothing of Listy's may have been lost beside the screen.
