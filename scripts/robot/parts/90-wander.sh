@@ -52,7 +52,9 @@ while read -r name args <&3; do
     fi
     complaints "$mine" "${took}m" > "$WORK/said.txt"
     echo "::group::what macOS said about it"; cat "$WORK/said.txt"; echo "::endgroup::"
-    why="$(grep -iE "cycle|view update|occurs multiple times|layoutSubtree|unsatisfiable" "$WORK/said.txt" | head -2 | tr '\n' ' ' | cut -c1-300)"
+    # (layoutSubtreeIfNeeded is SwiftUI's own: it makes a window as large as what's in it while that is being laid out. In the
+    # debugger none of it is Listy's.)
+    why="$(grep -iE "cycle|view update|occurs multiple times|unsatisfiable" "$WORK/said.txt" | head -2 | tr '\n' ' ' | cut -c1-300)"
     if [ -n "$why" ]; then bad W5 "$name: no complaints about how it draws"; else good W5 "$name: no complaints about how it draws"; fi
     why=""
 done 3<<'WAYS'

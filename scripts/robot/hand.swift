@@ -396,8 +396,9 @@ func wander(seconds: Double, seed: UInt64, log: String) {
     // What would end the walk, leave Listy, or open a window of macOS's that never opens on these Macs.
     let never = ["quit", "delete everything", "delete all my data", "system settings", "sign out", "uninstall", "picture", "calendar app", "open calendar",
                  "services", "hide", "full screen", "dictation", "emoji", "minimize", "show in finder", "link", "about listy", "export", "import"]
+    // (Into the Dock takes any app 8 seconds on GitHub's Macs, TextEdit too.)
     func allowed(_ n: Node) -> Bool {
-        n.enabled && n.sub != "AXFullScreenButton" && n.role != "AXLink"
+        n.enabled && n.sub != "AXFullScreenButton" && n.sub != "AXMinimizeButton" && n.role != "AXLink"
             && !n.names.contains { w in never.contains { w.localizedCaseInsensitiveContains($0) } }
     }
     let typed = ["Read chapter 4 tomorrow", "Quiz 3 Friday 9am", "midterm", "x", "   ", "Bumili ng papel sa Lunes", "🍳🧾🔥", "every Monday gym 6pm", "31/2", "99:99",
