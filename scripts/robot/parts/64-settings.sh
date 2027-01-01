@@ -28,8 +28,11 @@ for how in click press; do
     hand names --role checkbox "Sounds"; shot "sounds-$how"
     [ "$(setting soundEffects)" = true ] || { hand click --role checkbox "Sounds"; sleep 0.6; }
 done
-hand press --role popupbutton "Asia/Manila"; sleep 0.8
-try 128 "another time zone" hand press --role menuitem "~Honolulu"
+hand names --role menubutton "Time zone"
+opened=$(perl -MTime::HiRes=time -e 'print int(time * 1000)')
+hand press --role menubutton "Time zone"; hand find --role menuitem "Pacific" > /dev/null
+echo "the menu with the time zones took $(($(perl -MTime::HiRes=time -e 'print int(time * 1000)') - opened)) ms"; sleep 0.8; shot zones
+try 128 "another time zone" hand choose "Pacific" "Honolulu"
 sleep 1; shot time-zone
 try 128 "is kept" saved timeZoneID "Pacific/Honolulu"
 grep -rh "Robot homework" "$DATA" | head -c 600; echo

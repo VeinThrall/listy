@@ -169,6 +169,27 @@ extension PeekKey {
     }
 }
 
+/// The time zones of one part of the world, for a menu of their own.
+struct ZonePart: Identifiable {
+    let id: String, zones: [String]
+
+    /// Every time zone macOS knows is in exactly one of them.
+    static let all: [ZonePart] = {
+        let parts = Dictionary(grouping: TimeZone.knownTimeZoneIdentifiers) { id -> String in
+            guard let slash = id.firstIndex(of: "/") else { return "Other" }
+            return String(id[..<slash])
+        }
+        let named = parts.keys.filter { $0 != "Other" }.sorted()
+        return (named + ["Other"]).compactMap { name in parts[name].map { ZonePart(id: name, zones: $0.sorted()) } }
+    }()
+
+    /// "America/Argentina/Buenos_Aires" is "Argentina, Buenos Aires".
+    static func city(_ id: String) -> String {
+        let parts = id.split(separator: "/")
+        return (parts.count > 1 ? parts.dropFirst() : parts[...]).joined(separator: ", ").replacingOccurrences(of: "_", with: " ")
+    }
+}
+
 /// Your time zone, how far ahead and back Listy looks, your term, and how often it reads your sources.
 private struct TimeSection: View {
     @EnvironmentObject var store: ConfigStore
@@ -176,11 +197,7 @@ private struct TimeSection: View {
 
     var body: some View {
         Section("Time") {
-            Picker(selection: $store.config.timeZoneID) {
-                ForEach(near, id: \.self) { Text($0).tag($0) }
-                Divider()
-                ForEach(far, id: \.self) { Text($0).tag($0) }
-            } label: { SettingLabel("Time zone", "globe") }
+            LabeledContent { zones } label: { SettingLabel("Time zone", "globe") }
             .onChange(of: store.config.timeZoneID) { old, new in
                 guard let from = TimeZone(identifier: old), let to = TimeZone(identifier: new) else { return }
                 engine.keepAllDay(from: from, to: to)
@@ -205,9 +222,22 @@ private struct TimeSection: View {
         return out
     }
 
-    private var far: [String] {
-        let first = near
-        return TimeZone.knownTimeZoneIdentifiers.filter { !first.contains($0) }
+    /// The rest by part of the world: all 440 in one menu took a slow Mac 2 seconds to open, and nobody finds a city in it.
+    private var zones: some View {
+        Menu {
+            ForEach(near, id: \.self) { zone($0, called: $0) }
+            Divider()
+            ForEach(ZonePart.all) { part in
+                Menu(part.id) { ForEach(part.zones, id: \.self) { zone($0, called: ZonePart.city($0)) } }
+            }
+        } label: { Text(store.config.timeZoneID) }
+            .fixedSize()
+            .accessibilityLabel("Time zone")
+            .accessibilityValue(store.config.timeZoneID)
+    }
+
+    private func zone(_ id: String, called name: String) -> some View {
+        Toggle(name, isOn: Binding(get: { store.config.timeZoneID == id }, set: { _ in store.config.timeZoneID = id }))
     }
 
     private var term: some View {

@@ -33,6 +33,15 @@ extension ListyUnitTests {
             return DeadlineGroup(entries: [e])
         }
 
+        @Test func testEveryTimeZoneIsInOnePartOfTheWorld() {
+            #expect(ZonePart.all.flatMap(\.zones).sorted() == TimeZone.knownTimeZoneIdentifiers.sorted())
+            #expect(ZonePart.all.first { $0.id == "Asia" }?.zones.contains("Asia/Manila") == true)
+            #expect(Set(ZonePart.all.map(\.id)).count == ZonePart.all.count)
+            #expect(ZonePart.city("Asia/Manila") == "Manila")
+            #expect(ZonePart.city("America/Argentina/Buenos_Aires") == "Argentina, Buenos Aires")
+            #expect(ZonePart.city("GMT") == "GMT")
+        }
+
         func withFolder(_ body: () throws -> Void) throws {
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent("listy-small-\(UUID().uuidString)")
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

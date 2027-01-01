@@ -46,6 +46,7 @@ For invited testers. You need the invite you were sent; invites for 1.2.0 alpha 
 - Your ticks, steps, notes and minutes stay with a task when you make it repeat or stop repeating
 - What you put on hold isn't counted as missed
 - Tasks that repeat keep their ticks when you pick another time zone
+- Time zones are sorted by part of the world, so the menu opens quickly and a city is easy to find
 - A link in your teacher's instructions is shown by its name
 - "More" in a new task makes room for what it opens, and the ticket in the menu bar stays up there when its list gets shorter
 - The rail on your desktop moves again when you drag its bar, wherever you hold it. Let go behind the menu bar or the Dock, it slides back to where you can catch it, and so do the spike and the printer
