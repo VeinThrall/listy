@@ -66,7 +66,7 @@ final class SpikeAside: ObservableObject {
     func point(_ phase: HoverPhase) {
         var behind = false
         if case .active(let p) = phase {
-            behind = Self.papers(on: page, in: room).contains(p) && (DemoSpeed.tries.contains("noexclude") || !Self.flame(on: page, in: room).contains(p))
+            behind = Self.papers(on: page, in: room).contains(p) && !Self.flame(on: page, in: room).contains(p)
         }
         if behind != on { on = behind }
     }

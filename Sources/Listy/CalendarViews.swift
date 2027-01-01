@@ -70,12 +70,6 @@ final class FarDays {
     }
 }
 
-/// The day the calendar is open on. The window keeps it, but only the calendar follows it: each step to another week would go
-/// through the whole window and its toolbar otherwise.
-final class CalendarDay: ObservableObject {
-    @Published var date = Date()
-}
-
 struct CalendarPane: View {
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var engine: SyncEngine
@@ -83,15 +77,10 @@ struct CalendarPane: View {
     /// Whether where a task came from is switched on for this page.
     let isShown: (DeadlineGroup) -> Bool
     @Binding var selection: DeadlineGroup?
-    @ObservedObject var open: CalendarDay
+    /// The week or month around this day is showing.
+    @Binding var day: Date
     @State private var mode: CalMode = .week
     @State private var far = FarDays()
-
-    /// The week or month around this day is showing.
-    private var day: Date {
-        get { open.date }
-        nonmutating set { open.date = newValue }
-    }
 
     var body: some View {
         let cal = store.calendar
@@ -106,15 +95,6 @@ struct CalendarPane: View {
                 .overlay { if bare { nothing } }
         }
         .padding(Space.page)
-        // (For measuring only.)
-        .onReceive(NotificationCenter.default.publisher(for: .listyDemoDays)) { n in
-            switch n.object as? String {
-            case "week": mode = .week
-            case "month": mode = .month
-            case "on": step(1)
-            default: day = Date()
-            }
-        }
     }
 
     /// The days that are showing.
@@ -208,11 +188,8 @@ struct WeekGrid: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: Space.s) {
-            if DemoSpeed.tries.contains("weekplace") {
-                ForEach(Array(days.enumerated()), id: \.offset) { _, day in column(day) }
-            } else {
-                ForEach(days, id: \.self) { day in column(day) }
-            }
+            // (By their places: another week changes what's on the days, which is less work than all new ones.)
+            ForEach(Array(days.enumerated()), id: \.offset) { _, day in column(day) }
         }
         .modifier(RoomBehind())
     }
@@ -230,16 +207,18 @@ struct WeekGrid: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
-            ScrollView {
-                VStack(alignment: .leading, spacing: Space.xs) {
-                    if DemoSpeed.tries.contains("weekplace") {
-                        ForEach(Array(items.enumerated()), id: \.offset) { _, g in EventChip(group: g, fmt: fmt, wrap: true, begins: cal.isDate(g.start, inSameDayAs: day)) { selection = g } }
-                    } else {
-                        ForEach(items) { g in EventChip(group: g, fmt: fmt, wrap: true, begins: cal.isDate(g.start, inSameDayAs: day)) { selection = g } }
+            ScrollViewReader { list in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Space.xs) {
+                        ForEach(Array(items.enumerated()), id: \.offset) { _, g in
+                            EventChip(group: g, fmt: fmt, wrap: true, begins: cal.isDate(g.start, inSameDayAs: day)) { selection = g }
+                        }
                     }
                 }
+                .scrollIndicators(.never)
+                // (Another day's list begins at its top.)
+                .onChange(of: day) { _, _ in list.scrollTo(0, anchor: .top) }
             }
-            .scrollIndicators(.never)
         }
         .padding(Space.s)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -288,7 +267,7 @@ struct MonthGrid: View {
                 let tall = Self.row(in: room.size.height, weeks: days.count / 7)
                 ScrollView {
                     LazyVGrid(columns: Self.columns, spacing: Space.xs) {
-                        // (By their places: another month changes what's on the days, which is less work than all new ones.)
+                        // (By their places, like a week's.)
                         ForEach(Array(days.enumerated()), id: \.offset) { _, day in cell(day, tall: tall) }
                     }
                     .modifier(RoomBehind())

@@ -98,9 +98,7 @@ struct RootView: View {
     @State private var taskEdit: TaskEdit?
     @State private var shown: Set<SourceKind> = Set(SourceKind.allCases)
     /// The day the calendar is open on. (A day of the week on Today opens it there.)
-    @State private var day = CalendarDay()
-    /// (For measuring only: with "oldday" the whole window follows it, as before.)
-    @State private var steps = 0
+    @State private var day = Date()
     /// The focus timer fills the window. (Only this, not the timer itself, or the whole window would be drawn again each time
     /// you press something on it.)
     @State private var timerUp = false
@@ -162,7 +160,6 @@ struct RootView: View {
 
     var body: some View {
         // (In a stack, so that what's drawn again when the colors change is the pages, and not what's in front of them.)
-        let _ = steps
         ZStack {
             HStack(spacing: 0) {
                 SideRail(page: $page)
@@ -171,8 +168,8 @@ struct RootView: View {
                     .modifier(SaysAdded(page: page))
                     // The calendar opens on today again once you've left it, and on a new day. (A day you click on Today is set
                     // together with the page, so it stays.)
-                    .onChange(of: page) { was, _ in if was == .calendar { day.date = Date() } }
-                    .onChange(of: date) { _, _ in day.date = Date() }
+                    .onChange(of: page) { was, _ in if was == .calendar { day = Date() } }
+                    .onChange(of: date) { _, _ in day = Date() }
             }
             .modifier(BeforeTheWall())
             // Your school's colors, or the room's: redraw the window's content when they change (open sheets stay as they are).
@@ -188,7 +185,6 @@ struct RootView: View {
         }
         .animation(.easeInOut(duration: 0.2), value: timerUp)
         .frame(minWidth: 900, minHeight: 680)
-        .onReceive(day.$date) { _ in if DemoSpeed.tries.contains("oldday") { steps += 1 } }
         .navigationTitle(timerUp ? "" : page.title)
         .navigationSubtitle(timerUp ? "" : underTitle)
         .preferredColorScheme(store.config.scheme)
@@ -274,15 +270,15 @@ struct RootView: View {
     var detail: some View {
         switch page {
         case .today:
-            TodayView(page: $page, selection: $selection, taskList: $taskList, day: day)
+            TodayView(page: $page, selection: $selection, taskList: $taskList, day: $day)
         case .orders:
             RailView(selection: $selection, taskList: $taskList) { g in AppModel.shared.cook?.open(for: g) }
         case .calendar:
-            CalendarPane(groups: visibleGroups, isShown: isShown, selection: $selection, open: day)
+            CalendarPane(groups: visibleGroups, isShown: isShown, selection: $selection, day: $day)
         case .prep:
             PrepView(selection: $selection)
         case .report:
-            ReportView(page: $page, selection: $selection, taskList: $taskList, day: day)
+            ReportView(page: $page, selection: $selection, taskList: $taskList, day: $day)
         case .connections:
             ConnectionsView()
         }
@@ -297,7 +293,7 @@ struct RootView: View {
             if page == .calendar {
                 SourceFilter(shown: $shown)
                 if engine.newDraft() != nil {
-                    Button { draft = engine.newDraft(on: day.date) } label: { Label("New event", systemImage: "calendar.badge.plus") }
+                    Button { draft = engine.newDraft(on: day) } label: { Label("New event", systemImage: "calendar.badge.plus") }
                         .instantName("New calendar event")
                 }
             }
