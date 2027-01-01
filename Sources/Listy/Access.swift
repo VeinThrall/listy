@@ -365,7 +365,7 @@ struct LockedNote: View {
             Button("Open Listy") {
                 if AppModel.shared.openMain == nil {
                     openWindow(id: "main")
-                    NSApp.activate()
+                    NSApp.comeForward()
                 } else {
                     AppModel.shared.open()
                 }

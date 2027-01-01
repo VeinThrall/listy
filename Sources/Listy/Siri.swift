@@ -29,7 +29,7 @@ final class AppModel {
         QuietStart.shared.end()
         guard let openMain else {
             wantsWindow = true
-            NSApp.activate()
+            NSApp.comeForward()
             return
         }
         wantsWindow = false
@@ -38,13 +38,13 @@ final class AppModel {
         DemoSpeed.mark("asking for the window")
         openMain()
         DemoSpeed.mark("the window is asked for")
-        NSApp.activate()
+        NSApp.comeForward()
         // (The Dock icon takes a moment to arrive, and the window can lose the keyboard to it.)
         runAfter(0.2) {
             let all = OwnWindows.shared
             guard let w = all.main, OwnWindows.comesForwardAgain(open: w.isVisible, isKey: all.mainIsKey, settingsIsKey: all.settingsIsKey,
                                                                  settingsWasKey: inSettings) else { return }
-            NSApp.activate()
+            NSApp.comeForward()
             w.makeKeyAndOrderFront(nil)
         }
     }
@@ -53,12 +53,12 @@ final class AppModel {
     func settings() {
         guard let openSettings else { return }
         DockIcon.shared.windowComing()
-        NSApp.activate()
+        NSApp.comeForward()
         // (Without its Dock icon an app's Settings open behind the other windows, so that comes first.)
         runAfter(0.1) {
             openSettings()
             runAfter(0.1) {
-                NSApp.activate()
+                NSApp.comeForward()
                 OwnWindows.shared.settings?.makeKeyAndOrderFront(nil)
             }
         }
