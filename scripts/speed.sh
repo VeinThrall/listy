@@ -184,63 +184,6 @@ case "$PART" in
         spots "finish-few" 13 8 --demo-speed finish --demo-speed-times 5
         spots "finish-a-year" 13 9 --demo-year --demo-speed finish --demo-speed-times 5
         ;;
-    apart)
-        # Finishing a task, and the fire: with the spike (or the jar) in the page's own view again ("together"), and with
-        # tickets that don't move as one piece ("loose").
-        for t in nothing together loose together,loose nothing; do
-            tour now "$APP" "a year, $t" "finish" --demo-page orders --demo-year --demo-speed-times 5 --demo-speed-line --demo-try "$t"
-        done
-        for t in nothing together nothing; do
-            tour now "$APP" "a year, café, $t" "finish" --demo-page orders --demo-year --demo-rail-look cafe --demo-speed-times 5 --demo-speed-line --demo-try "$t"
-        done
-        for t in nothing together nothing; do
-            tour now "$APP" "the spike burns, a year, $t" "burn" --demo-page orders --demo-year --demo-speed-times 3 --demo-speed-line --demo-try "$t"
-        done
-        for t in nothing together nothing; do
-            tour now "$APP" "going to Tasks, a year, $t" "pages" --demo-page today --demo-speed-on orders --demo-year --demo-speed-times 4 --demo-try "$t"
-        done
-        spots "finish-apart" 13 9 --demo-year --demo-speed finish --demo-speed-times 5
-        ;;
-    springs)
-        # Finishing a task, and the fire: with springs that go on for as long as macOS works on them ("longsprings"), and with
-        # a spike that changes bit by bit along with the page ("bits").
-        for t in nothing longsprings bits nothing longsprings bits; do
-            tour now "$APP" "a year, $t" "finish" --demo-page orders --demo-year --demo-speed-times 5 --demo-speed-line --demo-try "$t"
-        done
-        for t in nothing longsprings nothing; do
-            tour now "$APP" "a year, café, $t" "finish" --demo-page orders --demo-year --demo-rail-look cafe --demo-speed-times 5 --demo-speed-line --demo-try "$t"
-        done
-        for t in nothing longsprings bits nothing; do
-            tour now "$APP" "the spike burns, a year, $t" "burn" --demo-page orders --demo-year --demo-speed-times 3 --demo-speed-line --demo-try "$t"
-        done
-        ;;
-    days)
-        # The calendar: a week, a month, further on and back, with a school year in it, and what takes the time in a month.
-        for l in kitchen cafe; do tour now "$APP" "a year, $l" "days" --demo-page calendar --demo-year --demo-rail-look $l --demo-speed-times 3; done
-        tour now "$APP" "few tasks" "days" --demo-page calendar --demo-speed-times 2
-        spots "days" 12 10 --demo-page calendar --demo-year --demo-speed days --demo-speed-times 3
-        ;;
-    month)
-        # What a month costs, with something left out each time ("rows": stacks instead of a lazy grid).
-        for t in nothing rows nohelp plain nonames nocard nochips nothing; do
-            tour now "$APP" "a year, $t" "days" --demo-page calendar --demo-year --demo-speed-times 2 --demo-try "$t"
-        done
-        ;;
-    calspots)
-        # Where the time goes when you go from month to month and week to week.
-        spots "days" 16 10 --demo-page calendar --demo-year --demo-speed days --demo-speed-times 9
-        spots "days-few" 14 8 --demo-page calendar --demo-speed days --demo-speed-times 9
-        ;;
-    flat)
-        # A month whose days stay where they are when you go on to the next ("byplace"), and with flatter strips ("flat").
-        for t in nothing byplace flat byplace,flat nothing byplace,flat; do
-            tour now "$APP" "a year, $t" "days" --demo-page calendar --demo-year --demo-speed-times 2 --demo-try "$t"
-        done
-        ;;
-    general)
-        # Settings on General: opened, with three settings changed, and closed. "asks" and "oldzones": how it was before.
-        for t in nothing asks oldzones nozones nothing asks oldzones nozones; do tour now "$APP" "$t" "general" --demo-page connections --demo-speed-times 2 --demo-try "$t"; done
-        ;;
     pieces)
         # What each thing on a page costs.
         tour now "$APP" "pieces" "pieces" --demo-page today --demo-year
