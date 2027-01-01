@@ -10,22 +10,16 @@ sleep 1; hand key cmd+3; sleep 1
 try 122 "an event shows" there "~Dentist robots" 8
 new_task "Robot homework tomorrow 5pm"
 
-# (Apps hear of a change from macOS. One written into its file is only heard of after this.)
-told() { notifyutil -p com.apple.tcc.access.changed; notifyutil -p com.apple.TCC.access.changed; sleep 1; }
-answer "$ID" no; told; away
-connections; shot changes-refused
-try 122 "taken back while it's open, it says so" there "~allowed" 8
-hand key cmd+1; sleep 1; shot changes-refused-today
+# (macOS tells a program that's open "allowed" for as long as it runs, whatever is written down since. So what Listy says after a
+# no is tried in the part "setup", and this only looks at whether a change stops it.)
+answer "$ID" no; away
+hand key cmd+1; sleep 1
 try 122 "your own task is still there" there "~Robot homework"
-answer "$ID" yes; told; away
-hand key cmd+3; sleep 1
-try 122 "given again, the events are back" there "~Dentist robots" 12
-echo "macOS's own way of taking it back:"; tccutil reset Calendar "$ID"; away
-hand key cmd+1; sleep 1; shot changes-ask
+tccutil reset Calendar "$ID"; away
 try 122 "asked anew, it keeps running" alive
-answer "$ID" yes; told; away
+answer "$ID" yes; away
 hand key cmd+3; sleep 1
-try 122 "and the events come back after that" there "~Dentist robots" 12
+try 122 "given again, the events are there" there "~Dentist robots" 12
 
 # The internet goes while it's open, and comes back.
 offline; away

@@ -183,6 +183,22 @@ extension ListyUnitTests {
             }
         }
 
+        /// Your tasks are there before anything is drawn, so Listy never opens with "Nothing cooking" on it.
+        @Test func testYourTasksAreThereBeforeTheFirstRead() throws {
+            try withFolder { _ in
+                defer { Storage.deleteAllData(includingPrep: false) }
+                ManualTaskFile.save([ManualTask(title: "Case study", due: Date().addingTimeInterval(86_400))])
+                let store = ConfigStore(demo: true, initial: Config()), done = CompletionStore(demo: true)
+                let engine = SyncEngine(config: store, apple: AppleCalendarService())
+                engine.completions = done
+                let kitchen = Kitchen(engine: engine, completions: done, store: store)
+                engine.loadCache()
+                kitchen.recompute()
+                #expect(kitchen.next?.title == "Case study")
+                #expect(engine.lastSync == nil, "nothing was read from a calendar")
+            }
+        }
+
         @Test func testKeptFilesNeverReplaceEachOther() throws {
             try withFolder { dir in
                 let file = dir.appendingPathComponent("notes.json")
