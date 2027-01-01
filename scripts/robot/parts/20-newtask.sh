@@ -51,6 +51,13 @@ try 33 "1 of 2 done" there "Steps, 1 of 2 done"
 hand hover "~Write it"
 try 33 "a step is removed" hand press --by "~Write it" "Remove this step"
 try 33 "and it's gone" gone "~Write it"
+# (Two quick clicks on a cross: the next step moves up under the pointer. It stays.)
+hand click "Add a step"; hand type "Print it"; hand key return; sleep 0.3
+hand type "Sign it"; hand key return; sleep 0.6; hand hover "~Print it"; sleep 0.3
+hand double --by "~Print it" "Remove this step" --pause 0.3; sleep 0.6; shot details-steps
+try 33 "a double click on a step's cross takes it off" gone "~Print it"
+try 33 "and leaves the next one" there "~Sign it"
+hand hover "~Sign it"; hand press --by "~Sign it" "Remove this step"; sleep 0.4
 try 31 "Edit opens the task" hand press --role button "Edit"
 sleep 1.4; shot details-edit
 hand click "$field"; hand key cmd+a; hand type "Email the registrar"

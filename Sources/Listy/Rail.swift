@@ -660,7 +660,8 @@ private struct OnTheStove: View {
                 FlickerFlame(style: look.ticket, size: look.room == nil ? 10 : 11)
                 Text(look.room == nil ? since.uppercased() : "Since " + since).help("Cooking since \(since)")
                 Spacer(minLength: 0)
-                small("xmark", "Stop cooking", action: stop)
+                // (It comes up where "Stop the timer" was: the second half of a double click there isn't for this.)
+                small("xmark", "Stop cooking") { if !TaskListSheet.isSecondClickNow { stop() } }
             }
             .font(look.ticket.font(look.room == nil ? 10 : 11, weight: .bold))
             .foregroundStyle(look.ticket.soon)
