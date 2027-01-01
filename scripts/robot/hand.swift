@@ -13,6 +13,7 @@
 //   hand click|double|right|hover NAME [DX DY]                with the pointer, in its middle (or that far from it)
 //   hand clickat|rightat|hoverat X Y [SECONDS]               (how long the button stays down)
 //   hand drag NAME DX DY [SECONDS]  hand dragat X Y X2 Y2 [SECONDS]
+//   hand wheelat X Y DY             scrolls with the pointer there: what's under it moves up by DY (or down, with a minus)
 //   hand type TEXT                  hand key cmd+shift+n      hand set NAME TEXT
 //   hand menu File "New Task"       hand choose ITEM [ITEM]   in a menu that's open (and in the one that opens from it)
 //   hand show NAME                  scrolls until it can be seen (clicks and drags do that by themselves)
@@ -409,6 +410,9 @@ case "clickat", "rightat", "hoverat":
     guard let x = number(1), let y = number(2) else { fail("where?") }
     let p = CGPoint(x: x, y: y)
     if command == "hoverat" { move(p) } else { click(p, command == "clickat" ? .left : .right, held: number(3) ?? 0.06) }
+case "wheelat":
+    guard let x = number(1), let y = number(2), let dy = number(3) else { fail("where, and how far?") }
+    wheel(-dy, at: CGPoint(x: x, y: y))
 case "drag":
     guard let dx = number(2), let dy = number(3) else { fail("where to?") }
     let f = shown(name).frame, a = CGPoint(x: f.midX, y: f.midY)
