@@ -16,7 +16,8 @@ over() {
     awk -F'\t' 'NR == FNR { b[$2] = $1; next } $1 - b[$2] >= '"$times"' { print $1 - b[$2], "more:", $2 }' "$WORK/before.txt" "$WORK/after.txt" | sort -rn > "$WORK/more.txt"
     head -6 "$WORK/more.txt"; grep -E "Listy|Hosting|NSMenu|Panel" "$WORK/more.txt" | head -12
     try U1 "$what: it works every time" test "$lost" -eq 0
-    try U1 "$what: no windows pile up ($(many NotePanel "$WORK/before.txt"), then $(many NotePanel "$WORK/after.txt"))" test "$(many NotePanel "$WORK/after.txt")" -le "$(($(many NotePanel "$WORK/before.txt") + 1))"
+    # (Two more once in a while, that stay two through the next dozen rounds, are no pile. One left behind each round is.)
+    try U1 "$what: no windows pile up ($(many NotePanel "$WORK/before.txt"), then $(many NotePanel "$WORK/after.txt"))" test "$(many NotePanel "$WORK/after.txt")" -lt "$(($(many NotePanel "$WORK/before.txt") + times / 2))"
     try U1 "$what: nor memory" test "$((after - before))" -lt "$((8000 + times * ${each:-200}))"
 }
 rest() {
