@@ -1,7 +1,7 @@
 # Cards that have to move while they're being laid out: opened low on the screen, and growing with every step you add. Nothing may
 # be thrown inside macOS's layout by that: it goes on afterwards, but Listy is half done from then on, and can crash much later.
-# That's what happened with a ticket taller than its window, opened with the pointer between two pixels: SwiftUI made the window
-# bigger, macOS moved it to whole pixels, and SwiftUI began again.
+# That's what happened with a ticket taller than its window: SwiftUI made the window bigger, and every picture of the motion that
+# Listy moved it with made it smaller again. (Now and then too often for macOS. CardTests has forty of them.)
 #   "cards debug=1": in the debugger, which says who did it.
 cards_debug=""; part "debug=1" && cards_debug=1
 # What macOS wrote down about it while this Listy ran.
