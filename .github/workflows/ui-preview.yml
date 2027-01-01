@@ -82,6 +82,7 @@ jobs:
             [ -z "$zone" ] || sudo systemsetup -settimezone "$zone" 2> /dev/null
             swift -e 'import Foundation; print(Date().formatted(date: .complete, time: .standard), Calendar.current.identifier, TimeZone.current)'
           fi
+          ./scripts/usual-mac.sh
           swift test ${SANITIZE:+--sanitize "$SANITIZE"} ${FILTER:+--filter "$FILTER"} > tests.log 2>&1
           code=$?
           if grep -qE "(Thread|Address)Sanitizer" tests.log; then
