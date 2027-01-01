@@ -73,6 +73,52 @@ extension ListyUnitTests {
             }
         }
 
+        /// What you add while iCloud Drive is off is on this Mac. It used to be gone from your list once it was back on.
+        @Test func testWhatYouDidWhileICloudDriveWasOffGoesThere() throws {
+            try withFolders { drive, _ in
+                let before = (Storage.demoFolder, Storage.current, Storage.drivePlace), fm = FileManager.default
+                let here = Storage.applicationSupport
+                defer {
+                    (Storage.demoFolder, Storage.current, Storage.drivePlace) = before
+                    for name in Storage.dataFiles { try? fm.removeItem(at: here.appendingPathComponent(name)) }
+                }
+                Storage.demoFolder = nil
+                Storage.current = .iCloud
+                Storage.drivePlace = drive
+                let due = Date(timeIntervalSince1970: 1_800_000_000)
+                let old = ManualTask(title: "Before", due: due), new = ManualTask(title: "Meanwhile", due: due)
+                ManualTaskFile.save([old])
+                Storage.drivePlace = drive.appendingPathComponent("gone")
+                ManualTaskFile.save([new])
+                Storage.save([CompletedTask(id: new.id, title: new.title, due: due, completedAt: due)], to: "completed.json")
+                #expect(fm.fileExists(atPath: here.appendingPathComponent(ManualTaskFile.name).path))
+
+                Storage.drivePlace = drive
+                let store = ConfigStore(demo: true, initial: { var c = Config(); c.dataLocation = .iCloud; return c }())
+                let engine = SyncEngine(config: store, apple: AppleCalendarService()), done = CompletionStore(demo: true)
+                engine.completions = done
+                #expect(WhileOff.bring(into: engine))
+                #expect(engine.manualTasks.map(\.title) == ["Before", "Meanwhile"])
+                #expect(ManualTaskFile.load().map(\.title) == ["Before", "Meanwhile"], "in iCloud Drive")
+                #expect(engine.manualTasks.allSatisfy { $0.board == nil }, "none of them is pinned up by this")
+                #expect(done.isDone(key: new.id))
+                #expect(!fm.fileExists(atPath: here.appendingPathComponent(ManualTaskFile.name).path), "and not here any more")
+                #expect(!WhileOff.bring(into: engine), "only once")
+            }
+        }
+
+        /// Opened from the .dmg and then from Applications, the last one stays.
+        @Test func testOnlyTheListyYouOpenedLastStays() {
+            func copy(_ pid: pid_t, _ path: String, _ at: Double?) -> OneListy.Copy {
+                OneListy.Copy(pid: pid, path: path, since: at.map { Date(timeIntervalSince1970: $0) })
+            }
+            let me = copy(50, "/Applications/Listy.app", 100), disk = copy(40, "/Volumes/Listy/Listy.app", 90)
+            #expect(OneListy.older([me, disk], than: me) == [disk])
+            #expect(OneListy.older([me, disk], than: disk).isEmpty)
+            #expect(OneListy.older([me, copy(40, "/Applications/Listy.app", 90)], than: me).isEmpty, "the same one")
+            #expect(OneListy.older([me, copy(40, "/Volumes/Listy/Listy.app", nil)], than: me).count == 1)
+        }
+
         /// With iCloud Drive turned off, the lists are empty for a reason.
         @Test func testICloudDriveTurnedOffIsSaid() throws {
             try withFolders { drive, _ in

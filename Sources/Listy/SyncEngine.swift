@@ -212,6 +212,7 @@ final class SyncEngine: ObservableObject {
         catchUp()
         completions?.catchUp()
         OldNotes.bring(into: self, cal: store.calendar)
+        WhileOff.bring(into: self)
 
         completions?.carry(Self.renamed(from: fetched, to: entries))
         fetched = entries
@@ -422,12 +423,12 @@ final class SyncEngine: ObservableObject {
     }
 
     /// Puts tasks on your list quietly, at the end and each only once. Says whether they're in the saved file.
-    func bring(_ tasks: [ManualTask]) -> Bool {
+    func bring(_ tasks: [ManualTask], onBoard: Bool = true) -> Bool {
         let fresh = tasks.filter { t in !manualTasks.contains { $0.id == t.id } }
         guard !fresh.isEmpty else { return true }
         let before = manualTasks
         for var t in fresh {
-            t.board = BoardLayout.free(among: manualTasks.compactMap(\.board), seed: manualTasks.count)
+            if onBoard { t.board = BoardLayout.free(among: manualTasks.compactMap(\.board), seed: manualTasks.count) }
             manualTasks.append(t)
         }
         guard ManualTaskFile.save(manualTasks) else {
@@ -539,7 +540,7 @@ final class SyncEngine: ObservableObject {
                 Storage.tryAgain()
                 // Your own tasks or ticks changed on another Mac (iCloud Drive): read them again.
                 let tasks = self.catchUp(), ticks = self.completions?.catchUp() ?? false
-                if tasks || ticks { self.regroup() }
+                if WhileOff.bring(into: self) || tasks || ticks { self.regroup() }
                 guard let last = self.lastSync, Date().timeIntervalSince(last) > 10 * 60 else { return }
                 await self.refresh()
             }
