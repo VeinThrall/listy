@@ -4,6 +4,7 @@
 //   screens second W H W2 H2 [main]   the same, and each SIGUSR1 changes its size to the other one. main: it has the menu bar,
 //                               and the Mac's own screen is on its right
 //   screens list
+//   screens size WIDTH HEIGHT   the Mac's own screen gets that size, or the nearest it can have, and keeps it. This one ends.
 // (macOS has no public way to make a screen: these four classes are what screen apps use. Nothing of this is in Listy.)
 #import <AppKit/AppKit.h>
 
@@ -77,6 +78,23 @@ int main(int argc, char **argv) {
                 if (w <= most && w >= 1000 && (!best || w > CGDisplayModeGetWidth(best))) best = mode;
             }
             if (!best || CGDisplaySetDisplayMode(CGMainDisplayID(), best, NULL) != kCGErrorSuccess) { printf("no smaller size\n"); return 1; }
+        } else if ([what isEqual:@"size"]) {
+            long w = argc > 2 ? atol(argv[2]) : 1920, h = argc > 3 ? atol(argv[3]) : 1080, off = LONG_MAX;
+            NSArray *modes = CFBridgingRelease(CGDisplayCopyAllDisplayModes(CGMainDisplayID(), NULL));
+            CGDisplayModeRef best = NULL;
+            for (id m in modes) {
+                CGDisplayModeRef mode = (__bridge CGDisplayModeRef)m;
+                long mw = CGDisplayModeGetWidth(mode), mh = CGDisplayModeGetHeight(mode), away = labs(mw - w) + labs(mh - h);
+                printf("can be %ldx%ld\n", mw, mh);
+                if (away < off) { off = away; best = mode; }
+            }
+            CGDisplayConfigRef c;
+            if (!best || CGBeginDisplayConfiguration(&c) != kCGErrorSuccess) { printf("no other size\n"); return 1; }
+            CGConfigureDisplayWithDisplayMode(c, CGMainDisplayID(), best, NULL);
+            CGError e = CGCompleteDisplayConfiguration(c, kCGConfigurePermanently);
+            [NSThread sleepForTimeInterval:2];
+            list();
+            return e == kCGErrorSuccess ? 0 : 1;
         } else if ([what isEqual:@"second"]) {
             sizes[0] = argc > 2 ? atoi(argv[2]) : 1600; sizes[1] = argc > 3 ? atoi(argv[3]) : 900;
             sizes[2] = argc > 5 ? atoi(argv[4]) : sizes[0]; sizes[3] = argc > 5 ? atoi(argv[5]) : sizes[1];
