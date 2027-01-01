@@ -28,6 +28,11 @@ hold() {
     sleep 1
 }
 plain="$(count plain)"; listy="$(count listy)"
+# calm=1: without macOS's Spotlight, which this Mac seems to start again and again.
+service() { launchctl print "gui/$(id -u)/$1" 2>&1 | grep -E "^	(state|runs|pid|last exit code|last terminating signal|forks) =" | tr -d '\t' | paste -sd' ' -; }
+began="$(date '+%Y-%m-%d %H:%M:%S')"
+if [ -n "$(count calm)" ]; then launchctl bootout "gui/$(id -u)/com.apple.Spotlight" 2>&1; sleep 2; pgrep -lx Spotlight; fi
+say "  at first: Spotlight $(service com.apple.Spotlight); icons $(service com.apple.iconservices.iconservicesagent)"
 if [ -n "$plain" ]; then
     quit
     xcrun swiftc -O -o "$WORK/plain" scripts/robot/trial/plain.swift 2>&1 | grep error
@@ -44,4 +49,8 @@ if [ -n "$listy" ]; then
     for i in $(seq 1 "$listy"); do hold "rail $i" "${at[0]}" "${at[1]}"; done
     quit
 fi
+say "  at last: Spotlight $(service com.apple.Spotlight); icons $(service com.apple.iconservices.iconservicesagent)"
+echo "::group::programs started and ended meanwhile"
+log show --start "$began" --info --style compact --predicate 'process == "launchd" AND (eventMessage CONTAINS "Successfully spawned" OR eventMessage CONTAINS "exited")' 2>/dev/null | grep -E "gui/$(id -u)/" | grep -v "application.local" | cut -c12-210 | grep -iE "spotlight|iconserv|dock|controlcenter|systemui|notificationcenter|textinput|windowmanager|loginwindow|universalaccess|siri|wallpaper" | head -150
+echo "::endgroup::"
 try T1 "the trial ran" true
