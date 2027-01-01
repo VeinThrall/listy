@@ -23,6 +23,11 @@ hand() { "$WORK/hand" "$@"; }
 hand may
 echo "::endgroup::"
 
+# macOS's Spotlight crashes on these Macs every minute to every ten, because they can't make icons, and is started again. Each time macOS
+# closes whatever menu is open, in every app (tried with a program of 40 lines: 4 of 4 times, and never without Spotlight). So it stays away.
+launchctl bootout "gui/$(id -u)/com.apple.Spotlight" 2>&1 | head -2
+echo "Spotlight: $(pgrep -x Spotlight | wc -l | tr -d ' ') running"
+
 # MARK: What the parts use
 
 passed=0; failed=0
