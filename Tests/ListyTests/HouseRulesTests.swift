@@ -66,6 +66,35 @@ extension ListyUnitTests {
             }
         }
 
+        /// A symbol that becomes another one inside a motion is redrawn by macOS through a picture of both, and that stopped
+        /// Listy on GitHub's Macs with macOS 15. `Symbol` is safe there: each name is a view of its own. So every symbol whose
+        /// name isn't written out right there is a `Symbol`. (Menus are drawn by macOS itself: their labels may take any name.)
+        @Test func testASymbolThatCanChangeIsAViewOfItsOwn() throws {
+            let named = try NSRegularExpression(pattern: #"(Image\(systemName|systemImage):(?!\s*"[^"\\]*"\s*[),])"#)
+            func finds(_ line: String) -> Bool { named.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) != nil }
+            // (It does find them, and leaves a name that's written out alone.)
+            for line in [#"Image(systemName: on ? "a" : "b")"#, #"Image(systemName: symbol).font(.body)"#, #"Image(systemName: "a" + more)"#,
+                         #"Label(text, systemImage: s.symbol)"#] {
+                #expect(finds(line), "\(line)")
+            }
+            for line in [#"Image(systemName: "plus")"#, #"Label("Hold until", systemImage: "pause") }"#, #"Image(systemName: "bell", variableValue: 1)"#] {
+                #expect(!finds(line), "\(line)")
+            }
+            var found: [String] = []
+            for (name, code) in Self.sources where !["DeskMenus.swift", "Menus.swift"].contains(name) {
+                for line in code.components(separatedBy: "\n") {
+                    guard finds(line) else { continue }
+                    // (`Symbol` itself is the one place that makes an image from a name it was given.)
+                    if name == "Theme.swift", line.contains("Image(systemName: name).id(name)") { continue }
+                    found.append(name + ": " + line.trimmingCharacters(in: .whitespaces))
+                }
+            }
+            #expect(found.isEmpty, "Use Symbol(…) here: \(found.joined(separator: " | "))")
+            #expect(files(with: "Image(systemName: name).id(name)") == ["Theme.swift"])
+            // (One symbol replacing another with an effect goes the same way.)
+            #expect(files(with: "symbolEffect").isEmpty)
+        }
+
         /// The shared one keeps copies of replies on disk. HTTP.session doesn't.
         @Test func testEveryRequestUsesTheSessionThatKeepsNothing() {
             #expect(files(with: "URLSession.shared").isEmpty)

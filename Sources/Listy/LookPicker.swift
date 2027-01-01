@@ -273,7 +273,7 @@ private struct LookCard<Art: View>: View {
     /// (A long name goes onto a second line instead of being cut.)
     private var label: some View {
         HStack(spacing: 5) {
-            if let symbol { Image(systemName: symbol).font(.system(size: compact ? 10.5 : 12, weight: .medium)) }
+            if let symbol { Symbol(symbol).font(.system(size: compact ? 10.5 : 12, weight: .medium)) }
             Text(name)
         }
         .font(.system(size: compact ? 11.5 : 13, weight: chosen ? .semibold : .medium))

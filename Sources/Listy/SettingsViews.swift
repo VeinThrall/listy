@@ -50,7 +50,7 @@ struct SettingLabel: View {
         Label {
             Text(text)
         } icon: {
-            Image(systemName: symbol)
+            Symbol(symbol)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Theme.ink)
                 .frame(width: 20)
@@ -537,7 +537,7 @@ struct PrivacySettings: View {
 
     private func promise(_ symbol: String, _ s: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-            Image(systemName: symbol).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.ink).frame(width: 20)
+            Symbol(symbol).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.ink).frame(width: 20)
             Text(s).font(.callout).fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)

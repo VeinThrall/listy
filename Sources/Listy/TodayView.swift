@@ -108,7 +108,7 @@ struct WordStrip<Fix: View>: View {
 
     var body: some View {
         HStack(spacing: Space.m) {
-            Image(systemName: symbol)
+            Symbol(symbol)
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(Theme.ink)
                 .accessibilityHidden(true)
@@ -492,7 +492,7 @@ struct WeekTally: View {
     private func number(_ n: Int, _ symbol: String, _ color: Color, _ what: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                Image(systemName: symbol).font(.system(size: 14, weight: .medium)).foregroundStyle(color)
+                Symbol(symbol).font(.system(size: 14, weight: .medium)).foregroundStyle(color)
                 Text("\(n)").font(.system(size: 13, weight: .semibold).monospacedDigit())
             }
             .padding(.horizontal, Space.s)

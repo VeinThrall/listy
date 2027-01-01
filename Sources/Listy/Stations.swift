@@ -253,6 +253,8 @@ struct StationSettings: View {
     @EnvironmentObject var engine: SyncEngine
     @State private var confirmReset = false
     @State private var undo: UndoOffer?
+    /// The last click on an arrow.
+    @State private var stepped: StationStep?
 
     var body: some View {
         let list = Stations.list(store.config)
@@ -260,7 +262,7 @@ struct StationSettings: View {
             Section {
                 ForEach(list) { st in
                     StationRow(station: binding(for: st.id), isFirst: st.id == list.first?.id, isLastMovable: st.id == list.dropLast().last?.id,
-                               move: { move(st.id, by: $0) }, delete: { delete(st.id) })
+                               move: { step(st.id, by: $0) }, delete: { delete(st.id) })
                 }
             } footer: {
                 HStack(spacing: Space.s) {
@@ -314,6 +316,15 @@ struct StationSettings: View {
         return StationDef.defaults[StationDef.defaults.count - 1]
     }
 
+    /// An arrow was pressed. (With the keyboard or VoiceOver you stay on the same station. Only the mouse stays where it was.)
+    private func step(_ id: String, by offset: Int) {
+        guard NSApp.currentEvent?.type == .leftMouseUp else { return move(id, by: offset) }
+        let now = Date(), place = NSEvent.mouseLocation
+        let mine = StationStep.station(id, by: offset, at: now, place: place, after: stepped)
+        stepped = StationStep(id: mine, by: offset, at: now, place: place)
+        move(mine, by: offset)
+    }
+
     func move(_ id: String, by offset: Int) {
         var s = store.config.stations.filter { !$0.catchAll }
         guard let i = s.firstIndex(where: { $0.id == id }) else { return }
@@ -325,11 +336,29 @@ struct StationSettings: View {
 
     /// Gone, with a few seconds to take it back.
     func delete(_ id: String) {
+        // (Not with the second half of a double click: by then the next station has moved up under the pointer.)
+        guard !TaskListSheet.isSecondClickNow else { return }
         guard let i = store.config.stations.firstIndex(where: { $0.id == id && !$0.catchAll }) else { return }
         let gone = store.config.stations.remove(at: i)
         undo = UndoOffer(text: gone.name, symbol: "trash", label: "Deleted", undo: {
             store.config.stations.insert(gone, at: min(i, store.config.stations.count))
         })
+    }
+}
+
+/// A click on a station's arrow: what it moved, which way, when and where.
+struct StationStep {
+    let id: String
+    let by: Int
+    let at: Date
+    let place: CGPoint
+
+    /// The station a click on an arrow is for: the one the arrow belongs to. But go on clicking at the same place and it's still the one
+    /// you're moving, although that has gone a row further and the next one has come up under the pointer.
+    static func station(_ id: String, by: Int, at: Date, place: CGPoint, after last: StationStep?) -> String {
+        guard let last, last.by == by, at.timeIntervalSince(last.at) < 1,
+              hypot(place.x - last.place.x, place.y - last.place.y) < 5 else { return id }
+        return last.id
     }
 }
 

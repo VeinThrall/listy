@@ -30,7 +30,9 @@ shot "clicks-$look-cooking"
 try C3 "$look: a blank ticket" hand press --in "$r" --role button "New task"; sleep 1; aside
 whole "$look, blank" "$r"
 hand key esc; sleep 0.6
-hand press --in "$r" --by "~Business Case Analysis, due" --role button "Done"; sleep 1.2
+hand press --in "$r" --by "~Business Case Analysis, due" --role button "Done"
+# (The slip drops in: on a slow Mac that takes a moment.)
+there "Undo" 8 --in "Listy: Undo" > /dev/null; sleep 0.6
 whole "$look" "Listy: Undo"
 done
 

@@ -238,7 +238,7 @@ struct RailKnob: View {
                 Circle()
                     .strokeBorder(LinearGradient(colors: [Color.black.opacity(0.3), Color.white.opacity(0.8)], startPoint: .top, endPoint: .bottom), lineWidth: 0.6)
                     .padding(look == .whites ? 1.6 : 2.6)
-                Image(systemName: symbol)
+                Symbol(symbol)
                     .font(.system(size: 8.5, weight: .heavy))
                     .foregroundStyle(ink)
                     .shadow(color: Color.white.opacity(0.6), radius: 0, y: 0.6)

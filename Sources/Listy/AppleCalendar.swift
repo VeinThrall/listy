@@ -32,6 +32,15 @@ final class AppleCalendarService: ObservableObject {
             .sink { [weak self] _ in MainActor.assumeIsolated { self?.look() } }
     }
 
+    /// Something changed on your calendars: in the Calendar app, on your phone, or here. macOS says so several times for one
+    /// change, so this waits until it's been quiet for a moment.
+    func changes(quiet: Double = 2) -> AnyPublisher<Void, Never> {
+        NotificationCenter.default.publisher(for: .EKEventStoreChanged, object: store)
+            .map { _ in () }
+            .debounce(for: .seconds(quiet), scheduler: DispatchQueue.main)
+            .eraseToAnyPublisher()
+    }
+
     /// Whether Listy may read your calendar now.
     func look() {
         let now = answer()
@@ -115,9 +124,9 @@ final class AppleCalendarService: ObservableObject {
         do {
             _ = try await store.requestFullAccessToEvents()
         } catch {
-            // Status below reflects the answer.
+            // (Your answer is looked up below, whatever it was.)
         }
-        status = answer()
+        look()
     }
 
     /// The calendar new events go to, as chosen in the Mac's Calendar app.

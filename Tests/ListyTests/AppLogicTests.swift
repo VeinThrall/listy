@@ -273,6 +273,21 @@ extension ListyUnitTests {
             #expect(list.last!.catchAll)
         }
 
+        /// Three quick clicks on Deadline's upper arrow move it three up, although Discussion is under the pointer after the first.
+        @Test func testQuickClicksGoOnWithTheSameStation() {
+            let now = Date(timeIntervalSince1970: 1_800_000_000), here = CGPoint(x: 700, y: 400)
+            func step(_ id: String, _ by: Int, after seconds: Double, at place: CGPoint, last: StationStep?) -> String {
+                StationStep.station(id, by: by, at: now.addingTimeInterval(seconds), place: place, after: last)
+            }
+            let first = StationStep(id: "deadline", by: -1, at: now, place: here)
+            #expect(step("deadline", -1, after: 0, at: here, last: nil) == "deadline")
+            #expect(step("discussion", -1, after: 0.4, at: here, last: first) == "deadline")
+            #expect(step("discussion", -1, after: 0.4, at: CGPoint(x: 702, y: 401), last: first) == "deadline", "a hand is never quite still")
+            #expect(step("discussion", -1, after: 1.5, at: here, last: first) == "discussion", "later on it's a new click")
+            #expect(step("discussion", 1, after: 0.4, at: here, last: first) == "discussion", "the other arrow")
+            #expect(step("quiz", -1, after: 0.4, at: CGPoint(x: 700, y: 340), last: first) == "quiz", "another row")
+        }
+
         @Test func testColorMathRoundTrips() {
             for hex: UInt32 in [0xFFD9DF, 0xD6E9FF, 0x00703C, 0x3A4750, 0xF29F05] {
                 let v = StationColor.hsl(hex)

@@ -3,6 +3,7 @@
 # FAIL, with the line's number in the written list, and it keeps pictures. Never run this on your own Mac: it empties
 # Listy's data there, and it clicks.
 #   ./scripts/robot/try.sh build/Listy.app "today tasks"      (or: all, or: look, which only prints what's on every screen)
+#   "motion today tasks": with Reduce Motion off from the start, as on most people's Macs. (GitHub's have it on.)
 set -uo pipefail
 [ -n "${GITHUB_ACTIONS:-}" ] || { echo "Only on GitHub's Macs: it clicks, types, and empties Listy's data."; exit 1; }
 cd "$(dirname "$0")/../.." || exit 1
@@ -33,6 +34,15 @@ bad() {
     shot "fail-$failed-$1" 1100
     hand tree > "$OUT/fail-$failed-$1.txt" 2>/dev/null
     echo "::group::what was on the screen"; head -150 "$OUT/fail-$failed-$1.txt"; echo "::endgroup::"
+    # Listy stopped by itself: why, once. (macOS takes up to half a minute to write it down.)
+    if [ -n "${PID:-}" ] && ! kill -0 "$PID" 2>/dev/null && [ "$PID" != "${told:-}" ]; then
+        told="$PID"
+        for _ in $(seq 1 25); do
+            [ -n "$(find "$HOME/Library/Logs/DiagnosticReports" -name "Listy*" -mmin -1 2>/dev/null)" ] && break
+            sleep 1
+        done
+        python3 scripts/crashdump.py
+    fi
 }
 # try LINE WHAT COMMAND…: whether that command works.
 why=""
@@ -77,13 +87,14 @@ start() {
 alive() { [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null || { echo "Listy isn't running" >&2; return 1; }; }
 
 part() { [[ " $PARTS " == *" all "* || " $PARTS " == *" $1 "* ]]; }
+if [[ " $PARTS " == *" motion "* ]]; then ./scripts/usual-mac.sh; USUAL=1; fi
 for f in "$HERE"/parts/*.sh; do
     name="$(basename "$f" .sh)"; name="${name#*-}"
     if [ "$name" = look ]; then [[ " $PARTS " == *" look "* ]] || continue; else part "$name" || continue; fi
     say "== $name"
     # shellcheck disable=SC1090
     . "$f"
-    if [ -n "$PID" ] && ! kill -0 "$PID" 2>/dev/null; then why="it had stopped by the end"; bad "$name" "Listy keeps running"; python3 scripts/crashdump.py; why=""; fi
+    if [ -n "$PID" ] && ! kill -0 "$PID" 2>/dev/null; then why="it had stopped by the end"; bad "$name" "Listy keeps running"; why=""; fi
     quit
 done
 

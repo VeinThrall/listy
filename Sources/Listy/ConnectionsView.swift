@@ -66,7 +66,7 @@ private struct ConnectionRow<Action: View, Options: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.m) {
             HStack(spacing: Space.m) {
-                Image(systemName: symbol)
+                Symbol(symbol)
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(Theme.ink)
                     .frame(width: 36, height: 36)
@@ -75,7 +75,7 @@ private struct ConnectionRow<Action: View, Options: View>: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.system(size: 15, weight: .semibold))
                     HStack(spacing: 5) {
-                        Image(systemName: state.symbol).foregroundStyle(state.color)
+                        Symbol(state.symbol).foregroundStyle(state.color)
                         Text(state.name).foregroundStyle(Theme.quiet)
                     }
                     .font(.system(size: 12.5))
@@ -112,7 +112,7 @@ private struct OptionSwitch: View {
     var body: some View {
         Toggle(isOn: $on) {
             HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-                Image(systemName: symbol).foregroundStyle(Theme.ink).frame(width: 20)
+                Symbol(symbol).foregroundStyle(Theme.ink).frame(width: 20)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title)
                     if let detail { HelpText(detail) }
@@ -226,7 +226,7 @@ private struct CalendarChip: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                Image(systemName: on ? "checkmark.circle.fill" : "circle").foregroundStyle(color)
+                Symbol(on ? "checkmark.circle.fill" : "circle").foregroundStyle(color)
                 Text(name).lineLimit(1).truncationMode(.middle)
             }
             .font(.system(size: 12, weight: .medium))

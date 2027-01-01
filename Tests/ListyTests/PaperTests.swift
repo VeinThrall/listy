@@ -115,6 +115,13 @@ extension ListyUnitTests {
             aside.point(.active(CGPoint(x: papers.midX, y: papers.midY)))
             aside.point(.ended)
             #expect(!aside.on, "you left the ticket")
+            // Its little flame lies on the ticket as well, and that's to be pressed.
+            let flame = SpikeAside.flame(on: page)
+            #expect(papers.contains(CGPoint(x: flame.midX, y: flame.midY)))
+            aside.point(.active(CGPoint(x: papers.midX, y: flame.midY)))
+            #expect(aside.on)
+            aside.point(.active(CGPoint(x: flame.midX, y: flame.midY)))
+            #expect(!aside.on, "see-through, it couldn't be pressed")
         }
 
         // MARK: Edges

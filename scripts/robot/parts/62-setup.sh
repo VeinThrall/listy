@@ -18,7 +18,8 @@ sleep 1; shot setup-look
 try 9 "Back" hand press "Back"
 sleep 1
 try 9 "goes back" there "Open System Settings"
-hand press "Next|Skip for now"; sleep 1
+hand double "Next|Skip for now" --pause 0.3; sleep 1
+try 10 "a double click on the arrow goes one step on" there "Step 2 of 3" 3
 try 10 "Sticky notes is picked" hand press --role button "Sticky notes"
 sleep 0.5
 hand press --role button "Both"; sleep 0.6; shot setup-both
@@ -68,6 +69,8 @@ connections
 [ "$(setting appleEnabled)" = false ] && try 124 "on again" hand press --role checkbox "Show calendar events"
 hand key cmd+3; sleep 1
 try 124 "it comes back" there "~Quiz 7" 8
+calendars add
+try 126 "what's added in the Calendar app comes by itself" there "~Swimming robots" 12
 
 try 64 "without editing there's no New event" gone "New calendar event|New event" 1
 options

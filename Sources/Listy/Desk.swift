@@ -1150,7 +1150,7 @@ struct DeskNoteView: View {
         burn = 0.001
         runAfter(NoteFire.catches) {
             Sounds.play(.burn)
-            withAnimation(.easeIn(duration: NoteFire.seconds)) { burn = 1 }
+            withAnimation(.fire(NoteFire.seconds)) { burn = 1 }
         }
         runAfter(NoteFire.all) { done(g) }
     }
@@ -1409,7 +1409,8 @@ struct UndoSlip: View {
     var body: some View {
         let style = look.ticket
         HStack(spacing: 9) {
-            Image(systemName: symbol)
+            // (The next thing you do comes up in the same slip.)
+            Symbol(symbol)
                 .font(.system(size: 11, weight: .heavy))
                 .foregroundStyle(style.pen)
                 .accessibilityLabel(label)

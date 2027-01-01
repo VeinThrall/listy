@@ -45,19 +45,22 @@ installed_app() {
     return 1
 }
 remove_from_dock() {
-    # Rebuilds the Dock list without this app's tile. Leaves every other tile as it was.
+    # Takes this app's tile out of the Dock, leaving every other tile as it was. (macOS is asked for the Dock's list and given
+    # it back: the file on the disk can be older than the list macOS holds, and stopping macOS's settings service to make it
+    # read the file again once brought the app's own settings back after they were deleted.)
     local tile="$APP_NAME.app"
-    local plist="$HOME/Library/Preferences/com.apple.dock.plist"
-    [ -f "$plist" ] || return 0
     defaults read com.apple.dock persistent-apps 2>/dev/null | grep -q "/$tile/" || return 0
-    local n i url
-    n="$(/usr/libexec/PlistBuddy -c "Print :persistent-apps" "$plist" 2>/dev/null | grep -c "tile-data" || true)"
-    for ((i = n - 1; i >= 0; i--)); do
-        url="$(/usr/libexec/PlistBuddy -c "Print :persistent-apps:$i:tile-data:file-data:_CFURLString" "$plist" 2>/dev/null || true)"
-        case "$url" in */"$tile"/*) /usr/libexec/PlistBuddy -c "Delete :persistent-apps:$i" "$plist" >/dev/null 2>&1 ;; esac
-    done
-    killall cfprefsd >/dev/null 2>&1 || true
-    killall Dock >/dev/null 2>&1 || true
+    local list n i url
+    list="$(mktemp -d)/dock.plist"
+    if defaults export com.apple.dock "$list" 2>/dev/null; then
+        n="$(/usr/libexec/PlistBuddy -c "Print :persistent-apps" "$list" 2>/dev/null | grep -a -c "tile-data" || true)"
+        for ((i = n - 1; i >= 0; i--)); do
+            url="$(/usr/libexec/PlistBuddy -c "Print :persistent-apps:$i:tile-data:file-data:_CFURLString" "$list" 2>/dev/null || true)"
+            case "$url" in */"$tile"/*) /usr/libexec/PlistBuddy -c "Delete :persistent-apps:$i" "$list" >/dev/null 2>&1 ;; esac
+        done
+        defaults import com.apple.dock "$list" >/dev/null 2>&1 && killall Dock >/dev/null 2>&1 || true
+    fi
+    rm -f "$list"
 }
 
 uninstall() {
@@ -71,6 +74,7 @@ uninstall() {
     remove_from_dock
     rm -rf "$HOME/Library/Application Support/Listy"
     defaults delete local.listy.app >/dev/null 2>&1 || true
+    rm -f "$HOME/Library/Preferences/local.listy.app.plist"
     # What macOS keeps for Listy: its web cache, and what earlier versions kept of the AnimoSpace sign-in.
     rm -rf "$HOME/Library/Caches/local.listy.app" "$HOME/Library/WebKit/local.listy.app" \
         "$HOME/Library/HTTPStorages/local.listy.app" "$HOME/Library/HTTPStorages/local.listy.app.binarycookies" \

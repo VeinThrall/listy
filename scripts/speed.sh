@@ -1,7 +1,7 @@
 #!/bin/bash
 # How light Listy is on this Mac, with sample data only: opening it, every page, scrolling, typing, finishing tasks, and what it
 # uses while nobody touches it. (GitHub's Macs are several times slower than yours: compare numbers with each other.)
-#   ./scripts/speed.sh "build/Listy.app" window|desk|spots|more|waits|pieces ["before/Listy.app"]
+#   ./scripts/speed.sh "build/Listy.app" window|desk|cooking|burn|spots|more|waits|finish|pieces ["before/Listy.app"]
 # With an earlier app as well the two take turns on the same Mac, so what's different is Listy and not the Mac.
 set -uo pipefail
 APP="${1:?app}"; PART="${2:-window}"; BEFORE="${3:-}"
@@ -78,11 +78,11 @@ tour() { # tour WHO APP NAME parts args…
     grep "^SPEED" "$EVENTS" | grep -v "over$" | sed "s/^SPEED /$who | $name | /"
     echo "$who | $name | $("$OUT/cost" "$PID")"
 }
-rest() { # rest WHO APP NAME args…: half a minute of nothing
-    local who="$1" app="$2" name="$3"; shift 3
+rest() { # rest WHO APP NAME args…: half a minute of nothing (LOOK: that many seconds of it, after SETTLE seconds)
+    local who="$1" app="$2" name="$3" look="${LOOK:-30}"; shift 3
     begin "$app" "$@"
-    sleep 14
-    echo "$who | at rest, $name | $(sudo -n "$OUT/cost" "$PID" 30 "$(pgrep -x WindowServer | head -1)" 2>/dev/null || "$OUT/cost" "$PID" 30)"
+    sleep "${SETTLE:-14}"
+    echo "$who | at rest, $name | $(sudo -n "$OUT/cost" "$PID" "$look" "$(pgrep -x WindowServer | head -1)" 2>/dev/null || "$OUT/cost" "$PID" "$look")"
 }
 spots() { # spots NAME SECONDS WAIT args…: which parts of Listy the time goes to
     local name="$1" seconds="$2" wait="$3"; shift 3
@@ -132,6 +132,24 @@ case "$PART" in
         both rest "only the menu bar" --demo-page today --demo-desk-only
         both tour "desktop" "desk" --demo-page today --demo-year --demo-desk --demo-desk-view both --demo-printer --demo-desk-only
         ;;
+    cooking)
+        # While you study: a task you've started on (its flame), and the focus timer running.
+        LOOK=12 SETTLE=9
+        both rest "a started task, on Today" --demo-page today --demo-year --demo-started
+        both rest "a started task, on Tasks" --demo-page orders --demo-year --demo-started
+        both rest "the timer running, on Tasks" --demo-page orders --demo-year --demo-timer
+        both rest "the timer's own page" --demo-page orders --demo-year --demo-timer --demo-cook
+        both rest "the timer running, only the menu bar" --demo-page today --demo-year --demo-timer --demo-desk-only
+        both rest "the timer running, the rail on the desktop" --demo-page today --demo-year --demo-timer --demo-desk --demo-desk-view rail --demo-desk-only
+        ;;
+    burn)
+        # Done tickets on fire: on the spike, and a sticky note on the desktop. (And tasks finished with no fire at all.)
+        both tour "the spike" "burn" --demo-page orders --demo-speed-times 3 --demo-speed-line
+        both tour "the spike, a year" "burn" --demo-page orders --demo-year --demo-speed-times 3 --demo-speed-line
+        both tour "no fire, a year" "finish" --demo-page orders --demo-year --demo-spike 0 --demo-speed-times 5 --demo-speed-line
+        both tour "desktop" "desk" --demo-page today --demo-desk --demo-desk-view notes --demo-desk-only --demo-speed-line
+        spots "burn" 13 11 --demo-page orders --demo-speed burn --demo-speed-times 2
+        ;;
     spots)
         spots "opening" 12 0 --demo-page today --demo-year
         spots "opening-cafe" 12 0 --demo-page orders --demo-year --demo-rail-look cafe
@@ -154,9 +172,17 @@ case "$PART" in
         ;;
     waits)
         # Going to another page: what the window waits for.
-        both tour "few tasks" "pages,pages,finish" --demo-page today
-        both tour "few tasks, café" "pages,finish" --demo-page today --demo-rail-look cafe
+        both tour "few tasks" "pages,pages,finish" --demo-page today --demo-speed-line
+        both tour "few tasks, café" "pages,finish" --demo-page today --demo-rail-look cafe --demo-speed-line
         spots "report-and-connections" 14 10 --demo-speed pages --demo-speed-on report --demo-speed-times 9
+        ;;
+    finish)
+        # Finishing a task: which part of it costs what, and what the window waits for.
+        both tour "few tasks" "finish" --demo-page orders --demo-speed-times 4 --demo-speed-line
+        both tour "a year" "finish" --demo-page orders --demo-year --demo-speed-times 4 --demo-speed-line
+        both tour "a year, café" "finish" --demo-page orders --demo-year --demo-rail-look cafe --demo-speed-times 4 --demo-speed-line
+        spots "finish-few" 13 8 --demo-speed finish --demo-speed-times 5
+        spots "finish-a-year" 13 9 --demo-year --demo-speed finish --demo-speed-times 5
         ;;
     pieces)
         # What each thing on a page costs.

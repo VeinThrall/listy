@@ -87,7 +87,7 @@ answer() {
     [ "$2" = ask ] || sqlite3 "$TCC" "insert into access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags) values ('kTCCServiceCalendar', '$1', 0, $value, 3, 1, 'UNUSED', 0)"
     pkill -x tccd; sleep 1
 }
-# calendars make|list: prints what's in the Mac's calendars.
+# calendars make|add|list: prints what's in the Mac's calendars.
 calendars() {
     if [ ! -d "$MAKER" ]; then
         mkdir -p "$MAKER/Contents/MacOS"
