@@ -628,7 +628,7 @@ struct TaskCardView: View {
     private func dueWords(_ g: DeadlineGroup, _ fmt: Fmt) -> some View {
         let words: String = g.undated ? "No due date" : fmt.string(g.start, g.allDay ? "EEE, MMM d" : "EEE, MMM d 'at' h:mm a")
         return HStack(spacing: 6) {
-            Image(systemName: g.undated ? "infinity" : "calendar").font(.system(size: 10.5, weight: .semibold)).opacity(0.6)
+            Symbol(g.undated ? "infinity" : "calendar").font(.system(size: 10.5, weight: .semibold)).opacity(0.6)
             Text(words).font(style.font(11.5, weight: .medium))
             if let rule = g.repeatRule {
                 Image(systemName: "repeat").font(.system(size: 10, weight: .bold)).opacity(0.6).named(rule.label)
@@ -656,7 +656,7 @@ struct TaskCardView: View {
     /// Where it stands, and what your calendar says about it.
     @ViewBuilder private func said(_ g: DeadlineGroup, _ fmt: Fmt, closed: Bool) -> some View {
         if let s = Standing.of(g, completions: completions, fmt: fmt) {
-            Label(s.text, systemImage: s.symbol).font(style.font(10.5, weight: .semibold)).foregroundStyle(style.hand)
+            Label { Text(s.text) } icon: { Symbol(s.symbol) }.font(style.font(10.5, weight: .semibold)).foregroundStyle(style.hand)
         }
         if let from = SourceWords.detail(g) {
             Text(from).font(style.font(10.5, weight: .medium)).opacity(0.75).lineLimit(2)

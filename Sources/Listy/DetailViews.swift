@@ -72,7 +72,7 @@ struct ToolButton: View {
     }
 
     @ViewBuilder private var mark: some View {
-        if let symbol { Image(systemName: symbol) } else { Text(text ?? "").monospacedDigit() }
+        if let symbol { Symbol(symbol) } else { Text(text ?? "").monospacedDigit() }
     }
 }
 
@@ -431,7 +431,7 @@ private struct TaskLine: View {
 
     var body: some View {
         HStack(spacing: 7) {
-            Image(systemName: symbol)
+            Symbol(symbol)
                 .font(.system(size: onPaper ? 9.5 : 12, weight: .bold))
                 .frame(width: onPaper ? 12 : 20)
             Text(text).font(onPaper ? look.ticket.font(11) : .callout)
@@ -564,9 +564,8 @@ private struct StepRow: View {
             .frame(width: 12, height: 12)
             .alignmentGuide(.firstTextBaseline) { d in d.height * 0.84 }
         } else {
-            Image(systemName: step.done ? "checkmark.square.fill" : "square")
+            Symbol(step.done ? "checkmark.square.fill" : "square")
                 .font(.system(size: 14))
-                .switchesAtOnce()
                 .foregroundStyle(step.done ? Theme.accent : Color.secondary)
                 .frame(width: 20)
         }
@@ -659,7 +658,7 @@ struct DetailSheet: View {
 
     @ViewBuilder private func standing(_ g: DeadlineGroup, _ fmt: Fmt) -> some View {
         if g.isTask, let s = Standing.of(g, completions: completions, fmt: fmt) {
-            Label(s.text, systemImage: s.symbol).font(.callout.weight(.medium)).foregroundStyle(Theme.ink)
+            Label { Text(s.text) } icon: { Symbol(s.symbol) }.font(.callout.weight(.medium)).foregroundStyle(Theme.ink)
         }
     }
 
@@ -773,7 +772,7 @@ struct EntryCard: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: Space.m) {
-            Image(systemName: entry.source.symbol)
+            Symbol(entry.source.symbol)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(entry.source.color)
                 .frame(width: 28, height: 28)

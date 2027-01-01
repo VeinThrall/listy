@@ -504,7 +504,7 @@ private struct SideSymbol: View {
     }
 
     private func drawn(_ weight: Font.Weight, _ color: Color) -> some View {
-        Image(systemName: symbol).font(.system(size: 17, weight: weight)).foregroundStyle(color)
+        Symbol(symbol).font(.system(size: 17, weight: weight)).foregroundStyle(color)
     }
 }
 
@@ -640,7 +640,7 @@ private struct ConnectionButton: View {
     }
 
     private func sign(_ symbol: String, _ color: Color) -> some View {
-        Image(systemName: symbol)
+        Symbol(symbol)
             .font(.system(size: 8, weight: .black))
             .foregroundStyle(Theme.onFill)
             .frame(width: 16, height: 16)
@@ -715,7 +715,7 @@ struct SourceStatusSection: View {
             ForEach(SourceKind.services) { s in
                 let st = engine.status[s]
                 HStack {
-                    Image(systemName: s.symbol).foregroundStyle(s.color).frame(width: 18)
+                    Symbol(s.symbol).foregroundStyle(s.color).frame(width: 18)
                     Text(s.label)
                     Spacer()
                     Text(st?.text ?? "Not set up")

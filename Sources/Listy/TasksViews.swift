@@ -9,7 +9,7 @@ struct TasksViewPicker: View {
 
     var body: some View {
         let now = store.config.paper
-        Button { open.toggle() } label: { Label("How your tasks look", systemImage: now.symbol) }
+        Button { open.toggle() } label: { Label { Text("How your tasks look") } icon: { Symbol(now.symbol) } }
             .instantName("How your tasks look")
             .accessibilityValue(now.short)
             .popover(isPresented: $open, arrowEdge: .bottom) {

@@ -52,7 +52,7 @@ struct RoomDone: View {
     /// Finish it now, without waiting for seven.
     private var nowButton: some View {
         Button { presses += 1 } label: {
-            Image(systemName: room.done == .box ? "gift.fill" : "cup.and.saucer.fill")
+            Symbol(room.done == .box ? "gift.fill" : "cup.and.saucer.fill")
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(Theme.ink)
                 .frame(width: 24, height: 24)

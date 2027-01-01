@@ -1142,7 +1142,7 @@ private struct TabSlip: View {
                     Circle().fill(style.pen).frame(width: 6, height: 6)
                 }
             } else {
-                Image(systemName: mark).font(.system(size: 8.5, weight: .heavy)).foregroundStyle(why == .clear ? Theme.accent : style.pen)
+                Symbol(mark).font(.system(size: 8.5, weight: .heavy)).foregroundStyle(why == .clear ? Theme.accent : style.pen)
             }
         }
         .frame(width: TabLayout.shows)
