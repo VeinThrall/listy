@@ -231,7 +231,8 @@ private struct Climbs: View {
     let animation: Animation
 
     var body: some View {
-        Color.clear
+        // (Something to see: what's clear all over, macOS doesn't even begin to draw.)
+        Color.red
             .modifier(Step(progress: seen.climbs ? 1 : 0, seen: seen))
             .animation(animation, value: seen.climbs)
     }
@@ -248,6 +249,6 @@ private struct Step: ViewModifier, Animatable {
 
     func body(content: Content) -> some View {
         let _ = seen.now(progress)
-        content
+        content.opacity(0.5 + progress / 2)
     }
 }
