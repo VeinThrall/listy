@@ -7,7 +7,7 @@ rail="$(sed -nE 's/.* rail=([0-9]+) .*/\1/p' <<< " $PARTS ")"
 # views=N: the same with the spike's menu, picked at once.
 views="$(sed -nE 's/.* views=([0-9]+) .*/\1/p' <<< " $PARTS ")"
 desk --demo-desk --demo-desk-view notes --demo-desk-count 4 --demo-printer
-n="Listy note: Buy index cards"
+n="Listy note: Buy index cards"; hold=""
 up "$n"
 # picked WHAT TO-CHECK… -- X Y ITEM…: picks it, and looks whether it came. When it didn't: where the click went, and what's checked in the menu.
 picked() {
