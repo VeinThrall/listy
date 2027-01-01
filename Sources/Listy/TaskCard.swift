@@ -322,8 +322,10 @@ final class TaskCard {
         putAway(fading: false)
         let card = CardState(key: key)
         card.seen = card.group
-        // (`minHeight`: for the moment that it's taller than its window, what's too much hangs out at the foot.)
-        let ticket = TaskCardView(card: card).frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
+        // (As tall as it wants to be, whatever its window is. For the moment that it's taller, what's too much hangs out at the
+        // foot. Made to fit, it would be shorter in a small window and taller in a big one.)
+        let ticket = TaskCardView(card: card).fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
         let view = DeskHosting(rootView: wrap(AnyView(ticket)))
         // (How tall it is with what's on it now. If that's off by a little, `measured` puts it right.)
         let height = max(120, view.fittingSize.height - CardPlace.room * 2)
