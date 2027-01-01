@@ -21,7 +21,10 @@ enum WhileOff {
             return (try? Data(contentsOf: file(name))).flatMap { try? d.decode(type, from: $0) }
         }
         let added = read([ManualTask].self, tasks), done = read([CompletedTask].self, ticks), rest = read(TicketExtras.self, more)
-        guard engine.bring(added ?? [], onBoard: false), completions.bring(done ?? [], rest ?? TicketExtras()) else { return false }
+        // (A task you changed meanwhile is as you left it here, unless your other Mac wrote its list after that.)
+        func written(_ url: URL) -> Date { (try? fm.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date ?? .distantPast }
+        let newer = written(file(tasks)) > written(Storage.url(tasks))
+        guard engine.bring(added ?? [], onBoard: false, newer: newer), completions.bring(done ?? [], rest ?? TicketExtras()) else { return false }
         // (One that can't be read stays.)
         for (name, was) in [(tasks, added != nil), (ticks, done != nil), (more, rest != nil)] where was { try? fm.removeItem(at: file(name)) }
         return added != nil || done != nil || rest != nil
