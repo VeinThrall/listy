@@ -184,15 +184,17 @@ struct Config: Codable, Equatable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = Config()
+        // A number that no one could have set (the file was damaged, or changed by hand) would stop Listy each time it opens.
+        func within<T: Comparable>(_ r: ClosedRange<T>, _ n: T) -> T { min(r.upperBound, max(r.lowerBound, n)) }
         timeZoneID = (try? c.decodeIfPresent(String.self, forKey: .timeZoneID)) ?? d.timeZoneID
-        refreshMinutes = (try? c.decodeIfPresent(Int.self, forKey: .refreshMinutes)) ?? d.refreshMinutes
-        daysAhead = (try? c.decodeIfPresent(Int.self, forKey: .daysAhead)) ?? d.daysAhead
-        daysBack = (try? c.decodeIfPresent(Int.self, forKey: .daysBack)) ?? d.daysBack
+        refreshMinutes = within(5...1440, (try? c.decodeIfPresent(Int.self, forKey: .refreshMinutes)) ?? d.refreshMinutes)
+        daysAhead = within(1...366, (try? c.decodeIfPresent(Int.self, forKey: .daysAhead)) ?? d.daysAhead)
+        daysBack = within(1...366, (try? c.decodeIfPresent(Int.self, forKey: .daysBack)) ?? d.daysBack)
         onboardingDone = (try? c.decodeIfPresent(Bool.self, forKey: .onboardingDone)) ?? d.onboardingDone
         appearance = (try? c.decodeIfPresent(AppearanceMode.self, forKey: .appearance)) ?? d.appearance
         backgroundID = (try? c.decodeIfPresent(String.self, forKey: .backgroundID)) ?? d.backgroundID
         backgroundImageName = (try? c.decodeIfPresent(String.self, forKey: .backgroundImageName)) ?? d.backgroundImageName
-        backgroundDim = (try? c.decodeIfPresent(Double.self, forKey: .backgroundDim)) ?? d.backgroundDim
+        backgroundDim = within(0...1, (try? c.decodeIfPresent(Double.self, forKey: .backgroundDim)) ?? d.backgroundDim)
         overviewRange = (try? c.decodeIfPresent(OverviewRange.self, forKey: .overviewRange)) ?? d.overviewRange
         termStart = try? c.decodeIfPresent(Date.self, forKey: .termStart)
         termEnd = try? c.decodeIfPresent(Date.self, forKey: .termEnd)
@@ -200,15 +202,15 @@ struct Config: Codable, Equatable {
         hideDockIcon = (try? c.decodeIfPresent(Bool.self, forKey: .hideDockIcon)) ?? d.hideDockIcon
         reminderLead = (try? c.decodeIfPresent(ReminderLead.self, forKey: .reminderLead)) ?? d.reminderLead
         soundEffects = (try? c.decodeIfPresent(Bool.self, forKey: .soundEffects)) ?? d.soundEffects
-        soundVolume = min(1, max(0, (try? c.decodeIfPresent(Double.self, forKey: .soundVolume)) ?? d.soundVolume))
+        soundVolume = within(0...1, (try? c.decodeIfPresent(Double.self, forKey: .soundVolume)) ?? d.soundVolume)
         school = (try? c.decodeIfPresent(SchoolTheme.self, forKey: .school)) ?? d.school
         stations = (try? c.decodeIfPresent([StationDef].self, forKey: .stations)) ?? d.stations
         reportDay = (try? c.decodeIfPresent(ReportDay.self, forKey: .reportDay)) ?? d.reportDay
         dailyReport = (try? c.decodeIfPresent(Bool.self, forKey: .dailyReport)) ?? d.dailyReport
-        dailyReportMinute = (try? c.decodeIfPresent(Int.self, forKey: .dailyReportMinute)) ?? d.dailyReportMinute
-        examHeadsUpDays = (try? c.decodeIfPresent(Int.self, forKey: .examHeadsUpDays)) ?? d.examHeadsUpDays
-        examHeadsUpMinute = (try? c.decodeIfPresent(Int.self, forKey: .examHeadsUpMinute)) ?? d.examHeadsUpMinute
-        cookMinutes = (try? c.decodeIfPresent(Int.self, forKey: .cookMinutes)) ?? d.cookMinutes
+        dailyReportMinute = within(0...1439, (try? c.decodeIfPresent(Int.self, forKey: .dailyReportMinute)) ?? d.dailyReportMinute)
+        examHeadsUpDays = within(0...60, (try? c.decodeIfPresent(Int.self, forKey: .examHeadsUpDays)) ?? d.examHeadsUpDays)
+        examHeadsUpMinute = within(0...1439, (try? c.decodeIfPresent(Int.self, forKey: .examHeadsUpMinute)) ?? d.examHeadsUpMinute)
+        cookMinutes = within(1...600, (try? c.decodeIfPresent(Int.self, forKey: .cookMinutes)) ?? d.cookMinutes)
         dataLocation = (try? c.decodeIfPresent(DataLocation.self, forKey: .dataLocation)) ?? d.dataLocation
         taskNotesOnDesktop = (try? c.decodeIfPresent(Bool.self, forKey: .taskNotesOnDesktop)) ?? d.taskNotesOnDesktop
         notesStyle = (try? c.decodeIfPresent(NotesStyle.self, forKey: .notesStyle)) ?? d.notesStyle
@@ -217,7 +219,7 @@ struct Config: Codable, Equatable {
         tasksViewAsked = (try? c.decodeIfPresent(Bool.self, forKey: .tasksViewAsked)) ?? d.tasksViewAsked
         deskView = (try? c.decodeIfPresent(TasksView.self, forKey: .deskView)) ?? d.deskView
         deskAsked = (try? c.decodeIfPresent(Bool.self, forKey: .deskAsked)) ?? d.deskAsked
-        deskNoteCount = (try? c.decodeIfPresent(Int.self, forKey: .deskNoteCount)) ?? d.deskNoteCount
+        deskNoteCount = within(0...500, (try? c.decodeIfPresent(Int.self, forKey: .deskNoteCount)) ?? d.deskNoteCount)
         railLook = (try? c.decodeIfPresent(RailLook.self, forKey: .railLook)) ?? d.railLook
         tapeWay = (try? c.decodeIfPresent(TapeWay.self, forKey: .tapeWay)) ?? d.tapeWay
         peekKey = (try? c.decodeIfPresent(PeekKey.self, forKey: .peekKey)) ?? d.peekKey

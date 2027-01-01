@@ -97,7 +97,7 @@ struct ReceiptBook: Codable, Equatable {
         finished = (try? c.decodeIfPresent(Bool.self, forKey: .finished)) ?? false
         printedAt = try? c.decodeIfPresent(Date.self, forKey: .printedAt)
         waiting = (try? c.decodeIfPresent([ReceiptLine].self, forKey: .waiting)) ?? []
-        nextNumber = max(1, (try? c.decodeIfPresent(Int.self, forKey: .nextNumber)) ?? 1)
+        nextNumber = min(1_000_000, max(1, (try? c.decodeIfPresent(Int.self, forKey: .nextNumber)) ?? 1))
         loose = (try? c.decodeIfPresent([TornReceipt].self, forKey: .loose)) ?? []
     }
 

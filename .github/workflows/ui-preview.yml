@@ -39,6 +39,9 @@ on:
       sanitize:
         description: "Unit tests with a tool that catches mistakes: thread (two things at once) or address (memory)"
         default: ""
+      rounds:
+        description: "How many times as many random things RandomTests tries"
+        default: "1"
 
 permissions:
   contents: read
@@ -56,6 +59,9 @@ jobs:
         env:
           FILTER: ${{ inputs.filter }}
           SANITIZE: ${{ inputs.sanitize }}
+          # RandomTests try other things in each run, and say which when one fails.
+          LISTY_SEED: ${{ github.run_id }}
+          LISTY_ROUNDS: ${{ inputs.rounds || '1' }}
         run: |
           set +e
           swift test ${SANITIZE:+--sanitize "$SANITIZE"} ${FILTER:+--filter "$FILTER"} > tests.log 2>&1

@@ -62,10 +62,15 @@ struct TicketExtras: Codable {
         steps = (try? c.decodeIfPresent([String: [TicketStep]].self, forKey: .steps)) ?? [:]
         held = (try? c.decodeIfPresent([String: Date].self, forKey: .held)) ?? [:]
         voided = (try? c.decodeIfPresent([String: Date].self, forKey: .voided)) ?? [:]
-        cooked = (try? c.decodeIfPresent([CookEntry].self, forKey: .cooked)) ?? []
+        // (Nobody cooks for more than a day in one go. A wild number in a damaged file can't be added up.)
+        cooked = ((try? c.decodeIfPresent([CookEntry].self, forKey: .cooked)) ?? []).map { e in
+            var e = e
+            e.minutes = min(1440, max(0, e.minutes))
+            return e
+        }
         notes = (try? c.decodeIfPresent([String: String].self, forKey: .notes)) ?? [:]
         spike = (try? c.decodeIfPresent([SpikeSlip].self, forKey: .spike)) ?? []
-        burned = (try? c.decodeIfPresent(Int.self, forKey: .burned)) ?? 0
+        burned = min(1_000_000, max(0, (try? c.decodeIfPresent(Int.self, forKey: .burned)) ?? 0))
     }
 }
 
