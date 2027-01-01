@@ -74,3 +74,43 @@ if [ -n "$ticket" ]; then
     sleep 4.5
     try B3 "and the spike burns" there "~0 of 7 done tickets"
 fi
+# What hangs behind the spike or the jar can be used: the page scrolls with the pointer on it, and a ticket's pan and menu work.
+# nearest NAME X Y: the middle of the one that's nearest to that (above or below it, rather than beside it).
+nearest() {
+    hand names "$1" | python3 -c '
+import re, sys
+x, y = map(float, sys.argv[1:3]); best = None
+for l in sys.stdin:
+    m = re.search(r"(-?\d+),(-?\d+) (\d+)x(\d+)", l)
+    if not m: continue
+    a, b, w, h = map(float, m.groups()); cx, cy = a + w / 2, b + h / 2
+    d = abs(cx - x) * 4 + abs(cy - y)
+    if best is None or d < best[0]: best = (d, int(cx), int(cy))
+if best: print(best[1], best[2])
+' "$2" "$3"
+}
+# close A B C: A is at most C away from B.
+close() { local d=$(($1 - $2)); [ "${d#-}" -le "$3" ] || { echo "$1 isn't near $2" >&2; return 1; }; }
+for look in kitchen cafe; do
+    start --demo-page orders --demo-tasks-view rail --demo-year --demo-spike 5 --demo-rail-look "$look" --demo-size 1240x820 || continue
+    sleep 1.2; hand hoverat 960 1070; sleep 0.3
+    read -r x y w h <<< "$(hand find "~of 7 done tickets")"
+    px=$((x + w / 2 + 14)); py=$((y + h - 96))
+    read -r ax ay <<< "$(nearest "Start cooking" "$px" "$py")"
+    hand wheelat "$px" "$py" 150; sleep 0.6
+    read -r bx by <<< "$(nearest "Start cooking" "$ax" "$((ay - 150))")"
+    try B4 "$look: the page scrolls with the pointer on it ($ay to $by)" close "$by" "$((ay - 150))" 14
+    # (Now a ticket's pan goes right behind it.)
+    for _ in 1 2 3; do
+        read -r bx by <<< "$(nearest "Start cooking" "$px" "$py")"
+        close "$by" "$py" 8 2>/dev/null && break
+        hand wheelat "$px" "$py" "$((by - py))"; sleep 0.5
+    done
+    hand hoverat "$bx" "$by"; sleep 0.8; shot "behind-$look-pan"
+    hand clickat "$bx" "$by"
+    try B4 "$look: a click on the pan behind it" there "Stop cooking" 3
+    read -r mx my <<< "$(nearest "More" "$((bx + 36))" "$by")"
+    hand hoverat "$mx" "$my"; sleep 0.6; hand clickat "$mx" "$my"; sleep 0.9
+    try B4 "$look: and on the menu beside it" hand choose "Details"
+    sleep 1; shot "behind-$look-details"
+done
