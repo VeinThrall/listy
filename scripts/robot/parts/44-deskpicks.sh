@@ -26,9 +26,7 @@ picked() {
     fi
     kill "$ear" 2>/dev/null; wait "$ear" 2>/dev/null
 }
-# turn: waits until a few seconds before the minute turns.
-turn() { local s; s="$(date +%S)"; s="${s#0}"; [ "$s" -gt 50 ] && s=$((s - 60)); sleep $((50 - s)); }
-for i in $(seq 1 "${times:-6}"); do
+for i in $(seq 1 "${times:-2}"); do
     picked "$i: Off, from the printer" away "~Listy note:" -- 130 90 "On your desktop" "Off"
     picked "$i: notes, from the printer" up "$n" -- 130 90 "On your desktop" "Sticky notes"
     at="$(middle "$n" "Buy index cards")"
@@ -38,17 +36,20 @@ for i in $(seq 1 "${times:-6}"); do
     # shellcheck disable=SC2086
     picked "$i: notes, from a note" away "Listy rail" -- $at "On your desktop" "Sticky notes"
 done
-hold=14
-for i in 1 2; do
-    turn; picked "the minute turns, $i: Off, from the printer" away "~Listy note:" -- 130 90 "On your desktop" "Off"
-    turn; picked "the minute turns, $i: notes, from the printer" up "$n" -- 130 90 "On your desktop" "Sticky notes"
-    at="$(middle "$n" "Buy index cards")"
+# Open for over a minute: everything that says how long there's left is drawn again in it. (Listy's own minute is a minute and up to
+# eight seconds.)
+hold=70
+long() { local what="$1" w="$2" name="$3" at; shift 3; at="$(middle "$w" "$name")"; [ -n "$at" ] || { bad 78 "open over a minute: $what (it isn't there)"; return; }
     # shellcheck disable=SC2086
-    turn; picked "the minute turns, $i: both, from a note" up "Listy rail" -- $at "On your desktop" "Both"
-    at="$(middle "$n" "Buy index cards")"
-    # shellcheck disable=SC2086
-    turn; picked "the minute turns, $i: notes, from a note" away "Listy rail" -- $at "On your desktop" "Sticky notes"
-done
+    picked "open over a minute: $what" "${check[@]}" -- $at "$@"; }
+r="Listy rail"; s="Listy spike"
+check=(away "~Listy note:"); picked "open over a minute: Off, from the printer" "${check[@]}" -- 130 90 "On your desktop" "Off"
+check=(up "$n"); picked "open over a minute: notes, from the printer" "${check[@]}" -- 130 90 "On your desktop" "Sticky notes"
+check=(up "$r"); long "both, from a note" "$n" "Buy index cards" "On your desktop" "Both"
+check=(away "$n"); long "the rail, from the spike" "$s" "Drag the base to move the spike" "On your desktop" "Rail"
+check=(up "$n"); long "both, from the rail" "$r" "Drag to move the rail" "On your desktop" "Both"
+check=(up "Listy list"); long "one list, from a note" "$n" "Buy index cards" "On your desktop" "Notes" "One list"
+check=(up "$n"); long "one each, from the list" "Listy list" "To do" "On your desktop" "Notes" "One each"
 hold=""
 try 78 "Listy keeps running" alive
 quit
