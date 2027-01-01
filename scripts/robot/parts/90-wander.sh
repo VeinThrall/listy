@@ -18,8 +18,9 @@ complained() {
 }
 # A copy of Listy that writes down whoever throws something, and how it got there. (Without the hardened runtime, which would keep that out.)
 whole="$APP"
-cp -R "$APP" "$WORK/Listy.app" && codesign --force --entitlements Support/Release.entitlements --sign - "$WORK/Listy.app" 2>/dev/null \
+cp -R "$APP" "$WORK/Listy.app" && codesign --force --entitlements Support/Release.entitlements --sign - "$WORK/Listy.app" \
     && clang -fobjc-arc -dynamiclib -framework Foundation "$HERE/thrown.m" -o "$WORK/thrown.dylib" && { APP="$WORK/Listy.app"; LOAD="$WORK/thrown.dylib"; }
+try W0 "whoever throws something will be written down" test -n "${LOAD:-}"
 n=0
 while read -r name args <&3; do
     n=$((n + 1))

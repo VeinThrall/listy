@@ -32,6 +32,7 @@ try 32 "it's on the rail" there "~Robot reading, due $(when 3)"
 try 32 "its details" details "Robot reading"
 try 32 "Edit" hand press --role button "Edit"; sleep 1.4
 read -r x y w h <<< "$(hand find "Due" --role datetimearea)"; echo "the date is at $x $y, $w by $h"
+try 32 "with its date in it" test -n "$h"
 # (A click on the month, one to the right, two up: two days later.)
 try 32 "two days later" hand clickat $((x + 10)) $((y + h / 2)); hand key right up up; sleep 0.4; shot rest-moved
 try 32 "Save" hand press --role button "Save"; sleep 1.4
@@ -51,7 +52,7 @@ hand press --role button "Edit"; sleep 1.4
 try 39 "to Exam" hand press --role button "Exam"; sleep 0.3
 hand press --role button "Save"; sleep 1.4
 try 39 "it's gone from Discussion" gone "~Robot thing" 3
-hand press --role button "~All, " 2>/dev/null; sleep 0.8; hand press --role button "~Exam, "; sleep 1; shot rest-exam
+try 39 "all of them again" hand press --role button "~All, "; sleep 0.8; hand press --role button "~Exam, "; sleep 1; shot rest-exam
 try 39 "and hangs in Exam" there "~Robot thing"
 
 # The report's weeks.

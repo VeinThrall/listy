@@ -217,6 +217,35 @@ extension ListyUnitTests {
             }
         }
 
+        /// Right after you choose iCloud Drive it may go off, before Listy has looked there again.
+        @Test func testICloudDriveGoesOffRightAfterYouChooseIt() throws {
+            try withFolders { drive, _ in
+                let before = (Storage.demoFolder, Storage.current, Storage.drivePlace), fm = FileManager.default
+                let here = Storage.applicationSupport
+                defer {
+                    (Storage.demoFolder, Storage.current, Storage.drivePlace) = before
+                    for name in Storage.dataFiles { try? fm.removeItem(at: here.appendingPathComponent(name)) }
+                }
+                Storage.demoFolder = nil
+                Storage.current = .thisMac
+                Storage.drivePlace = drive
+                let due = Date(timeIntervalSince1970: 1_800_000_000)
+                Storage.save([CompletedTask(id: "quiz", title: "Quiz", due: due, completedAt: due)], to: "completed.json")
+                try Storage.move(from: .thisMac, to: .iCloud)
+                Storage.current = .iCloud
+                let store = ConfigStore(demo: true, initial: { var c = Config(); c.dataLocation = .iCloud; return c }())
+                let engine = SyncEngine(config: store, apple: AppleCalendarService()), done = CompletionStore(demo: true)
+                engine.completions = done
+
+                Storage.drivePlace = drive.appendingPathComponent("gone")
+                engine.saveManual(ManualTask(title: "First", due: due))
+                Storage.drivePlace = drive
+                #expect(WhileOff.bring(into: engine))
+                #expect(ManualTaskFile.load().map(\.title) == ["First"], "in iCloud Drive")
+                #expect(done.isDone(key: "quiz") || Storage.load([CompletedTask].self, from: "completed.json")?.map(\.id) == ["quiz"])
+            }
+        }
+
         /// What you deleted or took back while iCloud Drive was off used to come back with it.
         @Test func testWhatYouDeletedWhileICloudDriveWasOffStaysAway() throws {
             try withFolders { drive, _ in

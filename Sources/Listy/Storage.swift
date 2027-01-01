@@ -280,6 +280,7 @@ enum Storage {
         guard src != dst else { return }
         tryAgain()
         try bring(dataFiles.filter { !onlyHere.contains($0) }, from: src, to: dst, leaving: old == .iCloud)
+        if new == .iCloud { WhileOff.remember() }
         forgetSharedCache()
     }
 

@@ -36,6 +36,13 @@ enum WhileOff {
     /// Which of these files were in iCloud Drive when it was last on. (Written down in macOS's settings.)
     private static let known = "filesInICloudDrive"
 
+    /// Writes them down. Also as you choose iCloud Drive: it may go off before Listy looks there again.
+    static func remember() {
+        let place = Storage.folder(for: .iCloud), defaults = UserDefaults.standard
+        let inDrive = [tasks, ticks, more].filter { FileManager.default.fileExists(atPath: place.appendingPathComponent($0).path) }
+        if defaults.stringArray(forKey: known) != inDrive { defaults.set(inDrive, forKey: known) }
+    }
+
     /// Says whether there was anything.
     @MainActor @discardableResult
     static func bring(into engine: SyncEngine) -> Bool {
@@ -44,14 +51,14 @@ enum WhileOff {
         // (With your data in iCloud Drive, these are only on this Mac when they couldn't be there.)
         guard !engine.demo, Storage.demoFolder == nil, Storage.current == .iCloud, Storage.iCloudAvailable, let completions = engine.completions
         else { return false }
-        let defaults = UserDefaults.standard, inDrive = [tasks, ticks, more].filter { fm.fileExists(atPath: Storage.url($0).path) }
         guard isWaiting else {
-            if defaults.stringArray(forKey: known) != inDrive { defaults.set(inDrive, forKey: known) }
+            remember()
             return false
         }
+        let inDrive = [tasks, ticks, more].filter { fm.fileExists(atPath: Storage.url($0).path) }
         // (What's in iCloud Drive can arrive late, and nothing may be written in its place before it's here. What never was in
         // it isn't waited for: with only your calendars' tasks there, one you added meanwhile stayed away for good.)
-        guard Set(defaults.stringArray(forKey: known) ?? [tasks]).isSubset(of: inDrive), ![tasks, ticks, more].contains(where: Storage.isUnread)
+        guard Set(UserDefaults.standard.stringArray(forKey: known) ?? [tasks]).isSubset(of: inDrive), ![tasks, ticks, more].contains(where: Storage.isUnread)
         else { return false }
         // (Then what's on your list is only what's on this Mac, and it has to be saved there.)
         if !inDrive.contains(tasks) { engine.reloadManual() }
