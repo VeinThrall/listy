@@ -66,6 +66,17 @@ hand tree | grep -c "Move up"
 try 133 "Restore the default stations" hand press "Restore the default stations"
 sleep 0.8; frozen 5; shot stations-ask; hand press --role button "Restore defaults"; sleep 0.6; shot stations-restored
 try 133 "Exam is back" there "exam, midterm, finals"
+# Quick clicks at the same place. (The rows move under the pointer: they went to the next station.)
+order() { setting stations | python3 -c 'import json, sys; print(" ".join(s["name"] for s in json.load(sys.stdin)))'; }
+hand double "Move up" --role button --by "Deadline" --times 3 --pause 0.3; sleep 0.8; shot stations-up
+try 133 "three clicks on Deadline's upper arrow take it three up" is "$(order)" "Exam Deadline Quiz Assignment Discussion Other"
+hand double "Move down" --role button --by "Exam" --pause 0.3; sleep 0.8
+try 133 "two on Exam's lower one take it two down" is "$(order)" "Deadline Quiz Exam Assignment Discussion Other"
+hand double "Delete" --role button --by "Quiz" --pause 0.3; sleep 0.8; shot stations-bin
+try 133 "a double click on a bin is for one station" is "$(order)" "Deadline Exam Assignment Discussion Other"
+try 133 "Undo" hand press "Undo"; sleep 0.8
+try 133 "brings it back where it was" is "$(order)" "Deadline Quiz Exam Assignment Discussion Other"
+hand press "Restore the default stations"; sleep 0.8; hand press --role button "Restore defaults"; sleep 0.6
 settings_page Privacy
 hand press "Show my data in Finder"; sleep 2; windows_of_macos | grep Finder | head -4
 osascript -e 'tell application "Finder" to get name of window 1' | tee "$WORK/finder.txt"

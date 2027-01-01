@@ -51,6 +51,8 @@ func option(_ name: String) -> String? {
 }
 let appName = option("--app"), roleWanted = option("--role"), near = option("--by"), within = option("--in")
 let nth = option("--nth").flatMap(Int.init) ?? 1
+// For "double": how many clicks, and how long between them.
+let times = option("--times").flatMap(Int.init) ?? 2, pause = option("--pause").flatMap(Double.init) ?? 0.07
 
 func fail(_ why: String) -> Never {
     FileHandle.standardError.write(Data((why + "\n").utf8))
@@ -215,13 +217,13 @@ func move(_ p: CGPoint) {
     }
     rest(0.12)
 }
-func click(_ p: CGPoint, _ button: CGMouseButton = .left, times: Int = 1, held: Double = 0.06) {
+func click(_ p: CGPoint, _ button: CGMouseButton = .left, times: Int = 1, pause: Double = 0.07, held: Double = 0.06) {
     move(p)
     for i in 1...times {
         mouse(button == .left ? .leftMouseDown : .rightMouseDown, p, button, clicks: Int64(i))
         rest(held)
         mouse(button == .left ? .leftMouseUp : .rightMouseUp, p, button, clicks: Int64(i))
-        rest(0.07)
+        rest(pause)
     }
 }
 func drag(_ a: CGPoint, _ b: CGPoint, _ seconds: Double) {
@@ -401,7 +403,7 @@ case "act":
 case "click":
     click(spot(shown(name), 2))
 case "double":
-    click(spot(shown(name), 2), times: 2)
+    click(spot(shown(name), 2), times: times, pause: pause)
 case "right":
     click(spot(shown(name), 2), .right)
 case "hover":
