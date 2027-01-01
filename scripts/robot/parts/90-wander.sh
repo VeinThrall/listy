@@ -24,11 +24,21 @@ while read -r name args <&3; do
     try W0 "$name: it opens" start $args
     before="$(memory "$PID")"; began=$(date +%s); mine="$PID"
     if [ -n "$(given debug "")" ]; then
-        { echo 'breakpoint set -n _NSDetectedLayoutRecursion -G true -C "bt 90"'; echo 'breakpoint set -n _os_log_fault_impl -G true -C "bt 90"'; echo continue; sleep $((WALK + 40)); } \
-            | lldb -p "$PID" > "$WORK/debug.txt" 2>&1 &
+        rm -f "$WORK/lldb"; mkfifo "$WORK/lldb"
+        lldb -p "$PID" < "$WORK/lldb" > "$WORK/debug.txt" 2>&1 &
+        exec 9> "$WORK/lldb"
+        cat >&9 <<'LLDB'
+breakpoint set -n _NSDetectedLayoutRecursion -G true -C "bt 90"
+breakpoint set -n objc_exception_throw -G true -C "expression -l objc -O -- (id)$arg1" -C "bt 150"
+continue
+LLDB
         sleep 12
     fi
     hand wander "$WALK" "$walk" "$OUT/wander-$n.log" > "$WORK/wander.txt" 2>&1; code=$?
+    if [ -p "$WORK/lldb" ]; then
+        # (Still held by the debugger? Then it has crashed there, and this says where.)
+        printf 'thread info\nbt 150\nimage lookup -a $pc\n' >&9; sleep 8; printf 'detach\nquit\n' >&9; exec 9>&-; sleep 2; rm -f "$WORK/lldb"
+    fi
     after="$(memory "$mine")"; took=$((($(date +%s) - began) / 60 + 1))
     echo "-- $name, seed $walk: $(tail -1 "$WORK/wander.txt"). Memory ${before} → ${after:-gone} MB"
     [ $code -eq 0 ] || cat "$WORK/wander.txt"
@@ -49,13 +59,18 @@ while read -r name args <&3; do
         shot "wander-$n" 1100
     fi
     if [ -s "$WORK/debug.txt" ]; then
-        echo "::group::in the debugger"; head -12 "$WORK/debug.txt" | cut -c1-200; python3 -I "$HERE/faults.py" debugger < "$WORK/debug.txt"; echo "::endgroup::"; : > "$WORK/debug.txt"
+        echo "::group::in the debugger"; python3 -I "$HERE/faults.py" debugger < "$WORK/debug.txt"; echo "::endgroup::"; : > "$WORK/debug.txt"
     fi
     complaints "$mine" "${took}m" > "$WORK/said.txt"
     echo "::group::what macOS said about it"; cat "$WORK/said.txt"; echo "::endgroup::"
     # (layoutSubtreeIfNeeded is SwiftUI's own: it makes a window as large as what's in it while that is being laid out. In the
     # debugger none of it is Listy's.)
-    why="$(grep -iE "cycle|view update|occurs multiple times|unsatisfiable" "$WORK/said.txt" | head -2 | tr '\n' ' ' | cut -c1-300)"
+    # What macOS wrote down when something was thrown in the middle of its own work. It goes on after that, but what was being
+    # laid out is left half done, and SwiftUI takes every later change for one made while it's drawing.
+    log show --last "${took}m" --style compact --predicate "processID == $mine AND (category == 'DisplayCycle' OR category == 'HIExceptions' OR eventMessage CONTAINS 'NSGenericException' OR eventMessage CONTAINS[c] 'uncaught exception' OR eventMessage CONTAINS 'An exception was thrown')" 2>/dev/null \
+        | tail -n +2 | cut -c1-260 | head -90 > "$WORK/thrown.txt"
+    if [ -s "$WORK/thrown.txt" ]; then echo "::group::thrown"; cat "$WORK/thrown.txt"; echo "::endgroup::"; fi
+    why="$(grep -iE "Exception|cycle|view update|occurs multiple times|unsatisfiable" "$WORK/said.txt" | head -2 | tr '\n' ' ' | cut -c1-300)"
     if [ -n "$why" ]; then
         bad W5 "$name: no complaints about how it draws"
         echo "::group::who it was"

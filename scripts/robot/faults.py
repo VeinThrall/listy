@@ -45,13 +45,22 @@ def log(walk, program):
 
 
 def debugger():
-    stacks = collections.Counter()
+    """Each stop once, with how often: why it stopped, what was thrown, and the way there. What nobody asked for comes first."""
+    stacks, first = collections.Counter(), {}
     for stop in re.split(r"(?=^\* thread #)", sys.stdin.read(), flags=re.M):
         frames = re.findall(r"frame #\d+: 0x[0-9a-f]+ ([^\n]+)", stop)
-        if frames:
-            stacks["\n".join([f"      {f[:170]}" for i, f in enumerate(frames) if i < 9 or f.startswith("Listy`")][:45])] += 1
-    for stack, n in stacks.most_common(8):
-        print(f"{n} times:\n{stack}")
+        if not frames:
+            continue
+        reason = (re.search(r"stop reason = ([^\n]+)", stop) or [None, "?"])[1]
+        thrown = "objc_exception_throw" in frames[0]
+        unasked = "breakpoint" not in reason and "SIGSTOP" not in reason
+        keep = [f"      {f[:170]}" for i, f in enumerate(frames) if i < 9 or thrown or unasked or f.startswith("Listy`")]
+        what = (re.search(r"expression -l objc[^\n]*\n(.*?)(?=\n\(lldb\)|\n\* thread|\Z)", stop, flags=re.S) or [None, ""])[1].strip()
+        key = "\n".join([f"   {re.sub(r'0x[0-9a-f]+', '0x…', reason)[:200]}"] + ([f"   thrown: {what[:700]}"] if thrown else []) + keep[:110])
+        stacks[key] += 1
+        first.setdefault(key, (0 if unasked else 1 if thrown else 2, stop if thrown or unasked else ""))
+    for key, n in sorted(stacks.items(), key=lambda kv: (first[kv[0]][0], -kv[1]))[:10]:
+        print(f"{n} times:\n{key}")
 
 
 log(*sys.argv[2:4]) if sys.argv[1] == "log" else debugger()
