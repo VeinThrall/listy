@@ -65,7 +65,9 @@ final class SpikeAside: ObservableObject {
     /// The pointer moved on a ticket, or left one.
     func point(_ phase: HoverPhase) {
         var behind = false
-        if case .active(let p) = phase { behind = Self.papers(on: page, in: room).contains(p) }
+        if case .active(let p) = phase {
+            behind = Self.papers(on: page, in: room).contains(p) && !Self.flame(on: page, in: room).contains(p)
+        }
         if behind != on { on = behind }
     }
 
@@ -76,9 +78,20 @@ final class SpikeAside: ObservableObject {
             return CGRect(x: page.width - RoomDone.opening(room).width - wide / 2, y: page.height - room.tall, width: wide, height: room.tall)
         }
         let top = SpikeView.restY(CompletionStore.spikeHolds - 1) - SpikeView.holeY
-        return CGRect(x: page.width - SpikeFlight.corner.width - SpikeView.size.width + SpikeView.rodX - SpikeView.slip.width / 2,
-                      y: page.height - SpikeFlight.corner.height - SpikeView.size.height + top,
-                      width: SpikeView.slip.width, height: SpikeView.size.height - top)
+        return CGRect(x: SpikeView.rodX - SpikeView.slip.width / 2, y: top, width: SpikeView.slip.width, height: SpikeView.size.height - top)
+            .offsetBy(dx: corner(on: page).x, dy: corner(on: page).y)
+    }
+
+    /// Where the spike's little flame is. Point at that and the spike stays as it is: see-through, it couldn't be pressed.
+    /// (The button of a jar, a box or a card is beside it.)
+    static func flame(on page: CGSize, in room: Room? = nil) -> CGRect {
+        if let room, room.done != .spike { return .null }
+        return SpikeView.flame.offsetBy(dx: corner(on: page).x, dy: corner(on: page).y)
+    }
+
+    /// The spike's top left corner on the page.
+    private static func corner(on page: CGSize) -> CGPoint {
+        CGPoint(x: page.width - SpikeFlight.corner.width - SpikeView.size.width, y: page.height - SpikeFlight.corner.height - SpikeView.size.height)
     }
 }
 
