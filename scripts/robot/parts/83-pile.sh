@@ -4,20 +4,21 @@
 topmost() { hand windows | grep -oE "Listy note: .*" | head -1; }
 # burned HOW_MANY SECONDS
 burned() { local end=$((SECONDS + $2)); while [ "$(events "desk note burned")" -lt "$1" ]; do [ $SECONDS -lt $end ] || return 1; sleep 0.25; done; }
-for round in $(seq 1 "${ROUNDS:-4}"); do
-    desk --demo-year --demo-desk --demo-desk-view notes --demo-desk-count 0
-    sleep 2
-    for i in 1 2 3 4 5 6; do
-        # (The Undo slip of the one before can lie over the next ✓.)
+for round in 1 2 3 4 5 6 7 8; do
+    desk --demo-year --demo-desk --demo-desk-view notes --demo-desk-count 0 --demo-printer
+    sleep 4; shot pile 300
+    for i in 1 2 3; do
+        # (The Undo slip of the one before can lie over the next ✓, and that one's window is there a moment longer.)
         for _ in $(seq 1 60); do [ -z "$(win "Listy: Undo")" ] && break; sleep 0.25; done
         top="$(topmost)"; at="$(middle "$top" "Done")"; was="$(events "desk note burned")"
         [ -n "$at" ] || { bad U9 "$round.$i: “${top}” has a ✓"; continue; }
-        hand heard 4 > "$WORK/heard.txt" 2>&1 & ear=$!
+        hand heard 9 > "$WORK/heard.txt" 2>&1 & ear=$!
         # shellcheck disable=SC2086
-        hand under 4 $at > "$WORK/under.txt" 2>&1 & eye=$!
+        hand under 9 $at > "$WORK/under.txt" 2>&1 & eye=$!
         sleep 1
+        # Looked for again and clicked at once (that keeps Listy busy for seconds, with so many), and then only clicked.
         # shellcheck disable=SC2086
-        hand clickat $at
+        if [ $i -lt 3 ]; then hand click --in "$top" "Done"; else hand clickat $at; fi
         if burned $((was + 1)) 8; then good U9 "$round.$i: a click on the ✓ of “${top}” counts"
         else
             bad U9 "$round.$i: a click on the ✓ of “${top}” counts"
@@ -26,7 +27,7 @@ for round in $(seq 1 "${ROUNDS:-4}"); do
             hand clickat $at
             burned $((was + 1)) 8 && say "  (the second click counts)" || say "  (the second click doesn't either)"
         fi
-        wait "$ear" "$eye" 2>/dev/null
+        kill "$ear" "$eye" 2>/dev/null; wait "$ear" "$eye" 2>/dev/null
     done
 done
 try U9 "Listy keeps running" alive
