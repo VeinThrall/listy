@@ -73,18 +73,12 @@ quit() {
     [ -n "$PID" ] && kill "$PID" 2>/dev/null
     for _ in $(seq 1 20); do [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null || break; sleep 0.2; done
     PID=""
-    # (For finding out only.)
-    if [ -n "${TREE:-}" ] && [ -s "$WORK/tree.txt" ]; then python3 "$HERE/treescan.py" "$WORK/tree.txt"; rm -f "$WORK/tree.txt"; fi
 }
 # start ARGS…: Listy with sample tasks, and its window in front.
 start() {
     quit
     : > "$EVENTS"
-    if [ -n "${TREE:-}" ]; then
-        open -n --env SWIFTUI_PRINT_TREE=1 --stdout "$WORK/tree.txt" --stderr "$WORK/tree-err.txt" "$APP" --args -ApplePersistenceIgnoreState YES --demo "$@"
-    else
-        open -n "$APP" --args -ApplePersistenceIgnoreState YES --demo "$@"
-    fi
+    open -n "$APP" --args -ApplePersistenceIgnoreState YES --demo "$@"
     for _ in $(seq 1 40); do PID="$(pgrep -n -x Listy)" && break; sleep 0.25; done
     sleep 3
     alive || return 1
