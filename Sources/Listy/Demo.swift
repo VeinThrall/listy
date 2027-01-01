@@ -6,10 +6,9 @@ import Foundation
 enum Demo {
     static var isOn: Bool { CommandLine.arguments.contains("--demo") }
 
-    /// The value after a flag, like `--demo-page prep`.
-    static func argument(_ flag: String) -> String? {
-        let args = CommandLine.arguments
-        guard let i = args.firstIndex(of: flag), i + 1 < args.count else { return nil }
+    /// The value after a flag, like `--demo-page prep`. Only with sample data: without `--demo` there are no flags.
+    static func argument(_ flag: String, in args: [String] = CommandLine.arguments) -> String? {
+        guard args.contains("--demo"), let i = args.firstIndex(of: flag), i + 1 < args.count else { return nil }
         return args[i + 1]
     }
 

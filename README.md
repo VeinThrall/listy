@@ -8,7 +8,9 @@ Your school to-do list, run like a kitchen. Listy is a Mac app that takes the ta
 
 ## Get started
 
-You need a Mac with macOS 14 Sonoma or later, Apple silicon or Intel.
+You need a Mac with macOS 26 Tahoe or macOS 27 Golden Gate, Apple silicon or Intel. Those are the versions Listy is tested on.
+
+> Listy is built to open on macOS 14 and 15 too, but it isn't tested there for now, so something may not work.
 
 1. Open the **Listy.dmg** you were sent and drag Listy onto **Applications**.
 2. Open Listy. The first time, macOS says it can't check the app. Press **Done** (not Move to Trash), then go to **System Settings → Privacy & Security**, scroll down and press **Open Anyway**.

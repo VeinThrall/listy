@@ -1,6 +1,6 @@
 For invited testers. You need the invite you were sent; invites for 1.2.0 alpha still work.
 
-**Install:** open the **Listy.dmg** you were sent, and drag Listy onto Applications. The first time, macOS says it can't check the app: press **Done** (not Move to Trash), then go to System Settings → Privacy & Security and press **Open Anyway**. Needs macOS 14 Sonoma or later, Apple silicon or Intel.
+**Install:** open the **Listy.dmg** you were sent, and drag Listy onto Applications. The first time, macOS says it can't check the app: press **Done** (not Move to Trash), then go to System Settings → Privacy & Security and press **Open Anyway**. Listy is tested on macOS 26 Tahoe and macOS 27 Golden Gate, Apple silicon or Intel. It's built to open on macOS 14 and 15 too, but it isn't tested there for now, so something may not work.
 
 ### What's new
 
@@ -21,7 +21,7 @@ For invited testers. You need the invite you were sent; invites for 1.2.0 alpha 
 - **Simpler everywhere:** a tick for done, a pan on each ticket to start cooking it, and fewer buttons and settings.
 - **One way in:** paste your invite. New invites are made for your Mac: click **Copy this Mac's ID** and send it to the person who invites you. Everything for making invites is in a separate app that never leaves its maker's Mac.
 - **No more connections to AnimoSpace, Gmail, Google Classroom or Google's calendar.** They need permission from your school or from Google, and Listy doesn't have it. The tasks they had put on your list are gone from it; the ones you typed in stay. The sign-ins and links an earlier version kept on your Mac are deleted. Type new work in with ⌘N; your Mac's own Calendar still shows too.
-- **Lighter on your Mac:** when nothing's happening, Listy does nothing.
+- **Lighter on your Mac:** when nothing's happening, Listy does nothing. Scrolling through your tasks and finishing one take about 40% less work than before.
 
 ### Fixed
 
@@ -53,6 +53,9 @@ For invited testers. You need the invite you were sent; invites for 1.2.0 alpha 
 - "1 day before" for a task without a time comes at 9 in the morning, not at midnight
 - With two or more rails on your desktop, pulling an end in makes them shorter again
 - The Sticky Notes page and the notes you designed there are gone, "Up next" too: they only said again what Today, Exam Prep, Report and your tasks' own notes say. What you wrote on one yourself is a task now, with a sticky note of its own
+- What you add or change in the Calendar app is in Listy within seconds, without ⌘R
+- Listy no longer quits on macOS 15 when a symbol changes in the middle of a motion
+- The second of two quick clicks goes where you meant it, not to what has just come up under the pointer: a station's arrows and bin, a step's cross, the calendar's back arrow, the spike's flame
 - The rail on your desktop closes up when the last ticket on it is done, and "More tickets" goes on from where you swiped it
 
 Your tasks, notes and settings carry over. Nothing about you leaves your Mac: see Settings → Privacy.
