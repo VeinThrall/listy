@@ -160,7 +160,7 @@ final class AppleCalendarService: ObservableObject {
             e.writable = writable && (evCal?.allowsContentModifications ?? false)
             if evCal?.type == .birthday {
                 e.kind = "Birthday"
-            } else if Stations.saysExam(e.title) {
+            } else if Stations.isExam(event: e.title) {
                 e.kind = "Exam"
             }
             return e

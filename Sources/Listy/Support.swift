@@ -233,6 +233,16 @@ struct Config: Codable, Equatable {
     }
 }
 
+extension Config {
+    /// The settings of a Listy that's new on this Mac: it goes by the Mac's own time. (Later on it stays with the time zone in
+    /// Settings, wherever you take your Mac.)
+    static func fresh(_ zone: TimeZone = .current) -> Config {
+        var c = Config()
+        c.timeZoneID = zone.identifier
+        return c
+    }
+}
+
 @MainActor
 final class ConfigStore: ObservableObject {
     @Published var config: Config {
@@ -252,7 +262,7 @@ final class ConfigStore: ObservableObject {
                   let c = try? JSONDecoder().decode(Config.self, from: d) {
             config = c
         } else {
-            config = Config()
+            config = demo ? Config() : .fresh()
         }
         apply()
     }

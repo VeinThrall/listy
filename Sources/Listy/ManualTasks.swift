@@ -51,8 +51,8 @@ struct ManualTask: Codable, Identifiable, Hashable {
     }
 
     /// One entry per date. A repeating task gets an entry for its first date (however far away) and for every one from two
-    /// months ago up to `until`; each date is served on its own.
-    func entries(stations: [StationDef], until: Date, cal: Calendar, now: Date = Date()) -> [SourceEntry] {
+    /// months ago (or from `since`, when that's longer ago) up to `until`; each date is served on its own.
+    func entries(stations: [StationDef], since: Date? = nil, until: Date, cal: Calendar, now: Date = Date()) -> [SourceEntry] {
         if isUndated {
             var e = entry(stations: stations, at: due, id: id)
             e.undated = true
@@ -66,7 +66,7 @@ struct ManualTask: Codable, Identifiable, Hashable {
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd"
         var out: [SourceEntry] = []
-        let oldest = min(until, now).addingTimeInterval(-60 * 86_400)
+        let oldest = min(min(until, now).addingTimeInterval(-60 * 86_400), since ?? .distantFuture)
         var n = 0
         while let d = rule.occurrence(n, from: due, cal: cal), n == 0 || d <= until {
             defer { n = n == 0 ? max(1, rule.dates(from: due, to: oldest)) : n + 1 }

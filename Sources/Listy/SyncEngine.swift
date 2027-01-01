@@ -118,7 +118,7 @@ final class SyncEngine: ObservableObject {
         guard !keys.isEmpty else { return }
         let cal = store.calendar
         for key in keys {
-            if let g = groups.first(where: { $0.taskKey == key }), !completions.isDone(g) {
+            if let g = groups.first(where: { $0.taskKey == key }) ?? TaskFind.moved(key, in: groups), !completions.isDone(g) {
                 completions.toggle(g, cal: cal)
             }
         }
@@ -160,7 +160,9 @@ final class SyncEngine: ObservableObject {
         let list = Stations.list(store.config)
         let cal = store.calendar
         let until = repeatHorizon
-        return manualTasks.flatMap { $0.entries(stations: list, until: until, cal: cal) }
+        // (As far back as your calendars are read: "This term" counts all of it.)
+        let since = Self.reach(store.config, cal: cal, now: Date()).start
+        return manualTasks.flatMap { $0.entries(stations: list, since: since, until: until, cal: cal) }
     }
 
     func scheduleTimer() {

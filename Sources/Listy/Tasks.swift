@@ -18,12 +18,18 @@ extension DeadlineGroup {
     /// and once that's over, on its last.
     func due(cal: Calendar, now: Date = Date()) -> Date {
         guard allDay else { return start }
-        let first = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: start)) ?? start
+        let first = cal.endOfDay(for: start)
         guard let end, first <= now else { return first }
         // (Some calendars end it at midnight, and some a second before.)
-        let last = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: end.addingTimeInterval(-1))) ?? first
+        let last = cal.endOfDay(for: end.addingTimeInterval(-1))
         return max(first, last)
     }
+}
+
+extension Calendar {
+    /// The midnight that ends this day. (Where the clocks change at midnight, a day can begin at one: a day after that is one at
+    /// night, and not the next day's beginning.)
+    func endOfDay(for date: Date) -> Date { dateInterval(of: .day, for: date)?.end ?? date }
 }
 
 // MARK: - Ticket extras: steps, hold, void and time cooked
@@ -290,12 +296,15 @@ final class CompletionStore: ObservableObject {
         }
     }
 
-    /// Everything you did something with, by its key.
+    /// Everything you did something with, by its key. (Putting its note somewhere on the desktop counts too, and so does
+    /// a timer that's on it.)
     private var usedKeys: Set<String> {
         var all = Set(items.keys).union(fired.keys).union(extras.steps.keys).union(extras.notes.keys)
         all.formUnion(extras.held.keys)
         all.formUnion(extras.voided.keys)
         all.formUnion(extras.cooked.compactMap(\.key))
+        all.formUnion(DeskPlaces.shared.placedNotes)
+        if let timed = AppModel.shared.cook?.ticketKey { all.insert(timed) }
         return all
     }
 
@@ -319,6 +328,7 @@ final class CompletionStore: ObservableObject {
         if let v = extras.held.removeValue(forKey: old), extras.held[new] == nil { extras.held[new] = v }
         if let v = extras.voided.removeValue(forKey: old), extras.voided[new] == nil { extras.voided[new] = v }
         if let v = fired.removeValue(forKey: old), fired[new] == nil { fired[new] = v }
+        DeskPlaces.shared.follow(note: old, to: new)
         for i in extras.cooked.indices where extras.cooked[i].key == old { extras.cooked[i].key = new }
         if let i = extras.spike.firstIndex(where: { $0.id == old }), !extras.spike.contains(where: { $0.id == new }) { extras.spike[i].id = new }
     }
@@ -565,7 +575,7 @@ enum Overview {
             let s = c.termStart ?? cal.date(byAdding: .day, value: -30, to: now) ?? now
             let e = c.termEnd ?? cal.date(byAdding: .day, value: 75, to: now) ?? now
             let start = cal.startOfDay(for: min(s, e))
-            let end = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: max(s, e))) ?? max(s, e)
+            let end = cal.endOfDay(for: max(s, e))
             return DateInterval(start: start, end: end)
         }
     }

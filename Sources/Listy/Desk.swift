@@ -190,6 +190,20 @@ final class DeskPlaces {
         }
     }
 
+    /// The tasks whose notes have a place of their own.
+    var placedNotes: [String] {
+        load()
+        return spots.keys.filter { $0.hasPrefix("note:") }.map { String($0.dropFirst(5)) }
+    }
+
+    /// A task goes by another key from now on, and its note stays where you put it.
+    func follow(note old: String, to new: String) {
+        load()
+        guard old != new, let place = spots.removeValue(forKey: "note:" + old) else { return }
+        if spots["note:" + new] == nil { spots["note:" + new] = place }
+        save()
+    }
+
     /// Forgets the places of notes for tasks that are gone (done long ago, deleted), once there are many.
     func prune(keeping live: Set<String>) {
         load()

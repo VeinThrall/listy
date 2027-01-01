@@ -68,10 +68,20 @@ enum TaskFind {
     static func group(_ key: String, in groups: [DeadlineGroup], isOpen: (DeadlineGroup) -> Bool = { _ in true }) -> DeadlineGroup? {
         if let g = groups.first(where: { $0.taskKey == key }) { return g }
         if let g = groups.first(where: { g in g.entries.contains { $0.id == key } }) { return g }
-        guard key.hasPrefix("manual:") else { return nil }
+        guard key.hasPrefix("manual:") else { return moved(key, in: groups) }
         let series = ManualTask.seriesID(of: key)
         let dates = groups.filter { $0.series == series || $0.lead.id == series }
         return dates.first(where: isOpen) ?? dates.first
+    }
+
+    /// An event that's at another time in your calendar than when this was its key. (The time is in it. Each date of one that
+    /// repeats is a task of its own, and of two with the same name it can't be told which it was: those are never it.)
+    static func moved(_ key: String, in groups: [DeadlineGroup]) -> DeadlineGroup? {
+        guard let event = AppleCalendarService.event(key) else { return nil }
+        let there = groups.filter { g in
+            g.entries.contains { $0.source == .apple && $0.repeats == false && (AppleCalendarService.event($0.id) == event || $0.externalID == event) }
+        }
+        return there.count == 1 ? there.first : nil
     }
 
     /// The ones of these that are still to be done, as they are now. (Meanwhile one may have been put on hold or deleted.)
@@ -80,12 +90,14 @@ enum TaskFind {
     }
 
     static func known(_ all: [DeadlineGroup], in groups: [DeadlineGroup]) -> [DeadlineGroup] {
-        all.compactMap { g in groups.first { $0.taskKey == g.taskKey } ?? groups.first { $0.entries.contains { $0.id == g.taskKey } } }
+        all.compactMap { g in
+            groups.first { $0.taskKey == g.taskKey } ?? groups.first { $0.entries.contains { $0.id == g.taskKey } } ?? moved(g.taskKey, in: groups)
+        }
     }
 
     /// The same task as it is now, with what you've just changed on it. (A view keeps the one it was drawn with.)
     static func latest(_ g: DeadlineGroup, in groups: [DeadlineGroup]) -> DeadlineGroup {
-        groups.first { $0.taskKey == g.taskKey } ?? g
+        groups.first { $0.taskKey == g.taskKey } ?? moved(g.taskKey, in: groups) ?? g
     }
 }
 

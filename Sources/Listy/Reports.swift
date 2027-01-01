@@ -144,8 +144,8 @@ enum Report {
     @MainActor
     static func daily(groups: [DeadlineGroup], anytime: [DeadlineGroup] = [], completions: CompletionStore, cal: Calendar, now: Date = Date()) -> Daily {
         let today = cal.startOfDay(for: now)
-        let tomorrow = cal.date(byAdding: .day, value: 1, to: today) ?? today
-        let dayAfter = cal.date(byAdding: .day, value: 1, to: tomorrow) ?? tomorrow
+        let tomorrow = cal.endOfDay(for: today)
+        let dayAfter = cal.endOfDay(for: tomorrow)
         let tasks = groups.filter { $0.isTask && !completions.isVoided($0) }
         let served = (tasks + anytime.filter { !completions.isVoided($0) }).filter { g in
             guard completions.isDone(g) else { return false }
@@ -297,6 +297,8 @@ enum Report {
 
 /// Your day and your week, printed on two receipts like a till's at the end of a shift.
 struct ReportView: View {
+    /// (For its clock: today's receipt is another one after midnight.)
+    @EnvironmentObject var kitchen: Kitchen
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var completions: CompletionStore
