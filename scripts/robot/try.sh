@@ -86,6 +86,17 @@ start() {
 }
 alive() { [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null || { echo "Listy isn't running" >&2; return 1; }; }
 
+# What a sample says Listy was busy with: Listy's own functions on the main thread, and what they all ended in. The number in
+# front is in how many of the pictures (one each millisecond) it was there. The whole tree is too wide and too long to print.
+busy() {
+    grep -m1 -E "^ +[0-9]+ Thread_" "$1"
+    echo "Listy's own:"
+    awk '/^ +[0-9]+ Thread_/ { n++ } n > 1 || /^Total number/ { exit } /\(in Listy\)/' "$1" \
+        | sed -E 's/^[^0-9]*([0-9]+) +/\1 /; s/  \[0x[0-9a-f,x.]+\]//' | sort -rn | awk '!seen[$0]++' | head -45 | cut -c1-260
+    echo "All of it ended in:"
+    grep -A25 "^Sort by top of stack" "$1" | tail -n +2 | cut -c1-160
+}
+
 part() { [[ " $PARTS " == *" all "* || " $PARTS " == *" $1 "* ]]; }
 if [[ " $PARTS " == *" motion "* ]]; then ./scripts/usual-mac.sh; USUAL=1; fi
 for f in "$HERE"/parts/*.sh; do

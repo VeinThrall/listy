@@ -18,7 +18,7 @@
 //   hand menu File "New Task"       hand choose ITEM [ITEM]   in a menu that's open (and in the one that opens from it)
 //   hand show NAME                  scrolls until it can be seen (clicks and drags do that by themselves)
 //   hand status                     clicks the menu bar's ticket
-//   hand opens NAME                 clicks a button with a menu, and says in how many milliseconds Listy answers again
+//   hand opens NAME                 clicks it, and says how long Listy didn't answer then at the most, in milliseconds
 //   hand windows                    every window: layer, frame, name
 //   hand under SECONDS X Y [X Y]    which window a click there would get, each time that changes
 //   hand solid [NAME]               whether clicks on it reach Listy, wherever on it (without NAME: on every button and field).
@@ -761,21 +761,26 @@ case "choose":
         }
     }
 case "opens":
-    // Clicks a button with a menu, and says how many milliseconds it took until Listy answered again with the menu up.
+    // Clicks it, asks Listy something all the time for two seconds (and until it answers), and says what the longest wait was,
+    // in milliseconds.
     let n = one(name), p = CGPoint(x: n.frame.midX, y: n.frame.midY)
     guard let pid = processID() else { fail("it isn't running") }
     let app = AXUIElementCreateApplication(pid)
     AXUIElementSetMessagingTimeout(app, 30)
     move(p)
-    let began = Date()
     mouse(.leftMouseDown, p)
     rest(0.03)
     mouse(.leftMouseUp, p)
-    rest(0.05)
-    var role: CFTypeRef?
-    let said = AXUIElementCopyAttributeValue(app, kAXRoleAttribute as CFString, &role)
-    guard said == .success else { fail("no answer: \(said.rawValue)") }
-    print(Int(Date().timeIntervalSince(began) * 1000))
+    let began = Date()
+    var longest = 0.0
+    while Date().timeIntervalSince(began) < 2 {
+        var role: CFTypeRef?
+        let asked = Date(), said = AXUIElementCopyAttributeValue(app, kAXRoleAttribute as CFString, &role)
+        guard said == .success else { fail("no answer: \(said.rawValue)") }
+        longest = max(longest, Date().timeIntervalSince(asked))
+        rest(0.01)
+    }
+    print(Int(longest * 1000))
 case "front":
     // Which app is in front.
     print(NSWorkspace.shared.frontmostApplication?.localizedName ?? "")
