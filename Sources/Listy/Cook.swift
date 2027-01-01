@@ -222,6 +222,11 @@ final class CookTimer: ObservableObject {
     func tick() {
         guard running, let e = endAt else { return }
         let remaining = max(0, Int(ceil(e.timeIntervalSince(now()))))
+        if remaining > left + 1 {
+            // The Mac's clock was set back: there's as long to go as there was.
+            endAt = now().addingTimeInterval(Double(left))
+            return
+        }
         if remaining != left { left = remaining }
         if remaining == 0 { finish() }
     }
