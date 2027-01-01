@@ -4,6 +4,8 @@
 times="$(sed -nE 's/.* times=([0-9]+) .*/\1/p' <<< " $PARTS ")"
 # rail=N: only the rail's own menu, open for over a minute, that often, and with the debugger: what closes it.
 rail="$(sed -nE 's/.* rail=([0-9]+) .*/\1/p' <<< " $PARTS ")"
+# views=N: the same with the spike's menu, picked at once.
+views="$(sed -nE 's/.* views=([0-9]+) .*/\1/p' <<< " $PARTS ")"
 desk --demo-desk --demo-desk-view notes --demo-desk-count 4 --demo-printer
 n="Listy note: Buy index cards"
 up "$n"
@@ -31,11 +33,18 @@ picked() {
     fi
     kill "$ear" 2>/dev/null; wait "$ear" 2>/dev/null
 }
-if [ -n "$rail" ]; then
-    hold=70; r="Listy rail"
+if [ -n "$rail$views" ]; then
+    r="Listy rail"
     picked "both, from the printer" up "$r" -- 130 90 "On your desktop" "Both"
     debugger "$PID" 'breakpoint set -r "cancelTracking" -s AppKit -G true -C "bt 60"' 'breakpoint set -n CancelMenuTracking -G true -C "bt 60"'; sleep 15
-    for i in $(seq 1 "$rail"); do
+    for i in $(seq 1 "${views:-0}"); do
+        # shellcheck disable=SC2046
+        picked "$i: the rail, from the spike" away "$n" -- $(middle "Listy spike" "Drag the base to move the spike") "On your desktop" "Rail"
+        # shellcheck disable=SC2046
+        picked "$i: both, from the spike" up "$n" -- $(middle "Listy spike" "Drag the base to move the spike") "On your desktop" "Both"
+    done
+    [ -z "$rail" ] || hold=70
+    for i in $(seq 1 "${rail:-0}"); do
         # shellcheck disable=SC2046
         picked "$i: the rail, from the rail" away "$n" -- $(middle "$r" "Drag to move the rail") "On your desktop" "Rail"
         # shellcheck disable=SC2046

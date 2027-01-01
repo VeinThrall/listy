@@ -46,8 +46,14 @@ list() { on "$n" "Buy index cards" "On your desktop" "Notes" "One list" && up "L
 each=1700; over "one list and back" 8 list; each=200
 looks() { on "$s" "$base" "On your desktop" "Rail look" "Pastry case" && sleep 1.5 && on "$s" "$base" "On your desktop" "Rail look" "Kitchen" && sleep 1.5; }
 over "another look and back" 8 looks
-# (Taken back while it's in the fire: the fire goes on, and the ticket hangs on the rail again.)
-burnt() { hand click --in "$r" --by "~Business Case Analysis, due" --role button "Done" && there "~Undo" 8 --in "Listy: Undo" && on "$s" "$base" "Burn now" && undo && there "~Business Case Analysis, due" 6 --in "$r" && sleep 5; }
+# (Taken back while it's in the fire: the fire goes on, and the ticket hangs on the rail again.
+# The Undo slip stays for six seconds: where the spike is has to be known before.)
+burnt() {
+    local at from; read -r -a at <<< "$(middle "$s" "$base")"
+    hand click --in "$r" --by "~Business Case Analysis, due" --role button "Done" || return 1; from="$(date +%s)"
+    there "~Undo" 8 --in "Listy: Undo" && pick "${at[@]}" "Burn now" && undo && there "~Business Case Analysis, due" 6 --in "$r" && sleep 5 && return 0
+    echo "$(tail -1 "$WORK/why.txt") ($(($(date +%s) - from)) seconds after the tick)" >&2; return 1
+}
 over "a ticket taken back out of the fire" 6 burnt
 # (From a menu on the paper that goes away with it.)
 bymenu() { on "$n" "Buy index cards" "Done" && undo && up "$n" && sleep 1; }
