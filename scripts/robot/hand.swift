@@ -436,6 +436,25 @@ case "dragat":
     drag(CGPoint(x: x, y: y), CGPoint(x: x2, y: y2), Double(number(5) ?? 0.7))
 case "type":
     type(name)
+case "typing":
+    // Waits until the keyboard is in a field. (What's typed before that goes nowhere: with motion on, a new note takes a
+    // moment to open.) The same field twice: one that's about to hand the keyboard on doesn't count.
+    guard let pid = processID() else { fail("Listy isn't running") }
+    let app = AXUIElementCreateApplication(pid)
+    let end = Date().addingTimeInterval(Double(number(1) ?? 4))
+    var last: AXUIElement?
+    repeat {
+        var v: CFTypeRef?
+        var now: AXUIElement?
+        if AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &v) == .success, let v, CFGetTypeID(v) == AXUIElementGetTypeID() {
+            let e = v as! AXUIElement
+            if let n = look(e, 0)?.0, ["AXTextField", "AXTextArea", "AXComboBox"].contains(n.role) { now = e }
+        }
+        if let now, let last, CFEqual(now, last) { exit(0) }
+        last = now
+        rest(0.25)
+    } while Date() < end
+    fail("the keyboard isn't in a field")
 case "key":
     for k in args.dropFirst() {
         key(k)
