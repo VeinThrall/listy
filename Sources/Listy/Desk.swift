@@ -477,17 +477,7 @@ final class DeskWindows {
     /// A window that won't be used again goes with everything in it.
     private func throwAway(_ p: NotePanel?) {
         p?.discard()
-        switch UserDefaults.standard.string(forKey: "TryGone") ?? "" {
-        case "later": runAfter(1.5) { p?.contentView = nil }
-        case "empty":
-            (p?.contentView as? DeskHosting<AnyView>)?.rootView = AnyView(EmptyView())
-            p?.contentView?.layoutSubtreeIfNeeded()
-            p?.contentView = nil
-        case "emptylater":
-            (p?.contentView as? DeskHosting<AnyView>)?.rootView = AnyView(EmptyView())
-            runAfter(1.5) { p?.contentView = nil }
-        default: p?.contentView = nil
-        }
+        p?.contentView = nil
     }
 
     /// After a screen is unplugged or changes size, anything no longer on a screen comes where it can be seen. It goes back to
