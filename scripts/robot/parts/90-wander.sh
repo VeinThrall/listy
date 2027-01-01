@@ -2,7 +2,8 @@
 # on running, answer within 2 seconds, keep its paper on the screen and its memory in bounds, and macOS mustn't have
 # anything to say about how it draws. Each run walks another way, and says with which seed.
 #   "wander seed=123 way=desktop walk=600": that walk again, only on the desktop, for 600 seconds.
-#   "wander debug=1": also who it was that laid out a window in the middle of laying it out.
+#   "wander debug=1": also, in the debugger, who it was that laid out a window in the middle of laying it out, or changed
+#   something while it was being drawn. Names of Listy's functions need an app built for the walk (without "from").
 #   Not part of "all": with every way below it takes about 40 minutes.
 case " $PARTS " in *" wander "*) ;; *) return 0 ;; esac
 # given NAME OTHERWISE: what was asked for.
@@ -33,7 +34,7 @@ while read -r name args <&3; do
     try W0 "$name: it opens" start $args
     before="$(memory "$PID")"; began=$(date +%s); mine="$PID"
     if [ -n "$(given debug "")" ]; then
-        { echo 'breakpoint set -n _NSDetectedLayoutRecursion -G true -C "bt 90"'; echo continue; sleep $((WALK + 40)); } \
+        { echo 'breakpoint set -n _NSDetectedLayoutRecursion -G true -C "bt 90"'; echo 'breakpoint set -n _os_log_fault_impl -G true -C "bt 90"'; echo continue; sleep $((WALK + 40)); } \
             | lldb -p "$PID" > "$WORK/debug.txt" 2>&1 &
         sleep 12
     fi
@@ -58,14 +59,20 @@ while read -r name args <&3; do
         shot "wander-$n" 1100
     fi
     if [ -s "$WORK/debug.txt" ]; then
-        echo "::group::in the debugger"; grep -vE '^\s*$' "$WORK/debug.txt" | cut -c1-260 | head -260; echo "::endgroup::"; : > "$WORK/debug.txt"
+        echo "::group::in the debugger"; head -12 "$WORK/debug.txt" | cut -c1-200; python3 -I "$HERE/faults.py" debugger < "$WORK/debug.txt"; echo "::endgroup::"; : > "$WORK/debug.txt"
     fi
     complaints "$mine" "${took}m" > "$WORK/said.txt"
     echo "::group::what macOS said about it"; cat "$WORK/said.txt"; echo "::endgroup::"
     # (layoutSubtreeIfNeeded is SwiftUI's own: it makes a window as large as what's in it while that is being laid out. In the
     # debugger none of it is Listy's.)
     why="$(grep -iE "cycle|view update|occurs multiple times|unsatisfiable" "$WORK/said.txt" | head -2 | tr '\n' ' ' | cut -c1-300)"
-    if [ -n "$why" ]; then bad W5 "$name: no complaints about how it draws"; else good W5 "$name: no complaints about how it draws"; fi
+    if [ -n "$why" ]; then
+        bad W5 "$name: no complaints about how it draws"
+        echo "::group::who it was"
+        log show --last "${took}m" --style ndjson --backtrace --predicate "processID == $mine AND (messageType == fault OR subsystem == 'com.apple.runtime-issues')" 2>/dev/null \
+            | python3 -I "$HERE/faults.py" log "$OUT/wander-$n.log" "$APP/Contents/MacOS/Listy"
+        echo "::endgroup::"
+    else good W5 "$name: no complaints about how it draws"; fi
     why=""
 done 3<<'WAYS'
 kitchen --demo-page today

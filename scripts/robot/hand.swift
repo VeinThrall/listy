@@ -381,8 +381,10 @@ func wander(seconds: Double, seed: UInt64, log: String) {
     let file = FileHandle(forWritingAtPath: log)
     var dice = Dice(state: seed), did = 0, slow = 0
     var told: [String] = []
+    let clock = DateFormatter()
+    clock.locale = Locale(identifier: "en_US_POSIX"); clock.dateFormat = "HH:mm:ss"
     func note(_ s: String) {
-        file?.write(Data((s + "\n").utf8))
+        file?.write(Data((clock.string(from: Date()) + " " + s + "\n").utf8))
         told.append(s)
     }
     func named(_ n: Node) -> String { String(line(n).prefix(120)) }
