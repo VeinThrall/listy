@@ -221,16 +221,29 @@ func move(_ p: CGPoint) {
     }
     rest(0.12)
 }
+/// How many of these macOS has counted since it started.
+func counted(_ type: CGEventType) -> UInt32 { CGEventSource.counterForEventType(.combinedSessionState, eventType: type) }
+/// Waits until it has counted that many. On a Mac that's busy it can take its time, and what's still on its way when the robot's
+/// hand goes away is lost: a press without letting go, or no click at all.
+func through(_ type: CGEventType, _ goal: UInt32) {
+    let began = Date()
+    while counted(type) < goal, Date().timeIntervalSince(began) < 5 { rest(0.01) }
+    let took = Date().timeIntervalSince(began)
+    if took > 0.03 { FileHandle.standardError.write(Data(String(format: "(macOS took %.2f s more%@)\n", took, counted(type) < goal ? ", and hasn't counted it" : "").utf8)) }
+}
 func click(_ p: CGPoint, _ button: CGMouseButton = .left, times: Int = 1, pause: Double = 0.07, held: Double = 0.06) {
+    let up: CGEventType = button == .left ? .leftMouseUp : .rightMouseUp, goal = counted(up) + UInt32(times)
     move(p)
     for i in 1...times {
         mouse(button == .left ? .leftMouseDown : .rightMouseDown, p, button, clicks: Int64(i))
         rest(held)
-        mouse(button == .left ? .leftMouseUp : .rightMouseUp, p, button, clicks: Int64(i))
+        mouse(up, p, button, clicks: Int64(i))
         rest(pause)
     }
+    through(up, goal)
 }
 func drag(_ a: CGPoint, _ b: CGPoint, _ seconds: Double) {
+    let goal = counted(.leftMouseUp) + 1
     move(a)
     mouse(.leftMouseDown, a)
     rest(0.15)
@@ -243,8 +256,11 @@ func drag(_ a: CGPoint, _ b: CGPoint, _ seconds: Double) {
     rest(0.25)
     mouse(.leftMouseUp, b)
     rest(0.1)
+    through(.leftMouseUp, goal)
 }
 func type(_ text: String) {
+    let goal = counted(.keyUp) + UInt32(text.count)
+    defer { through(.keyUp, goal) }
     for ch in text {
         let units = Array(String(ch).utf16)
         for down in [true, false] {
@@ -268,7 +284,8 @@ func key(_ combo: String) {
     guard let last = parts.popLast(), let code = codes[last] else { fail("no such key: \(combo)") }
     var flags: CGEventFlags = []
     let held: [(String, CGEventFlags, CGKeyCode)] = [("cmd", .maskCommand, 55), ("shift", .maskShift, 56), ("alt", .maskAlternate, 58), ("ctrl", .maskControl, 59)]
-    let down = held.filter { parts.contains($0.0) }
+    let down = held.filter { parts.contains($0.0) }, goal = counted(.keyUp) + 1
+    defer { through(.keyUp, goal) }
     for (_, f, c) in down {
         flags.insert(f)
         let e = CGEvent(keyboardEventSource: source, virtualKey: c, keyDown: true)
