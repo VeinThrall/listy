@@ -8,6 +8,7 @@ burned() { local end=$((SECONDS + $2)); while [ "$(events "desk note burned")" -
 starts="$(sed -nE 's/.* starts=([0-9]+) .*/\1/p' <<< " $PARTS ")"
 for round in $(seq 1 "${starts:-8}"); do
     desk --demo-year --demo-desk --demo-desk-view notes --demo-desk-count 0 --demo-printer
+    try U9 "$round: all the notes come up" pile 118
     sleep 4; shot pile 300
     for i in 1 2 3; do
         # (The Undo slip of the one before can lie over the next ✓, and that one's window is there a moment longer.)
