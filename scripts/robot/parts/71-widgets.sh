@@ -6,9 +6,9 @@ grep -E "error:|warning: .*(ntent|idget)|BUILD" "$WORK/xcode.txt" | sort -u | he
 try 0 "it builds in Xcode" test $code = 0
 XAPP="$WORK/xcode/Build/Products/Release/Listy.app"
 [ -d "$XAPP" ] || return 0
-find "$XAPP/Contents" -maxdepth 3 | head -40
+find "$XAPP/Contents" -maxdepth 3 -not -path "*Sounds*" | head -12
 known="$(cat "$XAPP"/Contents/Resources/Metadata.appintents/*.actionsdata 2>/dev/null)"
-for t in "Add a task" "What's next" "Mark my next task done" "Start the focus timer"; do try 0 "Siri knows “$t”" has "$known" "$t"; done
+for t in "Add a task" "What's next" "Mark my next task done" "Start the focus timer"; do try 0 "Siri knows “${t}”" has "$known" "$t"; done
 try 0 "with the phrases" has "$known" "Get cooking in"
 APP="$XAPP"; rm -f "$KEY"
 for k in ListyAppGroup; do plutil -extract $k raw "$APP/Contents/Info.plist"; plutil -replace $k -string robot.listy "$APP/Contents/Info.plist"; plutil -replace $k -string robot.listy "$APP/Contents/PlugIns/ListyWidget.appex/Contents/Info.plist"; done
