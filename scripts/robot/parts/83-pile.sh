@@ -11,16 +11,16 @@ for round in $(seq 1 "${ROUNDS:-4}"); do
         # (The Undo slip of the one before can lie over the next ✓.)
         for _ in $(seq 1 60); do [ -z "$(win "Listy: Undo")" ] && break; sleep 0.25; done
         top="$(topmost)"; at="$(middle "$top" "Done")"; was="$(events "desk note burned")"
-        [ -n "$at" ] || { bad U9 "$round.$i: “$top” has a ✓"; continue; }
+        [ -n "$at" ] || { bad U9 "$round.$i: “${top}” has a ✓"; continue; }
         hand heard 4 > "$WORK/heard.txt" 2>&1 & ear=$!
         # shellcheck disable=SC2086
         hand under 4 $at > "$WORK/under.txt" 2>&1 & eye=$!
         sleep 1
         # shellcheck disable=SC2086
         hand clickat $at
-        if burned $((was + 1)) 8; then good U9 "$round.$i: a click on the ✓ of “$top” counts"
+        if burned $((was + 1)) 8; then good U9 "$round.$i: a click on the ✓ of “${top}” counts"
         else
-            bad U9 "$round.$i: a click on the ✓ of “$top” counts"
+            bad U9 "$round.$i: a click on the ✓ of “${top}” counts"
             echo "##[group]what came of the click at $at"; cat "$WORK/heard.txt"; echo "--"; cat "$WORK/under.txt"; echo "--"; tail -12 "$EVENTS"; echo "##[endgroup]"
             # shellcheck disable=SC2086
             hand clickat $at
