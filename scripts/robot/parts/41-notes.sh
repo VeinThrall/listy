@@ -89,3 +89,12 @@ try 83 "it's back" up "$w"
 j="$(hand windows | grep -o "Listy note: Reflection.*")"
 try 83 "Not for me, on a calendar task" on "$j" "~Reflection Journal" "Not for me"
 try 83 "it's gone" away "$j"
+# A list is open in front of Listy's pages, and you ask for Details on a note beside the window: its card opens. (In the window
+# they would only turn up once the list closes.)
+start --demo-page today --demo-list completed --demo-desk --demo-desk-view notes --demo-desk-count 2
+osascript -e 'tell application "System Events" to tell process "Listy" to set position of (first window whose subrole is "AXStandardWindow") to {0, 40}' > /dev/null
+sleep 1; shot notes-list-open
+try 83 "a list is open in the window" there "Close"
+try 83 "Details on a note beside it" on "Listy note: Buy index cards" "Buy index cards" "Details"
+try 83 "its card opens" event "task card open"
+sleep 0.6; shot notes-card-list

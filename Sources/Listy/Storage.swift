@@ -35,7 +35,9 @@ final class StorageTrouble: ObservableObject {
 
 enum Storage {
     /// The data files this app writes. Settings stay in macOS preferences; secrets stay in the Keychain on this Mac.
-    static let dataFiles = ["completed.json", "tickets.json", "manual-tasks.json", "notes.json", "sources-cache.json", "receipt.json"]
+    static let dataFiles = ["completed.json", "tickets.json", "manual-tasks.json", "notes.json", "sources-cache.json", "receipt.json", WhileOff.name]
+    /// These stay on this Mac, also when your data is in iCloud Drive.
+    private static let onlyHere = [SourceCache.file, WhileOff.name]
 
     /// Set from settings when the app starts, so file access doesn't re-read settings each time.
     static var current: DataLocation = .thisMac
@@ -103,7 +105,7 @@ enum Storage {
     /// The folder a file is in. What was read from your calendars stays on this Mac, also when your own tasks and notes
     /// are in iCloud Drive: each Mac reads it for itself.
     private static func place(of file: String, in location: DataLocation) -> URL {
-        folder(for: file == SourceCache.file ? .thisMac : location)
+        folder(for: onlyHere.contains(file) ? .thisMac : location)
     }
 
     /// Earlier builds put what they read in iCloud Drive too. That copy goes.
@@ -132,6 +134,15 @@ enum Storage {
     /// Files that are there but couldn't be read: damaged, or not here from iCloud yet.
     private static var unread: Set<String> = []
     static func isUnread(_ file: String) -> Bool { unread.contains(file) }
+
+    /// What couldn't be saved yet, as it is by now, to be tried again.
+    private static var waiting: [String: () -> Bool] = [:]
+
+    /// Saves what couldn't be saved before. (You may have made room since, and nothing else would write it until you change
+    /// something again.) One that another Mac wrote meanwhile is left: that's read first.
+    static func tryAgain() {
+        for (file, save) in waiting where !changedElsewhere(file) { _ = save() }
+    }
 
     // MARK: Saying what went wrong
 
@@ -219,6 +230,7 @@ enum Storage {
             return nil
         }
         unread.remove(file)
+        waiting[file] = nil
         note(nil, file)
         return value
     }
@@ -245,11 +257,14 @@ enum Storage {
             try data.write(to: url(file), options: [.atomic])
             try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url(file).path)
             seen[file] = modified(file)
+            waiting[file] = nil
             if file == SourceCache.file { forgetSharedCache() }
             // (That an old one had to be set aside is still worth knowing.)
             if troubles[file] != .setAside { note(nil, file) }
             return true
         } catch {
+            // (What was read from your calendars is only read again.)
+            if file != SourceCache.file { waiting[file] = { save(value, to: file) } }
             note(.unsaved, file)
             return false
         }
@@ -259,9 +274,13 @@ enum Storage {
     /// one there already, the newer one is used and the other is kept beside it. A copy stays in iCloud Drive: your other
     /// Macs may be using it.
     static func move(from old: DataLocation, to new: DataLocation) throws {
+        // (What you deleted while iCloud Drive was off is over when your data has been somewhere else since.)
+        if new == .iCloud { try? FileManager.default.removeItem(at: url(WhileOff.name)) }
         let src = folder(for: old), dst = folder(for: new)
         guard src != dst else { return }
-        try bring(dataFiles.filter { $0 != SourceCache.file }, from: src, to: dst, leaving: old == .iCloud)
+        tryAgain()
+        try bring(dataFiles.filter { !onlyHere.contains($0) }, from: src, to: dst, leaving: old == .iCloud)
+        if new == .iCloud { WhileOff.remember() }
         forgetSharedCache()
     }
 
@@ -311,6 +330,7 @@ enum Storage {
         }
         seen = [:]
         unread = []
+        waiting = [:]
         troubles = [:]
         tellTrouble()
         // (Sheets stay where they were saved when you change where your data is kept.)
@@ -335,8 +355,11 @@ enum Storage {
     }
 
     static func reveal(_ url: URL) {
-        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        NSWorkspace.shared.activateFileViewerSelecting([url])
+        // (On the side: macOS may ask first whether Listy may use your Documents folder.)
+        DispatchQueue.global(qos: .userInitiated).async {
+            try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            DispatchQueue.main.async { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+        }
     }
 
     /// Safe file and folder names: no slashes or colons, nothing hidden, not too long.

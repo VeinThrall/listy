@@ -159,14 +159,29 @@ final class PrepSaver: ObservableObject {
         return Storage.prepFolder.appendingPathComponent(course, isDirectory: true).appendingPathComponent(title, isDirectory: true)
     }
 
-    func save(_ p: PrepPack, fmt: Fmt) {
-        let dir = folder(for: p, fmt: fmt)
-        do {
-            try Self.write(p, to: dir, fmt: fmt)
-            problems[p.id] = nil
-        } catch {
-            problems[p.id] = error.localizedDescription
+    /// The sheets being written now, by their packs.
+    private var writing: Set<String> = []
+    /// (One after the other.)
+    private let side = DispatchQueue(label: "listy.prep-sheets", qos: .userInitiated)
+    /// How a sheet is written. (The tests use another way.)
+    var write: (PrepPack, URL, Fmt) throws -> Void = { try PrepSaver.write($0, to: $1, fmt: $2) }
+
+    /// Written on the side: the first time, macOS asks whether Listy may use your Documents folder, and whoever writes there
+    /// stands still until you answer.
+    func save(_ p: PrepPack, fmt: Fmt) async {
+        guard writing.insert(p.id).inserted else { return }
+        let dir = folder(for: p, fmt: fmt), write = self.write
+        let problem: String? = await withCheckedContinuation { go in
+            side.async {
+                do {
+                    try write(p, dir, fmt)
+                    go.resume(returning: nil)
+                } catch { go.resume(returning: error.localizedDescription) }
+            }
         }
+        writing.remove(p.id)
+        // (Also when there's nothing to say: the page looks for the sheet again.)
+        problems[p.id] = problem
     }
 
     nonisolated static func write(_ p: PrepPack, to dir: URL, fmt: Fmt) throws {
@@ -205,14 +220,14 @@ enum AutoPrep {
         }
     }
 
-    static func run(exams: [DeadlineGroup], saver: PrepSaver, store: ConfigStore) {
+    static func run(exams: [DeadlineGroup], saver: PrepSaver, store: ConfigStore) async {
         guard store.config.autoPrep else { return }
         let fmt = Fmt(tz: store.timeZone)
         for g in due(exams, headsUpDays: store.config.examHeadsUpDays, cal: store.calendar) {
             let p = PrepBuilder.build(group: g, headsUpDays: store.config.examHeadsUpDays, cal: store.calendar)
             let sheet = saver.folder(for: p, fmt: fmt).appendingPathComponent(PrepSaver.sheetName)
             guard p.hasMaterials, !FileManager.default.fileExists(atPath: sheet.path) else { continue }
-            saver.save(p, fmt: fmt)
+            await saver.save(p, fmt: fmt)
         }
     }
 }

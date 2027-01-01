@@ -18,12 +18,18 @@ extension DeadlineGroup {
     /// and once that's over, on its last.
     func due(cal: Calendar, now: Date = Date()) -> Date {
         guard allDay else { return start }
-        let first = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: start)) ?? start
+        let first = cal.endOfDay(for: start)
         guard let end, first <= now else { return first }
         // (Some calendars end it at midnight, and some a second before.)
-        let last = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: end.addingTimeInterval(-1))) ?? first
+        let last = cal.endOfDay(for: end.addingTimeInterval(-1))
         return max(first, last)
     }
+}
+
+extension Calendar {
+    /// The midnight that ends this day. (Where the clocks change at midnight, a day can begin at one: a day after that is one at
+    /// night, and not the next day's beginning.)
+    func endOfDay(for date: Date) -> Date { dateInterval(of: .day, for: date)?.end ?? date }
 }
 
 // MARK: - Ticket extras: steps, hold, void and time cooked
@@ -62,10 +68,15 @@ struct TicketExtras: Codable {
         steps = (try? c.decodeIfPresent([String: [TicketStep]].self, forKey: .steps)) ?? [:]
         held = (try? c.decodeIfPresent([String: Date].self, forKey: .held)) ?? [:]
         voided = (try? c.decodeIfPresent([String: Date].self, forKey: .voided)) ?? [:]
-        cooked = (try? c.decodeIfPresent([CookEntry].self, forKey: .cooked)) ?? []
+        // (Nobody cooks for more than a day in one go. A wild number in a damaged file can't be added up.)
+        cooked = ((try? c.decodeIfPresent([CookEntry].self, forKey: .cooked)) ?? []).map { e in
+            var e = e
+            e.minutes = min(1440, max(0, e.minutes))
+            return e
+        }
         notes = (try? c.decodeIfPresent([String: String].self, forKey: .notes)) ?? [:]
         spike = (try? c.decodeIfPresent([SpikeSlip].self, forKey: .spike)) ?? []
-        burned = (try? c.decodeIfPresent(Int.self, forKey: .burned)) ?? 0
+        burned = min(1_000_000, max(0, (try? c.decodeIfPresent(Int.self, forKey: .burned)) ?? 0))
     }
 }
 
@@ -141,6 +152,33 @@ final class CompletionStore: ObservableObject {
             changed = true
         }
         return changed
+    }
+
+    /// What you did on this Mac while iCloud Drive was off goes with what's there. Says whether it's saved.
+    /// `without`: what you took back.
+    func bring(_ ticks: [CompletedTask], _ more: TicketExtras, without undone: WhileOff.Undone = .init()) -> Bool {
+        // (One that was ticked on your other Mac after that stays.)
+        for (key, at) in undone.ticks where items[key].map({ $0.completedAt <= at }) ?? false {
+            items[key] = nil
+            extras.spike.removeAll { $0.id == key }
+        }
+        for (key, at) in undone.parked {
+            extras.held[key] = nil
+            if let since = extras.voided[key], since <= at { extras.voided[key] = nil }
+        }
+        let ticks = ticks.filter { undone.ticks[$0.id] == nil }
+        // (Their tickets go back on the spike. Others that were on it here may have burned on your other Mac.)
+        let did = Set(ticks.map(\.id)).subtracting(items.keys)
+        extras.spike.append(contentsOf: more.spike.filter { s in did.contains(s.id) && !extras.spike.contains { $0.id == s.id } })
+        extras.spike.sort { $0.at < $1.at }
+        for t in ticks where items[t.id] == nil { items[t.id] = t }
+        extras.steps.merge(more.steps, uniquingKeysWith: Self.joined)
+        extras.held.merge(more.held) { there, _ in there }
+        extras.voided.merge(more.voided) { there, _ in there }
+        extras.notes.merge(more.notes, uniquingKeysWith: Self.joined)
+        extras.cooked += more.cooked.filter { !extras.cooked.contains($0) }
+        let saved = Storage.save(Array(items.values), to: "completed.json")
+        return Storage.save(extras, to: "tickets.json") && saved
     }
 
     /// Told just before a task is done, while its minutes can still be counted: the timer on it stops.
@@ -285,12 +323,15 @@ final class CompletionStore: ObservableObject {
         }
     }
 
-    /// Everything you did something with, by its key.
+    /// Everything you did something with, by its key. (Putting its note somewhere on the desktop counts too, and so does
+    /// a timer that's on it.)
     private var usedKeys: Set<String> {
         var all = Set(items.keys).union(fired.keys).union(extras.steps.keys).union(extras.notes.keys)
         all.formUnion(extras.held.keys)
         all.formUnion(extras.voided.keys)
         all.formUnion(extras.cooked.compactMap(\.key))
+        all.formUnion(DeskPlaces.shared.placedNotes)
+        if let timed = AppModel.shared.cook?.ticketKey { all.insert(timed) }
         return all
     }
 
@@ -310,26 +351,46 @@ final class CompletionStore: ObservableObject {
             t.id = new
             items[new] = t
         }
-        // (What you wrote is never thrown away: with something there already, it goes under that.)
-        if let v = extras.steps.removeValue(forKey: old) {
-            var all = extras.steps[new] ?? []
-            for s in v {
-                if let i = all.firstIndex(where: { $0.text == s.text }) { all[i].done = all[i].done || s.done } else { all.append(s) }
-            }
-            extras.steps[new] = all
-        }
-        if let v = extras.notes.removeValue(forKey: old) {
-            if let there = extras.notes[new], there != v, !v.contains(there) {
-                extras.notes[new] = there.contains(v) ? there : there + "\n" + v
-            } else {
-                extras.notes[new] = v
-            }
-        }
+        moveWords(old, new)
         if let v = extras.held.removeValue(forKey: old), extras.held[new] == nil { extras.held[new] = v }
         if let v = extras.voided.removeValue(forKey: old), extras.voided[new] == nil { extras.voided[new] = v }
         if let v = fired.removeValue(forKey: old), fired[new] == nil { fired[new] = v }
+        DeskPlaces.shared.follow(note: old, to: new)
         for i in extras.cooked.indices where extras.cooked[i].key == old { extras.cooked[i].key = new }
         if let i = extras.spike.firstIndex(where: { $0.id == old }), !extras.spike.contains(where: { $0.id == new }) { extras.spike[i].id = new }
+    }
+
+    /// (What you wrote is never thrown away: with something there already, it goes under that.)
+    private func moveWords(_ old: String, _ new: String) {
+        if let v = extras.steps.removeValue(forKey: old) { extras.steps[new] = Self.joined(extras.steps[new] ?? [], v) }
+        if let v = extras.notes.removeValue(forKey: old) { extras.notes[new] = extras.notes[new].map { Self.joined($0, v) } ?? v }
+    }
+
+    private static func joined(_ there: [TicketStep], _ more: [TicketStep]) -> [TicketStep] {
+        var all = there
+        for s in more {
+            if let i = all.firstIndex(where: { $0.text == s.text }) { all[i].done = all[i].done || s.done } else { all.append(s) }
+        }
+        return all
+    }
+
+    private static func joined(_ there: String, _ more: String) -> String {
+        if there.isEmpty || more.contains(there) { return more }
+        return there.contains(more) ? there : there + "\n" + more
+    }
+
+    /// A repeating task is on other days now: what you wrote on a day that's gone goes to the one nearest to it. (What was on
+    /// hold or skipped was that day, so that doesn't.)
+    func keepWords(from before: [DeadlineGroup], on now: [DeadlineGroup]) {
+        let keys = Set(now.map(\.taskKey)), open = now.filter { !isDone($0) }, days = open.isEmpty ? now : open
+        let gone = before.filter { !keys.contains($0.taskKey) && !isDone($0) && !(steps($0).isEmpty && note($0) == nil) }
+        guard !gone.isEmpty, !days.isEmpty, Self.canSave() else { return }
+        catchUp()
+        for g in gone {
+            func away(_ other: DeadlineGroup) -> TimeInterval { abs(other.start.timeIntervalSince(g.start)) }
+            if let near = days.min(by: { away($0) < away($1) }) { moveWords(g.taskKey, near.taskKey) }
+        }
+        saveExtras(notify: true)
     }
 
     private func saveMoved() {
@@ -364,6 +425,7 @@ final class CompletionStore: ObservableObject {
 
     /// Puts a held or voided ticket back on the rail.
     func release(_ key: String) {
+        WhileOff.note { $0.parked[key] = Date() }
         catchUp()
         extras.held.removeValue(forKey: key)
         extras.voided.removeValue(forKey: key)
@@ -437,6 +499,7 @@ final class CompletionStore: ObservableObject {
         // (What you see is what changes: a task already done on another Mac stays done.)
         let undoing = items[key] != nil
         catchUp()
+        WhileOff.note { $0.ticks[key] = undoing ? Date() : nil }
         if undoing {
             items.removeValue(forKey: key)
             Sounds.play(.undo)
@@ -461,6 +524,7 @@ final class CompletionStore: ObservableObject {
     }
 
     func undo(_ key: String) {
+        WhileOff.note { $0.ticks[key] = Date() }
         catchUp()
         if items.removeValue(forKey: key) != nil {
             Sounds.play(.undo)
@@ -542,7 +606,7 @@ enum Overview {
             let s = c.termStart ?? cal.date(byAdding: .day, value: -30, to: now) ?? now
             let e = c.termEnd ?? cal.date(byAdding: .day, value: 75, to: now) ?? now
             let start = cal.startOfDay(for: min(s, e))
-            let end = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: max(s, e))) ?? max(s, e)
+            let end = cal.endOfDay(for: max(s, e))
             return DateInterval(start: start, end: end)
         }
     }

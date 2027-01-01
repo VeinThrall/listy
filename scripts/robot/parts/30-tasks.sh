@@ -5,9 +5,9 @@ for t in "Reflection Journal: Week 10" "Business Case Analysis" "Midterm Exam" "
     try 40 "a ticket for $t" there "~$t"
 done
 try 44 "a ticket is ticked" hand press --by "~Business Case Analysis" --role button "Done"
-sleep 2; shot tasks-spiked
 try 44 "Undo is offered" there "Undo"
 try 44 "one more on the spike" there "~5 of 7 done tickets"
+# (No picture before this: the slip goes after a few seconds, and on a slow Mac all of that took longer.)
 try 47 "Undo" hand press "Undo"
 try 47 "the ticket is back" there "~Business Case Analysis"
 

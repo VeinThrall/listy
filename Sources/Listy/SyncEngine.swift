@@ -118,7 +118,7 @@ final class SyncEngine: ObservableObject {
         guard !keys.isEmpty else { return }
         let cal = store.calendar
         for key in keys {
-            if let g = groups.first(where: { $0.taskKey == key }), !completions.isDone(g) {
+            if let g = groups.first(where: { $0.taskKey == key }) ?? TaskFind.moved(key, in: groups), !completions.isDone(g) {
                 completions.toggle(g, cal: cal)
             }
         }
@@ -160,7 +160,9 @@ final class SyncEngine: ObservableObject {
         let list = Stations.list(store.config)
         let cal = store.calendar
         let until = repeatHorizon
-        return manualTasks.flatMap { $0.entries(stations: list, until: until, cal: cal) }
+        // (As far back as your calendars are read: "This term" counts all of it.)
+        let since = Self.reach(store.config, cal: cal, now: Date()).start
+        return manualTasks.flatMap { $0.entries(stations: list, since: since, until: until, cal: cal) }
     }
 
     func scheduleTimer() {
@@ -205,10 +207,12 @@ final class SyncEngine: ObservableObject {
             newStatus[.apple] = .error("Listy isn't allowed to read your Mac's calendars any more. Allow it again in Connections.")
         }
 
+        Storage.tryAgain()
         // Changed on another Mac meanwhile (iCloud Drive)? On this one you may never open the window.
         catchUp()
         completions?.catchUp()
         OldNotes.bring(into: self, cal: store.calendar)
+        WhileOff.bring(into: self)
 
         completions?.carry(Self.renamed(from: fetched, to: entries))
         fetched = entries
@@ -405,6 +409,8 @@ final class SyncEngine: ObservableObject {
     }
 
     func saveManual(_ t: ManualTask) {
+        // (One you deleted and brought back.)
+        WhileOff.note { $0.tasks.removeAll { $0.task.id == t.id } }
         catchUp()
         let isNew = !manualTasks.contains { $0.id == t.id }
         if let i = manualTasks.firstIndex(where: { $0.id == t.id }) {
@@ -418,13 +424,18 @@ final class SyncEngine: ObservableObject {
         if isNew { Sounds.play(.add) }
     }
 
-    /// Puts tasks on your list quietly, at the end and each only once. Says whether they're in the saved file.
-    func bring(_ tasks: [ManualTask]) -> Bool {
+    /// Puts tasks on your list quietly, at the end and each only once. Says whether they're in the saved file. `newer`: one
+    /// that's there already is as it is in these. `without`: those you deleted.
+    func bring(_ tasks: [ManualTask], onBoard: Bool = true, newer: Bool = false, without gone: Set<String> = []) -> Bool {
+        let tasks = tasks.filter { !gone.contains($0.id) }
         let fresh = tasks.filter { t in !manualTasks.contains { $0.id == t.id } }
-        guard !fresh.isEmpty else { return true }
+        let changed = newer ? tasks.filter { t in manualTasks.contains { $0.id == t.id && $0 != t } } : []
+        guard !(fresh.isEmpty && changed.isEmpty) || manualTasks.contains(where: { gone.contains($0.id) }) else { return true }
         let before = manualTasks
+        manualTasks.removeAll { gone.contains($0.id) }
+        for t in changed { if let i = manualTasks.firstIndex(where: { $0.id == t.id }) { manualTasks[i] = t } }
         for var t in fresh {
-            t.board = BoardLayout.free(among: manualTasks.compactMap(\.board), seed: manualTasks.count)
+            if onBoard { t.board = BoardLayout.free(among: manualTasks.compactMap(\.board), seed: manualTasks.count) }
             manualTasks.append(t)
         }
         guard ManualTaskFile.save(manualTasks) else {
@@ -444,6 +455,9 @@ final class SyncEngine: ObservableObject {
     }
 
     func deleteManual(id: String) {
+        if let t = manualTask(id: id) {
+            WhileOff.note { $0.tasks = $0.tasks.filter { $0.task.id != t.id } + [.init(task: t, at: Date())] }
+        }
         catchUp()
         manualTasks.removeAll { $0.id == id }
         ManualTaskFile.save(manualTasks)
@@ -533,9 +547,10 @@ final class SyncEngine: ObservableObject {
         wake.append(NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
+                Storage.tryAgain()
                 // Your own tasks or ticks changed on another Mac (iCloud Drive): read them again.
                 let tasks = self.catchUp(), ticks = self.completions?.catchUp() ?? false
-                if tasks || ticks { self.regroup() }
+                if WhileOff.bring(into: self) || tasks || ticks { self.regroup() }
                 guard let last = self.lastSync, Date().timeIntervalSince(last) > 10 * 60 else { return }
                 await self.refresh()
             }

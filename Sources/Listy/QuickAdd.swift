@@ -341,7 +341,7 @@ enum QuickAdd {
         if t == "midnight" || t == "eod" { return (23 * 60 + 59, 1) }
         func hm(_ s: Substring) -> (Int, Int)? {
             let parts = s.split(separator: ":", omittingEmptySubsequences: false)
-            guard let h = Int(parts[0]), parts.count <= 2 else { return nil }
+            guard let h = Int(parts[0]), h >= 0, parts.count <= 2 else { return nil }
             let m = parts.count == 2 ? Int(parts[1]) : 0
             guard let m, m >= 0, m < 60, parts.count == 1 || parts[1].count == 2 else { return nil }
             return (h, m)

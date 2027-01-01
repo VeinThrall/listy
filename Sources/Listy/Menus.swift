@@ -182,7 +182,7 @@ enum About {
         var options: [NSApplication.AboutPanelOptionKey: Any] = [.credits: credits]
         // (Given the icon, it doesn't ask macOS for it. See BundledIcon.)
         if let icon = BundledIcon.image { options[.applicationIcon] = icon }
-        NSApp.activate()
+        NSApp.comeForward()
         NSApp.orderFrontStandardAboutPanel(options: options)
     }
 

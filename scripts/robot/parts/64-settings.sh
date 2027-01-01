@@ -28,6 +28,9 @@ for how in click press; do
     hand names --role checkbox "Sounds"; shot "sounds-$how"
     [ "$(setting soundEffects)" = true ] || { hand click --role checkbox "Sounds"; sleep 0.6; }
 done
+# (By part of the world, tried on 1 January 2027, it wasn't faster: 2.0 and 2.6 s the first time on GitHub's Macs, against 1.0
+# to 1.4 s for the one long menu. After that both take 0.1 to 0.3 s.)
+for _ in 1 2 3; do echo "the menu with the time zones: $(hand opens --role popupbutton "Asia/Manila" 2>&1) ms"; sleep 1; hand key esc; sleep 0.8; done
 hand press --role popupbutton "Asia/Manila"; sleep 0.8
 try 128 "another time zone" hand press --role menuitem "~Honolulu"
 sleep 1; shot time-zone
@@ -105,6 +108,10 @@ try 117 "Remind me" hand press --role popupbutton "Off"
 sleep 0.8; hand tree | grep MenuItem | head -12
 hand press --role menuitem --nth 2 "~before"; sleep 1.5; setting reminderLead; shot reminders-on
 hand tree | grep -i "notifications are off"
+
+try 115 "About Listy" hand menu Listy "About Listy"
+try 115 "is there" there "~CC BY" 20
+shot about; hand key cmd+w; sleep 0.8
 
 mkdir -p "$HOME/Documents/Listy Prep"
 settings_page Privacy

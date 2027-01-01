@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         TicketTrip.land()
         NotificationCenter.default.post(name: .listyStopWriting, object: nil)
         AppModel.shared.cook?.putAway()
+        Storage.tryAgain()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -37,7 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             DockIcon.shared.update()
         } else {
             DockIcon.shared.windowComing()
-            NSApp.activate()
+            NSApp.comeForward()
         }
         if Demo.isOn { Demo.afterLaunch() }
         // The main window should be there when you open the app yourself. macOS leaves it closed if that's how the app was
@@ -104,6 +105,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     @MainActor @objc func dockPeek() { Peek.shared.raise() }
     @MainActor @objc func dockTimer() { AppModel.shared.openTimer() }
     @MainActor @objc func dockRefresh() { AppModel.shared.refresh() }
+}
+
+extension NSApplication {
+    /// In front of the other apps, with the keyboard, because you asked for a window. (`activate()` is the newer way, but macOS only
+    /// listens to it right after a click or a key in Listy itself. Pressed with VoiceOver in the menu bar, the window came up behind
+    /// the others, and what you typed went to another app.)
+    func comeForward() { activate(ignoringOtherApps: true) }
 }
 
 // MARK: - Listy's own windows
@@ -253,7 +261,7 @@ final class DockIcon {
         guard let front, OwnWindows.shared.owns(front) else { return }
         runAfter(0.1) {
             guard front.isVisible else { return }
-            NSApp.activate()
+            NSApp.comeForward()
             front.makeKeyAndOrderFront(nil)
         }
     }
@@ -335,6 +343,8 @@ final class AtLogin: ObservableObject {
     @Published private(set) var isOn = false
     /// How many of your changes macOS is still busy with.
     private var changes = 0
+    /// Which change was the last. (Two answers that are ready at the same moment can come back here in either order.)
+    private var last = 0
     private let turnIt: @Sendable (Bool) -> Void
     private let answer: @Sendable () -> Bool
     /// (One after the other, so the last answer is the one that counts.)
@@ -357,12 +367,14 @@ final class AtLogin: ObservableObject {
     func turn(_ on: Bool) async -> Bool? {
         isOn = on
         changes += 1
+        last += 1
+        let mine = last
         let now = await onTheSide { [turnIt, answer] in
             turnIt(on)
             return answer()
         }
         changes -= 1
-        guard changes == 0 else { return nil }
+        guard mine == last else { return nil }
         if now != isOn { isOn = now }
         return now
     }
@@ -433,8 +445,38 @@ extension Config {
     /// Settings as last saved, for places outside SwiftUI (the app delegate).
     static func stored() -> Config {
         guard let d = UserDefaults.standard.data(forKey: "config"),
-              let c = try? JSONDecoder().decode(Config.self, from: d) else { return Config() }
+              let c = try? JSONDecoder().decode(Config.self, from: d) else { return .fresh() }
         return c
+    }
+}
+
+/// Opened from the .dmg, and then from Applications: macOS runs both, with everything on your desktop twice, and each writes
+/// its own settings over the other's. The one you opened last stays.
+enum OneListy {
+    struct Copy: Equatable {
+        var pid: pid_t
+        var path: String?
+        var since: Date?
+    }
+
+    /// The ones that were open already, from somewhere else. (Two that start together don't close each other.)
+    static func older(_ running: [Copy], than me: Copy) -> [Copy] {
+        running.filter { c in
+            guard c.pid != me.pid, c.path != me.path else { return false }
+            if let a = c.since, let b = me.since, a != b { return a < b }
+            return c.pid < me.pid
+        }
+    }
+
+    /// Asks them to quit, so they save what they have, and waits for that a moment.
+    @MainActor static func closeOthers() {
+        guard Storage.isTheApp, let id = Bundle.main.bundleIdentifier else { return }
+        func copy(_ a: NSRunningApplication) -> Copy { Copy(pid: a.processIdentifier, path: a.bundleURL?.standardizedFileURL.path, since: a.launchDate) }
+        let running = NSRunningApplication.runningApplications(withBundleIdentifier: id)
+        let others = older(running.map(copy), than: copy(.current)).map(\.pid)
+        for a in running where others.contains(a.processIdentifier) { a.terminate() }
+        let end = Date().addingTimeInterval(3)
+        while others.contains(where: { kill($0, 0) == 0 }), Date() < end { usleep(50_000) }
     }
 }
 
@@ -576,8 +618,7 @@ enum Notice {
         app.engine?.start()
         Demo.log("notice answered")
         switch answer {
-        // (Exactly the one the notice was about, never the next date of a task that repeats.)
-        case .done(let key): if let g = app.task(key), g.taskKey == key || g.entries.contains(where: { $0.id == key }) { app.finish(g) }
+        case .done(let key): if let g = app.task(key), isAbout(key, g) { app.finish(g) }
         case .later(let key): if let g = app.task(key) { Reminders.again(g) }
         case .timer(let key): if let g = app.task(key) { app.focus(on: g) }
         case .again(let key): another(key)
@@ -590,6 +631,12 @@ enum Notice {
         case .window: app.open()
         case .nothing: break
         }
+    }
+
+    /// Whether a notice with this key was about exactly this task, and not about an earlier date of one that repeats. (An event
+    /// that has moved since is still the one.)
+    static func isAbout(_ key: String, _ g: DeadlineGroup) -> Bool {
+        g.taskKey == key || g.entries.contains { $0.id == key } || !key.hasPrefix("manual:")
     }
 
     /// Ten more minutes. (You may have started on something else since: that makes way.)

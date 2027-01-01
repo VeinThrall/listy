@@ -12,7 +12,8 @@ import Combine
 /// (Screen points, with y going up.)
 enum CardPlace {
     static let width: CGFloat = 300
-    /// The tallest it gets. (A long list of steps scrolls inside it.)
+    /// How tall a ticket its window has room for from the start. (A long list of steps scrolls inside it. One with a long title,
+    /// a full note and the timer on it too is taller, and so is its window then.)
     static let tallest: CGFloat = 660
     /// Room around the ticket in its window, for its shadow.
     static let room: CGFloat = 32
@@ -38,10 +39,11 @@ enum CardPlace {
         return t
     }
 
-    /// Its window: the ticket at the top, with room to grow downwards. (What's empty is see-through, to the mouse too.)
+    /// Its window: the ticket at the top, with room to grow downwards. (What's empty is see-through, to the mouse too.) It's on
+    /// whole points, which the pointer isn't: its words are sharp there, and macOS leaves the window where it's put.
     static func window(_ ticket: NSRect) -> NSRect {
-        let height = tallest + room * 2
-        return NSRect(x: ticket.minX - room, y: ticket.maxY + room - height, width: ticket.width + room * 2, height: height)
+        let height = max(tallest, ticket.height.rounded(.up)) + room * 2
+        return NSRect(x: (ticket.minX - room).rounded(), y: (ticket.maxY + room).rounded() - height, width: ticket.width + room * 2, height: height)
     }
 
     /// The ticket in that window, at the height it is now.
@@ -68,10 +70,20 @@ enum TaskFind {
     static func group(_ key: String, in groups: [DeadlineGroup], isOpen: (DeadlineGroup) -> Bool = { _ in true }) -> DeadlineGroup? {
         if let g = groups.first(where: { $0.taskKey == key }) { return g }
         if let g = groups.first(where: { g in g.entries.contains { $0.id == key } }) { return g }
-        guard key.hasPrefix("manual:") else { return nil }
+        guard key.hasPrefix("manual:") else { return moved(key, in: groups) }
         let series = ManualTask.seriesID(of: key)
         let dates = groups.filter { $0.series == series || $0.lead.id == series }
         return dates.first(where: isOpen) ?? dates.first
+    }
+
+    /// An event that's at another time in your calendar than when this was its key. (The time is in it. Each date of one that
+    /// repeats is a task of its own, and of two with the same name it can't be told which it was: those are never it.)
+    static func moved(_ key: String, in groups: [DeadlineGroup]) -> DeadlineGroup? {
+        guard let event = AppleCalendarService.event(key) else { return nil }
+        let there = groups.filter { g in
+            g.entries.contains { $0.source == .apple && $0.repeats == false && (AppleCalendarService.event($0.id) == event || $0.externalID == event) }
+        }
+        return there.count == 1 ? there.first : nil
     }
 
     /// The ones of these that are still to be done, as they are now. (Meanwhile one may have been put on hold or deleted.)
@@ -80,12 +92,14 @@ enum TaskFind {
     }
 
     static func known(_ all: [DeadlineGroup], in groups: [DeadlineGroup]) -> [DeadlineGroup] {
-        all.compactMap { g in groups.first { $0.taskKey == g.taskKey } ?? groups.first { $0.entries.contains { $0.id == g.taskKey } } }
+        all.compactMap { g in
+            groups.first { $0.taskKey == g.taskKey } ?? groups.first { $0.entries.contains { $0.id == g.taskKey } } ?? moved(g.taskKey, in: groups)
+        }
     }
 
     /// The same task as it is now, with what you've just changed on it. (A view keeps the one it was drawn with.)
     static func latest(_ g: DeadlineGroup, in groups: [DeadlineGroup]) -> DeadlineGroup {
-        groups.first { $0.taskKey == g.taskKey } ?? g
+        groups.first { $0.taskKey == g.taskKey } ?? moved(g.taskKey, in: groups) ?? g
     }
 }
 
@@ -206,11 +220,13 @@ final class CardState: ObservableObject {
         if date == nil && t.isUndated { return }
         if let date, !g.undated, date == g.start { return }
         let cal = store.calendar
-        let moved = TaskDates.moved(t, to: date, shown: g.start, cal: cal)
+        let moved = TaskDates.moved(t, to: date, shown: g.start, cal: cal), days = TaskNotes.groups(for: t, engine: engine)
         engine.saveManual(moved)
         // Another time on the same day: every date is still there, and so is this one.
         guard !TaskDates.onlyTime(t, shown: g.start, to: date, cal: cal) else { return }
         let name = TaskDates.key(moved, stations: Stations.list(store.config), cal: cal)
+        // (What you wrote on its other dates stays too.)
+        defer { completions.keepWords(from: days, on: TaskNotes.groups(for: moved, engine: engine)) }
         // A timer that's going for it goes on for it.
         app.cook?.follow(g.taskKey, to: name)
         if t.repeatRule != nil { offerBack(t, from: g.taskKey, to: name, undated: date == nil) }
@@ -234,8 +250,10 @@ final class CardState: ObservableObject {
             now.repeatRule = t.repeatRule
             now.zone = t.zone
             if let place = DeskWindows.place(ofNote: new) { DeskPlaces.shared.set("note:" + old, place) }
+            let days = TaskNotes.groups(for: now, engine: engine)
             engine.saveManual(now)
             app.completions?.carry(from: new, to: old)
+            app.completions?.keepWords(from: days, on: TaskNotes.groups(for: now, engine: engine))
             app.cook?.follow(new, to: old)
         }
     }
@@ -274,6 +292,8 @@ final class TaskCard {
     private var watch: Set<AnyCancellable> = []
     private var clicks: Any?
     private var opened = Date.distantPast
+    /// How tall the ticket has just become, until its window has gone along.
+    private var tall: CGFloat?
 
     /// The task that's on it.
     var key: String? { card?.key }
@@ -297,16 +317,18 @@ final class TaskCard {
     // MARK: Opening and closing
 
     /// Opens the card for a task, beside where you clicked. Another card that's up makes way for it.
-    func open(_ key: String) {
+    func open(_ key: String, at pointer: NSPoint = NSEvent.mouseLocation) {
         guard let wrap else { return }
         putAway(fading: false)
         let card = CardState(key: key)
         card.seen = card.group
-        let ticket = TaskCardView(card: card).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        // (As tall as it wants to be, whatever its window is. For the moment that it's taller, what's too much hangs out at the
+        // foot. Made to fit, it would be shorter in a small window and taller in a big one.)
+        let ticket = TaskCardView(card: card).fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
         let view = DeskHosting(rootView: wrap(AnyView(ticket)))
-        let pointer = NSEvent.mouseLocation
         // (How tall it is with what's on it now. If that's off by a little, `measured` puts it right.)
-        let height = min(CardPlace.tallest, max(120, view.fittingSize.height - CardPlace.room * 2))
+        let height = max(120, view.fittingSize.height - CardPlace.room * 2)
         let spot = CardPlace.frame(CGSize(width: CardPlace.width, height: height), pointer: pointer, screen: Self.screen(pointer))
         let p = CardPanel(contentRect: CardPlace.window(spot), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         p.isOpaque = false
@@ -343,6 +365,7 @@ final class TaskCard {
         // (First of all: putting it away takes the keyboard from it, and that comes back here.)
         panel = nil
         self.card = nil
+        tall = nil
         watch = []
         if let clicks { NSEvent.removeMonitor(clicks) }
         clicks = nil
@@ -385,11 +408,25 @@ final class TaskCard {
     }
 
     /// The ticket is taller or shorter now (a step more, the timer on it): it moves up if its foot would leave the screen.
-    func measured(_ height: CGFloat) {
-        guard let p = panel, height > 1 else { return }
+    /// (It's told while macOS lays the window out. A window that's changed right then has to be laid out again, inside of that:
+    /// so its window goes along a moment later.)
+    func measured(_ height: CGFloat, on card: CardState) {
+        guard height > 1, self.card === card else { return }
+        let waiting = tall != nil
+        tall = height
+        if !waiting { DispatchQueue.main.async { [weak self] in self?.goAlong() } }
+    }
+
+    private func goAlong() {
+        guard let p = panel, let height = tall else { return }
+        tall = nil
         let ticket = CardPlace.ticket(in: p.frame, height: height)
         let screen = Self.screen(NSPoint(x: ticket.midX, y: ticket.maxY - 1))
         let to = CardPlace.window(CardPlace.settled(ticket, on: screen))
+        // (More room at its foot first, which nobody sees. Then it moves, when it has to.)
+        if abs(to.height - p.frame.height) > 0.5 {
+            p.setFrame(NSRect(x: to.minX, y: p.frame.maxY - to.height, width: to.width, height: to.height), display: true)
+        }
         guard abs(to.minY - p.frame.minY) > 0.5 else { return }
         let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || Date().timeIntervalSince(opened) < 0.3
         if still {
@@ -509,7 +546,7 @@ struct TaskCardView: View {
         .background { paper }
         .contentShape(Rectangle())
         .onTapGesture { penDown() }
-        .onGeometryChange(for: CGFloat.self) { proxy in proxy.size.height } action: { h in if !still { TaskCard.shared.measured(h) } }
+        .onGeometryChange(for: CGFloat.self) { proxy in proxy.size.height } action: { h in if !still { TaskCard.shared.measured(h, on: card) } }
         .onChange(of: card.group, initial: true) { _, now in if let now { card.seen = now } }
         .scaleEffect(calm ? 1 : 0.97, anchor: .top)
         .rotationEffect(.degrees(calm ? 0 : -1.4), anchor: .top)

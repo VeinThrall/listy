@@ -51,8 +51,8 @@ struct ManualTask: Codable, Identifiable, Hashable {
     }
 
     /// One entry per date. A repeating task gets an entry for its first date (however far away) and for every one from two
-    /// months ago up to `until`; each date is served on its own.
-    func entries(stations: [StationDef], until: Date, cal: Calendar, now: Date = Date()) -> [SourceEntry] {
+    /// months ago (or from `since`, when that's longer ago) up to `until`; each date is served on its own.
+    func entries(stations: [StationDef], since: Date? = nil, until: Date, cal: Calendar, now: Date = Date()) -> [SourceEntry] {
         if isUndated {
             var e = entry(stations: stations, at: due, id: id)
             e.undated = true
@@ -66,7 +66,7 @@ struct ManualTask: Codable, Identifiable, Hashable {
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd"
         var out: [SourceEntry] = []
-        let oldest = min(until, now).addingTimeInterval(-60 * 86_400)
+        let oldest = min(min(until, now).addingTimeInterval(-60 * 86_400), since ?? .distantFuture)
         var n = 0
         while let d = rule.occurrence(n, from: due, cal: cal), n == 0 || d <= until {
             defer { n = n == 0 ? max(1, rule.dates(from: due, to: oldest)) : n + 1 }
@@ -244,12 +244,15 @@ struct NewTaskSheet: View {
     /// its steps, its note and the time you spent on it go along.
     @MainActor
     static func change(_ was: ManualTask, to new: ManualTask, engine: SyncEngine, completions: CompletionStore, store: ConfigStore) {
-        let before = TaskNotes.group(for: was, engine: engine, completions: completions, config: store.config)
+        var before = TaskNotes.group(for: was, engine: engine, completions: completions, config: store.config)
+        let days = TaskNotes.groups(for: was, engine: engine)
         var t = new
         if let rule = was.repeatRule, t.repeatRule == nil, !t.isUndated, t.due == was.due {
             // The day that's next is the one that stays, not the first one there ever was.
             let done = completions.isDone(before) || before.taskKey == was.id
             t.due = done ? rule.next(after: Date(), from: was.due, cal: was.days(store.calendar)) ?? was.due : before.start
+            // (You may have done that one already: then it stays done.)
+            if done, let that = days.first(where: { $0.start == t.due }) { before = that }
         }
         // (On another day, it's counted where you are now.)
         if t.due != was.due, !TaskDates.onlyTime(was, shown: was.due, to: t.due, cal: store.calendar) { t.zone = nil }
@@ -257,6 +260,7 @@ struct NewTaskSheet: View {
         let after = TaskNotes.group(for: t, engine: engine, completions: completions, config: store.config)
         let old = before.taskKey
         AppModel.shared.cook?.rename(old, to: t.title)
+        defer { completions.keepWords(from: days, on: TaskNotes.groups(for: t, engine: engine)) }
         guard after.taskKey != old, !(engine.groups + engine.anytime).contains(where: { $0.taskKey == old }) else { return }
         completions.carry(from: old, to: after.taskKey)
         AppModel.shared.cook?.follow(old, to: after.taskKey)

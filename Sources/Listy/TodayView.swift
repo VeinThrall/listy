@@ -40,7 +40,8 @@ enum TodayFirst: Equatable {
 
     static func of(_ first: DeadlineGroup?, nothingSetUp: Bool, waiting: Bool, everRead: Bool, problem: String?) -> TodayFirst {
         if let first { return .task(first) }
-        if nothingSetUp { return .setUp }
+        // (Tasks of yours that couldn't be read aren't none.)
+        if nothingSetUp && problem == nil { return .setUp }
         if waiting && !everRead { return .reading }
         if let problem { return .trouble(problem) }
         return .clear

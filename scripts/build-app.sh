@@ -38,7 +38,7 @@ if [ -s Support/access-public-key.txt ]; then
 else
     echo "note: Support/access-public-key.txt is missing, so this build can't be unlocked (sample-data mode still works)." >&2
 fi
-# Leave out the internal names that make the program easier to take apart. (KEEP_NAMES=1, for scripts/speed.sh only: leaves them in,
+# Leave out the internal names that make the program easier to take apart. (KEEP_NAMES=1, for scripts/speed.sh and the random walk only: leaves them in,
 # so that what takes long has a name.)
 [ -n "${KEEP_NAMES:-}" ] || strip -x "$APP/Contents/MacOS/Listy" 2>/dev/null || true
 

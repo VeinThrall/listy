@@ -702,7 +702,10 @@ struct SourceFilter: View {
                 ))
             }
         } label: {
-            Label("Sources", systemImage: "line.3.horizontal.decrease.circle")
+            // (From macOS 27 on, VoiceOver says what the symbol is called, "Filter", unless the symbol says it itself.)
+            Label { Text("Sources") } icon: {
+                Image(systemName: "line.3.horizontal.decrease.circle").accessibilityLabel("Sources on the calendar")
+            }
         }
         .instantName("Sources on the calendar")
     }

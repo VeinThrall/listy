@@ -4,6 +4,8 @@ if [ "$(defaults read com.apple.WindowManager EnableStandardClickToShowDesktop 2
     defaults write com.apple.WindowManager EnableStandardClickToShowDesktop -bool false
     killall WindowManager 2>/dev/null; sleep 2
 fi
+# (Nor may a Finder window of an earlier part lie over it: paper on the desktop is behind every window.)
+osascript -e 'tell application "Finder" to close every window' > /dev/null 2>&1
 # (GitHub's Macs come with Reduce Motion on. Here things fly and slide, as on most Macs.)
 [ -n "${USUAL:-}" ] || { ./scripts/usual-mac.sh; USUAL=1; }
 # desk ARGS…: only the paper, without Listy's window.
@@ -19,6 +21,8 @@ up() { for _ in $(seq 1 24); do [ -n "$(win "$1")" ] && return 0; sleep 0.25; do
 away() { for _ in $(seq 1 24); do [ -z "$(win "$1")" ] && return 0; sleep 0.25; done; echo "“${1}” is still there" >&2; return 1; }
 # paper PLACE: how many windows there are with this in their names.
 papers() { hand windows | grep -c "$1"; }
+# pile HOW_MANY: waits until there are that many notes. (The first start on a fresh Mac takes a while.)
+pile() { for _ in $(seq 1 80); do [ "$(papers "Listy note:")" -ge "$1" ] && return 0; sleep 0.5; done; echo "only $(papers "Listy note:") notes" >&2; return 1; }
 # near "x y …" "x y …" SLACK: whether two windows are in the same place.
 near() {
     local a b; read -r -a a <<< "$1"; read -r -a b <<< "$2"
@@ -46,3 +50,20 @@ on() { local at; read -r -a at <<< "$(middle "$1" "$2")"; [ "${#at[@]}" -eq 2 ] 
 events() { grep -c "$1" "$EVENTS"; }
 # bare: a place on the desktop with nothing on it. A click there puts the pen down.
 bare() { hand clickat 600 900; sleep 0.6; }
+# Once the whole screen went white and stayed so, also with Listy opened again. This says at which step, and what macOS says about it.
+white() {
+    screencapture -x "$WORK/w.png" && sips -z 4 4 -s format bmp "$WORK/w.png" --out "$WORK/w.bmp" > /dev/null 2>&1 || return 1
+    [ -z "$(tail -c 40 "$WORK/w.bmp" | xxd -p | tr -d 'f\n')" ]
+}
+asked=""
+watch() {
+    [ -z "$asked" ] && white || return 0
+    asked=1; echo "WHITE after: $1"
+    echo "##[group]what macOS says"
+    ps -Ao pid,pcpu,rss,etime,comm | grep -E "WindowServer|Listy|Dock|WindowManager|screencapture" | grep -v grep
+    ls -lt /Library/Logs/DiagnosticReports "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null | head -12
+    /usr/bin/log show --last 90s --style compact --predicate 'process == "WindowServer" OR (process == "Listy" AND messageType >= 16)' 2>/dev/null | grep -v "^Timestamp" | cut -c1-260 | tail -150
+    echo "##[endgroup]"
+    sleep 15; white && echo "WHITE still, after 15 s" || echo "NOT WHITE any more, after 15 s"
+    kill -STOP "$PID"; sleep 2; white && echo "WHITE with Listy paused"; kill -CONT "$PID"
+}

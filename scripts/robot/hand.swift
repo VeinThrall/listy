@@ -18,11 +18,15 @@
 //   hand menu File "New Task"       hand choose ITEM [ITEM]   in a menu that's open (and in the one that opens from it)
 //   hand show NAME                  scrolls until it can be seen (clicks and drags do that by themselves)
 //   hand status                     clicks the menu bar's ticket
+//   hand opens NAME                 clicks it, and says how long Listy didn't answer then at the most, in milliseconds
 //   hand windows                    every window: layer, frame, name
 //   hand under SECONDS X Y [X Y]    which window a click there would get, each time that changes
+//   hand heard SECONDS              every press and letting go, and which program and window macOS hands it to
 //   hand solid [NAME]               whether clicks on it reach Listy, wherever on it (without NAME: on every button and field).
 //                                   With --in WINDOW they have to reach that window, and not another of Listy's behind it
 //   hand map WINDOW [STEP]          a window's places: # a click gets it, + another of Listy's gets it, . it goes through
+//   hand wander SECONDS SEED LOG    clicks, types and drags at random, and writes down each thing it does. It ends with 3 when Listy
+//                                   has stopped, and says so when Listy takes more than 2 seconds to answer
 //   hand may                        whether macOS lets it
 //
 // NAME is the whole name; "~word" is a part of it; "a|b" is either. Before the command:
@@ -217,16 +221,29 @@ func move(_ p: CGPoint) {
     }
     rest(0.12)
 }
+/// How many of these macOS has counted since it started.
+func counted(_ type: CGEventType) -> UInt32 { CGEventSource.counterForEventType(.combinedSessionState, eventType: type) }
+/// Waits until it has counted that many. On a Mac that's busy it can take its time, and what's still on its way when the robot's
+/// hand goes away is lost: a press without letting go, or no click at all.
+func through(_ type: CGEventType, _ goal: UInt32) {
+    let began = Date()
+    while counted(type) < goal, Date().timeIntervalSince(began) < 5 { rest(0.01) }
+    let took = Date().timeIntervalSince(began)
+    if took > 0.03 { FileHandle.standardError.write(Data(String(format: "(macOS took %.2f s more%@)\n", took, counted(type) < goal ? ", and hasn't counted it" : "").utf8)) }
+}
 func click(_ p: CGPoint, _ button: CGMouseButton = .left, times: Int = 1, pause: Double = 0.07, held: Double = 0.06) {
+    let up: CGEventType = button == .left ? .leftMouseUp : .rightMouseUp, goal = counted(up) + UInt32(times)
     move(p)
     for i in 1...times {
         mouse(button == .left ? .leftMouseDown : .rightMouseDown, p, button, clicks: Int64(i))
         rest(held)
-        mouse(button == .left ? .leftMouseUp : .rightMouseUp, p, button, clicks: Int64(i))
+        mouse(up, p, button, clicks: Int64(i))
         rest(pause)
     }
+    through(up, goal)
 }
 func drag(_ a: CGPoint, _ b: CGPoint, _ seconds: Double) {
+    let goal = counted(.leftMouseUp) + 1
     move(a)
     mouse(.leftMouseDown, a)
     rest(0.15)
@@ -239,8 +256,11 @@ func drag(_ a: CGPoint, _ b: CGPoint, _ seconds: Double) {
     rest(0.25)
     mouse(.leftMouseUp, b)
     rest(0.1)
+    through(.leftMouseUp, goal)
 }
 func type(_ text: String) {
+    let goal = counted(.keyUp) + UInt32(text.count)
+    defer { through(.keyUp, goal) }
     for ch in text {
         let units = Array(String(ch).utf16)
         for down in [true, false] {
@@ -264,7 +284,13 @@ func key(_ combo: String) {
     guard let last = parts.popLast(), let code = codes[last] else { fail("no such key: \(combo)") }
     var flags: CGEventFlags = []
     let held: [(String, CGEventFlags, CGKeyCode)] = [("cmd", .maskCommand, 55), ("shift", .maskShift, 56), ("alt", .maskAlternate, 58), ("ctrl", .maskControl, 59)]
-    let down = held.filter { parts.contains($0.0) }
+    let down = held.filter { parts.contains($0.0) }, goal = counted(.keyUp) + 1
+    defer {
+        through(.keyUp, goal)
+        // (And until ⌘ or ⇧ is let go: held down for good, it would change everything that's typed or clicked later.)
+        let began = Date(), all = down.reduce(into: CGEventFlags()) { $0.insert($1.1) }
+        while !CGEventSource.flagsState(.combinedSessionState).isDisjoint(with: all), Date().timeIntervalSince(began) < 5 { rest(0.01) }
+    }
     for (_, f, c) in down {
         flags.insert(f)
         let e = CGEvent(keyboardEventSource: source, virtualKey: c, keyDown: true)
@@ -356,11 +382,220 @@ func line(_ n: Node) -> String {
         + n.names.map { "“" + $0.replacingOccurrences(of: "\n", with: "⏎").prefix(160) + "”" }.joined(separator: " ")
 }
 
+// MARK: At random
+
+/// The same number gives the same row of numbers again.
+struct Dice: RandomNumberGenerator {
+    var state: UInt64
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+}
+
+/// Someone who has no idea what Listy is: whatever can be clicked is clicked, and what can be typed is typed.
+func wander(seconds: Double, seed: UInt64, log: String) {
+    guard let pid = processID(), let running = NSRunningApplication(processIdentifier: pid) else { fail("Listy isn't running") }
+    let app = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(app, 30)
+    FileManager.default.createFile(atPath: log, contents: nil)
+    let file = FileHandle(forWritingAtPath: log)
+    var dice = Dice(state: seed), did = 0, slow = 0
+    var told: [String] = []
+    let clock = DateFormatter()
+    clock.locale = Locale(identifier: "en_US_POSIX"); clock.dateFormat = "HH:mm:ss"
+    func note(_ s: String) {
+        file?.write(Data((clock.string(from: Date()) + " " + s + "\n").utf8))
+        told.append(s)
+    }
+    func named(_ n: Node) -> String { String(line(n).prefix(120)) }
+    func chance(_ part: Double) -> Bool { Double.random(in: 0..<1, using: &dice) < part }
+    func alive() -> Bool { kill(pid, 0) == 0 }
+    func stopped() -> Never {
+        print("Listy stopped after \(did) things. The last of them:")
+        for l in told.suffix(40) { print("   " + l) }
+        exit(3)
+    }
+    // What would end the walk, leave Listy, or open a window of macOS's that never opens on these Macs.
+    let never = ["quit", "delete everything", "delete all my data", "system settings", "sign out", "uninstall", "picture", "calendar app", "open calendar",
+                 "services", "hide", "full screen", "dictation", "emoji", "minimize", "show in finder", "link", "about listy", "export", "import", "restore the default"]
+    // (Into the Dock takes any app 8 seconds on GitHub's Macs, TextEdit too.)
+    // (A question with Listy's icon on it takes minutes to open there, see noicons.m. Part "settings" asks them.)
+    func allowed(_ n: Node) -> Bool {
+        n.enabled && n.sub != "AXFullScreenButton" && n.sub != "AXMinimizeButton" && n.role != "AXLink"
+            && !n.names.contains { w in never.contains { w.localizedCaseInsensitiveContains($0) } }
+    }
+    let typed = ["Read chapter 4 tomorrow", "Quiz 3 Friday 9am", "midterm", "x", "   ", "Bumili ng papel sa Lunes", "🍳🧾🔥", "every Monday gym 6pm", "31/2", "99:99",
+                 "Essay due Jan 32 at 25:00", "1", "ñ é ü 漢字 العربية", String(repeating: "a very long task ", count: 14), "\\n %@ %d \"quotes\" <b>", "in 3 days", "12/31/2099 11:59pm"]
+    let keys = ["esc", "return", "tab", "shift+tab", "space", "delete", "up", "down", "left", "right", "cmd+1", "cmd+2", "cmd+3", "cmd+4", "cmd+5", "cmd+6",
+                "cmd+n", "cmd+shift+n", "cmd+k", "cmd+r", "cmd+,", "cmd+z", "cmd+shift+z", "cmd+a", "cmd+left", "cmd+right", "ctrl+alt+space", "cmd+w", "cmd+c", "cmd+v",
+                "alt+left", "shift+right", "cmd+return", "cmd+delete", "cmd+f", "cmd+."]
+    let screen = CGDisplayBounds(CGMainDisplayID())
+    let end = Date().addingTimeInterval(seconds)
+    var all: [Node] = []
+    while Date() < end {
+        guard alive() else { stopped() }
+        if NSWorkspace.shared.frontmostApplication?.processIdentifier != pid {
+            let other = NSWorkspace.shared.frontmostApplication
+            if let other, !["com.apple.finder", "com.apple.loginwindow"].contains(other.bundleIdentifier ?? ""), other.activationPolicy == .regular {
+                note("   (\(other.localizedName ?? "?") came to the front, and is closed)")
+                other.terminate()
+            }
+            running.activate()
+            rest(0.3)
+        }
+        // (Reading all of it takes longer than a click. A place that has changed since is as good as any other.)
+        if all.isEmpty || chance(0.4) { all = everything() }
+        guard alive() else { stopped() }
+        // (Its window was closed: the way back is the Dock.)
+        if !all.contains(where: { $0.role == "AXWindow" && $0.frame.width > 500 && $0.sub == "AXStandardWindow" }), chance(0.3), let at = running.bundleURL {
+            note("\(did) opens the window again")
+            let how = NSWorkspace.OpenConfiguration()
+            how.createsNewApplicationInstance = false
+            NSWorkspace.shared.openApplication(at: at, configuration: how)
+            rest(1.2)
+            did += 1
+            continue
+        }
+        let menu = openMenus()
+        let things = all.filter {
+            $0.frame.width > 3 && $0.frame.height > 3 && screen.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) && allowed($0)
+        }
+        let buttons = things.filter {
+            ["AXButton", "AXMenuButton", "AXPopUpButton", "AXCheckBox", "AXRadioButton", "AXTextField", "AXTextArea", "AXDisclosureTriangle", "AXSlider", "AXIncrementor",
+             "AXDateTimeArea", "AXStaticText", "AXImage"].contains($0.role) && ($0.role != "AXStaticText" && $0.role != "AXImage" || chance(0.15))
+        }
+        let windows = things.filter { ["AXWindow", "AXSheet", "AXPopover"].contains($0.role) }
+        func anywhere(_ f: CGRect) -> CGPoint {
+            CGPoint(x: min(max(f.minX + CGFloat.random(in: 0...1, using: &dice) * f.width, 2), screen.maxX - 3),
+                    y: min(max(f.minY + CGFloat.random(in: 0...1, using: &dice) * f.height, 32), screen.maxY - 3))
+        }
+        did += 1
+        if !menu.isEmpty, chance(0.85) {
+            let items = menu.filter { $0.role == "AXMenuItem" && $0.frame.height > 3 && allowed($0) }
+            if let it = items.randomElement(using: &dice), chance(0.8) {
+                note("\(did) picks \(named(it))")
+                click(CGPoint(x: it.frame.midX, y: it.frame.midY))
+            } else {
+                note("\(did) closes the menu")
+                key("esc")
+            }
+        } else {
+            switch Double.random(in: 0..<1, using: &dice) {
+            case ..<0.46:
+                guard let b = buttons.randomElement(using: &dice) else { break }
+                let p = CGPoint(x: b.frame.midX, y: b.frame.midY), n = chance(0.15) ? Int.random(in: 2...4, using: &dice) : 1
+                note("\(did) clicks\(n > 1 ? " \(n) times" : "") \(named(b))")
+                click(p, times: n, pause: Double.random(in: 0.02...0.25, using: &dice))
+            case ..<0.52:
+                guard let w = windows.randomElement(using: &dice) else { break }
+                let p = anywhere(w.frame)
+                note("\(did) clicks at \(Int(p.x)),\(Int(p.y)) in \(named(w))")
+                click(p, times: chance(0.2) ? 2 : 1)
+            case ..<0.58:
+                guard let b = (buttons + windows).randomElement(using: &dice) else { break }
+                let p = anywhere(b.frame)
+                note("\(did) right-clicks at \(Int(p.x)),\(Int(p.y)) on \(named(b))")
+                click(p, .right)
+            case ..<0.68:
+                guard let b = (chance(0.7) ? buttons : windows).randomElement(using: &dice) else { break }
+                let a = anywhere(b.frame), far = chance(0.5)
+                let to = far ? anywhere(screen) : CGPoint(x: a.x + CGFloat.random(in: -90...90, using: &dice), y: max(32, a.y + CGFloat.random(in: -90...90, using: &dice)))
+                let t = Double.random(in: 0.1...0.9, using: &dice)
+                note("\(did) drags from \(Int(a.x)),\(Int(a.y)) to \(Int(to.x)),\(Int(to.y)), \(named(b))")
+                drag(a, to, t)
+            case ..<0.75:
+                guard let w = windows.randomElement(using: &dice) else { break }
+                let p = anywhere(w.frame), dy = CGFloat.random(in: -900...900, using: &dice)
+                note("\(did) scrolls \(Int(dy)) at \(Int(p.x)),\(Int(p.y))")
+                wheel(dy, at: p)
+            case ..<0.84:
+                let words = typed.randomElement(using: &dice) ?? ""
+                note("\(did) types “\(words.prefix(40))”")
+                type(words)
+                if chance(0.5) { key("return") }
+            case ..<0.96:
+                for _ in 0..<Int.random(in: 1...3, using: &dice) {
+                    let k = keys.randomElement(using: &dice) ?? "esc"
+                    note("\(did) presses \(k)")
+                    key(k)
+                    rest(Double.random(in: 0...0.2, using: &dice))
+                }
+            case ..<0.985:
+                // The window in another size. (Smaller than it can be, too: macOS or Listy has to say no.)
+                guard let w = all.first(where: { $0.role == "AXWindow" && $0.sub == "AXStandardWindow" }) else { break }
+                var size = CGSize(width: CGFloat.random(in: 500...1900, using: &dice), height: CGFloat.random(in: 300...1050, using: &dice))
+                note("\(did) makes the window \(Int(size.width))x\(Int(size.height))")
+                if let v = AXValueCreate(.cgSize, &size) { AXUIElementSetAttributeValue(w.e, kAXSizeAttribute as CFString, v) }
+            default:
+                // Something from the menus at the top of the screen.
+                var v: CFTypeRef?
+                guard AXUIElementCopyAttributeValue(app, kAXMenuBarAttribute as CFString, &v) == .success, let v, CFGetTypeID(v) == AXUIElementGetTypeID() else { break }
+                var items: [Node] = []
+                func walk(_ e: AXUIElement, _ depth: Int) {
+                    guard depth < 5, items.count < 400, let (n, kids) = look(e, depth) else { return }
+                    if depth == 1, n.names.contains("Apple") { return }
+                    if n.role == "AXMenuItem", kids.isEmpty, !n.names.isEmpty, allowed(n) { items.append(n) }
+                    for k in kids { walk(k, depth + 1) }
+                }
+                walk(v as! AXUIElement, 0)
+                guard let it = items.randomElement(using: &dice) else { break }
+                note("\(did) picks “\(it.names.first ?? "")” from the menus at the top")
+                AXUIElementPerformAction(it.e, kAXPressAction as CFString)
+            }
+        }
+        rest(Double.random(in: 0.02...0.35, using: &dice))
+        // Does it still answer, and how fast?
+        // (When it doesn't, what it's busy with is looked at while it still is.)
+        let asked = Date()
+        var v: CFTypeRef?
+        let looking = DispatchWorkItem {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/sample")
+            p.arguments = ["\(pid)", "1", "-mayDie", "-file", log + ".sample\(Int(Date().timeIntervalSince1970)).txt"]
+            p.standardOutput = FileHandle.nullDevice
+            p.standardError = FileHandle.nullDevice
+            try? p.run()
+            p.waitUntilExit()
+        }
+        if slow < 4 { DispatchQueue.global().asyncAfter(deadline: .now() + 1.2, execute: looking) }
+        let said = AXUIElementCopyAttributeValue(app, kAXRoleAttribute as CFString, &v), took = Date().timeIntervalSince(asked)
+        looking.cancel()
+        guard alive() else { stopped() }
+        if took > 2 || said == .cannotComplete {
+            slow += 1
+            print("SLOW: \(String(format: "%.1f", took)) s to answer (\(said.rawValue)), asked at \(Int(asked.timeIntervalSince1970)), after:")
+            for l in told.suffix(4) { print("   " + l) }
+            if slow <= 4 { looking.wait() }
+        }
+    }
+    // Whatever is open is closed again, and nothing of Listy's may have been lost beside the screen.
+    for _ in 0..<4 { key("esc"); rest(0.3) }
+    rest(1)
+    guard alive() else { stopped() }
+    var lost = 0
+    for w in everything() where w.role == "AXWindow" && w.frame.width > 20 && w.frame.height > 20 {
+        let seen = w.frame.intersection(screen)
+        if seen.isNull || seen.width < 24 || seen.height < 16 {
+            lost += 1
+            print("LOST beside the screen: \(named(w))")
+        }
+    }
+    print("\(did) things done, \(slow) times slow, \(lost) lost")
+    exit(slow > 0 || lost > 0 ? 4 : 0)
+}
+
 // MARK: Commands
 
 guard let command = args.first else { fail("what?") }
 let name = args.count > 1 ? args[1] : ""
 switch command {
+case "wander":
+    guard let t = number(1), args.count > 3 else { fail("how long, which seed, and where to write it down?") }
+    wander(seconds: Double(t), seed: UInt64(args[2]) ?? 1, log: args[3])
 case "may":
     print("look and press: \(AXIsProcessTrusted()), click and type: \(CGPreflightPostEventAccess()), pictures: \(CGPreflightScreenCaptureAccess())")
 case "tree":
@@ -535,7 +770,20 @@ case "choose":
             let p = CGPoint(x: item.frame.midX, y: item.frame.midY)
             // (Straight across into a submenu first, so no other item is passed on the way.)
             if i > 0, let now = CGEvent(source: nil)?.location { move(CGPoint(x: p.x, y: now.y)) }
-            if last { click(p) } else { move(p); rest(0.6) }
+            // (A long menu goes on beyond the screen. A click there would land in the Dock, and open something else.)
+            if !CGDisplayBounds(CGMainDisplayID()).insetBy(dx: 2, dy: 2).contains(p) {
+                print("(beyond the edge of the screen, so it's pressed: \(step))")
+                guard AXUIElementPerformAction(item.e, kAXPressAction as CFString) == .success else { key("esc"); fail("can't be pressed: \(step)") }
+            } else if last {
+                move(p)
+                // (Whether the menu has noticed the pointer: only then does a click pick it.)
+                var lit: CFTypeRef?
+                let asked = AXUIElementCopyAttributeValue(item.e, kAXSelectedAttribute as CFString, &lit)
+                print("\(step): \(asked == .success ? (lit as? Bool == true ? "lit" : "not lit") : "no answer") at \(Int(p.x)),\(Int(p.y))")
+                // (`--pause 20`: it stays open that long first.)
+                if pause > 1 { rest(pause) }
+                click(p)
+            } else { move(p); rest(0.6) }
         } else {
             print("(with the keyboard: \(step))")
             let plain = step.replacingOccurrences(of: "~", with: "")
@@ -545,6 +793,27 @@ case "choose":
             rest(0.4)
         }
     }
+case "opens":
+    // Clicks it, asks Listy something all the time for two seconds (and until it answers), and says what the longest wait was,
+    // in milliseconds.
+    let n = one(name), p = CGPoint(x: n.frame.midX, y: n.frame.midY)
+    guard let pid = processID() else { fail("it isn't running") }
+    let app = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(app, 30)
+    move(p)
+    mouse(.leftMouseDown, p)
+    rest(0.03)
+    mouse(.leftMouseUp, p)
+    let began = Date()
+    var longest = 0.0
+    while Date().timeIntervalSince(began) < 2 {
+        var role: CFTypeRef?
+        let asked = Date(), said = AXUIElementCopyAttributeValue(app, kAXRoleAttribute as CFString, &role)
+        guard said == .success else { fail("no answer: \(said.rawValue)") }
+        longest = max(longest, Date().timeIntervalSince(asked))
+        rest(0.01)
+    }
+    print(Int(longest * 1000))
 case "front":
     // Which app is in front.
     print(NSWorkspace.shared.frontmostApplication?.localizedName ?? "")
@@ -570,6 +839,26 @@ case "under":
         }
         usleep(3000)
     }
+case "heard":
+    // Every press and letting go for a while, as macOS hands them out: to which program, and to which of its windows.
+    // (It's looked up on the side: macOS stops telling a listener that takes its time.)
+    guard let seconds = number(1) else { fail("how long?") }
+    let mask = CGEventMask(1 << CGEventType.leftMouseDown.rawValue | 1 << CGEventType.leftMouseUp.rawValue)
+    guard let tap = CGEvent.tapCreate(tap: .cgAnnotatedSessionEventTap, place: .tailAppendEventTap, options: .listenOnly, eventsOfInterest: mask, callback: { _, type, e, _ in
+        let id = e.getIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent), at = e.location, now = ProcessInfo.processInfo.systemUptime
+        let who = pid_t(e.getIntegerValueField(.eventTargetUnixProcessID))
+        let what = type == .leftMouseDown ? "down" : type == .leftMouseUp ? "up" : "macOS stopped telling (\(type.rawValue))"
+        DispatchQueue.main.async {
+            let w = (CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(max(0, id))) as? [[String: Any]])?.first
+            print(String(format: "%.3f %@ at %.0f,%.0f for", now, what, at.x, at.y),
+                  NSRunningApplication(processIdentifier: who)?.localizedName ?? "nobody", "“\(w?[kCGWindowName as String] as? String ?? "no window")”")
+            fflush(stdout)
+        }
+        return Unmanaged.passUnretained(e)
+    }, userInfo: nil) else { fail("macOS doesn't let it listen") }
+    let ear = CFMachPortCreateRunLoopSource(nil, tap, 0)
+    Thread { CFRunLoopAddSource(CFRunLoopGetCurrent(), ear, .commonModes); CFRunLoopRun() }.start()
+    CFRunLoopRunInMode(.defaultMode, Double(seconds), false)
 case "solid":
     // (Without pointing at them first: what only comes up under the pointer doesn't count.)
     _ = NSApplication.shared

@@ -172,7 +172,7 @@ final class DeskPlaces {
     /// How many rails you've hung. (`--demo-rails 2`: in the demo, this many.)
     var railRows: Int {
         if Demo.isOn, let n = Demo.argument("--demo-rails").flatMap(Int.init) { return max(1, min(RailStretch.mostEver, n)) }
-        return max(1, min(RailStretch.mostEver, Int(spot("rail:rows")?.x ?? 1)))
+        return Int(max(1, min(Double(RailStretch.mostEver), spot("rail:rows")?.x ?? 1)))
     }
 
     /// A place is its window's bottom-left corner. Windows that grew (version 2: more room around a note for it to
@@ -188,6 +188,20 @@ final class DeskPlaces {
             }
             out[item.key] = spot
         }
+    }
+
+    /// The tasks whose notes have a place of their own.
+    var placedNotes: [String] {
+        load()
+        return spots.keys.filter { $0.hasPrefix("note:") }.map { String($0.dropFirst(5)) }
+    }
+
+    /// A task goes by another key from now on, and its note stays where you put it.
+    func follow(note old: String, to new: String) {
+        load()
+        guard old != new, let place = spots.removeValue(forKey: "note:" + old) else { return }
+        if spots["note:" + new] == nil { spots["note:" + new] = place }
+        save()
     }
 
     /// Forgets the places of notes for tasks that are gone (done long ago, deleted), once there are many.
@@ -232,6 +246,10 @@ enum DeskReach {
 
     @MainActor
     static var places: [Place] { NSScreen.screens.map { Place(whole: $0.frame, free: $0.visibleFrame) } }
+
+    /// Your screens as they are now: when that changes, all paper is put where it belongs again. (Not when only the Dock does.)
+    @MainActor
+    static var screens: [NSRect] { NSScreen.screens.map(\.frame) }
 
     /// The shortest way back to where it can be caught, or nil when it can be already.
     static func back(_ handle: NSRect, on places: [Place]) -> CGVector? {
@@ -401,6 +419,10 @@ final class DeskWindows {
     /// The notes that were there when Listy opened are up; any after that are new, so they're taped up as you watch.
     private var settled = false
     private var away = PaperAway()
+    /// Where paper you never moved went when it came up, by the name a place would be saved under.
+    private var first: [String: DeskSpot] = [:]
+    /// The screens when it was last looked at.
+    private var were = DeskReach.screens
     private var watch: AnyCancellable?
     private var screens: AnyCancellable?
     private let engine: SyncEngine
@@ -449,6 +471,7 @@ final class DeskWindows {
         Self.spikeWindow = nil
         settled = false
         away = PaperAway()
+        first = [:]
     }
 
     /// A window that won't be used again goes with everything in it.
@@ -458,12 +481,16 @@ final class DeskWindows {
     }
 
     /// After a screen is unplugged or changes size, anything no longer on a screen comes where it can be seen. It goes back to
-    /// its own place when that's on a screen again.
-    func rescue() {
+    /// its own place when that's on a screen again. What doesn't fit for now isn't saved: a game that makes the screen smaller
+    /// for a while mustn't leave you with a shorter rail. And macOS moves windows around by itself when the screens change, so
+    /// then all of it is put in its place again. (`changed`: whether they did. The tests say so themselves.)
+    func rescue(changed: Bool? = nil) {
+        let now = DeskReach.screens, changed = changed ?? (now != were)
+        were = now
         for (key, p) in notes {
-            let own = DeskPlaces.shared.spot("note:" + key)
+            let own = DeskPlaces.shared.spot("note:" + key) ?? first["note:" + key]
             let home = own.map { Self.onScreen($0, size: Self.noteWindow) != nil }
-            let seen = Self.onScreen(Self.spot(ofNoteWindow: p.frame), size: Self.noteWindow) != nil
+            let seen = !changed && Self.onScreen(Self.spot(ofNoteWindow: p.frame), size: Self.noteWindow) != nil
             let to: NSPoint
             switch away.step("note:" + key, home: home, seen: seen) {
             case .stay: continue
@@ -472,14 +499,14 @@ final class DeskWindows {
             }
             p.setFrame(Self.noteWindowFrame(NSRect(origin: to, size: Self.noteWindow)), display: true)
         }
-        if let l = list { rescue(list: l) }
-        if let r = rail { rescue(rail: r) }
-        if let sp = spike { rescue(spike: sp) }
+        if let l = list { rescue(list: l, changed: changed) }
+        if let r = rail { rescue(rail: r, changed: changed) }
+        if let sp = spike { rescue(spike: sp, changed: changed) }
     }
 
-    private func rescue(list l: NotePanel) {
-        let own = DeskPlaces.shared.spot(DeskListView.place)
-        let seen = Self.isOnScreen(list: Self.spot(ofList: l.frame))
+    private func rescue(list l: NotePanel, changed: Bool) {
+        let own = DeskPlaces.shared.spot(DeskListView.place) ?? first[DeskListView.place]
+        let seen = !changed && Self.isOnScreen(list: Self.spot(ofList: l.frame))
         switch away.step(DeskListView.place, home: own.map(Self.isOnScreen(list:)), seen: seen) {
         case .stay: break
         case .borrow: l.setFrame(Self.listFrame(freeListSpot(ignoring: l)), display: true)
@@ -487,10 +514,10 @@ final class DeskWindows {
         }
     }
 
-    private func rescue(rail r: NotePanel) {
+    private func rescue(rail r: NotePanel, changed: Bool) {
         // (Only the top rail has to show; the rest of a tall window may hang below the screen.)
         let top = Self.topRail(r.frame)
-        let seen = Self.onScreen(DeskSpot(x: Double(top.minX), y: Double(top.minY)), size: top.size) != nil
+        let seen = !changed && Self.onScreen(DeskSpot(x: Double(top.minX), y: Double(top.minY)), size: top.size) != nil
         let step = away.step("rail", home: Self.railIsHome, seen: seen)
         let to: NSRect
         let rows: Int
@@ -507,14 +534,13 @@ final class DeskWindows {
         guard to != r.frame else { return }
         r.setFrame(to, display: true)
         r.room.bottom = RailStretch.below(rows: rows)
-        // (How many you've hung stays as it was: they come back with a screen they fit on.)
-        if step == .stay, !away.isAway("rail") { DeskPlaces.shared.setRail(to) }
+        // (How many you've hung stays as it was, and so do its length and its place: they come back with a screen they fit on.)
         NotificationCenter.default.post(name: .listyRailRows, object: nil, userInfo: ["rows": rows])
     }
 
-    private func rescue(spike sp: NotePanel) {
+    private func rescue(spike sp: NotePanel, changed: Bool) {
         let own = DeskPlaces.shared.spot("spike"), size = sp.frame.size
-        let seen = Self.onScreen(DeskSpot(x: Double(sp.frame.minX), y: Double(sp.frame.minY)), size: size) != nil
+        let seen = !changed && Self.onScreen(DeskSpot(x: Double(sp.frame.minX), y: Double(sp.frame.minY)), size: size) != nil
         let step = away.step("spike", home: own.map { Self.onScreen($0, size: size) != nil }, seen: seen)
         var to = sp.frame
         switch step {
@@ -525,7 +551,6 @@ final class DeskWindows {
         to = Self.caught(spike: to)
         guard to != sp.frame else { return }
         sp.setFrameOrigin(to.origin)
-        if step == .stay, !away.isAway("spike") { DeskPlaces.shared.set("spike", DeskSpot(x: Double(to.minX), y: Double(to.minY))) }
     }
 
     static func noteGroups(kitchen: Kitchen, config: Config) -> [DeadlineGroup] {
@@ -550,11 +575,13 @@ final class DeskWindows {
         for (key, panel) in notes where !keys.contains(key) {
             throwAway(panel)
             notes[key] = nil
+            first["note:" + key] = nil
         }
         // (What goes away goes first, so its place is free for what comes.)
         if !cfg.hasDeskList, let l = list {
             throwAway(l)
             list = nil
+            first[DeskListView.place] = nil
         }
         for g in wanted where notes[g.taskKey] == nil {
             openNote(g, fresh: settled)
@@ -589,9 +616,10 @@ final class DeskWindows {
     static var noteWindow: NSSize { NSSize(width: noteArea.width + margin * 2, height: noteArea.height + margin * 2) }
 
     /// Where note `index` goes the first time: in rows from the top right, a little off the grid like notes put up
-    /// by hand. When the right side is full, the next ones pile on a little lower and to the left.
-    static func noteOrigin(index: Int) -> NSPoint {
-        let s = screen
+    /// by hand. When the right side is full, the next ones pile on a little lower and to the left, and at the edge of the screen
+    /// from the top again: with its ✓ behind the Dock, a note couldn't be ticked.
+    static func noteOrigin(index: Int, on screen: NSRect? = nil) -> NSPoint {
+        let s = screen ?? Self.screen
         let w = noteArea.width + 34
         let h = noteArea.height + 26
         let perRow = max(1, min(4, Int((s.width * 0.6) / w)))
@@ -603,7 +631,10 @@ final class DeskWindows {
         let row = CGFloat(slot / perRow)
         let jx = CGFloat((index * 37) % 31) - 15
         let jy = CGFloat((index * 53) % 23) - 11
-        return NSPoint(x: s.maxX + 18 - margin - (col + 1) * w + jx - pile * 24, y: s.maxY + 10 - margin - (row + 1) * h + jy - pile * 20)
+        let x = s.maxX + 18 - margin - (col + 1) * w + jx, y = s.maxY + 10 - margin - (row + 1) * h + jy
+        // How far its paper can go from there.
+        let left = x + noteInset.width - s.minX - 8, down = y + noteInset.height - s.minY - 8
+        return NSPoint(x: x - (pile * 24).truncatingRemainder(dividingBy: max(24, left)), y: y - (pile * 20).truncatingRemainder(dividingBy: max(20, down)))
     }
 
     /// The list's window, from where its paper's top left corner is, and back. (Its window has room for the longest list; the
@@ -727,9 +758,10 @@ final class DeskWindows {
     }
 
     /// With every place taken they pile up. Never one exactly on another, or you'd only see the top one.
-    static func pileOrigin(among notes: [NSPoint]) -> NSPoint {
-        let spots = (notes.count..<notes.count + 200).lazy.map { noteOrigin(index: $0) }
-        return spots.first { s in !notes.contains { hypot($0.x - s.x, $0.y - s.y) < 16 } } ?? noteOrigin(index: notes.count)
+    static func pileOrigin(among notes: [NSPoint], on screen: NSRect? = nil) -> NSPoint {
+        let screen = screen ?? Self.screen
+        let spots = (notes.count..<notes.count + 200).lazy.map { noteOrigin(index: $0, on: screen) }
+        return spots.first { s in !notes.contains { hypot($0.x - s.x, $0.y - s.y) < 16 } } ?? noteOrigin(index: notes.count, on: screen)
     }
 
     private func openNote(_ g: DeadlineGroup, fresh: Bool = false) {
@@ -740,6 +772,7 @@ final class DeskWindows {
         let saved = DeskPlaces.shared.spot(place), home = Self.onScreen(saved, size: size)
         away.opens(place, home: saved == nil ? nil : home != nil)
         let origin = home ?? freeOrigin()
+        if saved == nil { first[place] = DeskSpot(x: Double(origin.x), y: Double(origin.y)) }
         let p = panel(Self.noteWindowFrame(NSRect(origin: origin, size: size)), title: "Listy note: \(g.title)")
         p.room = NSEdgeInsets(top: Self.noteRoom.height, left: Self.noteRoom.width, bottom: Self.noteRoom.height, right: Self.noteRoom.width)
         let ref = WindowRef()
@@ -768,8 +801,9 @@ final class DeskWindows {
     private func openList() {
         let saved = DeskPlaces.shared.spot(DeskListView.place), home = saved.map(Self.isOnScreen(list:))
         away.opens(DeskListView.place, home: home)
-        let spot = home == true ? saved : nil
-        let p = panel(Self.listFrame(spot ?? freeListSpot()), title: "Listy list")
+        let spot = (home == true ? saved : nil) ?? freeListSpot()
+        if saved == nil { first[DeskListView.place] = spot }
+        let p = panel(Self.listFrame(spot), title: "Listy list")
         p.room = NSEdgeInsets(top: Self.noteRoom.height, left: Self.noteRoom.width, bottom: Self.noteRoom.height, right: Self.noteRoom.width)
         let ref = WindowRef()
         ref.window = p
@@ -811,6 +845,37 @@ final class DeskWindows {
 /// Done, a checkbox or a drag works on the first click instead of only waking the window up.
 final class DeskHosting<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    /// Once it's in a window, only Listy decides how big that is. Left to itself, SwiftUI makes the window bigger when something
+    /// on the paper needs more room, in the middle of macOS laying it out. When Listy then makes it what it should be, the two go
+    /// on like that until macOS gives up with an exception, and Listy doesn't get over that: it stood still or crashed later on.
+    override func viewWillMove(toWindow window: NSWindow?) {
+        if window != nil { sizingOptions = [] }
+        super.viewWillMove(toWindow: window)
+    }
+
+    /// The right-click menu that's open, with what SwiftUI made it from: its items only know weakly what they do.
+    private var shown: (menu: NSMenu, from: NSMenu, doing: [AnyObject])?
+
+    /// SwiftUI builds a menu anew whenever something on the paper is drawn again, also while it's open, and then the menu inside it
+    /// that you're in closes under the pointer. (The printer's did each time its clock went on.) So what opens is a copy, which
+    /// stays as it is.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let made = super.menu(for: event) else { return nil }
+        guard let menu = made.copy() as? NSMenu else { return made }
+        shown = (menu, made, Self.doing(made))
+        return menu
+    }
+
+    override func didCloseMenu(_ menu: NSMenu, with event: NSEvent?) {
+        super.didCloseMenu(menu, with: event)
+        // (What you picked is done after this.)
+        runAfter(1) { [weak self] in if self?.shown?.menu === menu { self?.shown = nil } }
+    }
+
+    private static func doing(_ menu: NSMenu) -> [AnyObject] {
+        menu.items.flatMap { (i: NSMenuItem) -> [AnyObject] in (i.target.map { [$0] } ?? []) + (i.submenu.map(doing) ?? []) }
+    }
 }
 
 /// The same for what's in a scroll view. That's a view of its own inside the window, and it would keep the first click on

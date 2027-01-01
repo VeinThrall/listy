@@ -791,10 +791,11 @@ final class NameTag {
         closedAt = Date()
     }
 
-    private func show(_ words: Words, at spot: ScreenSpot, side: NameSide, tries: Int = 6) {
+    private func show(_ words: Words, at spot: ScreenSpot, side: NameSide, tries: Int = 50) {
         guard !menuOpen else { return }
         guard let view = spot.view, let window = view.window, window.isVisible else {
-            // (You've only just come over it, and what marks its place takes a moment to get there.)
+            // (You've only just come over it, and what marks its place takes a moment to get there. On a busy Mac that's a
+            // longer one, and without this its name wouldn't come at all. Leaving it ends this.)
             let mine = turn
             if tries > 0 {
                 runAfter(0.02) { [weak self] in
@@ -806,7 +807,7 @@ final class NameTag {
         let control = window.convertToScreen(view.convert(view.bounds, to: nil))
         let on = NSScreen.screens.first { $0.frame.intersects(control) } ?? window.screen
         guard let screen = on?.visibleFrame, screen.width > 1 else { return }
-        let label = NSHostingView(rootView: NameLabel(words: words))
+        let label = DeskHosting(rootView: NameLabel(words: words))
         let all = label.fittingSize
         let size = NSSize(width: max(1, all.width - Self.air * 2), height: max(1, all.height - Self.air * 2))
         let corner = NamePlace.corner(size, beside: control, side: side, screen: screen)

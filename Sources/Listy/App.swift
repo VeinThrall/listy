@@ -54,6 +54,8 @@ struct ListyApp: App {
         Grain.warmUp()
         let demo = Demo.isOn
         self.demo = demo
+        // (Before anything is read: the other one may still have something to save.)
+        if !demo { OneListy.closeOthers() }
         if demo { Storage.demoFolder = Demo.prepareFolder() }
         if !demo { OldSignIns.clear() }
 
@@ -112,6 +114,9 @@ struct ListyApp: App {
         // Your paper shows your tasks, so it waits until someone's signed in, and goes away when they sign out. So do the card
         // of one task, the shortcut that brings the paper forward, and the timer.
         gt.onOpen = { [deskWindows, printerWindows] in
+            // (Your tasks are on it from the start, or it would say for a moment that there's nothing to do.)
+            e.loadCache()
+            if !demo { k.recompute() }
             deskWindows.start()
             printerWindows.start()
             TaskCard.shared.start(wrap: wrap)
@@ -161,7 +166,7 @@ struct ListyApp: App {
             .sink { [weak k] _ in
                 Task { @MainActor in
                     guard let k else { return }
-                    AutoPrep.run(exams: k.exams, saver: sv, store: s)
+                    await AutoPrep.run(exams: k.exams, saver: sv, store: s)
                 }
             }
     }

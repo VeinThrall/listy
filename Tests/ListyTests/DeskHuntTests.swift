@@ -8,6 +8,52 @@ extension ListyUnitTests {
     /// not be forgotten, and windows that must go once they're closed.
     @MainActor
     struct DeskHuntTests {
+        final class Told: ObservableObject {
+            @Published var minute = 0
+            @Published var picked = 0
+        }
+
+        /// Paper that says the time, with a menu that has another one in it.
+        struct Paper: View {
+            @ObservedObject var told: Told
+            var body: some View {
+                Color.orange
+                    .overlay(Text("\(told.minute)"))
+                    .contentShape(Rectangle())
+                    .contextMenu {
+                        Button("Minute \(told.minute)") {}
+                        Menu("Inside") { ForEach(0..<4) { i in Button("Item \(i)") { told.picked = i } } }
+                    }
+            }
+        }
+
+        /// A minute goes by with the printer's menu open: the menu inside it closed under the pointer, and a click went to what was
+        /// behind it.
+        @Test func testAnOpenMenuStaysAsItIsWhenThePaperIsDrawnAgain() async throws {
+            _ = NSApplication.shared
+            let told = Told(), host = DeskHosting(rootView: Paper(told: told))
+            let p = NSPanel(contentRect: NSRect(x: 100, y: 100, width: 200, height: 200), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            p.isReleasedWhenClosed = false
+            p.contentView = host
+            p.orderFrontRegardless()
+            defer { p.close() }
+            try await Task.sleep(nanoseconds: 300_000_000)
+            let click = try #require(NSEvent.mouseEvent(with: .rightMouseDown, location: NSPoint(x: 100, y: 100), modifierFlags: [], timestamp: 0,
+                                                        windowNumber: p.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+            let menu = try #require(host.menu(for: click))
+            let inside = try #require(menu.items.first { $0.title == "Inside" }?.submenu)
+            for _ in 0..<3 {
+                told.minute += 1
+                try await Task.sleep(nanoseconds: 120_000_000)
+            }
+            #expect(menu.items.first?.title == "Minute 0")
+            #expect(menu.items.first { $0.title == "Inside" }?.submenu === inside)
+            let item = try #require(inside.items.firstIndex { $0.title == "Item 2" })
+            inside.performActionForItem(at: item)
+            try await Task.sleep(nanoseconds: 120_000_000)
+            #expect(told.picked == 2, "and what you pick in it is done")
+        }
+
         /// Everything the desktop's paper needs, with sample tasks, in a folder that's thrown away.
         @MainActor
         final class Desk {
@@ -91,6 +137,32 @@ extension ListyUnitTests {
 
         func slips(_ n: Int) -> [SpikeSlip] {
             (0..<n).map { SpikeSlip(id: "old\($0)", title: "Old \($0)", course: nil, kind: "To-do", at: Date(), angle: 0) }
+        }
+
+        // MARK: Names
+
+        /// What marks a control's place can take a moment to get there on a busy Mac. Its name comes all the same.
+        @Test func testANameWaitsForItsPlace() async throws {
+            let window = NSWindow(contentRect: NSRect(x: 300, y: 300, width: 200, height: 200), styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            let control = NSView(frame: NSRect(x: 80, y: 80, width: 40, height: 40))
+            window.contentView?.addSubview(control)
+            window.orderFrontRegardless()
+            defer {
+                NameTag.shared.close()
+                window.close()
+            }
+            func names() -> [NSWindow] {
+                NSApplication.shared.windows.filter { $0.isVisible && $0.level.rawValue == Int(CGWindowLevelForKey(.helpWindow)) }
+            }
+            let spot = ScreenSpot()
+            NameTag.shared.point(at: spot, words: NameTag.Words(name: "Late"), side: .below, wait: 0)
+            await wait(0.4)
+            #expect(names().isEmpty, "it has no place yet")
+            spot.view = control
+            #expect(await soon(2) { names().count == 1 })
+            NameTag.shared.leave(spot)
+            #expect(names().isEmpty)
         }
 
         // MARK: The spike
@@ -256,6 +328,70 @@ extension ListyUnitTests {
             #expect(places.spot("rail") == DeskSpot(x: Double(s.minX) + 20, y: Double(s.minY) + 30))
         }
 
+        /// A ticket that comes up by itself (a calendar that's read, an event that moved, a new day) makes no sound. The printer
+        /// is heard for one you put there: a new task, or one you take back.
+        @Test func testOnlyATicketYouPutThereIsHeard() async throws {
+            let desk = try Desk(.rail)
+            defer { desk.clear() }
+            let windows = desk.windows
+            windows.start()
+            defer { windows.stop() }
+            func printed() -> Bool { Sounds.asked[.printLine] != nil }
+            func read(_ id: String, days: Double) {
+                var e = SourceEntry(id: id, source: .apple, title: "Essay", start: Date().addingTimeInterval(days * 86_400))
+                e.kind = "Assignment"
+                desk.engine.loadDemo(dated: [e])
+            }
+            await wait(0.6)
+            Sounds.asked = [:]
+            read("essay-1", days: 1)
+            await wait(0.8)
+            #expect(desk.kitchen.open.count == 1, "it's on the rail")
+            #expect(!printed(), "your calendar was read")
+            read("essay-2", days: 2)
+            await wait(0.8)
+            #expect(desk.kitchen.open.first?.id == "essay-2")
+            #expect(!printed(), "the event moved")
+            desk.engine.saveManual(task("Buy paper"))
+            #expect(await soon(3) { printed() }, "a new one of yours")
+            await wait(2.2)
+            let g = try #require(desk.kitchen.open.first { $0.title == "Buy paper" })
+            desk.done.toggle(g, cal: desk.store.calendar)
+            await wait(0.6)
+            Sounds.asked = [:]
+            desk.done.undo(g.taskKey)
+            #expect(await soon(3) { printed() }, "one you took back")
+        }
+
+        /// The screen was smaller for a while (a game, a projector): the rail is as long as you'd pulled it again after, and
+        /// everything that macOS moved meanwhile is back in its place.
+        @Test func testASmallerScreenForAWhileChangesNothing() async throws {
+            let desk = try Desk(.both, tasks: [task("Buy paper")])
+            defer { desk.clear() }
+            let screen = DeskWindows.screen
+            let rail = NSRect(x: screen.minX + 30, y: screen.minY + 260, width: RailStretch.length(tickets: 3), height: DeskWindows.railHeight)
+            DeskPlaces.shared.setRail(rail, rows: 1)
+            DeskPlaces.shared.set("spike", DeskSpot(x: Double(screen.minX + 300), y: Double(screen.minY + 200)))
+            let windows = desk.windows
+            windows.start()
+            defer { windows.stop() }
+            func panel(_ title: String) -> NotePanel? { NotePanel.all.first { $0.isVisible && $0.title == title } }
+            let r = try #require(panel("Listy rail")), s = try #require(panel("Listy spike")), n = try #require(panel("Listy note: Buy paper"))
+            let places = [r, s, n].map(\.frame)
+            // What a small screen did to them.
+            r.setFrame(NSRect(x: r.frame.minX, y: r.frame.minY + 40, width: 400, height: r.frame.height), display: false)
+            s.setFrameOrigin(NSPoint(x: s.frame.minX + 200, y: s.frame.minY + 90))
+            n.setFrameOrigin(NSPoint(x: n.frame.minX - 150, y: n.frame.minY - 60))
+            windows.rescue(changed: true)
+            #expect([r, s, n].map(\.frame) == places)
+            // Nothing of it was saved on the way, either.
+            #expect(DeskPlaces.shared.spot("rail:size")?.x == Double(rail.width))
+            // With the screens as they were, paper stays where it is.
+            n.setFrameOrigin(NSPoint(x: n.frame.minX - 50, y: n.frame.minY))
+            windows.rescue(changed: false)
+            #expect(n.frame.minX == places[2].minX - 50)
+        }
+
         // MARK: The receipt
 
         /// The paper is full and one line waits. A task on the paper is undone, so there's room: the one that waited is next.
@@ -341,7 +477,8 @@ extension ListyUnitTests {
                 await wait(pause)
                 DeskUndo.shared.undoNow()
                 #expect(!desk.done.isDone(key: key))
-                await wait(1)
+                // (A tick counts again 0.9 s after the list has closed up. A slow Mac needs more than a moment on top of that.)
+                await wait(1.6)
             }
             NotificationCenter.default.post(name: .listyDemoFinish, object: nil)
             await wait(0.1)

@@ -1,5 +1,7 @@
 import AppKit
+import Combine
 import Foundation
+import SwiftUI
 import Testing
 @testable import Listy
 
@@ -62,6 +64,9 @@ extension ListyUnitTests {
             let grown = CardPlace.ticket(in: window, height: 500)
             #expect(grown.maxY == ticket.maxY, "taller, its top stays")
             #expect(window.contains(CardPlace.ticket(in: window, height: CardPlace.tallest)))
+            let tall = NSRect(x: 300, y: 100, width: CardPlace.width, height: 873.4)
+            #expect(CardPlace.window(tall).insetBy(dx: CardPlace.room - 0.5, dy: CardPlace.room - 0.5).contains(tall), "a taller one has room too, for its shadow as well")
+            #expect(abs(CardPlace.ticket(in: CardPlace.window(tall), height: 873.4).maxY - tall.maxY) <= 0.5, "on whole points")
         }
 
         @Test func testThePointersScreen() {
@@ -70,6 +75,134 @@ extension ListyUnitTests {
             #expect(CardPlace.screen(NSPoint(x: 700, y: 100), among: [screen, left]) == 0)
             #expect(CardPlace.screen(NSPoint(x: 1440.5, y: 100), among: [screen, left]) == 0, "a hair outside is still that screen")
             #expect(CardPlace.screen(.zero, among: []) == nil)
+        }
+
+        /// A ticket with everything on it (a long title, many steps, a full note) is taller than most. All of it is in its window,
+        /// and only Listy decides how big that is. SwiftUI used to make it bigger by itself, and every picture of the motion that
+        /// Listy moved it with made it smaller again: up to 65 times, or until macOS gave up with an exception in the middle of
+        /// laying it out. Listy stood still or crashed minutes later.
+        @Test func testATallTicketIsAllThereAndItsWindowKeepsStill() async throws {
+            let hunt = DeskHuntTests()
+            var t = hunt.task(Array(repeating: "Finish the group report on market structures", count: 7).joined(separator: ", "))
+            t.note = "Ana has the numbers."
+            let desk = try DeskHuntTests.Desk(.off, tasks: [t])
+            defer { desk.clear() }
+            let app = AppModel.shared
+            let was = (app.engine, app.completions, app.store)
+            defer { (app.engine, app.completions, app.store) = was }
+            (app.engine, app.completions, app.store) = (desk.engine, desk.done, desk.store)
+            let g = try #require(desk.kitchen.open.first)
+            for i in 1...20 { desk.done.addStep(g, "Part \(i) of the report") }
+            /// How tall the ticket is with what's on it now, without any window.
+            func tall() -> CGFloat {
+                let ticket = TaskCardView(card: CardState(key: g.taskKey), still: true).fixedSize()
+                return NSHostingView(rootView: desk.wrap(AnyView(ticket))).fittingSize.height - CardPlace.room * 2
+            }
+            TaskCard.shared.start(wrap: { desk.wrap($0) })
+            defer { TaskCard.shared.stop() }
+            let screen = DeskWindows.screen
+
+            var changes = 0
+            func opened(_ pointer: NSPoint) throws -> (NSWindow, AnyCancellable) {
+                TaskCard.shared.open(g.taskKey, at: pointer)
+                changes = 0
+                let window = try #require(NSApp.windows.first { $0 is CardPanel && $0.isVisible })
+                return (window, NotificationCenter.default.publisher(for: NSWindow.didResizeNotification, object: window).sink { _ in changes += 1 })
+            }
+            func check(_ window: NSWindow, _ when: Comment) {
+                let height = tall(), f = window.frame
+                #expect(height > CardPlace.tallest, when)
+                #expect(f.width == CardPlace.width + CardPlace.room * 2, when)
+                #expect(abs(f.height - height - CardPlace.room * 2) <= 1, when)
+                #expect(f.minX == f.minX.rounded() && f.minY == f.minY.rounded(), when)
+                #expect(changes <= 1, when)
+            }
+
+            // It has to grow while it's up.
+            let (short, one) = try opened(NSPoint(x: screen.minX + 400, y: screen.midY))
+            defer { one.cancel() }
+            await hunt.wait(0.8)
+            #expect(short.frame.height == CardPlace.tallest + CardPlace.room * 2)
+            t = try #require(desk.engine.manualTask(for: g))
+            t.note = Array(repeating: "Print two copies, bring the consent forms and ask Ana for the numbers of last year.", count: 9).joined(separator: "\n")
+            desk.engine.saveManual(t)
+            desk.kitchen.recompute()
+            await hunt.wait(1)
+            check(short, "a full note more")
+
+            // And it's tall from the start, wherever you click.
+            for y in [screen.maxY - 250.5, screen.midY + 0.25, screen.minY + 40.5] {
+                let (window, two) = try opened(NSPoint(x: screen.minX + 400.5, y: y))
+                await hunt.wait(0.6)
+                check(window, "opened at \(y)")
+                two.cancel()
+            }
+        }
+
+        /// The same for forty cards with anything on them, opened anywhere and changed while they're up. (With macOS's Reduce Motion
+        /// on, as on GitHub's Macs, windows don't take turns. They were a point too wide then, and didn't fit their ticket.)
+        @Test func testWindowsOfAnyCardsKeepStill() async throws {
+            struct Dice: RandomNumberGenerator {
+                var state: UInt64 = 2027
+                mutating func next() -> UInt64 {
+                    state &+= 0x9E3779B97F4A7C15
+                    var z = state
+                    z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+                    z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+                    return z ^ (z >> 31)
+                }
+            }
+            var dice = Dice()
+            let hunt = DeskHuntTests()
+            let desk = try DeskHuntTests.Desk(.off, tasks: (1...2).map { hunt.task(Array(repeating: "My task \($0)", count: $0 * 8).joined(separator: " ")) })
+            defer { desk.clear() }
+            let app = AppModel.shared
+            let was = (app.engine, app.completions, app.store, app.cook)
+            defer { (app.engine, app.completions, app.store, app.cook) = was }
+            (app.engine, app.completions, app.store, app.cook) = (desk.engine, desk.done, desk.store, desk.cook)
+            desk.engine.loadDemo(dated: (1...4).map { n in
+                var e = SourceEntry(id: "x\(n)", source: .apple, title: Array(repeating: "Discussion: Market structures", count: n).joined(separator: ", "), start: Date().addingTimeInterval(Double(n) * 50_000))
+                e.course = "FDNECON"
+                e.kind = "Discussion"
+                e.detail = n % 2 == 0 ? "School calendar" : "Economics and market structures, section B12, second term of the school year 2026 to 2027"
+                if n > 2 { e.note = Array(repeating: "Read chapters 5 and 6 and bring a calculator.", count: n).joined(separator: " ") }
+                return e
+            })
+            desk.kitchen.recompute()
+            TaskCard.shared.start(wrap: { desk.wrap($0) })
+            defer { TaskCard.shared.stop() }
+            func change(_ g: DeadlineGroup) {
+                switch Int.random(in: 0..<6, using: &dice) {
+                case 0, 1: for i in 1...6 { desk.done.addStep(g, "Part \(i) of the report") }
+                case 2: desk.done.setNote(g, String(repeating: "Print two copies, and ask Ana for the numbers of last year. ", count: Int.random(in: 0...8, using: &dice)))
+                case 3: app.focus(on: g)
+                case 4: desk.store.config.railLook = RailLook.allCases.randomElement(using: &dice)!
+                default: desk.done.toggle(g, cal: desk.store.calendar)
+                }
+            }
+            let screen = DeskWindows.screen
+            var tallOnes = 0
+            for n in 1...40 {
+                let g = try #require(desk.engine.groups.randomElement(using: &dice))
+                for _ in 0..<Int.random(in: 0...4, using: &dice) { change(g) }
+                let at = NSPoint(x: CGFloat.random(in: screen.minX...screen.maxX, using: &dice), y: CGFloat.random(in: screen.minY...screen.maxY, using: &dice))
+                TaskCard.shared.open(g.taskKey, at: at)
+                let window = try #require(NSApp.windows.first { $0 is CardPanel && $0.isVisible })
+                var sizes = 1
+                let watch = NotificationCenter.default.publisher(for: NSWindow.didResizeNotification, object: window).sink { _ in sizes += 1 }
+                await hunt.wait(0.15)
+                change(g)
+                await hunt.wait(0.5)
+                watch.cancel()
+                let ticket = TaskCardView(card: CardState(key: g.taskKey), still: true).fixedSize()
+                let tall = NSHostingView(rootView: desk.wrap(AnyView(ticket))).fittingSize.height - CardPlace.room * 2
+                if tall > CardPlace.tallest { tallOnes += 1 }
+                let what: Comment = "card \(n), \(desk.store.config.railLook), ticket \(tall), window \(window.frame), \(sizes) sizes"
+                #expect(window.frame.width == CardPlace.width + CardPlace.room * 2, what)
+                #expect(abs(window.frame.height - max(tall, CardPlace.tallest) - CardPlace.room * 2) <= 1, what)
+                #expect(sizes <= 4, what)
+            }
+            #expect(tallOnes >= 5, "some of them have to be tall ones: \(tallOnes)")
         }
 
         // MARK: Finding the task

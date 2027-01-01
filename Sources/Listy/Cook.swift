@@ -222,6 +222,11 @@ final class CookTimer: ObservableObject {
     func tick() {
         guard running, let e = endAt else { return }
         let remaining = max(0, Int(ceil(e.timeIntervalSince(now()))))
+        if remaining > left + 1 {
+            // The Mac's clock was set back: there's as long to go as there was.
+            endAt = now().addingTimeInterval(Double(left))
+            return
+        }
         if remaining != left { left = remaining }
         if remaining == 0 { finish() }
     }
@@ -336,6 +341,8 @@ struct TimerStrip: View {
 /// The page Get cooking opens: just the timer, the ticket on the stove, and round buttons.
 struct CookView: View {
     @EnvironmentObject var cook: CookTimer
+    /// (For its clock: how long there's left until the ticket is due.)
+    @EnvironmentObject var kitchen: Kitchen
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var completions: CompletionStore
@@ -410,7 +417,7 @@ struct CookView: View {
         return HStack(spacing: 14) {
             if let g {
                 TicketSlip(group: g, station: Rail.station(g, stations), steps: completions.steps(g),
-                           cooked: completions.cookedMinutes(g.taskKey), cal: store.calendar, big: true)
+                           cooked: completions.cookedMinutes(g.taskKey), cal: store.calendar, now: Date(), big: true)
             } else {
                 Text("Pick a ticket")
                     .font(.system(size: 17, weight: .semibold))
@@ -576,11 +583,11 @@ struct TicketSlip: View {
     let steps: [TicketStep]
     let cooked: Int
     let cal: Calendar
+    let now: Date
     var big = false
 
     var body: some View {
         let due = group.due(cal: cal)
-        let now = Date()
         let late = due < now && !group.undated
         let hours = abs(due.timeIntervalSince(now)) / 3600
         let span: String = Rail.span(hours: hours)
@@ -686,7 +693,7 @@ struct TicketPicker: View {
                 let on = selected == g.taskKey
                 Button { pick(g) } label: {
                     HStack(spacing: 10) {
-                        TicketSlip(group: g, station: st, steps: completions.steps(g), cooked: completions.cookedMinutes(g.taskKey), cal: cal)
+                        TicketSlip(group: g, station: st, steps: completions.steps(g), cooked: completions.cookedMinutes(g.taskKey), cal: cal, now: Date())
                         if on {
                             Image(systemName: "checkmark")
                                 .font(.system(size: 11, weight: .heavy))

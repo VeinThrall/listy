@@ -51,6 +51,18 @@ extension ListyUnitTests {
 
         // MARK: Found in two places
 
+        /// A quiz that names no class is found again as one class's, and then another class has a quiz with the same name: that
+        /// one gets a ticket of its own.
+        @Test func testTwoClassesNeverShareATicket() {
+            let day = at(2026, 12, 18, 9)
+            var mine = entry("apple:2", .apple, "Quiz 3", day, kind: "Quiz", calendar: "b"), other = entry("apple:3", .apple, "Quiz 3", day, kind: "Quiz", calendar: "c")
+            mine.course = "FDNACCT"
+            other.course = "NSTP101"
+            let groups = Grouper.group([entry("apple:1", .apple, "Quiz 3", day, kind: "Quiz", calendar: "a"), mine, other], cal: cal)
+            #expect(groups.count == 2)
+            #expect(groups.allSatisfy { Set($0.entries.compactMap(\.course)).count == 1 })
+        }
+
         /// Two words out of three are the same, and still they're two things to do.
         @Test func testAlikeIsntTheSame() {
             let day = at(2026, 12, 18, 23, 59)
@@ -150,6 +162,26 @@ extension ListyUnitTests {
             }
         }
 
+        /// Every Tuesday instead of every Monday: what's written on the third Monday is on the third Tuesday, and goes back with it.
+        @Test func testEveryDateKeepsItsWords() throws {
+            var t = ManualTask(id: "manual:gym", due: Date().addingTimeInterval(2 * 86_400))
+            t.title = "Gym"
+            t.repeatRule = .weekly
+            try withListy([t]) { engine, done, settings in
+                let third = try #require(TaskNotes.groups(for: t, engine: engine).dropFirst(2).first)
+                done.addStep(third, "Pack shoes")
+                done.setNote(third, "Locker 12")
+                var later = t
+                later.due = t.due.addingTimeInterval(86_400)
+                NewTaskSheet.change(t, to: later, engine: engine, completions: done, store: settings)
+                let now = TaskNotes.groups(for: later, engine: engine)
+                #expect(now.map { done.steps($0).map(\.text) }.prefix(4) == [[], [], ["Pack shoes"], []])
+                #expect(now.compactMap { done.note($0) } == ["Locker 12"])
+                NewTaskSheet.change(later, to: t, engine: engine, completions: done, store: settings)
+                #expect(done.steps(third).map(\.text) == ["Pack shoes"] && done.note(third) == "Locker 12")
+            }
+        }
+
         /// It stops repeating: the date that's next stays, not the first one there ever was.
         @Test func testItStopsRepeating() throws {
             var t = ManualTask(id: "manual:gym", due: Date().addingTimeInterval(-20 * 86_400))
@@ -166,6 +198,25 @@ extension ListyUnitTests {
                 #expect(engine.manualTask(id: t.id)?.due == next)
                 let now = try #require(engine.groups.first { $0.taskKey == "manual:gym" })
                 #expect(done.steps(now).map(\.text) == ["Pack shoes"])
+            }
+        }
+
+        /// It stops repeating, and the only date there was is done already: it stays done, with what you wrote on it.
+        @Test func testWhatsDoneStaysDoneWhenItStopsRepeating() throws {
+            var t = ManualTask(id: "manual:gym", due: Date().addingTimeInterval(200 * 86_400))
+            t.title = "Gym"
+            t.repeatRule = .weekly
+            try withListy([t]) { engine, done, settings in
+                let only = try #require(engine.groups.first)
+                #expect(engine.groups.count == 1)
+                done.setNote(only, "Locker 12")
+                done.toggle(only, cal: settings.calendar)
+                var once = t
+                once.repeatRule = nil
+                NewTaskSheet.change(t, to: once, engine: engine, completions: done, store: settings)
+                let now = try #require(engine.groups.first)
+                #expect(now.taskKey == "manual:gym" && now.start == only.start)
+                #expect(done.isDone(now) && done.note(now) == "Locker 12")
             }
         }
 

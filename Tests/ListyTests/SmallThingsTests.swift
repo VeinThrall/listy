@@ -239,6 +239,26 @@ extension ListyUnitTests {
             }
         }
 
+        /// Set the Mac's clock an hour back with the timer going, and it has as long to go as it had.
+        @Test func testTheTimerGoesOnWhenTheClockIsSetBack() {
+            let cook = CookTimer(minutes: 50)
+            var clock = Date(timeIntervalSince1970: 1_800_000_000)
+            cook.now = { clock }
+            cook.start()
+            clock += 600
+            cook.tick()
+            #expect(cook.left == 2400)
+            clock -= 3599
+            cook.tick()
+            #expect(cook.left == 2400)
+            clock += 60
+            cook.tick()
+            #expect(cook.left == 2340)
+            clock += 2340
+            cook.tick()
+            #expect(cook.finished)
+        }
+
         @Test func testTheTimerHasTheNewTitle() {
             let timer = CookTimer()
             timer.pick(key: "manual:a", title: "Essay")

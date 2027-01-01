@@ -134,6 +134,21 @@ enum Stations {
         return false
     }
 
+    private static let daysOff: Set = ["break", "breaks", "holiday", "holidays", "vacation", "election", "elections"]
+
+    /// Whether an event in your calendar is an exam, so it gets a ticket: "Accounting midterm" and "Finals" too, but not
+    /// "Midterm break", and not the semifinals.
+    static func isExam(event title: String) -> Bool {
+        if saysExam(title) { return true }
+        let t = title.lowercased()
+        func words(_ s: String) -> [Substring] { s.split { !$0.isLetter } }
+        guard daysOff.isDisjoint(with: words(t).map(String.init)) else { return false }
+        return ["midterm", "finals", "final test"].contains { test in
+            let all = words(heard(t, for: test)).joined(separator: " ")
+            return " \(all) ".contains(" \(test) ") || test == "midterm" && (" \(all) ".contains(" midterms ") || " \(all) ".contains(" mid term "))
+        }
+    }
+
     private static func picked(_ g: DeadlineGroup, in list: [StationDef]) -> StationDef? {
         guard let id = g.first({ $0.station }) else { return nil }
         return list.first { $0.id == id }

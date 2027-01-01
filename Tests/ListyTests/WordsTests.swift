@@ -230,6 +230,17 @@ extension ListyUnitTests {
 
         // MARK: An exam
 
+        /// "Accounting Midterm" in your calendar says nothing of an exam, and it's one all the same: it gets a ticket, and its
+        /// reminders and prep pack with it.
+        @Test func testAMidtermInYourCalendarIsAnExam() {
+            for yes in ["Accounting Midterm", "FDNACCT MIDTERMS", "Mid-term: Law", "Finals", "Finals week", "Final test, Math", "Final Exam"] {
+                #expect(Stations.isExam(event: yes), "\(yes)")
+            }
+            for no in ["Midterm break", "Midterm elections", "Basketball semifinals", "Ask Sam about the midterm", "Dentist", "Final fitting"] {
+                #expect(!Stations.isExam(event: no), "\(no)")
+            }
+        }
+
         @Test func testAnExampleIsNoExam() {
             for yes in ["Final Exam", "exams", "Midterm examination", "Pre-exam review", "(exam)"] { #expect(Stations.saysExam(yes), "\(yes)") }
             for no in ["Example problems", "Examine the case", "Hexameter essay", "Worked examples", ""] { #expect(!Stations.saysExam(no), "\(no)") }

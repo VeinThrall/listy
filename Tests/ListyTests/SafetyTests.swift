@@ -161,6 +161,44 @@ extension ListyUnitTests {
             }
         }
 
+        /// On a full Mac nothing can be saved. What you did meanwhile is, once there's room, without another change.
+        @Test func testWhatCouldntBeSavedIsSavedLater() throws {
+            try withFolder { dir in
+                defer { Storage.deleteAllData(includingPrep: false) }
+                let full = dir.appendingPathComponent("full")
+                try Data("in the way".utf8).write(to: full)
+                Storage.demoFolder = full
+                let due = Date(timeIntervalSince1970: 1_800_000_000)
+                #expect(!ManualTaskFile.save([ManualTask(title: "First", due: due)]))
+                #expect(!ManualTaskFile.save([ManualTask(title: "First", due: due), ManualTask(title: "Second", due: due)]))
+                Storage.tryAgain()
+                #expect(Storage.trouble?.contains("couldn't save") == true, "there's still no room")
+                try FileManager.default.removeItem(at: full)
+                Storage.tryAgain()
+                #expect(Storage.trouble == nil)
+                #expect(ManualTaskFile.load().map(\.title) == ["First", "Second"], "as it was last")
+                ManualTaskFile.save([])
+                Storage.tryAgain()
+                #expect(ManualTaskFile.load().isEmpty, "and only once")
+            }
+        }
+
+        /// Your tasks are there before anything is drawn, so Listy never opens with "Nothing cooking" on it.
+        @Test func testYourTasksAreThereBeforeTheFirstRead() throws {
+            try withFolder { _ in
+                defer { Storage.deleteAllData(includingPrep: false) }
+                ManualTaskFile.save([ManualTask(title: "Case study", due: Date().addingTimeInterval(86_400))])
+                let store = ConfigStore(demo: true, initial: Config()), done = CompletionStore(demo: true)
+                let engine = SyncEngine(config: store, apple: AppleCalendarService())
+                engine.completions = done
+                let kitchen = Kitchen(engine: engine, completions: done, store: store)
+                engine.loadCache()
+                kitchen.recompute()
+                #expect(kitchen.next?.title == "Case study")
+                #expect(engine.lastSync == nil, "nothing was read from a calendar")
+            }
+        }
+
         @Test func testKeptFilesNeverReplaceEachOther() throws {
             try withFolder { dir in
                 let file = dir.appendingPathComponent("notes.json")
