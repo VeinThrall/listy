@@ -45,6 +45,10 @@ on:
       region:
         description: "Unit tests on a Mac from elsewhere: its region and its time zone (th_TH@calendar=buddhist Pacific/Auckland)"
         default: ""
+      universal:
+        description: "Build it for Apple silicon and Intel: then \"from\" works on the macOS 27 Macs too (xcode-27), which only GitHub's Apple silicon has"
+        type: boolean
+        default: false
       seed:
         description: "The same random things again: the seed a failed one said"
         default: ""
@@ -96,7 +100,7 @@ jobs:
     # Intel Macs: the Apple silicon kind isn't available to this project, so a push would wait for one forever.
     # (macos-15-intel works too, when GitHub has one free.) It takes 5 to 8 minutes; much longer means the Mac dropped out.
     runs-on: ${{ inputs.mac || 'macos-26-intel' }}
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: No data files, sign-ins or keys in the repository
@@ -104,7 +108,8 @@ jobs:
       - name: Build the app
         env:
           KEEP_NAMES: ${{ inputs.speed && '1' || '' }}
-        run: ./scripts/build-app.sh
+          UNIVERSAL: ${{ inputs.universal && '1' || '0' }}
+        run: ./scripts/build-app.sh && lipo -archs build/Listy.app/Contents/MacOS/Listy
       - name: Nothing of Listy Admin is in the app
         run: ./scripts/check-separate.sh build/Listy.app
       - name: Self-test
