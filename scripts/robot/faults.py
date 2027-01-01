@@ -46,8 +46,11 @@ def log(walk, program):
 
 def debugger():
     """Each stop once, with how often: why it stopped, what was thrown, and the way there. What nobody asked for comes first."""
+    said = sys.stdin.read()
+    for end in re.findall(r"^Process \d+ exited[^\n]*", said, flags=re.M):
+        print(end)
     stacks, first = collections.Counter(), {}
-    for stop in re.split(r"(?=^\* thread #)", sys.stdin.read(), flags=re.M):
+    for stop in re.split(r"(?=^\* thread #)", said, flags=re.M):
         frames = re.findall(r"frame #\d+: 0x[0-9a-f]+ ([^\n]+)", stop)
         if not frames:
             continue
