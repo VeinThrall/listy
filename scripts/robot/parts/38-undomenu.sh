@@ -5,6 +5,23 @@ case " $PARTS " in *" undomenu "*) ;; *) return 0 ;; esac
 times="$(sed -nE 's/.* times=([0-9]+) .*/\1/p' <<< " $PARTS ")"
 RANGE="~Change how far ahead this counts"
 start --demo-page today; sleep 2
+# idle=N: without the Undo, that often, each time after seven quiet seconds, and with the debugger: what closes the menu.
+idle="$(sed -nE 's/.* idle=([0-9]+) .*/\1/p' <<< " $PARTS ")"
+if [ -n "$idle" ]; then
+    debugger "$PID" 'breakpoint set -r "cancelTracking" -s AppKit -G true -C "bt 60"' 'breakpoint set -n CancelMenuTracking -G true -C "bt 60"'; sleep 15
+    quiet() {
+        local ear open=""
+        hand heard 4 > "$WORK/heard.txt" 2>&1 & ear=$!
+        hand press "$RANGE" --role menubutton
+        for _ in 1 2 3 4 5 6; do echo "$(date +%T) $(hand windows | awk '$4 != 1220' | tr '\n' '|')"; sleep 0.1; done
+        hand windows | grep -q '^101 ' && open=1
+        hand key esc; wait "$ear" 2>/dev/null; cat "$WORK/heard.txt"
+        [ -n "$open" ] || { echo "the menu isn't open any more" >&2; return 1; }
+    }
+    for i in $(seq 1 "$idle"); do sleep 7; try 19 "$i: the menu stays open" quiet; done
+    undebug; quit
+    return 0
+fi
 # after SECONDS: ticks the first task, takes it back, and picks in the menu that long afterwards. "never": without the tick.
 after() {
     local wait="$1" ear came=""
