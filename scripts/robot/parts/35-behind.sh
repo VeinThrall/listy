@@ -54,7 +54,8 @@ for look in kitchen cafe pastry evening; do
     try B2 "$look: and it's empty" there "~0 of 7 done tickets"
     shot "behind-$look-empty"
 done
-# The little flame at the foot of the spike lights it, also with a ticket right behind it.
+# The little flame at the foot of the spike lights it, also with a ticket right behind it, and when you come to it over the
+# papers: they're see-through by then.
 ticket=""
 for size in $sizes; do
     start --demo-page orders --demo-tasks-view rail --demo-year --demo-spike 5 --demo-size "$size" || continue
@@ -67,6 +68,7 @@ done
 try B3 "a ticket hangs behind the flame (${ticket:0:60})" test -n "$ticket"
 if [ -n "$ticket" ]; then
     before="$(events "ticket writing")"
+    hand hoverat "$((x + w / 2 - 60))" "$((y + h / 2 - 50))"; sleep 0.8
     hand click "Burn the done tickets now"; sleep 1.2; shot behind-flame
     try B3 "a click on the flame isn't one on the ticket" is "$(events "ticket writing")" "$before"
     sleep 4.5
