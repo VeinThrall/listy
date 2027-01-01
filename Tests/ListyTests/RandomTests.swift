@@ -210,12 +210,14 @@ extension ListyUnitTests {
                 func ticket(_ t: ManualTask) -> DeadlineGroup { TaskNotes.group(for: t, engine: engine, completions: done, config: settings.config) }
                 for _ in 0..<40 {
                     let t = engine.manualTasks.randomElement(using: &dice), now = Date()
+                    // (With every date done as far as your list looks ahead, there's no ticket you could do something with.)
+                    let hasTicket = t.map { t in (engine.groups + engine.anytime).contains { $0.taskKey == ticket(t).taskKey } } ?? false
                     switch (Int.random(in: 0..<16, using: &dice), t) {
                     case (0...2, _), (_, nil):
                         let words = what.randomElement(using: &dice)! + " " + when.randomElement(using: &dice)!
                         did.append("adds “\(words)”")
                         NewTask.add(words, engine: engine, store: settings)
-                    case (3...4, let t?):
+                    case (3...4, let t?) where hasTicket:
                         let g = ticket(t)
                         did.append("ticks “\(t.title)” \(g.taskKey)")
                         let was = done.isDone(g), spike = done.spike.map(\.id)
@@ -229,16 +231,16 @@ extension ListyUnitTests {
                             // (The next day is another ticket.)
                             wrote[t.id] = nil
                         }
-                    case (5, let t?):
+                    case (5, let t?) where hasTicket:
                         did.append("holds “\(t.title)”")
                         done.hold(ticket(t), until: now.addingTimeInterval(Double(Int.random(in: 1...200, using: &dice)) * 3600))
-                    case (6, let t?):
+                    case (6, let t?) where hasTicket:
                         did.append("skips “\(t.title)”")
                         done.void(ticket(t))
-                    case (7, let t?):
+                    case (7, let t?) where hasTicket:
                         did.append("brings “\(t.title)” back")
                         done.release(ticket(t).taskKey)
-                    case (8...9, let t?):
+                    case (8...9, let t?) where hasTicket:
                         made += 1
                         did.append("writes note \(made) on “\(t.title)”")
                         wrote[t.id] = "note \(made)."
