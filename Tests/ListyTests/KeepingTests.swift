@@ -162,6 +162,68 @@ extension ListyUnitTests {
             }
         }
 
+        /// What you deleted or took back while iCloud Drive was off used to come back with it.
+        @Test func testWhatYouDeletedWhileICloudDriveWasOffStaysAway() throws {
+            try withFolders { drive, _ in
+                let before = (Storage.demoFolder, Storage.current, Storage.drivePlace), fm = FileManager.default
+                let here = Storage.applicationSupport
+                defer {
+                    (Storage.demoFolder, Storage.current, Storage.drivePlace) = before
+                    for name in Storage.dataFiles { try? fm.removeItem(at: here.appendingPathComponent(name)) }
+                }
+                Storage.demoFolder = nil
+                Storage.current = .iCloud
+                Storage.drivePlace = drive
+                let due = Date(timeIntervalSince1970: 1_800_000_000), long = Date().addingTimeInterval(-3600)
+                let names = ["Stays", "Deleted", "Back with Undo", "Changed on the other Mac", "Ticked by mistake", "Skipped"]
+                let all = names.map { ManualTask(id: "manual:" + $0, title: $0, due: due) }
+                func id(_ name: String) -> String { "manual:" + name }
+                var there = TicketExtras()
+                there.voided[id("Skipped")] = long
+                there.spike = [SpikeSlip(id: id("Ticked by mistake"), title: "", course: nil, kind: "Quiz", at: long, angle: 0)]
+                ManualTaskFile.save(all)
+                Storage.save(there, to: "tickets.json")
+                Storage.save([CompletedTask(id: id("Ticked by mistake"), title: "", due: due, completedAt: long)], to: "completed.json")
+
+                let store = ConfigStore(demo: true, initial: { var c = Config(); c.dataLocation = .iCloud; return c }())
+                let engine = SyncEngine(config: store, apple: AppleCalendarService()), done = CompletionStore(demo: true)
+                engine.reloadManual()
+                engine.completions = done
+
+                // With iCloud Drive on, nothing is written down.
+                engine.saveManual(ManualTask(id: "manual:x", title: "x", due: due))
+                engine.deleteManual(id: "manual:x")
+                #expect(!fm.fileExists(atPath: here.appendingPathComponent(WhileOff.name).path))
+
+                Storage.drivePlace = drive.appendingPathComponent("gone")
+                for name in ["Deleted", "Back with Undo", "Changed on the other Mac"] { engine.deleteManual(id: id(name)) }
+                engine.saveManual(all[2])
+                done.undo(id("Ticked by mistake"))
+                done.release(id("Skipped"))
+
+                // Meanwhile on the other Mac.
+                Storage.drivePlace = drive
+                var theirs = all
+                theirs[3].title = "Changed there"
+                let file = Storage.url(ManualTaskFile.name), coder = JSONEncoder()
+                coder.dateEncodingStrategy = .iso8601
+                try coder.encode(theirs).write(to: file)
+                try fm.setAttributes([.modificationDate: Date().addingTimeInterval(60)], ofItemAtPath: file.path)
+
+                engine.reloadManual()
+                done.reload()
+                #expect(engine.manualTasks.count == 6 && done.isDone(key: id("Ticked by mistake")), "that's how it is in iCloud Drive")
+                #expect(WhileOff.bring(into: engine))
+                #expect(Set(engine.manualTasks.map(\.title)) == ["Stays", "Back with Undo", "Changed there", "Ticked by mistake", "Skipped"])
+                #expect(Set(ManualTaskFile.load().map(\.title)) == Set(engine.manualTasks.map(\.title)), "in iCloud Drive too")
+                #expect(!done.isDone(key: id("Ticked by mistake")))
+                #expect(done.spike.isEmpty)
+                #expect(done.extras.voided.isEmpty)
+                #expect(!fm.fileExists(atPath: here.appendingPathComponent(WhileOff.name).path))
+                #expect(!WhileOff.bring(into: engine), "only once")
+            }
+        }
+
         /// Opened from the .dmg and then from Applications, the last one stays.
         @Test func testOnlyTheListyYouOpenedLastStays() {
             func copy(_ pid: pid_t, _ path: String, _ at: Double?) -> OneListy.Copy {

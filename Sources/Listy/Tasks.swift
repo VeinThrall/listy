@@ -155,7 +155,18 @@ final class CompletionStore: ObservableObject {
     }
 
     /// What you did on this Mac while iCloud Drive was off goes with what's there. Says whether it's saved.
-    func bring(_ ticks: [CompletedTask], _ more: TicketExtras) -> Bool {
+    /// `without`: what you took back.
+    func bring(_ ticks: [CompletedTask], _ more: TicketExtras, without undone: WhileOff.Undone = .init()) -> Bool {
+        // (One that was ticked on your other Mac after that stays.)
+        for (key, at) in undone.ticks where items[key].map({ $0.completedAt <= at }) ?? false {
+            items[key] = nil
+            extras.spike.removeAll { $0.id == key }
+        }
+        for (key, at) in undone.parked {
+            extras.held[key] = nil
+            if let since = extras.voided[key], since <= at { extras.voided[key] = nil }
+        }
+        let ticks = ticks.filter { undone.ticks[$0.id] == nil }
         // (Their tickets go back on the spike. Others that were on it here may have burned on your other Mac.)
         let did = Set(ticks.map(\.id)).subtracting(items.keys)
         extras.spike.append(contentsOf: more.spike.filter { s in did.contains(s.id) && !extras.spike.contains { $0.id == s.id } })
@@ -414,6 +425,7 @@ final class CompletionStore: ObservableObject {
 
     /// Puts a held or voided ticket back on the rail.
     func release(_ key: String) {
+        WhileOff.note { $0.parked[key] = Date() }
         catchUp()
         extras.held.removeValue(forKey: key)
         extras.voided.removeValue(forKey: key)
@@ -487,6 +499,7 @@ final class CompletionStore: ObservableObject {
         // (What you see is what changes: a task already done on another Mac stays done.)
         let undoing = items[key] != nil
         catchUp()
+        WhileOff.note { $0.ticks[key] = undoing ? Date() : nil }
         if undoing {
             items.removeValue(forKey: key)
             Sounds.play(.undo)
@@ -511,6 +524,7 @@ final class CompletionStore: ObservableObject {
     }
 
     func undo(_ key: String) {
+        WhileOff.note { $0.ticks[key] = Date() }
         catchUp()
         if items.removeValue(forKey: key) != nil {
             Sounds.play(.undo)

@@ -35,7 +35,9 @@ final class StorageTrouble: ObservableObject {
 
 enum Storage {
     /// The data files this app writes. Settings stay in macOS preferences; secrets stay in the Keychain on this Mac.
-    static let dataFiles = ["completed.json", "tickets.json", "manual-tasks.json", "notes.json", "sources-cache.json", "receipt.json"]
+    static let dataFiles = ["completed.json", "tickets.json", "manual-tasks.json", "notes.json", "sources-cache.json", "receipt.json", WhileOff.name]
+    /// These stay on this Mac, also when your data is in iCloud Drive.
+    private static let onlyHere = [SourceCache.file, WhileOff.name]
 
     /// Set from settings when the app starts, so file access doesn't re-read settings each time.
     static var current: DataLocation = .thisMac
@@ -103,7 +105,7 @@ enum Storage {
     /// The folder a file is in. What was read from your calendars stays on this Mac, also when your own tasks and notes
     /// are in iCloud Drive: each Mac reads it for itself.
     private static func place(of file: String, in location: DataLocation) -> URL {
-        folder(for: file == SourceCache.file ? .thisMac : location)
+        folder(for: onlyHere.contains(file) ? .thisMac : location)
     }
 
     /// Earlier builds put what they read in iCloud Drive too. That copy goes.
@@ -272,10 +274,12 @@ enum Storage {
     /// one there already, the newer one is used and the other is kept beside it. A copy stays in iCloud Drive: your other
     /// Macs may be using it.
     static func move(from old: DataLocation, to new: DataLocation) throws {
+        // (What you deleted while iCloud Drive was off is over when your data has been somewhere else since.)
+        if new == .iCloud { try? FileManager.default.removeItem(at: url(WhileOff.name)) }
         let src = folder(for: old), dst = folder(for: new)
         guard src != dst else { return }
         tryAgain()
-        try bring(dataFiles.filter { $0 != SourceCache.file }, from: src, to: dst, leaving: old == .iCloud)
+        try bring(dataFiles.filter { !onlyHere.contains($0) }, from: src, to: dst, leaving: old == .iCloud)
         forgetSharedCache()
     }
 
