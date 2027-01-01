@@ -48,7 +48,18 @@ struct WithField: View {
 }
 struct Grouped: View { var body: some View { VStack { Pad().contextMenu { Nested() }; Clock() }.help("Drag").environment(\.colorScheme, .light) } }
 
+struct Same<V: View>: View, Equatable { let v: V; nonisolated static func == (a: Same, b: Same) -> Bool { true }; var body: some View { v } }
+struct Quiet: View {     // a menu that listens to nothing: what's picked goes straight to the model
+    var body: some View {
+        Button("Hide") {}
+        Divider()
+        Menu { ForEach(0..<4) { n in Button("Item \(n)") { model.pick = n } } } label: { Label("Desktop", systemImage: "printer") }
+    }
+}
 let ways: [(String, AnyView)] = [
+    ("a clock beside it, the menu listens to nothing", AnyView(VStack { Pad().contextMenu { Quiet() }; Clock() })),
+    ("a clock beside it, the same one (Equatable)", AnyView(VStack { Same(v: Pad().contextMenu { Nested() }).equatable(); Clock() })),
+    ("a clock beside it, the menu's the same one (Equatable)", AnyView(VStack { Pad().contextMenu { Same(v: Nested()).equatable() }; Clock() })),
     ("nothing changes", AnyView(VStack { Pad().contextMenu { Nested() }; Text("still") })),
     ("a clock beside it, plain menu", AnyView(VStack { Pad().contextMenu { Simple() }; Clock() })),
     ("a clock beside it, menu with a submenu", AnyView(VStack { Pad().contextMenu { Nested() }; Clock() })),
@@ -84,6 +95,11 @@ var shown = false
 var root: NSMenu?
 NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { n in if root == nil { root = n.object as? NSMenu; opened = Date() } }
 
+/// How many menus are on the screen (each is a window).
+func menus() -> Int {
+    (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []).filter { $0[kCGWindowOwnerPID as String] as? Int32 == getpid() && $0[kCGWindowLayer as String] as? Int == Int(CGWindowLevelForKey(.popUpMenuWindow)) }.count
+}
+func key(_ code: CGKeyCode) { for down in [true, false] { CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)?.post(tap: .cghidEventTap) } }
 func run(_ i: Int) {
     guard i < ways.count else { exit(0) }
     let (name, view) = ways[i]
@@ -97,12 +113,19 @@ func run(_ i: Int) {
         // (If nothing closes it, this does.)
         let end = Timer(timeInterval: 7, repeats: false) { _ in by.append("the program"); root?.cancelTracking() }
         RunLoop.main.add(end, forMode: .common)
+        // Down, down, right: that opens the one inside. Then how many there are, twice a second.
+        var seen = ""
+        for (n, code) in [125, 125, 124].enumerated() {
+            RunLoop.main.add(Timer(timeInterval: 0.4 + 0.15 * Double(n), repeats: false) { _ in key(CGKeyCode(code)) }, forMode: .common)
+        }
+        let look = Timer(timeInterval: 0.5, repeats: true) { _ in seen += "\(menus())" }
+        RunLoop.main.add(look, forMode: .common)
         let at = NSPoint(x: 130, y: 110)
         let e = NSEvent.mouseEvent(with: .rightMouseDown, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: p.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
         p.sendEvent(e)
         let open = Date().timeIntervalSince(opened)
-        end.invalidate()
-        print(root == nil ? "NO MENU" : by.first == "the program" ? "stays open" : String(format: "CLOSES after %.1f s", open), "-", name)
+        end.invalidate(); look.invalidate()
+        print(root == nil ? "NO MENU" : by.first == "the program" ? "stays open" : String(format: "CLOSES after %.1f s", open), seen, "-", name)
         if let why = by.first, why != "the program" { print(why) }
         fflush(stdout)
         p.orderOut(nil)
