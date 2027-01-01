@@ -1,5 +1,6 @@
 # Cards that have to move while they're being laid out: opened low on the screen, and growing with every step you add. Nothing may
 # be thrown inside macOS's layout by that: it goes on afterwards, but Listy is half done from then on, and can crash much later.
+# That's what happened with a ticket taller than its window: SwiftUI made the window bigger, and Listy smaller again.
 #   "cards debug=1": in the debugger, which says who did it.
 cards_debug=""; part "debug=1" && cards_debug=1
 # What macOS wrote down about it while this Listy ran.
@@ -16,6 +17,12 @@ for y in 1040 900; do
         there "Add a step" 8; shot "card-$card-$y"
         for i in 1 2 3 4 5 6 7 8 9 10; do hand click "Add a step" && hand type "Part $i" && hand key return; sleep 0.25; done
         shot "card-$card-$y-more"
+        # With a full note too it's taller than most, and its window has to grow.
+        if [ "$card" = long ]; then
+            hand click --in "~Listy: Finish" "~Ana has the numbers" && sleep 0.4
+            for i in 1 2 3 4 5; do hand type " Ask her for last year's too, and print the charts on thick paper for the class."; sleep 0.3; done
+            hand click "Add a step"; sleep 1; shot "card-$card-$y-full"
+        fi
         hand key esc; sleep 0.5
         try 60 "$card at $y: Listy keeps running" alive
         thrown > "$WORK/thrown.txt"; why="$(head -1 "$WORK/thrown.txt" | cut -c1-160)"

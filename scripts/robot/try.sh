@@ -107,6 +107,7 @@ debugger() {
     cat >&9 <<'LLDB'
 breakpoint set -n _NSDetectedLayoutRecursion -G true -C "bt 90"
 breakpoint set -n objc_exception_throw -G true -C "expression -l objc -O -- (id)$arg1" -C "bt 150"
+breakpoint set -n _os_log_fault_impl -G true -C "bt 90"
 continue
 LLDB
 }
