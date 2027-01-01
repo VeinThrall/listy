@@ -1117,6 +1117,8 @@ final class PrinterWindows {
     /// Receipts on their way onto the spike (their windows stay until they're down).
     private var leaving: Set<String> = []
     private var away = PaperAway()
+    /// The screens when it was last looked at.
+    private var were = DeskReach.screens
     private let store: ConfigStore
     private let receipts: ReceiptStore
     private let wrap: (AnyView) -> AnyView
@@ -1200,13 +1202,15 @@ final class PrinterWindows {
     // MARK: Keeping up
 
     /// After a screen is unplugged or changes size, the printer and receipts come where they can be seen. They go back to their
-    /// own places when those are on a screen again.
-    func rescue() {
+    /// own places when those are on a screen again. (Like the rest of the paper: DeskWindows.rescue.)
+    func rescue(changed: Bool? = nil) {
+        let now = DeskReach.screens, changed = changed ?? (now != were)
+        were = now
         if let p = printer {
             let screens = NSScreen.screens.map(\.visibleFrame)
             let own = Self.savedPrinter
             let step = away.step("printer", home: own.map { PrinterLayout.isInReach($0, screens: screens) },
-                                 seen: PrinterLayout.isInReach(p.frame.origin, screens: screens))
+                                 seen: !changed && PrinterLayout.isInReach(p.frame.origin, screens: screens))
             var to = p.frame
             switch step {
             case .stay: break
@@ -1214,12 +1218,7 @@ final class PrinterWindows {
             case .home: to.origin = own ?? Self.printerOrigin()
             }
             to = PrinterLayout.caught(to)
-            if to.origin != p.frame.origin {
-                p.setFrameOrigin(to.origin)
-                if step == .stay, !away.isAway("printer") {
-                    DeskPlaces.shared.set("printer", DeskSpot(x: Double(to.minX), y: Double(to.minY)))
-                }
-            }
+            if to.origin != p.frame.origin { p.setFrameOrigin(to.origin) }
         }
         for (i, entry) in loose.sorted(by: { $0.key < $1.key }).enumerated() {
             let l = entry.value, paper = l.carrier.paper
@@ -1227,7 +1226,7 @@ final class PrinterWindows {
             guard !l.carrier.held, !leaving.contains(entry.key) else { continue }
             let own = receipts.book.loose.first { $0.id == entry.key }?.corner
             let to: CGPoint
-            switch away.step(entry.key, home: own.map { Self.visible(paper: paper, corner: $0) }, seen: Self.visible(paper: paper, corner: Self.cornerOnScreen(l))) {
+            switch away.step(entry.key, home: own.map { Self.visible(paper: paper, corner: $0) }, seen: !changed && Self.visible(paper: paper, corner: Self.cornerOnScreen(l))) {
             case .stay: continue
             case .borrow: to = Self.spareCorner(i)
             case .home: to = own ?? Self.spareCorner(i)

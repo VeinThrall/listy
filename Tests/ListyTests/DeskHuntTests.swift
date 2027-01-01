@@ -256,6 +256,35 @@ extension ListyUnitTests {
             #expect(places.spot("rail") == DeskSpot(x: Double(s.minX) + 20, y: Double(s.minY) + 30))
         }
 
+        /// The screen was smaller for a while (a game, a projector): the rail is as long as you'd pulled it again after, and
+        /// everything that macOS moved meanwhile is back in its place.
+        @Test func testASmallerScreenForAWhileChangesNothing() async throws {
+            let desk = try Desk(.both, tasks: [task("Buy paper")])
+            defer { desk.clear() }
+            let screen = DeskWindows.screen
+            let rail = NSRect(x: screen.minX + 30, y: screen.minY + 260, width: RailStretch.length(tickets: 3), height: DeskWindows.railHeight)
+            DeskPlaces.shared.setRail(rail, rows: 1)
+            DeskPlaces.shared.set("spike", DeskSpot(x: Double(screen.minX + 300), y: Double(screen.minY + 200)))
+            let windows = desk.windows
+            windows.start()
+            defer { windows.stop() }
+            func panel(_ title: String) -> NotePanel? { NotePanel.all.first { $0.isVisible && $0.title == title } }
+            let r = try #require(panel("Listy rail")), s = try #require(panel("Listy spike")), n = try #require(panel("Listy note: Buy paper"))
+            let places = [r, s, n].map(\.frame)
+            // What a small screen did to them.
+            r.setFrame(NSRect(x: r.frame.minX, y: r.frame.minY + 40, width: 400, height: r.frame.height), display: false)
+            s.setFrameOrigin(NSPoint(x: s.frame.minX + 200, y: s.frame.minY + 90))
+            n.setFrameOrigin(NSPoint(x: n.frame.minX - 150, y: n.frame.minY - 60))
+            windows.rescue(changed: true)
+            #expect([r, s, n].map(\.frame) == places)
+            // Nothing of it was saved on the way, either.
+            #expect(DeskPlaces.shared.spot("rail:size")?.x == Double(rail.width))
+            // With the screens as they were, paper stays where it is.
+            n.setFrameOrigin(NSPoint(x: n.frame.minX - 50, y: n.frame.minY))
+            windows.rescue(changed: false)
+            #expect(n.frame.minX == places[2].minX - 50)
+        }
+
         // MARK: The receipt
 
         /// The paper is full and one line waits. A task on the paper is undone, so there's room: the one that waited is next.
