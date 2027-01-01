@@ -143,6 +143,18 @@ final class CompletionStore: ObservableObject {
         return changed
     }
 
+    /// What you did on this Mac while iCloud Drive was off goes with what's there. Says whether it's saved.
+    func bring(_ ticks: [CompletedTask], _ more: TicketExtras) -> Bool {
+        for t in ticks where items[t.id] == nil { items[t.id] = t }
+        extras.steps.merge(more.steps) { there, _ in there }
+        extras.held.merge(more.held) { there, _ in there }
+        extras.voided.merge(more.voided) { there, _ in there }
+        extras.notes.merge(more.notes) { there, _ in there }
+        extras.cooked += more.cooked.filter { !extras.cooked.contains($0) }
+        let saved = Storage.save(Array(items.values), to: "completed.json")
+        return Storage.save(extras, to: "tickets.json") && saved
+    }
+
     /// Told just before a task is done, while its minutes can still be counted: the timer on it stops.
     var finishing: ((String) -> Void)?
 

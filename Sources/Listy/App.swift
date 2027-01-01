@@ -54,6 +54,8 @@ struct ListyApp: App {
         Grain.warmUp()
         let demo = Demo.isOn
         self.demo = demo
+        // (Before anything is read: the other one may still have something to save.)
+        if !demo { OneListy.closeOthers() }
         if demo { Storage.demoFolder = Demo.prepareFolder() }
         if !demo { OldSignIns.clear() }
 

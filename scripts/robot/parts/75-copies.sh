@@ -11,7 +11,7 @@ try 1 "with your tasks" there "~Robot homework"
 shot from-disk
 run "$REAL"; echo "running:"; pgrep -lf "Listy.app/Contents/MacOS"
 PID="$(pgrep -n -x Listy)"; shot two-copies
-try 1 "opened from Applications too, only one of them runs" test "$(pgrep -x Listy | wc -l)" -eq 1
+try 1 "opened from Applications too, only one of them runs" is "$(pgrep -lf "Listy.app/Contents/MacOS" | wc -l | tr -d " ")" 1
 new_task "Robot with two open tomorrow 6pm"
 try 1 "and what you add is kept" kept_task "Robot with two open"
 try 1 "beside the rest" kept_task "Robot homework"

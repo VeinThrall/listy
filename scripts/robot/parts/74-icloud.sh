@@ -54,7 +54,9 @@ try 128 "opened without it, it says so" there "~turned off"
 quit; rm -rf "$DRIVE"; mv "$DRIVE-off" "$DRIVE"; real
 try 128 "back on, everything's there" there "~Robot homework"
 try 128 "and nothing says it's off" gone "~turned off" 3
-echo "the one from while it was off:"; grep -rl "Robot while it is off" "$DATA" "$CLOUD"; ls -la "$DATA" "$CLOUD"
+try 128 "what you added meanwhile too" there "~Robot while it is off"
+try 128 "and it's in iCloud Drive now" in_cloud "Robot while it is off"
+echo "where it is:"; grep -rl "Robot while it is off" "$DATA" "$CLOUD"; ls -la "$DATA" "$CLOUD"
 keep_in "iCloud Drive" "This Mac only"; shot icloud-back
 try 128 "back to this Mac" saved dataLocation thisMac
 try 128 "with the tasks" kept_task "Robot homework"

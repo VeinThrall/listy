@@ -439,6 +439,36 @@ extension Config {
     }
 }
 
+/// Opened from the .dmg, and then from Applications: macOS runs both, with everything on your desktop twice, and each writes
+/// its own settings over the other's. The one you opened last stays.
+enum OneListy {
+    struct Copy: Equatable {
+        var pid: pid_t
+        var path: String?
+        var since: Date?
+    }
+
+    /// The ones that were open already, from somewhere else. (Two that start together don't close each other.)
+    static func older(_ running: [Copy], than me: Copy) -> [Copy] {
+        running.filter { c in
+            guard c.pid != me.pid, c.path != me.path else { return false }
+            if let a = c.since, let b = me.since, a != b { return a < b }
+            return c.pid < me.pid
+        }
+    }
+
+    /// Asks them to quit, so they save what they have, and waits for that a moment.
+    @MainActor static func closeOthers() {
+        guard Storage.isTheApp, let id = Bundle.main.bundleIdentifier else { return }
+        func copy(_ a: NSRunningApplication) -> Copy { Copy(pid: a.processIdentifier, path: a.bundleURL?.standardizedFileURL.path, since: a.launchDate) }
+        let running = NSRunningApplication.runningApplications(withBundleIdentifier: id)
+        let others = older(running.map(copy), than: copy(.current)).map(\.pid)
+        for a in running where others.contains(a.processIdentifier) { a.terminate() }
+        let end = Date().addingTimeInterval(3)
+        while others.contains(where: { kill($0, 0) == 0 }), Date() < end { usleep(50_000) }
+    }
+}
+
 // MARK: - Notices, and the buttons on them
 
 /// Listy's notices. Most have buttons, so there's nothing to open: Done, In an hour, Start timer.
