@@ -424,6 +424,21 @@ case "clickat", "rightat", "hoverat":
     guard let x = number(1), let y = number(2) else { fail("where?") }
     let p = CGPoint(x: x, y: y)
     if command == "hoverat" { move(p) } else { click(p, command == "clickat" ? .left : .right, held: number(3) ?? 0.06) }
+case "clicksat":
+    // Several places, one after the other, in one go: each click comes `--pause` after the one before, however long this Mac
+    // takes to start the robot's hand. (Ticking quickly without looking. One call for each click was up to 1.7 s apart.)
+    var places: [CGPoint] = []
+    var i = 1
+    while let x = number(i), let y = number(i + 1) {
+        places.append(CGPoint(x: x, y: y))
+        i += 2
+    }
+    guard !places.isEmpty else { fail("where?") }
+    for (n, p) in places.enumerated() {
+        // (A click takes 0.35 s itself: the pointer goes there first.)
+        if n > 0 { rest(max(0, pause - 0.35)) }
+        click(p)
+    }
 case "wheelat":
     guard let x = number(1), let y = number(2), let dy = number(3) else { fail("where, and how far?") }
     wheel(-dy, at: CGPoint(x: x, y: y))
