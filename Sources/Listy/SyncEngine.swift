@@ -118,7 +118,7 @@ final class SyncEngine: ObservableObject {
         guard !keys.isEmpty else { return }
         let cal = store.calendar
         for key in keys {
-            if let g = groups.first(where: { $0.taskKey == key }), !completions.isDone(g) {
+            if let g = groups.first(where: { $0.taskKey == key }) ?? TaskFind.moved(key, in: groups), !completions.isDone(g) {
                 completions.toggle(g, cal: cal)
             }
         }

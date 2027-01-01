@@ -30,7 +30,7 @@ struct PrepView: View {
     }
 
     private var current: DeadlineGroup? {
-        kitchen.exams.first { $0.taskKey == prepSelection } ?? kitchen.exams.first
+        TaskFind.group(prepSelection, in: kitchen.exams) ?? kitchen.exams.first
     }
 
     private func pack(for g: DeadlineGroup) -> PrepPack {
