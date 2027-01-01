@@ -260,7 +260,8 @@ struct MonthGrid: View {
                 let tall = Self.row(in: room.size.height, weeks: days.count / 7)
                 ScrollView {
                     LazyVGrid(columns: Self.columns, spacing: Space.xs) {
-                        ForEach(days, id: \.self) { day in cell(day, tall: tall) }
+                        // (By their places: another month changes what's on the days, which is less work than all new ones.)
+                        ForEach(Array(days.enumerated()), id: \.offset) { _, day in cell(day, tall: tall) }
                     }
                     .modifier(RoomBehind())
                     .padding(.bottom, Space.s)
@@ -287,7 +288,9 @@ struct MonthGrid: View {
             }
             .buttonStyle(RowStyle(radius: 11))
             .instantName(fmt.string(day, "EEE MMM d") + ", see its week")
-            ForEach(items.prefix(3)) { g in EventChip(group: g, fmt: fmt, begins: cal.isDate(g.start, inSameDayAs: day)) { selection = g } }
+            ForEach(Array(items.prefix(3).enumerated()), id: \.offset) { _, g in
+                EventChip(group: g, fmt: fmt, begins: cal.isDate(g.start, inSameDayAs: day)) { selection = g }
+            }
             if items.count > 3 {
                 Button { open(day) } label: {
                     Text("+\(items.count - 3)")

@@ -16,6 +16,13 @@ try 57 "and ⌘←" is "$(hand names "~ – " --role heading | head -1)" "$first
 try 56 "the month" hand press "Month"
 sleep 1; shot calendar-month
 try 56 "has the final exam" there "~Final Exam"
+# (Going on, the same little boxes show other days.)
+hand key cmd+right; sleep 0.8; shot calendar-month-next
+month="$(hand names "~ 20" --role heading | grep -oE "[A-Z][a-z]+ 20[0-9]{2}" | head -1)"
+try 58 "the next month (${month}) has its own days" there "~${month:0:3} 15, see its week"
+try 58 "in whole weeks" is "$(($(hand count "~, see its week") % 7))" 0
+hand key cmd+left; sleep 0.8; shot calendar-month-again
+try 58 "and this month is as it was" there "~Final Exam"
 hand key cmd+right cmd+right cmd+right cmd+right; sleep 1.2
 try 58 "a month that's far away opens" alive
 shot calendar-far
