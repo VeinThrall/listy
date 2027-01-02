@@ -108,6 +108,21 @@ for from in "Listy's window" "another app"; do
     sleep 0.6; hand key esc
     try 83 "Esc closes it" gone "Save" 3
 done
+# The keyboard is in the day, not in Listy's window, where the arrow keys turn the pages. And Return saves, also from macOS's little calendar.
+hand clickat 560 52; sleep 0.6; page="$(hand tree | grep -m1 'Window/StandardWindow')"
+due() { hand names --in "Listy note: Buy index cards" "~in |~days|~weeks|~Feb |~Anytime" | head -3 | tr '\n' ' '; }
+echo "     (due now: $(due))"
+on "Listy note: Buy index cards" "Buy index cards" "Due…"; there "Save"; sleep 0.8
+say "     (the keyboard is in: $(hand focused))"
+hand key up; sleep 0.5
+try 83 "the arrow keys don't turn the pages behind it" is "$(hand tree | grep -m1 'Window/StandardWindow')" "$page"
+shot notes-due-up; hand key return
+try 83 "Return saves the day" gone "Save" 3
+echo "     (due now: $(due))"; sleep 0.8; shot notes-due-saved
+on "Listy note: Buy index cards" "Buy index cards" "Due…"; there "Save"; sleep 0.8
+hand click --role datetimearea "Due"; sleep 0.8; shot notes-due-calendar; hand key up; sleep 0.5; hand key return
+try 83 "after a click on the day, one Return saves too" gone "Save" 3
+echo "     (due now: $(due))"
 # And afterwards: with a page of TextEdit in front, a day is saved with Return, and you type on. Where does it go?
 open -a TextEdit --args -ApplePersistenceIgnoreState YES; sleep 3
 hand --app TextEdit key cmd+n; sleep 1.5; hand type "before "; sleep 0.5

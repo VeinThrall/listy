@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import Combine
 @preconcurrency import UserNotifications
 
 struct SettingsView: View {
@@ -30,15 +31,52 @@ struct SettingsView: View {
         }
         .frame(width: 640, height: 620)
         .preferredColorScheme(store.config.scheme)
-        .onAppear(perform: noField)
-        .onChange(of: shown.wrappedValue) { _, _ in noField() }
+        .modifier(FieldsWaitForYou(page: shown.wrappedValue))
         .onDisappear { Task { await engine.refresh() } }
     }
+}
 
-    /// A page would open with the keyboard in its first field (the term's month, a reminder's time, a station's name), and
-    /// whatever you typed would change that.
-    private func noField() {
-        runAfter(0.15) { OwnWindows.shared.settings?.makeFirstResponder(nil) }
+/// In Settings the keyboard is only in a field once you've clicked it. macOS puts it in the first one when a page opens, and
+/// whenever the window gets the keyboard back: after a station's colors, or the next time you open it. Then whatever you typed
+/// changed the term's month, a reminder's time or a station's name.
+private struct FieldsWaitForYou: ViewModifier {
+    let page: String
+    /// Whether you were in a field when the window lost the keyboard. You go on there.
+    @State private var wasIn = false
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear(perform: leave)
+            .onChange(of: page) { _, _ in leave() }
+            .onReceive(Self.settings(NSWindow.willCloseNotification)) { $0.makeFirstResponder(nil) }
+            .onReceive(Self.settings(NSWindow.didResignKeyNotification)) { wasIn = Self.field(in: $0) != nil }
+            .onReceive(Self.settings(NSWindow.didBecomeKeyNotification)) { _ in if !wasIn { leave() } }
+    }
+
+    private static func settings(_ name: Notification.Name) -> AnyPublisher<NSWindow, Never> {
+        NotificationCenter.default.publisher(for: name)
+            .compactMap { notice in
+                let w = notice.object as? NSWindow
+                return w === OwnWindows.shared.settings ? w : nil
+            }
+            .eraseToAnyPublisher()
+    }
+
+    /// The field the keyboard is in. (While you type in one, that's a view of macOS's inside it.)
+    static func field(in window: NSWindow) -> NSView? {
+        guard let at = window.firstResponder as? NSView else { return nil }
+        if let field = (at as? NSTextView)?.delegate as? NSView { return field }
+        return sequence(first: at, next: { $0.superview }).first { $0 is NSControl }
+    }
+
+    /// Out of the field, unless you've just clicked it.
+    private func leave() {
+        let click = NSApp.currentEvent.flatMap { $0.type == .leftMouseDown || $0.type == .leftMouseUp ? $0 : nil }
+        runAfter(0.15) {
+            guard let window = OwnWindows.shared.settings, let field = Self.field(in: window) else { return }
+            if let click, click.window === window, field.convert(field.bounds, to: nil).contains(click.locationInWindow) { return }
+            window.makeFirstResponder(nil)
+        }
     }
 }
 

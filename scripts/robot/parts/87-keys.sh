@@ -95,6 +95,13 @@ sleep 0.5
 try 113 "and the keyboard isn't in the station's name then" nofield
 hand type "D0"; sleep 0.6; shot keys-hex-after
 try 113 "and the station keeps its name" there "Exam"
+# (In a field when you close the window: the next time it's in none.)
+hand click --role textfield "Exam"; sleep 0.5; echo "     (clicked: $(hand focused))"
+try 113 "a click puts the keyboard in a station's name" has "$(hand focused)" "TextField"
+hand key cmd+w; sleep 1; hand key "cmd+,"; sleep 1.5
+try 113 "closed and opened again: in none" nofield
+osascript -e 'tell application "Finder" to activate' > /dev/null; sleep 1; open "$APP"; sleep 1.5
+try 113 "and after another app" nofield
 hand key cmd+w; sleep 0.8
 
 # ⌘⇧N: a note on the desktop, and what you type goes there.

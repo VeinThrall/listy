@@ -384,7 +384,7 @@ struct BoardNoteView: View {
         .onChange(of: dragging) { _, down in if !down { putDown() } }
         .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
         .contextMenu { menu }
-        .bubble($pickingDue) { duePicker }
+        .bubble($pickingDue, save: saveDue) { duePicker }
         // (macOS's own calendar lies over the ✓. So a day you've picked is kept however the bubble closes.)
         .onChange(of: pickingDue) { _, up in if !up, dueDraft != dueWas { onDue(dueDraft) } }
         .accessibilityElement(children: .contain)
@@ -426,14 +426,15 @@ struct BoardNoteView: View {
                     pickingDue = false
                 }
             }
-            IconButton(symbol: "checkmark", name: "Save", prominent: true, size: 28) {
-                onDue(dueDraft)
-                dueWas = dueDraft
-                pickingDue = false
-            }
-            .keyboardShortcut(.defaultAction)
+            IconButton(symbol: "checkmark", name: "Save", prominent: true, size: 28, action: saveDue)
         }
         .padding(Space.m)
+    }
+
+    private func saveDue() {
+        onDue(dueDraft)
+        dueWas = dueDraft
+        pickingDue = false
     }
 
     // MARK: Moving

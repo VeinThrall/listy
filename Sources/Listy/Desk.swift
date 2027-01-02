@@ -1042,7 +1042,7 @@ struct DeskNoteView: View {
             .onChange(of: dragging) { _, down in if !down { putDown() } }
             .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
             .contextMenu { menu(g) }
-            .bubble($pickingDue) { duePicker }
+            .bubble($pickingDue, save: saveDue) { duePicker }
             // (macOS's own calendar lies over the ✓. So a day you've picked is kept however the bubble closes.)
             .onChange(of: pickingDue) { _, up in if !up, dueDraft != dueWas { CardState.move(key, to: dueDraft) } }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1294,16 +1294,17 @@ struct DeskNoteView: View {
     var duePicker: some View {
         HStack(spacing: Space.s) {
             DuePicker(due: $dueDraft, dayOnly: group.map { $0.allDay && !$0.undated } ?? false)
-            IconButton(symbol: "checkmark", name: "Save", prominent: true, size: 28) {
-                CardState.move(key, to: dueDraft)
-                dueWas = dueDraft
-                pickingDue = false
-            }
-            .keyboardShortcut(.defaultAction)
+            IconButton(symbol: "checkmark", name: "Save", prominent: true, size: 28, action: saveDue)
         }
         .padding(Space.m)
         // (The note's window has no light or dark of its own, and would have the Mac's.)
         .preferredColorScheme(store.config.scheme)
+    }
+
+    private func saveDue() {
+        CardState.move(key, to: dueDraft)
+        dueWas = dueDraft
+        pickingDue = false
     }
 }
 
