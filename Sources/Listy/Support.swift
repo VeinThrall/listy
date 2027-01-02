@@ -79,6 +79,8 @@ struct Fmt {
 
 extension String {
     var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// For what's one line, like a title: pasted into a field, several lines stay several.
+    var oneLine: String { components(separatedBy: .newlines).map(\.trimmed).filter { !$0.isEmpty }.joined(separator: " ") }
 }
 
 extension Data {

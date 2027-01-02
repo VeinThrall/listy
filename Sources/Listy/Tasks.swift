@@ -221,7 +221,7 @@ final class CompletionStore: ObservableObject {
     }
 
     func addStep(_ g: DeadlineGroup, _ text: String) {
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let t = text.oneLine
         guard !t.isEmpty else { return }
         catchUp()
         extras.steps[g.taskKey, default: []].append(TicketStep(text: t))

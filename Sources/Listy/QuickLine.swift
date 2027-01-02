@@ -31,7 +31,7 @@ enum NewTask {
         let p = QuickAdd.parse(split.text, now: now, cal: cal, stations: stations, courses: courses)
         var t = ManualTask(due: p.due)
         // (When nothing's left, only a day or a class was typed: then that's what it's called.)
-        t.title = [p.title, split.text, raw].first { !$0.isEmpty } ?? raw
+        t.title = [p.title, split.text, raw].first { !$0.isEmpty }?.oneLine ?? raw
         t.course = p.course
         t.stationID = p.stationID
         if let kind = p.stationName { t.kind = kind }

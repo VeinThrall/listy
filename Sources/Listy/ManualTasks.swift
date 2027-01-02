@@ -226,8 +226,8 @@ struct NewTaskSheet: View {
 
     private func save(_ cal: Calendar) {
         var t = task
-        t.title = t.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        t.course = t.course.map { $0.trimmingCharacters(in: .whitespaces) }.flatMap { $0.isEmpty ? nil : $0 }
+        t.title = t.title.oneLine
+        t.course = t.course.map(\.oneLine).flatMap { $0.isEmpty ? nil : $0 }
         if t.allDay { t.due = cal.startOfDay(for: t.due) }
         if !isNew, let completions = AppModel.shared.completions, let was = engine.manualTask(id: t.id) {
             Self.change(was, to: t, engine: engine, completions: completions, store: store)

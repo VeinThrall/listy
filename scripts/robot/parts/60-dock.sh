@@ -1,7 +1,7 @@
 # Listy without its icon in the Dock, and without "Keep running in the menu bar". Each time: does Listy keep the keyboard, like an app you've
 # just clicked in? (macOS puts an app in the background when its icon goes.)
 . "$HERE/desk.sh"
-kind() { lsappinfo info -only ApplicationType "$PID" 2>/dev/null | sed -E 's/.*="?([A-Za-z]+)"?.*/\1/'; }
+kind() { lsappinfo info -only ApplicationType "$PID" 2>/dev/null | grep -oE 'Foreground|UIElement|BackgroundOnly'; }
 # turned KIND: it is that, within a few seconds.
 turned() { for _ in 1 2 3 4 5 6 7 8 9 10; do [ "$(kind)" = "$1" ] && return 0; sleep 0.3; done; is "$(kind)" "$1"; }
 front() { for _ in 1 2 3 4 5 6 7 8 9 10; do [ "$(hand front)" = Listy ] && return 0; sleep 0.3; done; is "$(hand front)" Listy; }

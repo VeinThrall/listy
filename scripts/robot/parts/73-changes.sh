@@ -1,5 +1,6 @@
 # What changes around Listy while it's open: the calendars' permission, the internet, its settings' file and its folder.
 . "$HERE/real.sh"
+can_answer || { echo "NOT TRIED: this Mac has no calendars for the robot."; return 0; }
 connections() { hand menu Go Connections; sleep 1.2; }
 away() { open -a Finder; sleep 1.5; open "$REAL"; sleep 2.5; }
 make_real; wipe; calendars make; answer "$ID" yes

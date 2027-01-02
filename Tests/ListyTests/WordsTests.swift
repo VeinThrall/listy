@@ -275,6 +275,16 @@ extension ListyUnitTests {
             #expect(Recordings.found(in: "Watch https://youtu.be/xyz...").map(\.url.absoluteString) == ["https://youtu.be/xyz"])
         }
 
+        /// Several lines pasted where there's only one.
+        @Test func testPastedLinesBecomeOne() {
+            #expect("Robot title\nin two lines".oneLine == "Robot title in two lines")
+            #expect("  Essay \r\n\n\t draft  \n".oneLine == "Essay draft")
+            #expect("\n \u{2028} ".oneLine.isEmpty)
+            #expect("Ms. Reyes  (two spaces)".oneLine == "Ms. Reyes  (two spaces)")
+            let t = NewTask.task("Read chapter 4\nand 5", now: at(2026, 12, 13, 13, 5), cal: cal, stations: [], courses: [])
+            #expect(t?.title.contains("\n") == false)
+        }
+
         // MARK: The printer's pad
 
         /// A time the way people type it. One without end doesn't stop Listy.

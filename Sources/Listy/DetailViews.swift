@@ -326,7 +326,7 @@ enum OwnWords {
 
     /// An emptied title keeps the old one.
     static func keep(title words: String, on g: DeadlineGroup) {
-        let new = words.trimmed.replacingOccurrences(of: "\n", with: " ")
+        let new = words.oneLine
         guard var t = task(g), !new.isEmpty, new != t.title else { return }
         t.title = new
         AppModel.shared.engine?.saveManual(t)
