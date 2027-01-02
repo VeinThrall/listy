@@ -164,7 +164,6 @@ final class KeyBack {
         p.isOpaque = false
         p.backgroundColor = .clear
         p.hasShadow = false
-        p.ignoresMouseEvents = true
         p.hidesOnDeactivate = false
         p.animationBehavior = .none
         p.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
@@ -201,6 +200,7 @@ final class KeyBack {
 
     private func look(_ n: Int, still: Int, without: Int) {
         runAfter(Self.pause) { [weak self] in
+            self.say()
             // (In front itself, Listy's windows pass the keyboard on among themselves. The quick bar does it on its own.)
             guard let self, n == self.round, NSApp?.isActive == false, !Peek.shared.up else { return }
             if self.menus > 0 || NSEvent.pressedMouseButtons != 0 { return self.look(n, still: 0, without: 0) }
@@ -213,6 +213,13 @@ final class KeyBack {
             if still + 1 < enough { return self.look(n, still: still + 1, without: 0) }
             self.giveBack()
         }
+    }
+
+    private var said = ""
+    private func say() {
+        let keys = (NSApp?.windows ?? []).filter(\.isKeyWindow).map { w in "\(type(of: w)) \(w.title) busy \((w as? NotePanel).map { "\($0.busy) \(String(describing: $0.firstResponder)) kids \($0.childWindows?.map(\.title) ?? [])" } ?? "-")" }
+        let now = "look: active \(NSApp?.isActive == true), front \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "-"), peek \(Peek.shared.up), menus \(menus), mouse \(NSEvent.pressedMouseButtons), key \(keys), app says \(String(describing: NSApp?.keyWindow?.title))"
+        if now != said { said = now; Demo.log(now) }
     }
 
     private func giveBack() {
