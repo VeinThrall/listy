@@ -294,7 +294,7 @@ final class Peek: ObservableObject {
             if typing { bar?.makeKey() }
             return
         }
-        before = NSApp?.isActive == true ? NSApp?.keyWindow : nil
+        before = KeyBack.inFront ? NSApp?.keyWindow : nil
         over = NSWorkspace.shared.frontmostApplication?.processIdentifier
         raised = Date()
         // What you were typing is still there if you only looked away.
@@ -326,7 +326,7 @@ final class Peek: ObservableObject {
             runAfter(0.17) { d.orderOut(nil) }
         }
         dims = []
-        if NSApp?.isActive == true, let before, before.isVisible { before.makeKey() }
+        if KeyBack.inFront, let before, before.isVisible { before.makeKey() }
         before = nil
         tab?.mind()
         Demo.log("peek down " + why)

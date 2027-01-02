@@ -77,7 +77,7 @@ final class NotePanel: NSPanel {
         guard inHand else { return }
         inHand = false
         super.level = place
-        guard isKeyWindow, NSApp.isActive, !Peek.shared.up, let main = OwnWindows.shared.main, main.isVisible else { return }
+        guard isKeyWindow, KeyBack.inFront, !Peek.shared.up, let main = OwnWindows.shared.main, main.isVisible else { return }
         (main.attachedSheet ?? main).makeKey()
     }
 
@@ -149,6 +149,9 @@ final class KeyBack {
     /// While the keyboard goes back, no other paper may take it.
     fileprivate(set) static var giving = false
 
+    /// Whether Listy is the app you're in. (`NSApp.isActive` says yes as soon as you click paper, whichever app is in front.)
+    static var inFront: Bool { NSWorkspace.shared.frontmostApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier }
+
     /// Writing (or something is open on the paper), or there's a field that may still be about to take the keyboard, or neither.
     enum Busy { case writing, maybe, no }
 
@@ -203,7 +206,7 @@ final class KeyBack {
         runAfter(Self.pause) { [weak self] in
             self?.say()
             // (In front itself, Listy's windows pass the keyboard on among themselves. The quick bar does it on its own.)
-            guard let self, n == self.round, NSApp?.isActive == false, !Peek.shared.up else { return }
+            guard let self, n == self.round, !Self.inFront, !Peek.shared.up else { return }
             if self.menus > 0 || NSEvent.pressedMouseButtons != 0 { return self.look(n, still: 0, without: 0) }
             guard let key = NSApp.windows.first(where: { $0.isKeyWindow }) else {
                 // (Between two windows none has it for a moment. Longer: your app has it.)
@@ -229,7 +232,16 @@ final class KeyBack {
         nothing.orderFrontRegardless()
         nothing.makeKey()
         nothing.orderOut(nil)
+        said = ""
         Demo.log("keyboard back")
+        runAfter(0.1) { [weak self] in
+            self?.say()
+            // (It went on to another window of Listy's.)
+            guard !Self.inFront, !Peek.shared.up, NSApp.windows.contains(where: \.isKeyWindow) else { return }
+            NSApp.deactivate()
+            Demo.log("keyboard back: asked again")
+            runAfter(0.1) { self?.say() }
+        }
     }
 
     private final class KeyPanel: NSPanel {
