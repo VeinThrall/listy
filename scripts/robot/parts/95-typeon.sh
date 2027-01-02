@@ -1,11 +1,15 @@
 # You're writing in another app, do something on your desktop's paper, and write on without a click: no word may be lost.
 . "$HERE/desk.sh"
 page() { hand --app TextEdit names --role textarea "~tart" | head -1; }
-# write: a page in TextEdit, with the keyboard in it.
+# write: a page in TextEdit, with the keyboard in it. (Its first page often isn't ready for what's typed yet.)
 write() {
     pkill -x TextEdit && sleep 1
-    echo "start" > "$WORK/page.txt"; open -a TextEdit "$WORK/page.txt" --args -ApplePersistenceIgnoreState YES
-    hand --app TextEdit wait "~tart" 15 --role textarea; back
+    open -a TextEdit --args -ApplePersistenceIgnoreState YES; sleep 3
+    for _ in 1 2 3 4; do
+        hand --app TextEdit key cmd+n; sleep 2; hand clickat 500 400; sleep 0.4; hand type "start"; sleep 0.8
+        case "$(page)" in *tart*) back; return 0 ;; esac
+    done
+    echo "no page in TextEdit takes what's typed" >&2; return 1
 }
 back() { hand click --app TextEdit --role textarea "~tart"; sleep 0.4; hand key cmd+down; sleep 0.4; }
 # writes WHAT WORD: after doing that, this word is on the page too.
@@ -15,7 +19,9 @@ writes() {
 }
 round() {
     n="Listy note: Buy index cards"
-    write; shot "typeon${1:+-window}"
+    # (Without a page that takes what's typed, nothing below says anything about Listy.)
+    try U11 "$1a page to write on" write; shot "typeon${1:+-window}"
+    case "$(page)" in *tart*) ;; *) pkill -x TextEdit; return ;; esac
     writes "$1nothing done" zero
     try U11 "$1a tick on the rail" hand click --in "Listy rail" --by "~Business Case Analysis, due" --role button "Done"; writes "$1a tick on the rail" one
     try U11 "$1Undo" hand click --in "Listy: Undo" --role button "~Undo"; writes "$1Undo" two
