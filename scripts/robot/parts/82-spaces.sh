@@ -35,6 +35,8 @@ hand --app Dock tree | head -40
 hand --app Dock press "~Desktop 2" || hand key esc; sleep 3
 shot spaces-second
 for w in "${all[@]}"; do try U6 "on the second desktop “${w}” is there too" up "$w"; done
+# (Mission Control can still be up: a click on the empty desktop puts it away, and would be lost on a ✓.)
+hand clickat 1000 1040; sleep 2
 same "on the second desktop"; works "on the second desktop" "Data Privacy Notice form"
 "$WORK/expose"; sleep 2.5; hand --app Dock press "~Desktop 1" || hand key esc; sleep 3
 same "back on the first"

@@ -25,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Notice.start(answers: self)
+        Sheets.start()
         Sounds.preload()
         if !Demo.isOn { HTTP.forgetOldReplies() }
         let config = AppModel.shared.store?.config ?? Config.stored()

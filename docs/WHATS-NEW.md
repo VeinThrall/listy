@@ -65,7 +65,7 @@ For invited testers. You need the invite you were sent; invites for 1.2.0 alpha 
 - What you add or change while iCloud Drive is off is on your list when it's back on
 - The rail on your desktop makes its printer sound only for a ticket you put there, not by itself
 - Open Listy from the disk image and then from Applications, and only the last one stays open
-- Paper you drag on your desktop stays right under your pointer, also when your Mac is busy
+- Paper you drag on your desktop stays right under your pointer, also when your Mac is busy, and so does a receipt you rip off quickly
 - A right-click menu on your desktop stays open until you've picked something, also while the minute turns
 - On macOS 27, a right-click on your desktop's rail opens its menu also after you've used a ticket's ··· menu
 - Listy opens with your tasks on it, not with "Nothing cooking" for a moment
@@ -75,5 +75,15 @@ For invited testers. You need the invite you were sent; invites for 1.2.0 alpha 
 - After your Mac has slept, your rail and lists are on time at once, not up to a minute later
 - Opened with VoiceOver from the menu bar, Listy's window comes up in front
 - Esc closes every small panel that opens beside a button (how your tasks look, a due date, a station's color), and only that. In the focus timer it used to close the whole page
+- "Due…" on a note takes the keyboard: the arrow keys change the day, Return saves it, and Esc closes it and leaves the day as it was
+- In Settings, the keyboard is in a field only once you've clicked it. It used to jump to the first station's name or a reminder's time, where a key pressed by mistake changed it
+- "New Note on Your Desktop" from Listy's window: the note is in front while you write on it. It hung behind the window, where you couldn't see it
+- While a form or a task's details are open, ⌘1 to ⌘6 and ⌘K no longer change the page behind them. Return in a new task's date adds the task
+- In full screen, Esc closes an open panel and leaves Listy's window as it is
+- The arrow keys turn the pages only after a click on the symbols at the side. They also did after a click on an exam, for example
+- Listy quits with a task's details or an empty form open, and no longer holds up a restart of your Mac. What you were typing in the details is kept. With words in a form that aren't saved it still waits for you
+- Half a task typed on Today is still there when you come back from another page, and in a small window the page comes up to a new sticky note
+- A new ticket on the desktop's rail is put away when you click somewhere else, and what you wrote on it is on your list. It used to stay open and not take the keyboard any more
+- Several lines pasted into a title, a class, a step or the printer become one line
 
 Your tasks, notes and settings carry over. Nothing about you leaves your Mac: see Settings → Privacy.

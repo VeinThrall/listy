@@ -97,6 +97,27 @@ struct TodayBoard: View {
     @State private var finishedKey: String?
     @State private var finishedText = ""
     @State private var board = BoardSize()
+    @State private var surface = Surface()
+
+    /// The board as macOS sees it, to scroll the page to a note on it.
+    private final class Surface { weak var view: NSView? }
+
+    private struct SurfaceReader: NSViewRepresentable {
+        let surface: Surface
+
+        final class Spot: NSView {
+            override var isFlipped: Bool { true }
+            override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        }
+
+        func makeNSView(context: Context) -> NSView {
+            let v = Spot()
+            surface.view = v
+            return v
+        }
+
+        func updateNSView(_ v: NSView, context: Context) {}
+    }
 
     var body: some View {
         let shown = notes
@@ -115,6 +136,7 @@ struct TodayBoard: View {
             }
             NoteSpots {
                 BoardSurface()
+                    .background(SurfaceReader(surface: surface))
                     .contentShape(Rectangle())
                     .onTapGesture { if editing != nil { commit() } }
                     .contextMenu { boardMenu }
@@ -195,6 +217,11 @@ struct TodayBoard: View {
         withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { draft = t }
         text = ""
         editing = t.id
+        // In a small window the board's lower half is below the edge: the page comes up, so you see what you write.
+        if let spot = t.board, let v = surface.view {
+            let at = BoardLayout.center(spot, in: v.bounds.size), note = BoardLayout.note
+            v.scrollToVisible(NSRect(x: at.x - note.width / 2, y: at.y - note.height / 2, width: note.width, height: note.height).insetBy(dx: 0, dy: -24))
+        }
     }
 
     func begin(_ t: ManualTask) {
@@ -384,8 +411,8 @@ struct BoardNoteView: View {
         .onChange(of: dragging) { _, down in if !down { putDown() } }
         .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
         .contextMenu { menu }
-        .bubble($pickingDue) { duePicker }
-        // (macOS's own calendar lies over the ✓. So a day you've picked is kept however the bubble closes.)
+        .bubble($pickingDue, save: saveDue, drop: { dueDraft = dueWas }) { duePicker }
+        // (macOS's own calendar lies over the ✓. So a day you've picked is kept when you click away too, only not with Esc.)
         .onChange(of: pickingDue) { _, up in if !up, dueDraft != dueWas { onDue(dueDraft) } }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Task note: \(task.title)")
@@ -426,14 +453,15 @@ struct BoardNoteView: View {
                     pickingDue = false
                 }
             }
-            IconButton(symbol: "checkmark", name: "Save", prominent: true, size: 28) {
-                onDue(dueDraft)
-                dueWas = dueDraft
-                pickingDue = false
-            }
-            .keyboardShortcut(.defaultAction)
+            IconButton(symbol: "checkmark", name: "Save", prominent: true, size: 28, action: saveDue)
         }
         .padding(Space.m)
+    }
+
+    private func saveDue() {
+        onDue(dueDraft)
+        dueWas = dueDraft
+        pickingDue = false
     }
 
     // MARK: Moving

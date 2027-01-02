@@ -36,7 +36,7 @@ struct ListyCommands: Commands {
                 .disabled(!gate.isOpen)
         }
         CommandMenu("Kitchen") {
-            Button { AppModel.shared.openTimer() } label: { MenuLabel("Focus Timer", "timer") }
+            Button { if !AppModel.shared.formIsOpen() { AppModel.shared.openTimer() } } label: { MenuLabel("Focus Timer", "timer") }
                 .keyboardShortcut("k")
                 .disabled(!gate.isOpen)
             BurnCommand(completions: completions, store: store)
@@ -79,7 +79,7 @@ private struct GoItem: View {
     let page: Page
 
     var body: some View {
-        Button { AppModel.shared.show(page) } label: { MenuLabel(page.title, page.symbol) }
+        Button { if !AppModel.shared.formIsOpen() { AppModel.shared.show(page) } } label: { MenuLabel(page.title, page.symbol) }
             .keyboardShortcut(KeyEquivalent(Character("\(page.number)")))
     }
 }

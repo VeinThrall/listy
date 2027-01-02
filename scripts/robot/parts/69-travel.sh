@@ -1,5 +1,6 @@
 # Another time zone while Listy is open, changes in the calendar underneath it, and the night from one month to the next.
 . "$HERE/real.sh"
+can_answer || { echo "NOT TRIED: this Mac has no calendars for the robot."; return 0; }
 # mac_zone ZONE: this Mac is there now, as when you land.
 mac_zone() { sudo systemsetup -settimezone "$1" 2>&1 | grep -v "^Set TimeZone\|Error:-99"; sudo notifyutil -p com.apple.system.timezone; sleep 3; echo "this Mac: $(date)"; }
 # read_events: what Listy read last, a line for each of the robots' exams: title, when it starts, and what it goes by.

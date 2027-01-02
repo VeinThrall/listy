@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import Combine
 @preconcurrency import UserNotifications
 
 struct SettingsView: View {
@@ -30,7 +31,110 @@ struct SettingsView: View {
         }
         .frame(width: 640, height: 620)
         .preferredColorScheme(store.config.scheme)
+        .modifier(FieldsWaitForYou(page: shown.wrappedValue))
         .onDisappear { Task { await engine.refresh() } }
+    }
+}
+
+/// In Settings the keyboard is only in a field once you've clicked it. macOS puts it in the first one when a page opens, and
+/// whenever the window gets the keyboard back: after a station's colors, or the next time you open it. Then whatever you typed
+/// changed the term's month, a reminder's time or a station's name.
+private struct FieldsWaitForYou: ViewModifier {
+    let page: String
+    /// Whether you were in a field when you went to another app. You go on there.
+    @State private var wasIn = false
+    @State private var fields = FieldWatch()
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { fields.start() }
+            .onDisappear { fields.stop() }
+            .onChange(of: page) { _, _ in fields.watch() }
+            .onReceive(Self.settings(NSWindow.willCloseNotification)) { $0.makeFirstResponder(nil) }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification)) { _ in
+                wasIn = OwnWindows.shared.settings.flatMap { FieldWatch.field(in: $0) } != nil
+            }
+            .onReceive(Self.settings(NSWindow.didBecomeKeyNotification)) { _ in
+                if wasIn { wasIn = false } else { fields.watch() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .listyBubbleClosed)) { _ in fields.watch() }
+    }
+
+    private static func settings(_ name: Notification.Name) -> AnyPublisher<NSWindow, Never> {
+        NotificationCenter.default.publisher(for: name)
+            .compactMap { notice in
+                let w = notice.object as? NSWindow
+                return w === OwnWindows.shared.settings ? w : nil
+            }
+            .eraseToAnyPublisher()
+    }
+}
+
+/// For a second after Settings opens, turns to another page or gets the keyboard back, any field you didn't click yourself lets
+/// go of it. (Once isn't enough: a field can get it a moment later.)
+@MainActor
+private final class FieldWatch {
+    private var monitor: Any?
+    private var until: TimeInterval = 0
+    private var looking = false
+    /// Your last click in Settings.
+    private var click: (at: NSPoint, when: TimeInterval)?
+
+    private static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+    func start() {
+        stop()
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .keyDown]) { [weak self] event in
+            MainActor.assumeIsolated { self?.saw(event) }
+            return event
+        }
+        watch()
+    }
+
+    func stop() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        until = 0
+    }
+
+    private func saw(_ event: NSEvent) {
+        guard event.window != nil, event.window === OwnWindows.shared.settings else { return }
+        if event.type == .leftMouseDown { click = (event.locationInWindow, Self.now) }
+        // (Tab goes to a field because you want to.)
+        if event.type == .keyDown, event.keyCode == 48 { until = 0 }
+    }
+
+    func watch() {
+        until = Self.now + 1.2
+        if let click, click.when < Self.now - 1 { self.click = nil }
+        guard !looking else { return }
+        looking = true
+        look()
+    }
+
+    private func look() {
+        runAfter(0.1) { [weak self] in
+            guard let self else { return }
+            guard Self.now < self.until, let window = OwnWindows.shared.settings else {
+                self.looking = false
+                return
+            }
+            if let field = Self.field(in: window) {
+                if let click = self.click, field.convert(field.bounds, to: nil).contains(click.at) {
+                    self.until = 0
+                } else {
+                    window.makeFirstResponder(nil)
+                }
+            }
+            self.look()
+        }
+    }
+
+    /// The field the keyboard is in. (While you type in one, that's a view of macOS's inside it.)
+    static func field(in window: NSWindow) -> NSView? {
+        guard let at = window.firstResponder as? NSView else { return nil }
+        if let field = (at as? NSTextView)?.delegate as? NSView { return field }
+        return sequence(first: at, next: { $0.superview }).first { $0 is NSTextField || $0 is NSDatePicker }
     }
 }
 
@@ -111,8 +215,6 @@ struct GeneralSettings: View {
         }
         .formStyle(.grouped)
         .environment(\.timeZone, store.timeZone)
-        // (The window would open with the keyboard in the term's month, and any number you typed would change it.)
-        .onAppear { runAfter(0.15) { OwnWindows.shared.settings?.makeFirstResponder(nil) } }
         .onChange(of: store.config.refreshMinutes) { _, _ in engine.scheduleTimer() }
         .onChange(of: store.config.daysBack) { _, _ in Task { await engine.refresh() } }
         .onChange(of: store.config.daysAhead) { _, _ in Task { await engine.refresh() } }

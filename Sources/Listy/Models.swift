@@ -107,7 +107,7 @@ struct DeadlineGroup: Identifiable, Hashable {
     }
 }
 
-struct EventDraft: Identifiable {
+struct EventDraft: Identifiable, Equatable {
     let id = UUID()
     var target: SourceKind
     var calendarID: String

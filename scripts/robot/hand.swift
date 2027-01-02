@@ -17,6 +17,8 @@
 //   hand type TEXT                  hand key cmd+shift+n      hand set NAME TEXT
 //   hand menu File "New Task"       hand choose ITEM [ITEM]   in a menu that's open (and in the one that opens from it)
 //   hand show NAME                  scrolls until it can be seen (clicks and drags do that by themselves)
+//   hand control NAME               clicks it with Control held, which is a right-click too
+//   hand focused                    what the keyboard is in, in the app
 //   hand status                     clicks the menu bar's ticket
 //   hand opens NAME                 clicks it, and says how long Listy didn't answer then at the most, in milliseconds
 //   hand windows                    every window: layer, frame, name
@@ -654,6 +656,18 @@ case "double":
     click(spot(shown(name), 2), times: times, pause: pause)
 case "right":
     click(spot(shown(name), 2), .right)
+case "control":
+    // A click with Control held, as on a mouse with one button.
+    let p = spot(shown(name), 2), goal = counted(.leftMouseUp) + 1
+    move(p)
+    for type in [CGEventType.leftMouseDown, .leftMouseUp] {
+        guard let e = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: p, mouseButton: .left) else { continue }
+        e.flags = .maskControl
+        e.setIntegerValueField(.mouseEventClickState, value: 1)
+        e.post(tap: .cghidEventTap)
+        rest(0.08)
+    }
+    through(.leftMouseUp, goal)
 case "hover":
     move(spot(shown(name), 2))
 case "clickat", "rightat", "hoverat":
@@ -817,6 +831,12 @@ case "opens":
 case "front":
     // Which app is in front.
     print(NSWorkspace.shared.frontmostApplication?.localizedName ?? "")
+case "focused":
+    guard let pid = processID() else { fail("it isn't open") }
+    var v: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(AXUIElementCreateApplication(pid), kAXFocusedUIElementAttribute as CFString, &v) == .success,
+          let v, CFGetTypeID(v) == AXUIElementGetTypeID(), let (n, _) = look(v as! AXUIElement, 0) else { print("nothing"); break }
+    print(line(n))
 case "status":
     guard let n = everything().first(where: { $0.role == "AXMenuBarItem" && $0.sub == "AXMenuExtra" }) else { fail("nothing in the menu bar") }
     click(CGPoint(x: n.frame.midX, y: n.frame.midY))

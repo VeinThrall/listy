@@ -475,7 +475,7 @@ private struct MenuBarTools: View {
                 AppModel.shared.settings()
                 dismiss()
             }
-            IconButton(symbol: "power", name: "Quit Listy", size: 30) { NSApp.terminate(nil) }
+            IconButton(symbol: "power", name: "Quit Listy", size: 30) { AppModel.shared.quit() }
         }
     }
 }

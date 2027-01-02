@@ -64,6 +64,25 @@ final class AppModel {
         }
     }
 
+    /// Quits. With words in an open form that aren't saved, you see that form instead: macOS wouldn't quit, and not say why.
+    func quit() {
+        if OwnWindows.shared.main?.attachedSheet?.preventsApplicationTerminationWhenModal == true {
+            NSApp.comeForward()
+            _ = formIsOpen()
+        } else {
+            NSApp.terminate(nil)
+        }
+    }
+
+    /// Whether a form or a task's details are open in the main window. Its pages wait behind it, as in every app: the menus and
+    /// their keys changed them there, where you didn't see it. Then you hear why nothing happens.
+    func formIsOpen() -> Bool {
+        guard let main = OwnWindows.shared.main, main.isVisible, main.attachedSheet != nil else { return false }
+        NSSound.beep()
+        main.makeKeyAndOrderFront(nil)
+        return true
+    }
+
     /// Shows a page in the main window, opening the window if it was closed. The timer's page gives way to it (the timer
     /// itself keeps running).
     func show(_ page: Page) {

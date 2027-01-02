@@ -80,8 +80,11 @@ paste_invite() {
 # MARK: Calendars
 
 # answer APP yes|no|ask: what macOS keeps about that app and the calendars, as if you'd answered its question, or it never asked.
+# (Since macOS 27 that file is closed to everyone. Then the question would come up, and lie over everything after it.)
 TCC="$HOME/Library/Application Support/com.apple.TCC/TCC.db"
+can_answer() { sqlite3 "$TCC" "select 1 from access limit 1" > /dev/null 2>&1; }
 answer() {
+    can_answer || { echo "this Mac doesn't let the robot answer for the calendars" >&2; return 1; }
     sqlite3 "$TCC" "delete from access where service='kTCCServiceCalendar' and client='$1'"
     local value=2; [ "$2" = no ] && value=0
     [ "$2" = ask ] || sqlite3 "$TCC" "insert into access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags) values ('kTCCServiceCalendar', '$1', 0, $value, 3, 1, 'UNUSED', 0)"
@@ -89,6 +92,7 @@ answer() {
 }
 # calendars make|add|list: prints what's in the Mac's calendars.
 calendars() {
+    can_answer || { echo "no calendars on this Mac: it would ask first" >&2; return 1; }
     if [ ! -d "$MAKER" ]; then
         mkdir -p "$MAKER/Contents/MacOS"
         swiftc -O "$HERE/calendars.swift" -o "$MAKER/Contents/MacOS/maker" || return 1
