@@ -162,8 +162,17 @@ extension ListyUnitTests {
             // Without a Trash they're still deleted.
             try fm.createDirectory(at: Storage.prepFolder, withIntermediateDirectories: true)
             Storage.trash = { _ in throw CocoaError(.featureUnsupported) }
-            Storage.deleteAllData(includingPrep: true)
+            #expect(Storage.deleteAllData(includingPrep: true) == nil)
             #expect(!fm.fileExists(atPath: Storage.prepFolder.path))
+            // What macOS won't let go of is named, where it is.
+            Storage.current = .thisMac
+            try fm.createDirectory(at: Storage.prepFolder, withIntermediateDirectories: true)
+            let documents = Storage.prepFolder.deletingLastPathComponent()
+            try fm.setAttributes([.posixPermissions: 0o500], ofItemAtPath: documents.path)
+            let said = Storage.deleteAllData(includingPrep: true)
+            try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: documents.path)
+            #expect(said?.hasSuffix("/Listy Prep.") == true, "\(said ?? "nothing")")
+            try fm.removeItem(at: Storage.prepFolder)
         }
 
         /// It said everything was gone while your tasks were still in iCloud Drive, or in a file macOS wouldn't let go.
@@ -191,7 +200,7 @@ extension ListyUnitTests {
             // A folder nothing may be taken out of.
             let folder = file.deletingLastPathComponent()
             try fm.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
-            #expect(Storage.deleteAllData(includingPrep: false)?.contains("didn't let Listy delete everything") == true)
+            #expect(Storage.deleteAllData(includingPrep: false)?.contains("What's left is in the Listy folder in iCloud Drive.") == true)
             try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
             #expect(Storage.deleteAllData(includingPrep: false) == nil)
             #expect(!fm.fileExists(atPath: file.path))

@@ -87,7 +87,8 @@ public enum AccessCodes {
         // From the end: a forwarded message can have an older invite above the new one.
         var end = text.endIndex
         while let start = text.range(of: prefix, options: .backwards, range: text.startIndex..<end) {
-            if let code = complete(text[start.upperBound...]) { return code }
+            // (Only as far as the one after it. So a cut-off code takes nothing from the next, and long texts are quick.)
+            if let code = complete(text[start.upperBound..<end]) { return code }
             end = start.lowerBound
         }
         return nil

@@ -20,6 +20,7 @@ try 96 "starts writing" event "ticket writing"
 sleep 0.6; hand type "Ask about the appendix"; sleep 0.4
 opens "right-click on the bar while you're writing"
 hand click --in "$r" "~Keep it" 2>/dev/null; sleep 1; shot railmenu-written
+try 96 "and what you wrote is kept" there "Ask about the appendix"
 opens "right-click on the bar after writing"
 sleep 5
 opens "and a while later"

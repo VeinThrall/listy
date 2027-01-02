@@ -324,10 +324,16 @@ enum Storage {
         let fm = FileManager.default
         // (Asked first: what's known about iCloud Drive is from when it was last on.)
         let away = demoFolder == nil && !iCloudAvailable && (current == .iCloud || WhileOff.hasFilesInDrive)
-        var left = false
+        var left: [String] = []
+        func look(_ url: URL, in folder: URL) {
+            guard fm.fileExists(atPath: url.path) else { return }
+            let drive = iCloudDrive.map { folder.path.hasPrefix($0.path + "/") } ?? false
+            let place = drive ? "the Listy folder in iCloud Drive" : (folder.path as NSString).abbreviatingWithTildeInPath
+            if !left.contains(place) { left.append(place) }
+        }
         func delete(_ url: URL) {
             try? fm.removeItem(at: url)
-            if fm.fileExists(atPath: url.path) { left = true }
+            look(url, in: url.deletingLastPathComponent())
         }
         for loc in DataLocation.allCases {
             let place = folder(for: loc)
@@ -347,15 +353,16 @@ enum Storage {
             for loc in DataLocation.allCases {
                 let sheets = prepFolder(for: loc)
                 discard(sheets)
-                if fm.fileExists(atPath: sheets.path) { left = true }
+                look(sheets, in: sheets)
             }
         }
         // Your background picture. (With sample data, what's outside its own folder is yours.)
-        guard demoFolder == nil else { return nil }
-        for name in (try? fm.contentsOfDirectory(atPath: applicationSupport.path)) ?? [] where name.hasPrefix("background-") {
-            delete(applicationSupport.appendingPathComponent(name))
+        if demoFolder == nil {
+            for name in (try? fm.contentsOfDirectory(atPath: applicationSupport.path)) ?? [] where name.hasPrefix("background-") {
+                delete(applicationSupport.appendingPathComponent(name))
+            }
         }
-        if left { return "macOS didn't let Listy delete everything. What's left is in \(applicationSupport.path)" + (iCloudAvailable ? ", or in the Listy folder in iCloud Drive." : ".") }
+        if !left.isEmpty { return "macOS didn't let Listy delete everything. What's left is in " + left.joined(separator: " and in ") + "." }
         if away { return "What's on this Mac is deleted. iCloud Drive is turned off here, so what's in it is still there. Turn it on and delete again, or delete the Listy folder in iCloud Drive yourself." }
         return nil
     }
