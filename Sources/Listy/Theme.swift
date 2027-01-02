@@ -215,20 +215,26 @@ extension ConfigStore {
     /// they're panes of glass, and this is only its tint: see RoomPane.)
     var cardFill: AnyShapeStyle {
         if let room = config.room { return AnyShapeStyle(room.cardFill) }
-        if config.backgroundID != "none" {
-            // (Dark blue shines through a light card and turns it gray, and the small gray words on it can't be read. So the
-            // glass is thicker there.)
-            let fits = Backgrounds.preset(config.backgroundID)?.goesWith == config.appearance.scheme
-            return AnyShapeStyle(fits ? Material.regular : Material.thick)
-        }
-        switch config.appearance {
-        case .light, .dark: return AnyShapeStyle(Theme.card)
-        case .black: return AnyShapeStyle(Color(white: 0.075))
-        }
+        if config.backgroundID != "none" { return AnyShapeStyle(.regularMaterial) }
+        return AnyShapeStyle(plainCard)
+    }
+
+    private var plainCard: Color { config.appearance == .black ? Color(white: 0.075) : Theme.card }
+
+    /// What lies on that glass when your color or picture fights the look. Dark blue shines through a light card and turns it
+    /// gray, and the small gray words on it couldn't be read. (Nothing where they go together.)
+    var cardVeil: Color? {
+        guard config.room == nil, config.backgroundID != "none" else { return nil }
+        let goes = Backgrounds.goesWith(config)
+        return goes == config.appearance.scheme ? nil : plainCard.opacity(goes == nil ? 0.5 : 0.7)
     }
 }
 
 extension View {
+    /// What a card is made of, in any shape.
+    @MainActor func cardGround<S: Shape>(_ store: ConfigStore, _ shape: S) -> some View {
+        background { if let veil = store.cardVeil { shape.fill(veil) } }.background(store.cardFill, in: shape)
+    }
     func card(padding: CGFloat = Space.l) -> some View { modifier(CardStyle(padding: padding)) }
     /// For words that sit straight on the page: over a color or picture of your own they get a frosted plate, so you can
     /// always read them.

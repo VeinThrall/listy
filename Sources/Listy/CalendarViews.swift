@@ -236,7 +236,7 @@ private struct OverDays: ViewModifier {
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: Radius.l, style: .continuous)
-        if store.config.room != nil { content.pane(shape) } else { content.background(store.config.hasBackdrop ? store.cardFill : AnyShapeStyle(.regularMaterial), in: shape) }
+        if store.config.hasBackdrop { content.pane(shape, edge: store.config.room != nil) } else { content.background(.regularMaterial, in: shape) }
     }
 }
 

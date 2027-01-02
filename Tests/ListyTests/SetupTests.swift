@@ -207,16 +207,19 @@ extension ListyUnitTests {
             #expect(!fm.fileExists(atPath: file.path))
         }
 
-        /// A color behind the pages goes with Light when it's pale, and with Dark when it's dark. Cards are thicker in the other look.
+        /// A color behind the pages goes with Light when it's pale, and with Dark when it's dark. Cards are less see-through in the other look.
         @Test func testWhichLookAColorGoesWith() throws {
             for p in Backgrounds.solids + Backgrounds.gradients {
-                var bright: [CGFloat] = []
+                var bright: [Double] = []
                 for color in p.colors {
                     let c = try #require(NSColor(color).usingColorSpace(.sRGB))
-                    bright.append(0.2126 * c.redComponent + 0.7152 * c.greenComponent + 0.0722 * c.blueComponent)
+                    bright.append(Double(0.2126 * c.redComponent + 0.7152 * c.greenComponent + 0.0722 * c.blueComponent))
+                    // A picture of it is as bright.
+                    let picture = NSImage(size: NSSize(width: 300, height: 200), flipped: false) { NSColor(color).setFill(); $0.fill(); return true }
+                    #expect(abs(Backgrounds.brightness(picture) - bright[bright.count - 1]) < 0.03, "\(p.name)")
                 }
-                let fits: ColorScheme? = bright.allSatisfy { $0 < 0.4 } ? .dark : (bright.allSatisfy { $0 > 0.8 } ? .light : nil)
-                #expect(p.goesWith == fits, "\(p.name)")
+                let looks = Set(bright.map(Backgrounds.look))
+                #expect(p.goesWith == (looks.count == 1 ? looks.first ?? nil : nil), "\(p.name)")
             }
         }
 
