@@ -186,7 +186,6 @@ final class KeyBack {
 
     /// You clicked paper, or write on it from a menu: from now on it looks whether you're done there.
     func watch() {
-        Demo.log("look: clicked, menus \(menus)")
         round += 1
         look(round, still: 0, without: 0)
     }
@@ -204,7 +203,6 @@ final class KeyBack {
 
     private func look(_ n: Int, still: Int, without: Int) {
         runAfter(Self.pause) { [weak self] in
-            self?.say()
             // (In front itself, Listy's windows pass the keyboard on among themselves. The quick bar does it on its own.)
             guard let self, n == self.round, !Self.inFront, !Peek.shared.up else { return }
             if self.menus > 0 || NSEvent.pressedMouseButtons != 0 { return self.look(n, still: 0, without: 0) }
@@ -219,28 +217,18 @@ final class KeyBack {
         }
     }
 
-    private var said = ""
-    private func say() {
-        let keys = (NSApp?.windows ?? []).filter(\.isKeyWindow).map { w in "\(type(of: w)) \(w.title) busy \((w as? NotePanel).map { "\($0.busy) \(String(describing: $0.firstResponder)) kids \($0.childWindows?.map(\.title) ?? [])" } ?? "-")" }
-        let now = "look: active \(NSApp?.isActive == true), front \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "-"), peek \(Peek.shared.up), menus \(menus), mouse \(NSEvent.pressedMouseButtons), key \(keys), app says \(String(describing: NSApp?.keyWindow?.title))"
-        if now != said { said = now; Demo.log(now) }
-    }
-
     private func giveBack() {
         Self.giving = true
         defer { Self.giving = false }
         nothing.orderFrontRegardless()
         nothing.makeKey()
         nothing.orderOut(nil)
-        said = ""
         Demo.log("keyboard back")
-        runAfter(0.1) { [weak self] in
-            self?.say()
+        runAfter(0.1) {
             // (It went on to another window of Listy's.)
             guard !Self.inFront, !Peek.shared.up, NSApp.windows.contains(where: \.isKeyWindow) else { return }
             NSApp.deactivate()
             Demo.log("keyboard back: asked again")
-            runAfter(0.1) { self?.say() }
         }
     }
 

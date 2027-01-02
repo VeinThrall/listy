@@ -15,28 +15,39 @@ back() { hand click --app TextEdit --role textarea "~tart"; sleep 0.4; hand key 
 # writes WHAT WORD: after doing that, this word is on the page too.
 writes() {
     sleep 1.2; hand type " $2"; sleep 0.8; try U11 "$1, and you write on" has "$(page)" "$2"
-    case "$(page)" in *"$2"*) ;; *) grep -aE "keyboard back|look:" "$EVENTS" | tail -4 | cut -c1-500; back ;; esac
+    case "$(page)" in *"$2"*) ;; *) tail -4 "$EVENTS"; back ;; esac
 }
-round() {
-    n="Listy note: Buy index cards"
-    # (Without a page that takes what's typed, nothing below says anything about Listy.)
-    try U11 "$1a page to write on" write; shot "typeon${1:+-window}"
-    case "$(page)" in *tart*) ;; *) pkill -x TextEdit; return ;; esac
-    writes "$1nothing done" zero
-    try U11 "$1a tick on the rail" hand click --in "Listy rail" --by "~Business Case Analysis, due" --role button "Done"; writes "$1a tick on the rail" one
-    try U11 "$1Undo" hand click --in "Listy: Undo" --role button "~Undo"; writes "$1Undo" two
-    try U11 "$1a note carried" hand drag --in "$n" "Buy index cards" 30 300 0.5; writes "$1a note carried" three
-    try U11 "$1a day for a note" on "$n" "Buy index cards" "Due…"; there "Save"; sleep 0.6; hand key return; writes "$1a day for a note" four
-    try U11 "$1a note done" hand click --in "$n" "Done"; sleep 2; writes "$1a note done" five
-    # And while you write on the paper itself, the keyboard stays there.
-    n="Listy note: Print NSTP waiver"
-    try U11 "$1a note to write on" hand click --in "$n" "Print NSTP waiver"; sleep 2.5; hand type " and bring it"; sleep 2; hand type " on Monday"; sleep 1; shot "typeon-note${1:+-window}"
-    hand click --app TextEdit --role textarea "~tart"; sleep 1
-    try U11 "$1all of that is on the note" there "~and bring it on Monday"
-    echo "the page says: $(page)"; pkill -x TextEdit
-    grep -aE "keyboard back|look:" "$EVENTS" | cut -c1-500
-    try U11 "$1Listy keeps running" alive
-}
-desk --demo-desk --demo-desk-view both --demo-printer; round ""
-# The same with Listy's own window open behind your page.
-others; start --demo-page today --demo-desk --demo-desk-view both; sleep 2; round "window open: "
+desk --demo-desk --demo-desk-view both --demo-printer
+n="Listy note: Buy index cards"
+# (Without a page that takes what's typed, nothing below says anything about Listy.)
+try U11 "a page to write on" write; shot "typeon"
+case "$(page)" in *tart*) ;; *) pkill -x TextEdit; return ;; esac
+writes "nothing done" zero
+try U11 "a tick on the rail" hand click --in "Listy rail" --by "~Business Case Analysis, due" --role button "Done"; writes "a tick on the rail" one
+try U11 "Undo" hand click --in "Listy: Undo" --role button "~Undo"; writes "Undo" two
+try U11 "a note carried" hand drag --in "$n" "Buy index cards" 30 300 0.5; writes "a note carried" three
+try U11 "a day for a note" on "$n" "Buy index cards" "Due…"; there "Save"; sleep 0.6; hand key return; writes "a day for a note" four
+try U11 "a note done" hand click --in "$n" "Done"; sleep 2; writes "a note done" five
+# And while you write on the paper itself, the keyboard stays there.
+n="Listy note: Print NSTP waiver"
+try U11 "a note to write on" hand click --in "$n" "Print NSTP waiver"; sleep 2.5; hand type " and bring it"; sleep 2; hand type " on Monday"; sleep 1; shot "typeon-note"
+hand click --app TextEdit --role textarea "~tart"; sleep 1
+try U11 "all of that is on the note" there "~and bring it on Monday"
+echo "the page says: $(page)"; pkill -x TextEdit
+grep "keyboard back" "$EVENTS"
+try U11 "Listy keeps running" alive
+# The same with Listy's own window open behind your page. (It lies over the rail and most notes: this one is beside it.)
+others; start --demo-page today --demo-desk --demo-desk-view both; sleep 2
+n="Listy note: Email Ms. Reyes"; w="window open: "
+try U11 "${w}a page to write on" write; shot typeon-window
+case "$(page)" in *tart*)
+    writes "${w}nothing done" zero
+    try U11 "${w}a note carried" hand drag --in "$n" "Email Ms. Reyes" -10 300 0.5; writes "${w}a note carried" one
+    try U11 "${w}a day for a note" on "$n" "Email Ms. Reyes" "Due…"; there "Save"; sleep 0.6; hand key return; writes "${w}a day for a note" two
+    try U11 "${w}a note done" hand click --in "$n" "Done"; writes "${w}a note done" three
+    try U11 "${w}Undo" hand click --in "Listy: Undo" --role button "~Undo"; writes "${w}Undo" four
+    shot typeon-window-end
+    echo "the page says: $(page)"; grep "keyboard back" "$EVENTS"
+;; esac
+pkill -x TextEdit
+try U11 "${w}Listy keeps running" alive
