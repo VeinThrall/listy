@@ -1,4 +1,5 @@
-# The bar's own menu, before and after you've written on a ticket. (On macOS 27 a right-click there did nothing any more after that.)
+# The bar's own menu, before and after you've written on a ticket, and after a ticket's "···" menu. (On macOS 27 a right-click on the
+# bar did nothing any more once that had been open.)
 . "$HERE/desk.sh"
 r="Listy rail"
 opens() {
@@ -9,6 +10,11 @@ opens() {
 desk --demo-desk --demo-desk-view rail
 opens "right-click on the bar: its menu"
 opens "and again"
+hand click --in "$r" --role menubutton "More"; sleep 1; shot railmenu-more
+try 97 "a ticket's menu" has "$(hand tree | grep MenuItem)" "Hold until"
+hand key esc; sleep 0.8
+opens "right-click on the bar after that menu"
+opens "and again after that"
 try 96 "a click on a ticket" hand click --in "$r" "Business Case Analysis"
 try 96 "starts writing" event "ticket writing"
 sleep 0.6; hand type "Ask about the appendix"; sleep 0.4
