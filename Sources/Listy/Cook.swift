@@ -359,7 +359,10 @@ struct CookView: View {
 
         VStack(spacing: 0) {
             HStack {
-                CookButton(symbol: "chevron.left", name: cook.running ? "Back. The timer keeps running." : "Back", size: 36) { cook.showing = false }
+                CookButton(symbol: "chevron.left", name: cook.running ? "Back. The timer keeps running." : "Back", size: 36) {
+                    // (With the list of tickets up, Esc puts that away first.)
+                    if picking { picking = false } else { cook.showing = false }
+                }
                     .keyboardShortcut(.cancelAction)
                 Spacer()
                 if cookedToday > 0 {
