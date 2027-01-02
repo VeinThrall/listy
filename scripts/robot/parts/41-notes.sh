@@ -108,3 +108,13 @@ for from in "Listy's window" "another app"; do
     sleep 0.6; hand key esc
     try 83 "Esc closes it" gone "Save" 3
 done
+# And afterwards: with a page of TextEdit in front, a day is saved with Return, and you type on. Where does it go?
+open -a TextEdit --args -ApplePersistenceIgnoreState YES; sleep 3
+hand --app TextEdit key cmd+n; sleep 1.5; hand type "before "; sleep 0.5
+try 83 "Due… on a note, from a page you're writing" on "Listy note: Buy index cards" "Buy index cards" "Due…"
+try 83 "its day is up" there "Save"
+sleep 0.6; hand key return
+try 83 "Return saves it" gone "Save" 3
+sleep 0.5; hand type "after"; sleep 0.8; shot notes-due-textedit
+say "     (typed on without a click, the page says: $(hand --app TextEdit names --role textarea "~before" | head -2))"
+pkill -x TextEdit
