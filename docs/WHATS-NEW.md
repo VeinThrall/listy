@@ -60,6 +60,8 @@ For invited testers. You need the invite you were sent; invites for 1.2.0 alpha 
 - After a game or a projector made your screen smaller for a while, the rail is as long as before, and notes and the spike are back in their places
 - Move a repeating task to other days, and the steps you wrote on its later dates go along
 - When your disk is full, Listy saves what it couldn't as soon as there's room again
+- "Delete all my data" tells you if something couldn't be deleted, and where it is
+- An invite opens Listy also when your email app put ">" in front of its lines
 - What you add or change while iCloud Drive is off is on your list when it's back on
 - The rail on your desktop makes its printer sound only for a ticket you put there, not by itself
 - Open Listy from the disk image and then from Applications, and only the last one stays open
