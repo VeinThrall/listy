@@ -202,7 +202,13 @@ struct NewTaskSheet: View {
             VStack(alignment: .leading, spacing: 0) {
                 // (Only the heading. What it opens is under it, not in it: a disclosure group grows a little at a time, and
                 // the sheet doesn't grow along, so its top and bottom were cut off.)
-                DisclosureGroup("More", isExpanded: moreAtOnce) { EmptyView() }
+                DisclosureGroup(isExpanded: moreAtOnce) { EmptyView() } label: {
+                    // (macOS only listens on the little arrow.)
+                    Text("More")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .onTapGesture { moreAtOnce.wrappedValue.toggle() }
+                }
                 if more {
                     VStack(alignment: .leading, spacing: 12) { moreFields }
                         .padding(.top, Space.s)
@@ -303,8 +309,13 @@ struct NewTaskSheet: View {
         }
         labelled("Note") {
             TextField("Optional", text: noteBinding, axis: .vertical)
-                .textFieldStyle(.roundedBorder)
-                .lineLimit(1...4)
+                // (One with macOS's border stays one line high, whatever you write in it.)
+                .textFieldStyle(.plain)
+                .lineLimit(3, reservesSpace: true)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 4)
+                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.75))
         }
     }
 

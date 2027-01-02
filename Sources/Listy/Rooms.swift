@@ -637,6 +637,12 @@ struct RoomSwitch<Choice: Hashable>: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .fixedSize()
+            .background {
+                // (It's see-through. On a color or picture of yours you couldn't read what isn't picked.)
+                if store.config.hasBackdrop {
+                    RoundedRectangle(cornerRadius: Radius.s, style: .continuous).fill(.thickMaterial)
+                }
+            }
         } else {
             HStack(spacing: 0) {
                 ForEach(choices, id: \.self) { c in part(c) }

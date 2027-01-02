@@ -16,6 +16,13 @@ hand key return; sleep 1.5; shot forms-date-return
 try 26 "Return in a new task's date adds it" gone "$field" 3
 try 26 "and it's on the list" there "~Robot dated line"
 
+# A click on the word, not the little arrow in front of it.
+hand key cmd+n; sleep 1.2; hand type "Robot more line"; sleep 0.5
+read -r x y w h <<< "$(hand find "More" --role disclosuretriangle)"; echo "(the arrow: $x $y $w $h)"
+hand clickat $((x + 34)) $((y + h / 2)); sleep 1; shot forms-more
+try 29 "a click on the word More opens it" there "All day"
+hand key esc; sleep 1
+
 # The keys for pages, with a form open.
 hand key cmd+n; sleep 1.2; was="$(titled)"; hand key cmd+3; sleep 1
 try 26 "⌘3 with a form open: the page behind it stays" is "$(titled)" "$was"

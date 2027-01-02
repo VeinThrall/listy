@@ -84,6 +84,7 @@ For invited testers. You need the invite you were sent; invites for 1.2.0 alpha 
 - Listy quits with a task's details or an empty form open, and no longer holds up a restart of your Mac. What you were typing in the details is kept. With words in a form that aren't saved it still waits for you
 - Half a task typed on Today is still there when you come back from another page, and in a small window the page comes up to a new sticky note
 - A new ticket on the desktop's rail is put away when you click somewhere else, and what you wrote on it is on your list. It used to stay open and not take the keyboard any more
+- New Task: a click on the word "More" opens it, not only one on the little arrow, and a long note shows three lines. Ticking a task when the focus timer is up offers Undo
 - Several lines pasted into a title, a class, a step or the printer become one line
 
 Your tasks, notes and settings carry over. Nothing about you leaves your Mac: see Settings → Privacy.
