@@ -63,6 +63,7 @@ For invited testers. You need the invite you were sent; invites for 1.2.0 alpha 
 - What you add or change while iCloud Drive is off is on your list when it's back on
 - The rail on your desktop makes its printer sound only for a ticket you put there, not by itself
 - Open Listy from the disk image and then from Applications, and only the last one stays open
+- Paper you drag on your desktop stays right under your pointer, also when your Mac is busy
 - A right-click menu on your desktop stays open until you've picked something, also while the minute turns
 - On macOS 27, a right-click on your desktop's rail opens its menu also after you've used a ticket's ··· menu
 - Listy opens with your tasks on it, not with "Nothing cooking" for a moment

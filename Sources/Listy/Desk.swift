@@ -913,7 +913,7 @@ struct WindowDrag {
         let mouse = NSEvent.mouseLocation
         if start == nil {
             w.stopSliding()
-            start = (mouse, w.frame.origin)
+            start = (w.tookHold ?? mouse, w.frame.origin)
             Demo.log("drag " + place)
         }
         if let s = start {
@@ -1124,7 +1124,7 @@ struct DeskNoteView: View {
         Demo.log("drag note:" + key)
         // In front of the other paper while you carry it.
         w.orderFrontRegardless()
-        carrier.grab(window: w, jolt: way.jolt, clings: way.peels) {
+        carrier.grab(window: w, from: w.tookHold, jolt: way.jolt, clings: way.peels) {
             Sounds.play(.peel)
             peel = TapeSpot.held
         }

@@ -79,8 +79,13 @@ final class NotePanel: NSPanel {
         if isVisible { self.orderFrontRegardless() }
     }
 
+    /// Where the mouse went down in it, while it's down, and where the window was then.
+    fileprivate var press: (at: NSPoint, frame: NSRect)?
+
     /// Esc puts everything back, once you've finished writing.
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown { press = (convertPoint(toScreen: event.locationInWindow), frame) }
+        defer { if event.type == .leftMouseUp { press = nil } }
         if event.type == .keyDown, event.keyCode == 53, lifted, !(firstResponder is NSText) {
             Peek.shared.drop()
         } else {
@@ -99,5 +104,14 @@ final class NotePanel: NSPanel {
     static func covers(_ paper: NSRect, _ taken: [NSRect]) -> Bool {
         let core = paper.insetBy(dx: 33, dy: 33)
         return taken.contains { $0.insetBy(dx: 33, dy: 33).intersects(core) }
+    }
+}
+
+extension NSWindow {
+    /// Where on the screen you've just taken hold of this paper, if it hasn't moved since. A busy Mac tells Listy late that
+    /// you're dragging, when the pointer is already further on. Carried from there, the paper would trail behind your hand.
+    var tookHold: NSPoint? {
+        guard let press = (self as? NotePanel)?.press, press.frame == frame else { return nil }
+        return press.at
     }
 }
