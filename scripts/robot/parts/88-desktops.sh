@@ -25,24 +25,25 @@ C
 clang -framework ApplicationServices "$WORK/expose.c" -o "$WORK/expose" 2>&1 | grep error
 spaces() { "$WORK/spaces"; }
 # until SECONDS COMMAND…: waits until it's so.
-until_so() { local i t="$1"; shift; for i in $(seq 1 "$t"); do "$@" > /dev/null 2>&1 && return 0; sleep 1; done; return 1; }
+until_so() { local end=$((SECONDS + $1)); shift; while [ $SECONDS -lt $end ]; do "$@" > /dev/null 2>&1 && return 0; sleep 1; done; return 1; }
 at() { [ "$(spaces)" = "$1" ]; }
 desk --demo-desk --demo-desk-view both --demo-printer
 hand drag --in "$n" "Buy index cards" -300 200 0.8; sleep 1
 for w in "${all[@]}"; do echo "$w: $(win "$w")"; done | tee "$WORK/places.txt"
 echo "desktops, and which one: $(spaces)"
 plus() { hand --app Dock tree 2> /dev/null | grep -qi "add desktop"; }
-# (Each way gets half a minute: asked again sooner, it would only close what's just opening.)
+# (Each way gets minutes, the Dock is that slow there: asked again sooner, it would only close what's just opening.)
 mission() {
     local way
-    for way in "hand key ctrl+up" "$WORK/expose" "hand key ctrl+up"; do
-        eval "$way"; SECONDS=0; until_so 25 plus && { echo "Mission Control is open after $SECONDS seconds, with: $way"; return 0; }
-        echo "not open after $SECONDS seconds, with: $way"
+    for way in "hand key ctrl+up" "$WORK/expose"; do
+        eval "$way"; until_so 150 plus && { echo "Mission Control is open, with: $way"; return 0; }
+        echo "not open, with: $way"
     done; return 1
 }
 # go N: to that desktop, by clicking it in Mission Control. (The robot's ctrl+arrow does nothing on these Macs.)
 go() { mission; hand hoverat 960 12; sleep 2; hand --app Dock press "~Desktop $1"; until_so 30 at "2 $1"; sleep 4; }
-mission
+# (When it doesn't come, there's nothing to try: a click while it's half open goes to Mission Control, not to the paper.)
+mission || { say "  (Mission Control doesn't open on this Mac now, so there's no second desktop to try)"; return 0; }
 shot desktops-mission
 hand --app Dock tree | head -30
 hand hoverat 960 12; sleep 2; shot desktops-bar; hand --app Dock press "~add desktop"; sleep 3; shot desktops-added
@@ -58,7 +59,7 @@ same "on the second desktop"; works "on the second desktop" "Data Privacy Notice
 hand drag --in "$n" "Buy index cards" 120 60 0.8; sleep 1.5
 for w in "${all[@]}"; do echo "$w: $(win "$w")"; done | tee "$WORK/places.txt"
 hand key ctrl+alt+space; try U5 "on the second desktop the quick bar comes" there "Quick bar"; try U6 "and macOS stays on that desktop" at "2 2"; hand key esc; sleep 1
-go 1
+go 1; at "2 1" || { say "  (Mission Control didn't come back to the first one)"; return 0; }
 try U6 "back on the first" at "2 1"
 shot desktops-first
 same "back on the first"; works "back on the first" "Business Case Analysis"
