@@ -47,6 +47,8 @@ extension ListyUnitTests {
             let (_, text) = try code()
             let messy = "  " + text.prefix(40) + "\n" + text.dropFirst(40) + " \n"
             #expect(throws: Never.self) { try AccessCodes.read(messy, publicKey: key.publicKey) }
+            let quoted = "> Your invite:\n> " + text.prefix(40) + "\n> " + text.dropFirst(40) + "\n> See you"
+            #expect(AccessCodes.find(in: quoted) == text)
         }
 
         @Test func testChangedCodeIsRejected() throws {
@@ -160,6 +162,7 @@ extension ListyUnitTests {
             #expect(AccessCodes.find(in: "LISTY1-") == nil)
             #expect(AccessCodes.find(in: "") == nil)
             #expect(AccessCodes.find(in: String(repeating: "LISTY1-", count: 2000)) == nil, "nonsense is turned away quickly")
+            #expect(AccessCodes.find(in: String(repeating: "LISTY1- ", count: 24_000)) == nil, "also as much as can be pasted")
         }
 
         // MARK: One Mac

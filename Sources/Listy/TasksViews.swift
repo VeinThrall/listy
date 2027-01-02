@@ -12,7 +12,7 @@ struct TasksViewPicker: View {
         Button { open.toggle() } label: { Label { Text("How your tasks look") } icon: { Symbol(now.symbol) } }
             .instantName("How your tasks look")
             .accessibilityValue(now.short)
-            .popover(isPresented: $open, arrowEdge: .bottom) {
+            .bubble($open) {
                 LookPicker(size: .compact)
                     .padding(Space.l)
                     .frame(width: 360)

@@ -8,6 +8,52 @@ extension ListyUnitTests {
     /// not be forgotten, and windows that must go once they're closed.
     @MainActor
     struct DeskHuntTests {
+        final class Told: ObservableObject {
+            @Published var minute = 0
+            @Published var picked = 0
+        }
+
+        /// Paper that says the time, with a menu that has another one in it.
+        struct Paper: View {
+            @ObservedObject var told: Told
+            var body: some View {
+                Color.orange
+                    .overlay(Text("\(told.minute)"))
+                    .contentShape(Rectangle())
+                    .contextMenu {
+                        Button("Minute \(told.minute)") {}
+                        Menu("Inside") { ForEach(0..<4) { i in Button("Item \(i)") { told.picked = i } } }
+                    }
+            }
+        }
+
+        /// A minute goes by with the printer's menu open: the menu inside it closed under the pointer, and a click went to what was
+        /// behind it.
+        @Test func testAnOpenMenuStaysAsItIsWhenThePaperIsDrawnAgain() async throws {
+            _ = NSApplication.shared
+            let told = Told(), host = DeskHosting(rootView: Paper(told: told))
+            let p = NSPanel(contentRect: NSRect(x: 100, y: 100, width: 200, height: 200), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            p.isReleasedWhenClosed = false
+            p.contentView = host
+            p.orderFrontRegardless()
+            defer { p.close() }
+            try await Task.sleep(nanoseconds: 300_000_000)
+            let click = try #require(NSEvent.mouseEvent(with: .rightMouseDown, location: NSPoint(x: 100, y: 100), modifierFlags: [], timestamp: 0,
+                                                        windowNumber: p.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+            let menu = try #require(host.menu(for: click))
+            let inside = try #require(menu.items.first { $0.title == "Inside" }?.submenu)
+            for _ in 0..<3 {
+                told.minute += 1
+                try await Task.sleep(nanoseconds: 120_000_000)
+            }
+            #expect(menu.items.first?.title == "Minute 0")
+            #expect(menu.items.first { $0.title == "Inside" }?.submenu === inside)
+            let item = try #require(inside.items.firstIndex { $0.title == "Item 2" })
+            inside.performActionForItem(at: item)
+            try await Task.sleep(nanoseconds: 120_000_000)
+            #expect(told.picked == 2, "and what you pick in it is done")
+        }
+
         /// Everything the desktop's paper needs, with sample tasks, in a folder that's thrown away.
         @MainActor
         final class Desk {
@@ -91,6 +137,32 @@ extension ListyUnitTests {
 
         func slips(_ n: Int) -> [SpikeSlip] {
             (0..<n).map { SpikeSlip(id: "old\($0)", title: "Old \($0)", course: nil, kind: "To-do", at: Date(), angle: 0) }
+        }
+
+        // MARK: Names
+
+        /// What marks a control's place can take a moment to get there on a busy Mac. Its name comes all the same.
+        @Test func testANameWaitsForItsPlace() async throws {
+            let window = NSWindow(contentRect: NSRect(x: 300, y: 300, width: 200, height: 200), styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            let control = NSView(frame: NSRect(x: 80, y: 80, width: 40, height: 40))
+            window.contentView?.addSubview(control)
+            window.orderFrontRegardless()
+            defer {
+                NameTag.shared.close()
+                window.close()
+            }
+            func names() -> [NSWindow] {
+                NSApplication.shared.windows.filter { $0.isVisible && $0.level.rawValue == Int(CGWindowLevelForKey(.helpWindow)) }
+            }
+            let spot = ScreenSpot()
+            NameTag.shared.point(at: spot, words: NameTag.Words(name: "Late"), side: .below, wait: 0)
+            await wait(0.4)
+            #expect(names().isEmpty, "it has no place yet")
+            spot.view = control
+            #expect(await soon(2) { names().count == 1 })
+            NameTag.shared.leave(spot)
+            #expect(names().isEmpty)
         }
 
         // MARK: The spike

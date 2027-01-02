@@ -68,6 +68,7 @@ changes "Move up" stations hand press --role button --nth 2 "Move up"
 hand press --role button "Color: Blue"; sleep 1; shot press-color; hand tree | grep -i -A20 popover | head -30
 changes "a color" stations hand press --role button "Rose"
 hand key esc; sleep 0.6
+try 131 "esc closes the colors" gone "Rose"
 changes "Add a station" stations hand press "Add a station"
 changes "Delete" stations hand press --role button --nth 1 "Delete"
 try 131 "Undo after deleting a station" hand press "Undo"

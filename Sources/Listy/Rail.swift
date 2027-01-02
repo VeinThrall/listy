@@ -1173,7 +1173,7 @@ struct SyncStatusButton: View {
             }
         }
         .instantName(hasError ? "A source needs attention" : "Refresh · " + engine.subtitle, keys: hasError ? nil : "⌘R")
-        .popover(isPresented: $showing, arrowEdge: .bottom) {
+        .bubble($showing) {
             VStack(spacing: 0) {
                 List {
                     SourceStatusSection()

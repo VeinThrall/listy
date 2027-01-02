@@ -18,7 +18,9 @@ shot today-typing
 hand key return
 try 16 "it says it was added" there "Added"
 try 16 "and it's on the page" there "~problem set"
-try 16 "one more to do" is "$(tally "to do")" "$((before + 1))"
+# (The numbers count this week, which ends on Saturday: then tomorrow isn't in it. The sample tasks are in Manila's time.)
+more=1; [ "$(TZ=Asia/Manila date +%u)" != 6 ] || more=0
+try 16 "$more more to do this week" is "$(tally "to do")" "$((before + more))"
 try 16 "Undo is offered" hand press "Undo"
 try 16 "and takes it off again" gone "~problem set"
 

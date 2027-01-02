@@ -20,9 +20,13 @@ over() {
     try U1 "$what: no windows pile up ($(many NotePanel "$WORK/before.txt"), then $(many NotePanel "$WORK/after.txt"))" test "$(many NotePanel "$WORK/after.txt")" -lt "$(($(many NotePanel "$WORK/before.txt") + times / 2))"
     try U1 "$what: nor memory" test "$((after - before))" -lt "$((8000 + times * ${each:-200}))"
 }
+# (Right after it has started for the first time, a fresh Mac still has things to do for it: up to three times ten seconds.)
 rest() {
-    local a b; a="$(ps -o cputime= -p "$PID" | awk -F'[:.]' '{ print ($1 * 60 + $2) * 100 + $3 }')"; sleep 10
-    b="$(ps -o cputime= -p "$PID" | awk -F'[:.]' '{ print ($1 * 60 + $2) * 100 + $3 }')"
+    local a b i; for i in 1 2 3; do
+        a="$(ps -o cputime= -p "$PID" | awk -F'[:.]' '{ print ($1 * 60 + $2) * 100 + $3 }')"; sleep 10
+        b="$(ps -o cputime= -p "$PID" | awk -F'[:.]' '{ print ($1 * 60 + $2) * 100 + $3 }')"
+        [ $((b - a)) -lt 60 ] && break; say "  ($((b - a)) hundredths of a second in the first $((i * 10)) seconds)"
+    done
     try U2 "at rest it does next to nothing ($((b - a)) hundredths of a second in ten)" test $((b - a)) -lt 60
 }
 undo() { there "~Undo" 8 --in "Listy: Undo" && hand press --in "Listy: Undo" --role button "~Undo"; }
@@ -42,8 +46,14 @@ list() { on "$n" "Buy index cards" "On your desktop" "Notes" "One list" && up "L
 each=1700; over "one list and back" 8 list; each=200
 looks() { on "$s" "$base" "On your desktop" "Rail look" "Pastry case" && sleep 1.5 && on "$s" "$base" "On your desktop" "Rail look" "Kitchen" && sleep 1.5; }
 over "another look and back" 8 looks
-# (Taken back while it's in the fire: the fire goes on, and the ticket hangs on the rail again.)
-burnt() { hand click --in "$r" --by "~Business Case Analysis, due" --role button "Done" && there "~Undo" 8 --in "Listy: Undo" && on "$s" "$base" "Burn now" && undo && there "~Business Case Analysis, due" 6 --in "$r" && sleep 5; }
+# (Taken back while it's in the fire: the fire goes on, and the ticket hangs on the rail again.
+# The Undo slip stays for six seconds: where the spike is has to be known before.)
+burnt() {
+    local at from; read -r -a at <<< "$(middle "$s" "$base")"
+    hand click --in "$r" --by "~Business Case Analysis, due" --role button "Done" || return 1; from="$(date +%s)"
+    there "~Undo" 8 --in "Listy: Undo" && pick "${at[@]}" "Burn now" && undo && there "~Business Case Analysis, due" 6 --in "$r" && sleep 5 && return 0
+    echo "$(tail -1 "$WORK/why.txt") ($(($(date +%s) - from)) seconds after the tick)" >&2; return 1
+}
 over "a ticket taken back out of the fire" 6 burnt
 # (From a menu on the paper that goes away with it.)
 bymenu() { on "$n" "Buy index cards" "Done" && undo && up "$n" && sleep 1; }

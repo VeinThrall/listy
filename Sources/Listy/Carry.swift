@@ -289,13 +289,14 @@ final class PaperCarrier: NSObject, ObservableObject {
     /// Picks the paper up where the pointer is, or by `grip` (tickets always hang from their clips). It jerks as it
     /// comes free: `jolt` 1 is a receipt ripping, a sticky note's tape gives more gently. With `tape`, it's held up by
     /// tape that clings until you've pulled a little way; then the tape comes along, and `tape` is told. Without
-    /// `clings`, the tape comes off the wall together with the paper, straight away.
-    func grab(window w: NSWindow, grip: CGPoint? = nil, jolt: Double = 0, clings: Bool = true, tape: (@MainActor () -> Void)? = nil) {
-        let mouse = pointer()
+    /// `clings`, the tape comes off the wall together with the paper, straight away. `from` is where you took hold of it
+    /// (`tookHold`), if that's known: the pointer may be further on by now.
+    func grab(window w: NSWindow, from: NSPoint? = nil, grip: CGPoint? = nil, jolt: Double = 0, clings: Bool = true, tape: (@MainActor () -> Void)? = nil) {
+        let mouse = from ?? pointer()
         start = (mouse, w.frame.origin)
         window = w
-        begin(grip: grip ?? paperPoint(CGPoint(x: mouse.x - w.frame.minX, y: w.frame.maxY - mouse.y)), mouse: mouse)
-        hold(by: tape, jolt: jolt, clings: clings)
+        begin(grip: grip ?? paperPoint(CGPoint(x: mouse.x - w.frame.minX, y: w.frame.maxY - mouse.y)), mouse: pointer())
+        hold(by: tape, from: mouse, jolt: jolt, clings: clings)
     }
 
     /// Picks up paper that isn't a window of its own (a note on Today's board): only the swing is worked out here.
@@ -303,15 +304,15 @@ final class PaperCarrier: NSObject, ObservableObject {
         start = nil
         window = nil
         begin(grip: grip, mouse: pointer())
-        hold(by: tape, jolt: jolt, clings: clings)
+        hold(by: tape, from: lastMouse, jolt: jolt, clings: clings)
     }
 
-    private func hold(by free: (@MainActor () -> Void)?, jolt: Double, clings: Bool) {
+    private func hold(by free: (@MainActor () -> Void)?, from: NSPoint, jolt: Double, clings: Bool) {
         guard let free else {
             jerk(jolt)
             return
         }
-        tape = (lastMouse, jolt, free)
+        tape = (from, jolt, free)
         // With Reduce Motion on it's simply off.
         if !clings || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { comeFree() }
     }

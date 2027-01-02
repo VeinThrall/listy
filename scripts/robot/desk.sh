@@ -4,6 +4,8 @@ if [ "$(defaults read com.apple.WindowManager EnableStandardClickToShowDesktop 2
     defaults write com.apple.WindowManager EnableStandardClickToShowDesktop -bool false
     killall WindowManager 2>/dev/null; sleep 2
 fi
+# (Nor may a Finder window of an earlier part lie over it: paper on the desktop is behind every window.)
+osascript -e 'tell application "Finder" to close every window' > /dev/null 2>&1
 # (GitHub's Macs come with Reduce Motion on. Here things fly and slide, as on most Macs.)
 [ -n "${USUAL:-}" ] || { ./scripts/usual-mac.sh; USUAL=1; }
 # desk ARGS…: only the paper, without Listy's window.
@@ -19,6 +21,8 @@ up() { for _ in $(seq 1 24); do [ -n "$(win "$1")" ] && return 0; sleep 0.25; do
 away() { for _ in $(seq 1 24); do [ -z "$(win "$1")" ] && return 0; sleep 0.25; done; echo "“${1}” is still there" >&2; return 1; }
 # paper PLACE: how many windows there are with this in their names.
 papers() { hand windows | grep -c "$1"; }
+# pile HOW_MANY: waits until there are that many notes. (The first start on a fresh Mac takes a while.)
+pile() { for _ in $(seq 1 80); do [ "$(papers "Listy note:")" -ge "$1" ] && return 0; sleep 0.5; done; echo "only $(papers "Listy note:") notes" >&2; return 1; }
 # near "x y …" "x y …" SLACK: whether two windows are in the same place.
 near() {
     local a b; read -r -a a <<< "$1"; read -r -a b <<< "$2"

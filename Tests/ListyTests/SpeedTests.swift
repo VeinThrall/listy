@@ -111,5 +111,20 @@ extension ListyUnitTests {
             #expect(told > 1 && kitchen.open.count == 1)
             withExtendedLifetime(watch) {}
         }
+
+        /// Listy's own clock stands still while the Mac sleeps. In the morning the time is looked at as soon as it wakes, once,
+        /// and not when last night's minute is up.
+        @Test func testWakingUpLooksAtTheTime() async throws {
+            let store = ConfigStore(demo: true, initial: Config())
+            let engine = SyncEngine(config: store, apple: AppleCalendarService(), demo: true)
+            let kitchen = Kitchen(engine: engine, completions: CompletionStore(demo: true), store: store)
+            #expect(kitchen.minute == 0)
+            NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didWakeNotification, object: nil)
+            await Task.detached { NotificationCenter.default.post(name: .NSCalendarDayChanged, object: nil) }.value
+            NotificationCenter.default.post(name: .NSSystemClockDidChange, object: nil)
+            for _ in 0..<500 where kitchen.minute == 0 { try await Task.sleep(nanoseconds: 10_000_000) }
+            try await Task.sleep(nanoseconds: 300_000_000)
+            #expect(kitchen.minute == 1)
+        }
     }
 }

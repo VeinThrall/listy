@@ -126,6 +126,20 @@ fresh() {
 new_task() { hand key cmd+n && sleep 1.2 && hand type "$1" && sleep 0.6 && hand key return && sleep 1.5; }
 kept_task() { for _ in $(seq 1 12); do grep -rqs "$1" "$DATA" && return 0; sleep 0.25; done; echo "“$1” isn't in Listy's files" >&2; return 1; }
 
+# MARK: The clock
+
+# own_clock: the Mac's clock is ours from here on.   true_clock: it's right again.
+steady() { python3 -c "import time; print(int(time.monotonic()))"; }   # (Goes on, whatever the clock says.)
+own_clock() { really="$(date -u +%s)"; from="$(steady)"; sudo systemsetup -setusingnetworktime off 2>&1 | head -1; }
+true_clock() {
+    sudo date -u "$(date -u -r $((really + $(steady) - from)) +%m%d%H%M%Y.%S)"
+    sudo systemsetup -setusingnetworktime on 2>&1 | head -1
+}
+# mac_clock "YYYY-MM-DD HH:MM:SS": it's then, in Manila.
+mac_clock() { sudo date -u "$(TZ=Asia/Manila date -j -f "%Y-%m-%d %H:%M:%S" "$1" +%s | xargs -I{} date -u -r {} +%m%d%H%M%Y.%S)"; }
+# asleep "YYYY-MM-DD HH:MM:SS": Listy stands still until then, as on a Mac that sleeps.
+asleep() { kill -STOP "$PID"; sleep 1.5; mac_clock "$1"; kill -CONT "$PID"; sleep 2; echo "now it's $(manila)"; }
+
 # frozen SECONDS: says how long Listy takes to answer again, and what it was doing meanwhile, if it's longer than that.
 frozen() {
     local from; from="$(date +%s)"

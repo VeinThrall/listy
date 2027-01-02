@@ -505,7 +505,7 @@ struct DeskRailView: View {
             w.stopSliding()
             reach.turn += 1
             // Tickets hang from their clips, at the top.
-            carrier.grab(window: w, grip: CGPoint(x: TicketView.width / 2, y: 0))
+            carrier.grab(window: w, from: w.tookHold, grip: CGPoint(x: TicketView.width / 2, y: 0))
             Demo.log("drag rail")
         }
         carrier.follow()

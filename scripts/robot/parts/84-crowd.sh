@@ -2,6 +2,7 @@
 . "$HERE/desk.sh"
 took() { local a b; a="$(python3 -c 'import time; print(int(time.time() * 1000))')"; "$@" > /dev/null; b="$(python3 -c 'import time; print(int(time.time() * 1000))')"; echo $((b - a)); }
 desk --demo-year --demo-desk --demo-desk-view notes --demo-desk-count 0 --demo-printer
+try U8 "all the notes come up" pile 118
 sleep 4; shot crowd-notes
 many="$(papers "Listy note:")"; say "  ($many notes)"
 try U8 "none exactly on another" is "$(hand windows | awk '/Listy note:/ { print $2, $3 }' | sort | uniq -d)" ""

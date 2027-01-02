@@ -1,6 +1,8 @@
 # The New task window, and changing a task from its details.
 start --demo-page orders
 field="What do you need to do?"
+# (The next Monday, 3 PM. On a Monday that's today, until three.)
+mon=$(((8 - $(manila +%u)) % 7)); [ "$mon" -gt 0 ] || [ "$(manila +%-H)" -lt 15 ] || mon=7
 try 26 "⌘N opens the New task window" hand key cmd+n
 try 26 "its line is there" there "$field"
 hand type "FDNECON quiz monday 3pm every week"; sleep 0.8
@@ -14,7 +16,7 @@ try 29 "Title, course, repeat, all day and note are there" has "$tree" "All day"
 try 26 "Add" hand press --role button "Add"
 sleep 1.2
 hand names "~due Mon"; shot newtask-added
-try 26 "it's on the rail, on Monday at 3" there "~due Mon Jan 4, 3:00 PM"
+try 26 "it's on the rail, on Monday at 3" there "~due $(when $mon 15)"
 
 hand key cmd+n; sleep 1; hand type "Call the dorm office, no due date"; sleep 0.5
 try 27 "a task without a day" hand press --role button "Add"
@@ -32,13 +34,13 @@ try 26 "Esc closes it without adding" gone "~Read chapter 7"
 
 # Details of your own task.
 details() { menu "$1" "Details" && there "Close"; }
-try 28 "a repeating task's details" details "due Mon Jan 4, 3:00 PM"
+try 28 "a repeating task's details" details "due $(when $mon 15)"
 try 28 "say how often" there "~week"
 shot details-repeat
 hand press "Close"; sleep 0.8
-try 28 "the first one is ticked" hand press --by "~due Mon Jan 4, 3:00 PM" --role button "Done"
+try 28 "the first one is ticked" hand press --by "~due $(when $mon 15)" --role button "Done"
 sleep 2.5
-try 28 "and the next one takes its place" there "~due Mon Jan 11, 3:00 PM"
+try 28 "and the next one takes its place" there "~due $(when $((mon + 7)) 15)"
 try 30 "a task's details open" details "Email Ms. Reyes"
 shot details-mine
 try 33 "a step is typed" hand click "Add a step"

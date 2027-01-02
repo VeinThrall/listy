@@ -433,7 +433,7 @@ struct StationRow: View {
         }
         .buttonStyle(RowStyle(radius: Radius.s, wash: false))
         .instantName("Color: " + StationColor.name(station.color))
-        .popover(isPresented: $picking, arrowEdge: .bottom) { ColorChooser(color: $station.color, name: station.name.isEmpty ? "Station" : station.name) }
+        .bubble($picking) { ColorChooser(color: $station.color, name: station.name.isEmpty ? "Station" : station.name) }
     }
 
     private var words: Binding<String> {

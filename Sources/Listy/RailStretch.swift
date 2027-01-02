@@ -194,7 +194,7 @@ final class RailPuller: ObservableObject {
             // Caught again while it was still sliding into place: it stops where it is.
             if slides { w.stopSliding() }
             held = end
-            start = (mouse, w.frame)
+            start = (w.tookHold ?? mouse, w.frame)
             fitted = RailStretch.fits(w.frame.width)
             if end == .left { carrier?.grab(grip: CGPoint(x: TicketView.width / 2, y: 0)) }
             Demo.log("stretch rail")

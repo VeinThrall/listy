@@ -21,6 +21,7 @@
 //   hand opens NAME                 clicks it, and says how long Listy didn't answer then at the most, in milliseconds
 //   hand windows                    every window: layer, frame, name
 //   hand under SECONDS X Y [X Y]    which window a click there would get, each time that changes
+//   hand heard SECONDS              every press and letting go, and which program and window macOS hands it to
 //   hand solid [NAME]               whether clicks on it reach Listy, wherever on it (without NAME: on every button and field).
 //                                   With --in WINDOW they have to reach that window, and not another of Listy's behind it
 //   hand map WINDOW [STEP]          a window's places: # a click gets it, + another of Listy's gets it, . it goes through
@@ -220,16 +221,29 @@ func move(_ p: CGPoint) {
     }
     rest(0.12)
 }
+/// How many of these macOS has counted since it started.
+func counted(_ type: CGEventType) -> UInt32 { CGEventSource.counterForEventType(.combinedSessionState, eventType: type) }
+/// Waits until it has counted that many. On a Mac that's busy it can take its time, and what's still on its way when the robot's
+/// hand goes away is lost: a press without letting go, or no click at all.
+func through(_ type: CGEventType, _ goal: UInt32) {
+    let began = Date()
+    while counted(type) < goal, Date().timeIntervalSince(began) < 5 { rest(0.01) }
+    let took = Date().timeIntervalSince(began)
+    if took > 0.03 { FileHandle.standardError.write(Data(String(format: "(macOS took %.2f s more%@)\n", took, counted(type) < goal ? ", and hasn't counted it" : "").utf8)) }
+}
 func click(_ p: CGPoint, _ button: CGMouseButton = .left, times: Int = 1, pause: Double = 0.07, held: Double = 0.06) {
+    let up: CGEventType = button == .left ? .leftMouseUp : .rightMouseUp, goal = counted(up) + UInt32(times)
     move(p)
     for i in 1...times {
         mouse(button == .left ? .leftMouseDown : .rightMouseDown, p, button, clicks: Int64(i))
         rest(held)
-        mouse(button == .left ? .leftMouseUp : .rightMouseUp, p, button, clicks: Int64(i))
+        mouse(up, p, button, clicks: Int64(i))
         rest(pause)
     }
+    through(up, goal)
 }
 func drag(_ a: CGPoint, _ b: CGPoint, _ seconds: Double) {
+    let goal = counted(.leftMouseUp) + 1
     move(a)
     mouse(.leftMouseDown, a)
     rest(0.15)
@@ -242,8 +256,11 @@ func drag(_ a: CGPoint, _ b: CGPoint, _ seconds: Double) {
     rest(0.25)
     mouse(.leftMouseUp, b)
     rest(0.1)
+    through(.leftMouseUp, goal)
 }
 func type(_ text: String) {
+    let goal = counted(.keyUp) + UInt32(text.count)
+    defer { through(.keyUp, goal) }
     for ch in text {
         let units = Array(String(ch).utf16)
         for down in [true, false] {
@@ -267,7 +284,13 @@ func key(_ combo: String) {
     guard let last = parts.popLast(), let code = codes[last] else { fail("no such key: \(combo)") }
     var flags: CGEventFlags = []
     let held: [(String, CGEventFlags, CGKeyCode)] = [("cmd", .maskCommand, 55), ("shift", .maskShift, 56), ("alt", .maskAlternate, 58), ("ctrl", .maskControl, 59)]
-    let down = held.filter { parts.contains($0.0) }
+    let down = held.filter { parts.contains($0.0) }, goal = counted(.keyUp) + 1
+    defer {
+        through(.keyUp, goal)
+        // (And until ⌘ or ⇧ is let go: held down for good, it would change everything that's typed or clicked later.)
+        let began = Date(), all = down.reduce(into: CGEventFlags()) { $0.insert($1.1) }
+        while !CGEventSource.flagsState(.combinedSessionState).isDisjoint(with: all), Date().timeIntervalSince(began) < 5 { rest(0.01) }
+    }
     for (_, f, c) in down {
         flags.insert(f)
         let e = CGEvent(keyboardEventSource: source, virtualKey: c, keyDown: true)
@@ -544,7 +567,7 @@ func wander(seconds: Double, seed: UInt64, log: String) {
         guard alive() else { stopped() }
         if took > 2 || said == .cannotComplete {
             slow += 1
-            print("SLOW: \(String(format: "%.1f", took)) s to answer (\(said.rawValue)) after:")
+            print("SLOW: \(String(format: "%.1f", took)) s to answer (\(said.rawValue)), asked at \(Int(asked.timeIntervalSince1970)), after:")
             for l in told.suffix(4) { print("   " + l) }
             if slow <= 4 { looking.wait() }
         }
@@ -751,7 +774,16 @@ case "choose":
             if !CGDisplayBounds(CGMainDisplayID()).insetBy(dx: 2, dy: 2).contains(p) {
                 print("(beyond the edge of the screen, so it's pressed: \(step))")
                 guard AXUIElementPerformAction(item.e, kAXPressAction as CFString) == .success else { key("esc"); fail("can't be pressed: \(step)") }
-            } else if last { click(p) } else { move(p); rest(0.6) }
+            } else if last {
+                move(p)
+                // (Whether the menu has noticed the pointer: only then does a click pick it.)
+                var lit: CFTypeRef?
+                let asked = AXUIElementCopyAttributeValue(item.e, kAXSelectedAttribute as CFString, &lit)
+                print("\(step): \(asked == .success ? (lit as? Bool == true ? "lit" : "not lit") : "no answer") at \(Int(p.x)),\(Int(p.y))")
+                // (`--pause 20`: it stays open that long first.)
+                if pause > 1 { rest(pause) }
+                click(p)
+            } else { move(p); rest(0.6) }
         } else {
             print("(with the keyboard: \(step))")
             let plain = step.replacingOccurrences(of: "~", with: "")
@@ -807,6 +839,26 @@ case "under":
         }
         usleep(3000)
     }
+case "heard":
+    // Every press and letting go for a while, as macOS hands them out: to which program, and to which of its windows.
+    // (It's looked up on the side: macOS stops telling a listener that takes its time.)
+    guard let seconds = number(1) else { fail("how long?") }
+    let mask = CGEventMask(1 << CGEventType.leftMouseDown.rawValue | 1 << CGEventType.leftMouseUp.rawValue)
+    guard let tap = CGEvent.tapCreate(tap: .cgAnnotatedSessionEventTap, place: .tailAppendEventTap, options: .listenOnly, eventsOfInterest: mask, callback: { _, type, e, _ in
+        let id = e.getIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent), at = e.location, now = ProcessInfo.processInfo.systemUptime
+        let who = pid_t(e.getIntegerValueField(.eventTargetUnixProcessID))
+        let what = type == .leftMouseDown ? "down" : type == .leftMouseUp ? "up" : "macOS stopped telling (\(type.rawValue))"
+        DispatchQueue.main.async {
+            let w = (CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(max(0, id))) as? [[String: Any]])?.first
+            print(String(format: "%.3f %@ at %.0f,%.0f for", now, what, at.x, at.y),
+                  NSRunningApplication(processIdentifier: who)?.localizedName ?? "nobody", "“\(w?[kCGWindowName as String] as? String ?? "no window")”")
+            fflush(stdout)
+        }
+        return Unmanaged.passUnretained(e)
+    }, userInfo: nil) else { fail("macOS doesn't let it listen") }
+    let ear = CFMachPortCreateRunLoopSource(nil, tap, 0)
+    Thread { CFRunLoopAddSource(CFRunLoopGetCurrent(), ear, .commonModes); CFRunLoopRun() }.start()
+    CFRunLoopRunInMode(.defaultMode, Double(seconds), false)
 case "solid":
     // (Without pointing at them first: what only comes up under the pointer doesn't count.)
     _ = NSApplication.shared

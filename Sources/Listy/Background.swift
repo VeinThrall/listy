@@ -38,7 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             DockIcon.shared.update()
         } else {
             DockIcon.shared.windowComing()
-            NSApp.activate()
+            NSApp.comeForward()
         }
         if Demo.isOn { Demo.afterLaunch() }
         // The main window should be there when you open the app yourself. macOS leaves it closed if that's how the app was
@@ -105,6 +105,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     @MainActor @objc func dockPeek() { Peek.shared.raise() }
     @MainActor @objc func dockTimer() { AppModel.shared.openTimer() }
     @MainActor @objc func dockRefresh() { AppModel.shared.refresh() }
+}
+
+extension NSApplication {
+    /// In front of the other apps, with the keyboard, because you asked for a window. (`activate()` is the newer way, but macOS only
+    /// listens to it right after a click or a key in Listy itself. Pressed with VoiceOver in the menu bar, the window came up behind
+    /// the others, and what you typed went to another app.)
+    func comeForward() { activate(ignoringOtherApps: true) }
 }
 
 // MARK: - Listy's own windows
@@ -254,7 +261,7 @@ final class DockIcon {
         guard let front, OwnWindows.shared.owns(front) else { return }
         runAfter(0.1) {
             guard front.isVisible else { return }
-            NSApp.activate()
+            NSApp.comeForward()
             front.makeKeyAndOrderFront(nil)
         }
     }

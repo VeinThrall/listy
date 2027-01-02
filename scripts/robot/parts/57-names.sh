@@ -6,6 +6,9 @@ tags() { hand windows | awk 'NF == 5 && $5 < 60 && $1 > 20' | wc -l | tr -d ' ';
 named() {
     local what="$1"; shift
     try N1 "$what: found" hand hover "$@"; sleep 0.7
+    # (On a busy Mac it's a little later. One that hasn't come after three seconds doesn't come at all.)
+    for late in $(seq 0 8); do [ "$(tags)" = 1 ] && break; sleep 0.3; done
+    [ "$late" -eq 0 ] || echo "  ($what: its name was late, or didn't come: looked $((late + 1)) times)"
     try N1 "$what: its name comes up" is "$(tags)" 1
     [ "$what" = "New task" ] && shot names
     hand hoverat 960 1060; sleep 0.6

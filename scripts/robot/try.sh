@@ -23,6 +23,11 @@ hand() { "$WORK/hand" "$@"; }
 hand may
 echo "::endgroup::"
 
+# macOS's Spotlight crashes on these Macs every minute to every ten, because they can't make icons, and is started again. Each time macOS
+# closes whatever menu is open, in every app (tried with a program of 40 lines: 4 of 4 times, and never without Spotlight). So it stays away.
+launchctl bootout "gui/$(id -u)/com.apple.Spotlight" 2>&1 | head -2
+echo "Spotlight: $(pgrep -x Spotlight | wc -l | tr -d ' ') running"
+
 # MARK: What the parts use
 
 passed=0; failed=0
@@ -33,6 +38,7 @@ bad() {
     failed=$((failed + 1)); say "  FAIL [$1] $2${why:+ ($why)}"
     shot "fail-$failed-$1" 1100
     hand tree > "$OUT/fail-$failed-$1.txt" 2>/dev/null
+    [ -s "$WORK/told.txt" ] && { echo "what the hand said: $(tail -20 "$WORK/told.txt" | cut -c1-200)"; }
     echo "::group::what was on the screen"; head -150 "$OUT/fail-$failed-$1.txt"; echo "::endgroup::"
     # Listy stopped by itself: why, once. (macOS takes up to half a minute to write it down.)
     if [ -n "${PID:-}" ] && ! kill -0 "$PID" 2>/dev/null && [ "$PID" != "${told:-}" ]; then
@@ -48,10 +54,10 @@ bad() {
 why=""
 try() {
     local n="$1" what="$2" code; shift 2
-    "$@" > /dev/null 2> "$WORK/why.txt"; code=$?
+    "$@" > "$WORK/told.txt" 2> "$WORK/why.txt"; code=$?
     why="$(tail -1 "$WORK/why.txt")"
     if [ $code -eq 0 ]; then good "$n" "$what"; else bad "$n" "$what"; fi
-    why=""
+    why=""; rm -f "$WORK/told.txt"
 }
 is() { [ "$1" = "$2" ] || { echo "it's “$1”, not “$2”" >&2; return 1; }; }
 has() { [[ "$1" == *"$2"* ]] || { echo "“$2” isn't in “${1:0:300}”" >&2; return 1; }; }
@@ -61,6 +67,9 @@ there() { hand wait "$1" "${2:-6}" "${@:3}"; }
 gone() { hand gone "$1" "${2:-6}" "${@:3}"; }
 # Opens a task's ⋯ menu and picks something in it (and in the menu that opens from that).
 menu() { local t="$1"; shift; hand press --by "~$t" --role menubutton "More" && sleep 0.7 && hand choose "$@" && sleep 0.5; }
+# when DAYS [HOUR]: how a ticket says that day, so many days from now ("Mon Jan 4, 8:00 AM"). (The samples are in Manila.)
+manila() { TZ=Asia/Manila date "$@"; }
+when() { manila -v"$(printf '%+d' "$1")d" -v"${2:-8}H" -v0M "+%a %b %-d, %-I:%M %p"; }
 event() { for _ in $(seq 1 24); do grep -q "$1" "$EVENTS" 2>/dev/null && return 0; sleep 0.25; done; echo "no “$1” happened" >&2; return 1; }
 
 # A picture of the whole screen, into the log too.
@@ -79,7 +88,8 @@ quit() {
 start() {
     quit
     : > "$EVENTS"
-    open -n "$APP" --args -ApplePersistenceIgnoreState YES --demo "$@"
+    # (LOAD: something that's loaded into the walk's copy of Listy, see 90-wander.sh.)
+    open -n ${LOAD:+--env "DYLD_INSERT_LIBRARIES=$LOAD" --env "LISTY_THROWN=$WORK/who-threw.txt"} "$APP" --args -ApplePersistenceIgnoreState YES --demo "$@"
     for _ in $(seq 1 40); do PID="$(pgrep -n -x Listy)" && break; sleep 0.25; done
     sleep 3
     alive || return 1
@@ -93,11 +103,15 @@ busy() {
     echo "Listy's own:"
     awk '/^ +[0-9]+ Thread_/ { n++ } n > 1 || /^Total number/ { exit } /\(in Listy\)/' "$1" \
         | sed -E 's/^[^0-9]*([0-9]+) +/\1 /; s/  \[0x[0-9a-f,x.]+\]//' | sort -rn | awk '!seen[$0]++' | head -45 | cut -c1-260
+    echo "Most of the time it was here:"
+    # (The first way down the tree is the one it was on most. Its end says what it waited for.)
+    awk '/^ +[0-9]+ Thread_/ { n++; if (n > 1) exit; next } n == 1 { match($0, /[0-9]/); if (RSTART <= deep) exit; deep = RSTART; print }' "$1" \
+        | sed -E 's/^[^0-9]*([0-9]+) +/   \1 /; s/  \[0x[0-9a-f,x.]+\]//' | tail -24 | cut -c1-170
     echo "All of it ended in:"
     grep -A25 "^Sort by top of stack" "$1" | tail -n +2 | cut -c1-160
 }
 
-# debugger [PID]: watches that Listy, or the next one that opens: a layout in the middle of a layout, what's thrown, and where it
+# debugger [PID [COMMAND…]]: watches that Listy, or the next one that opens: a layout in the middle of a layout, what's thrown, and where it
 # crashes. undebug: lets go of it, and says what there was.
 debugger() {
     rm -f "$WORK/lldb"; mkfifo "$WORK/lldb"
@@ -108,8 +122,9 @@ debugger() {
 breakpoint set -n _NSDetectedLayoutRecursion -G true -C "bt 90"
 breakpoint set -n objc_exception_throw -G true -C "expression -l objc -O -- (id)$arg1" -C "bt 150"
 breakpoint set -n _os_log_fault_impl -G true -C "bt 90"
-continue
 LLDB
+    [ $# -lt 2 ] || printf '%s\n' "${@:2}" >&9
+    echo continue >&9
 }
 undebug() {
     [ -p "$WORK/lldb" ] || return 0

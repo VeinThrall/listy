@@ -409,6 +409,8 @@ final class SyncEngine: ObservableObject {
     }
 
     func saveManual(_ t: ManualTask) {
+        // (One you deleted and brought back.)
+        WhileOff.note { $0.tasks.removeAll { $0.task.id == t.id } }
         catchUp()
         let isNew = !manualTasks.contains { $0.id == t.id }
         if let i = manualTasks.firstIndex(where: { $0.id == t.id }) {
@@ -423,12 +425,14 @@ final class SyncEngine: ObservableObject {
     }
 
     /// Puts tasks on your list quietly, at the end and each only once. Says whether they're in the saved file. `newer`: one
-    /// that's there already is as it is in these.
-    func bring(_ tasks: [ManualTask], onBoard: Bool = true, newer: Bool = false) -> Bool {
+    /// that's there already is as it is in these. `without`: those you deleted.
+    func bring(_ tasks: [ManualTask], onBoard: Bool = true, newer: Bool = false, without gone: Set<String> = []) -> Bool {
+        let tasks = tasks.filter { !gone.contains($0.id) }
         let fresh = tasks.filter { t in !manualTasks.contains { $0.id == t.id } }
         let changed = newer ? tasks.filter { t in manualTasks.contains { $0.id == t.id && $0 != t } } : []
-        guard !(fresh.isEmpty && changed.isEmpty) else { return true }
+        guard !(fresh.isEmpty && changed.isEmpty) || manualTasks.contains(where: { gone.contains($0.id) }) else { return true }
         let before = manualTasks
+        manualTasks.removeAll { gone.contains($0.id) }
         for t in changed { if let i = manualTasks.firstIndex(where: { $0.id == t.id }) { manualTasks[i] = t } }
         for var t in fresh {
             if onBoard { t.board = BoardLayout.free(among: manualTasks.compactMap(\.board), seed: manualTasks.count) }
@@ -451,6 +455,9 @@ final class SyncEngine: ObservableObject {
     }
 
     func deleteManual(id: String) {
+        if let t = manualTask(id: id) {
+            WhileOff.note { $0.tasks = $0.tasks.filter { $0.task.id != t.id } + [.init(task: t, at: Date())] }
+        }
         catchUp()
         manualTasks.removeAll { $0.id == id }
         ManualTaskFile.save(manualTasks)

@@ -1,0 +1,82 @@
+# Listy's keys while something else is open: what you were typing stays, nothing opens twice, and Esc closes one thing at a time.
+field="What do you need to do?"
+start --demo-page today
+hand key cmd+n; sleep 1.2; hand type "Robot keys line"; sleep 0.4
+for k in cmd+n cmd+2 cmd+4 cmd+k cmd+r cmd+1; do
+    hand key "$k"; sleep 1.2
+    try 26 "New task is open, then $k: what you typed is still there" there "Robot keys line"
+done
+shot keys-over-newtask
+hand key esc; sleep 1
+try 26 "one Esc closes it" gone "Robot keys line"
+try 26 "and it doesn't come up again" gone "$field"
+hand key esc; sleep 0.8
+
+# The timer's page, and a new task from there.
+hand key cmd+k; sleep 1.2
+try 71 "⌘K opens the timer" there "Time left"
+hand key cmd+n; sleep 1.2
+try 26 "⌘N works there too" there "$field"
+hand key esc; sleep 1
+try 26 "Esc closes the new task" gone "$field"
+try 72 "and not the timer behind it" there "Time left"
+hand key "cmd+,"; sleep 1.5; hand key esc; sleep 0.6; hand key cmd+w; sleep 1
+try 72 "Settings opened and closed: the timer is still there" there "Time left"
+hand key cmd+3; sleep 1
+try 72 "⌘3 opens a page instead of it" gone "Time left"
+
+# A panel beside a button, and other keys.
+hand key cmd+2; sleep 1
+try 55 "the tasks' pictures" hand press "How your tasks look"
+sleep 1; hand key cmd+n; sleep 1.2
+try 26 "⌘N with them open" there "$field"
+shot keys-panel-newtask
+hand type "Robot second line"; sleep 0.3; hand key esc; sleep 1
+try 26 "Esc closes the new task first" gone "$field"
+hand key esc; sleep 0.8
+try 55 "and then the pictures" gone "On the desktop"
+hand press "How your tasks look"; sleep 1; hand key cmd+1; sleep 1.2
+try 55 "another page: they go with it" gone "On the desktop"
+hand key cmd+2; sleep 1.2
+try 55 "and stay away when you come back" gone "On the desktop"
+hand press "How your tasks look"; sleep 1
+try 55 "a second press opens them again" there "On the desktop"
+hand press "How your tasks look"; sleep 1
+try 55 "and one more closes them" gone "On the desktop"
+
+# A due date, with keys only.
+hand key cmd+1; sleep 1; hand show "Sticky notes"; sleep 0.5
+hand right "Task note: Print NSTP waiver"; sleep 0.7; hand choose "Due…"; sleep 1.2
+hand key up; sleep 0.4; hand key return; sleep 1
+try 21 "Return keeps a due date and closes it" gone "No due date"
+hand key cmd+2; sleep 1.2; hand names "~Print NSTP waiver"
+
+# A task's details, and the keys behind them.
+hand key cmd+2; sleep 1
+hand press --role button "~Email Ms. Reyes"; sleep 1.2
+try 47 "a task's details open" there "Close"; shot keys-details
+hand key cmd+k; sleep 1; hand key cmd+1; sleep 1
+hand key esc; sleep 1
+try 72 "details, ⌘K, ⌘1, Esc: no timer left over" gone "Time left"
+
+# Put away and brought back.
+hand key cmd+4; sleep 1; hand key cmd+h; sleep 1.5
+open "$APP"; sleep 2
+try 8 "⌘H and back: still on Exam Prep" has "$(hand tree | grep -m1 'Window/StandardWindow')" "Exam Prep"
+hand key cmd+m; sleep 2; open "$APP"; sleep 2.5
+try 8 "⌘M and back" has "$(hand tree | grep -m1 'Window/StandardWindow')" "Exam Prep"
+hand key cmd+m; sleep 2; hand key cmd+k; sleep 2.5; shot keys-minimized
+try 8 "⌘K brings it out of the Dock" there "Time left"
+hand key esc; sleep 0.8
+hand key cmd+n; sleep 1; hand key cmd+w; sleep 1
+try 26 "⌘W with a new task open closes neither" there "$field"
+hand key esc; sleep 0.8
+hand key cmd+w; sleep 1; hand key cmd+n; sleep 2.5
+try 26 "⌘N with the window closed opens both" there "$field"
+hand key esc; sleep 0.8
+
+# ⌘⇧N: a note on the desktop, and what you type goes there.
+hand key cmd+shift+n; sleep 2; hand type "Robot desk line"; sleep 0.5; shot keys-newnote
+hand key cmd+return; sleep 1.5
+try 81 "⌘⇧N: what you type is a task" there "~Robot desk line"
+try 8 "still running" alive

@@ -616,9 +616,10 @@ final class DeskWindows {
     static var noteWindow: NSSize { NSSize(width: noteArea.width + margin * 2, height: noteArea.height + margin * 2) }
 
     /// Where note `index` goes the first time: in rows from the top right, a little off the grid like notes put up
-    /// by hand. When the right side is full, the next ones pile on a little lower and to the left.
-    static func noteOrigin(index: Int) -> NSPoint {
-        let s = screen
+    /// by hand. When the right side is full, the next ones pile on a little lower and to the left, and at the edge of the screen
+    /// from the top again: with its ✓ behind the Dock, a note couldn't be ticked.
+    static func noteOrigin(index: Int, on screen: NSRect? = nil) -> NSPoint {
+        let s = screen ?? Self.screen
         let w = noteArea.width + 34
         let h = noteArea.height + 26
         let perRow = max(1, min(4, Int((s.width * 0.6) / w)))
@@ -630,7 +631,10 @@ final class DeskWindows {
         let row = CGFloat(slot / perRow)
         let jx = CGFloat((index * 37) % 31) - 15
         let jy = CGFloat((index * 53) % 23) - 11
-        return NSPoint(x: s.maxX + 18 - margin - (col + 1) * w + jx - pile * 24, y: s.maxY + 10 - margin - (row + 1) * h + jy - pile * 20)
+        let x = s.maxX + 18 - margin - (col + 1) * w + jx, y = s.maxY + 10 - margin - (row + 1) * h + jy
+        // How far its paper can go from there.
+        let left = x + noteInset.width - s.minX - 8, down = y + noteInset.height - s.minY - 8
+        return NSPoint(x: x - (pile * 24).truncatingRemainder(dividingBy: max(24, left)), y: y - (pile * 20).truncatingRemainder(dividingBy: max(20, down)))
     }
 
     /// The list's window, from where its paper's top left corner is, and back. (Its window has room for the longest list; the
@@ -754,9 +758,10 @@ final class DeskWindows {
     }
 
     /// With every place taken they pile up. Never one exactly on another, or you'd only see the top one.
-    static func pileOrigin(among notes: [NSPoint]) -> NSPoint {
-        let spots = (notes.count..<notes.count + 200).lazy.map { noteOrigin(index: $0) }
-        return spots.first { s in !notes.contains { hypot($0.x - s.x, $0.y - s.y) < 16 } } ?? noteOrigin(index: notes.count)
+    static func pileOrigin(among notes: [NSPoint], on screen: NSRect? = nil) -> NSPoint {
+        let screen = screen ?? Self.screen
+        let spots = (notes.count..<notes.count + 200).lazy.map { noteOrigin(index: $0, on: screen) }
+        return spots.first { s in !notes.contains { hypot($0.x - s.x, $0.y - s.y) < 16 } } ?? noteOrigin(index: notes.count, on: screen)
     }
 
     private func openNote(_ g: DeadlineGroup, fresh: Bool = false) {
@@ -848,6 +853,37 @@ final class DeskHosting<Content: View>: NSHostingView<Content> {
         if window != nil { sizingOptions = [] }
         super.viewWillMove(toWindow: window)
     }
+
+    /// The right-click menu that's open, with what SwiftUI made it from: its items only know weakly what they do.
+    private var shown: (menu: NSMenu, from: NSMenu, doing: [AnyObject])?
+
+    /// SwiftUI builds a menu anew whenever something on the paper is drawn again, also while it's open, and then the menu inside it
+    /// that you're in closes under the pointer. (The printer's did each time its clock went on.) So what opens is a copy, which
+    /// stays as it is.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let made = super.menu(for: event) else { return nil }
+        guard let menu = made.copy() as? NSMenu else { return made }
+        shown = (menu, made, Self.doing(made))
+        return menu
+    }
+
+    /// The menu of what you right-click opens from here. On macOS 27, once a ticket's "···" menu has been open, SwiftUI keeps every
+    /// right-click on that paper to itself and opens nothing any more. (It still knows the menu: Control-click, which macOS asks
+    /// for by itself, went on working.)
+    override func rightMouseDown(with event: NSEvent) {
+        guard let menu = menu(for: event) else { return super.rightMouseDown(with: event) }
+        NSMenu.popUpContextMenu(menu, with: event, for: self)
+    }
+
+    override func didCloseMenu(_ menu: NSMenu, with event: NSEvent?) {
+        super.didCloseMenu(menu, with: event)
+        // (What you picked is done after this.)
+        runAfter(1) { [weak self] in if self?.shown?.menu === menu { self?.shown = nil } }
+    }
+
+    private static func doing(_ menu: NSMenu) -> [AnyObject] {
+        menu.items.flatMap { (i: NSMenuItem) -> [AnyObject] in (i.target.map { [$0] } ?? []) + (i.submenu.map(doing) ?? []) }
+    }
 }
 
 /// The same for what's in a scroll view. That's a view of its own inside the window, and it would keep the first click on
@@ -877,7 +913,7 @@ struct WindowDrag {
         let mouse = NSEvent.mouseLocation
         if start == nil {
             w.stopSliding()
-            start = (mouse, w.frame.origin)
+            start = (w.tookHold ?? mouse, w.frame.origin)
             Demo.log("drag " + place)
         }
         if let s = start {
@@ -1006,7 +1042,7 @@ struct DeskNoteView: View {
             .onChange(of: dragging) { _, down in if !down { putDown() } }
             .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
             .contextMenu { menu(g) }
-            .popover(isPresented: $pickingDue, arrowEdge: .bottom) { duePicker }
+            .bubble($pickingDue) { duePicker }
             // (macOS's own calendar lies over the ✓. So a day you've picked is kept however the bubble closes.)
             .onChange(of: pickingDue) { _, up in if !up, dueDraft != dueWas { CardState.move(key, to: dueDraft) } }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1088,7 +1124,7 @@ struct DeskNoteView: View {
         Demo.log("drag note:" + key)
         // In front of the other paper while you carry it.
         w.orderFrontRegardless()
-        carrier.grab(window: w, jolt: way.jolt, clings: way.peels) {
+        carrier.grab(window: w, from: w.tookHold, jolt: way.jolt, clings: way.peels) {
             Sounds.play(.peel)
             peel = TapeSpot.held
         }

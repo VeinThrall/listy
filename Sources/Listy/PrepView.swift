@@ -132,7 +132,7 @@ struct PrepPackView: View {
 
     private func actions(_ fmt: Fmt) -> some View {
         HStack(spacing: Space.s) {
-            Button { saver.save(pack, fmt: fmt) } label: {
+            Button { Task { await saver.save(pack, fmt: fmt) } } label: {
                 Label("Save the prep sheet", systemImage: "arrow.down.circle.fill")
             }
             .buttonStyle(PillButtonStyle(prominent: true))

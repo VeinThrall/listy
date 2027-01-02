@@ -35,7 +35,9 @@ final class StorageTrouble: ObservableObject {
 
 enum Storage {
     /// The data files this app writes. Settings stay in macOS preferences; secrets stay in the Keychain on this Mac.
-    static let dataFiles = ["completed.json", "tickets.json", "manual-tasks.json", "notes.json", "sources-cache.json", "receipt.json"]
+    static let dataFiles = ["completed.json", "tickets.json", "manual-tasks.json", "notes.json", "sources-cache.json", "receipt.json", WhileOff.name]
+    /// These stay on this Mac, also when your data is in iCloud Drive.
+    private static let onlyHere = [SourceCache.file, WhileOff.name]
 
     /// Set from settings when the app starts, so file access doesn't re-read settings each time.
     static var current: DataLocation = .thisMac
@@ -103,7 +105,7 @@ enum Storage {
     /// The folder a file is in. What was read from your calendars stays on this Mac, also when your own tasks and notes
     /// are in iCloud Drive: each Mac reads it for itself.
     private static func place(of file: String, in location: DataLocation) -> URL {
-        folder(for: file == SourceCache.file ? .thisMac : location)
+        folder(for: onlyHere.contains(file) ? .thisMac : location)
     }
 
     /// Earlier builds put what they read in iCloud Drive too. That copy goes.
@@ -272,10 +274,13 @@ enum Storage {
     /// one there already, the newer one is used and the other is kept beside it. A copy stays in iCloud Drive: your other
     /// Macs may be using it.
     static func move(from old: DataLocation, to new: DataLocation) throws {
+        // (What you deleted while iCloud Drive was off is over when your data has been somewhere else since.)
+        if new == .iCloud { try? FileManager.default.removeItem(at: url(WhileOff.name)) }
         let src = folder(for: old), dst = folder(for: new)
         guard src != dst else { return }
         tryAgain()
-        try bring(dataFiles.filter { $0 != SourceCache.file }, from: src, to: dst, leaving: old == .iCloud)
+        try bring(dataFiles.filter { !onlyHere.contains($0) }, from: src, to: dst, leaving: old == .iCloud)
+        if new == .iCloud { WhileOff.remember() }
         forgetSharedCache()
     }
 
@@ -313,14 +318,29 @@ enum Storage {
     }
 
     /// Deletes everything this app saved on this Mac (and in iCloud Drive): tasks, ticks, notes, downloads stay unless asked.
-    static func deleteAllData(includingPrep: Bool) {
+    /// Says what couldn't be deleted, in your words, or nil when it's all gone.
+    @discardableResult
+    static func deleteAllData(includingPrep: Bool) -> String? {
         let fm = FileManager.default
+        // (Asked first: what's known about iCloud Drive is from when it was last on.)
+        let away = demoFolder == nil && !iCloudAvailable && (current == .iCloud || WhileOff.hasFilesInDrive)
+        var left: [String] = []
+        func look(_ url: URL, in folder: URL) {
+            guard fm.fileExists(atPath: url.path) else { return }
+            let drive = iCloudDrive.map { folder.path.hasPrefix($0.path + "/") } ?? false
+            let place = drive ? "the Listy folder in iCloud Drive" : (folder.path as NSString).abbreviatingWithTildeInPath
+            if !left.contains(place) { left.append(place) }
+        }
+        func delete(_ url: URL) {
+            try? fm.removeItem(at: url)
+            look(url, in: url.deletingLastPathComponent())
+        }
         for loc in DataLocation.allCases {
             let place = folder(for: loc)
             let there = (try? fm.contentsOfDirectory(atPath: place.path)) ?? []
             for name in dataFiles {
-                try? fm.removeItem(at: place.appendingPathComponent(name))
-                for old in there where old.hasPrefix(name + kept) { try? fm.removeItem(at: place.appendingPathComponent(old)) }
+                delete(place.appendingPathComponent(name))
+                for old in there where old.hasPrefix(name + kept) { delete(place.appendingPathComponent(old)) }
             }
         }
         seen = [:]
@@ -329,12 +349,22 @@ enum Storage {
         troubles = [:]
         tellTrouble()
         // (Sheets stay where they were saved when you change where your data is kept.)
-        if includingPrep { for loc in DataLocation.allCases { discard(prepFolder(for: loc)) } }
-        // Your background picture. (With sample data, what's outside its own folder is yours.)
-        guard demoFolder == nil else { return }
-        for name in (try? fm.contentsOfDirectory(atPath: applicationSupport.path)) ?? [] where name.hasPrefix("background-") {
-            try? fm.removeItem(at: applicationSupport.appendingPathComponent(name))
+        if includingPrep {
+            for loc in DataLocation.allCases {
+                let sheets = prepFolder(for: loc)
+                discard(sheets)
+                look(sheets, in: sheets)
+            }
         }
+        // Your background picture. (With sample data, what's outside its own folder is yours.)
+        if demoFolder == nil {
+            for name in (try? fm.contentsOfDirectory(atPath: applicationSupport.path)) ?? [] where name.hasPrefix("background-") {
+                delete(applicationSupport.appendingPathComponent(name))
+            }
+        }
+        if !left.isEmpty { return "macOS didn't let Listy delete everything. What's left is in " + left.joined(separator: " and in ") + "." }
+        if away { return "What's on this Mac is deleted. iCloud Drive is turned off here, so what's in it is still there. Turn it on and delete again, or delete the Listy folder in iCloud Drive yourself." }
+        return nil
     }
 
     /// Puts something in the Trash. (The tests use another place.)
@@ -350,8 +380,11 @@ enum Storage {
     }
 
     static func reveal(_ url: URL) {
-        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        NSWorkspace.shared.activateFileViewerSelecting([url])
+        // (On the side: macOS may ask first whether Listy may use your Documents folder.)
+        DispatchQueue.global(qos: .userInitiated).async {
+            try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            DispatchQueue.main.async { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+        }
     }
 
     /// Safe file and folder names: no slashes or colons, nothing hidden, not too long.

@@ -12,6 +12,11 @@ try 74 "it's 45 now" there "45:00"
 try 74 "5 minutes more" hand press "5 minutes more"
 try 72 "pick a ticket" hand press "~Ticket: "
 sleep 0.8; shot timer-picker
+hand key esc; sleep 0.8
+try 72 "esc closes that list" gone "No ticket, just focus"
+try 72 "and not the timer" there "Time left"
+try 72 "it opens again" hand press "~Ticket: "
+sleep 0.8
 try 72 "one without a due date" hand press --role button "~Print NSTP waiver"
 sleep 0.8
 try 72 "it's on that one" there "~Ticket: Print NSTP waiver"

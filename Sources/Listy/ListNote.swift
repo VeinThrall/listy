@@ -465,7 +465,7 @@ struct DeskListView: View {
         Demo.log("drag " + Self.place)
         // In front of the other paper while you carry it.
         w.orderFrontRegardless()
-        carrier.grab(window: w, jolt: way.jolt, clings: way.peels) {
+        carrier.grab(window: w, from: w.tookHold, jolt: way.jolt, clings: way.peels) {
             Sounds.play(.peel)
             peel = TapeSpot.held
         }

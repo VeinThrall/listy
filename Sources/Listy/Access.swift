@@ -137,7 +137,8 @@ final class AccessGate: ObservableObject {
             // (Not a password: it only opens this release, and only for this tester.)
             defaults.set(AccessCodes.find(in: text), forKey: testerKey)
             evaluate()
-            if !isOpen { Task { await refresh() } }
+            // (Also when it opens: the notice on this Mac can be six hours old, and this invite newer than that.)
+            Task { await refresh() }
             return nil
         } catch let p as AccessCodes.Problem {
             return p.message
@@ -282,7 +283,7 @@ final class AccessGate: ObservableObject {
 
     /// The notice must have been read recently (and not "in the future", if the clock was moved back).
     private func noticeIsRecent(_ now: Date) -> Bool {
-        guard let checked = lastChecked else { return false }
+        guard cachedStatus != nil, let checked = lastChecked else { return false }
         return checked <= now.addingTimeInterval(86_400) && now.timeIntervalSince(checked) < Double(Self.offlineDays) * 86_400
     }
 
@@ -365,7 +366,7 @@ struct LockedNote: View {
             Button("Open Listy") {
                 if AppModel.shared.openMain == nil {
                     openWindow(id: "main")
-                    NSApp.activate()
+                    NSApp.comeForward()
                 } else {
                     AppModel.shared.open()
                 }

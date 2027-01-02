@@ -5,9 +5,9 @@ for t in "Reflection Journal: Week 10" "Business Case Analysis" "Midterm Exam" "
     try 40 "a ticket for $t" there "~$t"
 done
 try 44 "a ticket is ticked" hand press --by "~Business Case Analysis" --role button "Done"
-sleep 2; shot tasks-spiked
 try 44 "Undo is offered" there "Undo"
 try 44 "one more on the spike" there "~5 of 7 done tickets"
+# (No picture before this: the slip goes after a few seconds, and on a slow Mac all of that took longer.)
 try 47 "Undo" hand press "Undo"
 try 47 "the ticket is back" there "~Business Case Analysis"
 
@@ -80,4 +80,9 @@ sleep 1; shot look-picker
 hand tree | grep -iE 'rail|note|both|list|each' | head -20
 try 55 "sticky notes" hand press --role button "Sticky notes"
 sleep 1; hand key esc; sleep 0.8; shot look-picked
+try 55 "esc closes the pictures after picking one" gone "On the desktop"
+hand press "How your tasks look"; sleep 1
+try 55 "they're back" there "On the desktop"
+hand key esc; sleep 0.8
+try 55 "esc closes them with nothing picked too" gone "On the desktop"
 try 55 "the page changes at once" gone "~Order spike"

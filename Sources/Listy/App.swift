@@ -166,7 +166,7 @@ struct ListyApp: App {
             .sink { [weak k] _ in
                 Task { @MainActor in
                     guard let k else { return }
-                    AutoPrep.run(exams: k.exams, saver: sv, store: s)
+                    await AutoPrep.run(exams: k.exams, saver: sv, store: s)
                 }
             }
     }
