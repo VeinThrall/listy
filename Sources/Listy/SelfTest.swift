@@ -146,7 +146,13 @@ enum SelfTest {
             ("Group meeting on wed at noon", "Group meeting", nil, "2026-12-16 12:00"),
             ("Return books by friday", "Return books", nil, "2026-12-18 23:59"),
             ("Essay 11pm", "Essay", nil, "2026-12-13 23:00"),
-            ("submit forum post in 3 days", "Submit forum post", nil, "2026-12-16 23:59")
+            ("submit forum post in 3 days", "Submit forum post", nil, "2026-12-16 23:59"),
+            ("Call mom at 8", "Call mom", nil, "2026-12-13 20:00"),
+            ("Call mom tomorrow at 8", "Call mom", nil, "2026-12-14 08:00"),
+            ("FDNACCT class fri 1-3pm", "Class", "FDNACCT", "2026-12-18 13:00"),
+            ("Class fri 11 to 1 pm", "Class", nil, "2026-12-18 11:00"),
+            ("Pay org fee on the 15th", "Pay org fee", nil, "2026-12-15 23:59"),
+            ("Look at 3 examples fri", "Look at 3 examples", nil, "2026-12-18 23:59")
         ]
         for (text, title, course, due) in cases {
             let r = p(text)

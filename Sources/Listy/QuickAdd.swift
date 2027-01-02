@@ -80,6 +80,9 @@ struct QuickParse: Equatable {
 ///   "Midterm review dec 18 at 9am"            → Midterm review · Exam station · Dec 18 9:00 AM
 ///   "Pay org fee 12/20"                       → Pay org fee · Dec 20 11:59 PM
 ///   "Call mom 9am" (said at 1 PM)             → tomorrow 9:00 AM
+///   "Call mom at 8" (said at 1 PM)            → tonight 8:00 PM
+///   "FDNACCT class fri 1-3pm"                 → Class · FDNACCT · Fri 1:00 PM
+///   "Pay org fee on the 15th"                 → Pay org fee · the next 15th there is
 /// Days of the week mean the next one, counting today; "next fri" skips today. No time means 11:59 PM.
 enum QuickAdd {
     static let days: [String: Int] = ["sun": 1, "sunday": 1, "mon": 2, "monday": 2, "tue": 3, "tues": 3, "tuesday": 3,
@@ -97,6 +100,8 @@ enum QuickAdd {
         let nowMin = (cal.component(.hour, from: now)) * 60 + cal.component(.minute, from: now)
         var date: Date?
         var time: Int?
+        // "At 8" can be in the morning or in the evening.
+        var eitherHalf = false
         var course: String?
         var rule: RepeatRule?
         var explicitDay = false
@@ -151,11 +156,55 @@ enum QuickAdd {
                   low[i].allSatisfy({ $0.isNumber }), let after = w(i + 2), let d = ordinal(after), dayMonth(m, d) != nil else { return false }
             return !["am", "pm"].contains((w(i + 3) ?? "").replacingOccurrences(of: ".", with: ""))
         }
+        /// Whether the line doesn't go on with what a number counts: "at 8 tomorrow" is a time, "at 3 examples" isn't.
+        func standsAlone(_ i: Int) -> Bool {
+            guard let next = w(i + 1) else { return true }
+            if let end = raw[i].last, ",.;!?)".contains(end) { return true }
+            if days[next] != nil || (months[next] != nil && w(i + 2).flatMap(ordinal) != nil) || timeOf(next, next: w(i + 2)) != nil || courses.contains(where: { $0.lowercased() == next }) { return true }
+            return ["", "-", "–", "—", "today", "tonight", "tdy", "tomorrow", "tmr", "tmrw", "tom", "every", "daily", "weekly", "biweekly", "monthly",
+                    "next", "this", "on", "by", "due", "at", "in", "for", "with", "w/", "about"].contains(next)
+        }
+        /// "On the 15th", "by the 3rd": that day of the month. ("On the 3rd floor" isn't.)
+        func dayNumber(_ i: Int) -> Int? {
+            guard let t = w(i), t.last?.isLetter == true, let d = ordinal(t), (1...31).contains(d), standsAlone(i) else { return nil }
+            let before = w(w(i - 1) == "the" ? i - 2 : i - 1) ?? ""
+            return ["on", "by", "due"].contains(before) || days[before] != nil ? d : nil
+        }
+        /// The next day there is with this number.
+        func nextDay(_ d: Int) -> Date? {
+            let y = cal.component(.year, from: today), m = cal.component(.month, from: today)
+            return (0...12).lazy.compactMap { make(y + (m - 1 + $0) / 12, (m - 1 + $0) % 12 + 1, d) }.first { $0 >= today }
+        }
+        /// What can follow an hour: "8 o'clock", "8 sharp".
+        func exactly(_ i: Int) -> Bool { ["o'clock", "o’clock", "sharp"].contains(w(i) ?? "") }
+        /// "At 8", "by 5", "@ 8".
+        func bareHour(_ i: Int) -> Int? {
+            guard low[i].count <= 2, low[i].allSatisfy({ $0.isASCII && $0.isNumber }), let h = Int(low[i]), (1...12).contains(h) else { return nil }
+            let at = raw[i].hasPrefix("@") || (i > 0 && !used[i - 1] && (["at", "by"].contains(low[i - 1]) || raw[i - 1] == "@"))
+            return at && (standsAlone(i) || exactly(i + 1)) ? timeOf("\(h):00", next: nil)?.minutes : nil
+        }
+        /// "1-3pm", "1 to 3 pm", "10:30 – 12:00": when it begins, and how many words say so.
+        func span(_ i: Int) -> (minutes: Int, words: Int, either: Bool)? {
+            func from(_ word: String, to last: String, next: String?, words: Int) -> (minutes: Int, words: Int, either: Bool)? {
+                guard let end = timeOf(last, next: next), let start = Self.start(of: word, until: end.minutes, said: last) else { return nil }
+                let said = Self.says24(word) || Self.says24(last) || (word + last).contains { $0.isLetter } || end.words == 2
+                return (start, words + end.words, !said)
+            }
+            let parts = low[i].split(whereSeparator: { "-–—".contains($0) }).map(String.init)
+            if parts.count == 2 { return from(parts[0], to: parts[1], next: w(i + 1), words: 0) }
+            let half = ["am", "pm"].contains((w(i + 1) ?? "").replacingOccurrences(of: ".", with: "")) ? 1 : 0
+            guard let word = w(i + half + 1), ["-", "–", "—", "to", "until", "till"].contains(word), let last = w(i + half + 2) else { return nil }
+            // ("Chapter 2 - 3pm" is chapter 2, at 3.)
+            guard half == 1 || timeOf(low[i], next: nil) != nil || i == 0 || used[i - 1] || ["at", "by", "from"].contains(low[i - 1]) else { return nil }
+            return from(low[i] + (half == 1 ? low[i + 1] : ""), to: last, next: w(i + half + 3), words: half + 2)
+        }
+
         /// Whether the line says further on which day it's due by, so the day at `i` is about something else ("Review monday
         /// lecture by friday").
         func dueLater(_ i: Int) -> Bool {
             guard i + 2 < low.count, !["by", "due"].contains(w(i - 1) ?? "") else { return false }
             for j in (i + 1)..<(low.count - 1) where ["by", "due"].contains(low[j]) {
+                if [j + 1, j + 2, j + 3].contains(where: { dayNumber($0) != nil }) { return true }
                 var next = low[j + 1]
                 if j + 2 < low.count, ["on", "by", "this", "next"].contains(next) { next = low[j + 2] }
                 if days[next] != nil || months[next] != nil { return true }
@@ -234,8 +283,18 @@ enum QuickAdd {
             if let m = months[t], let n1, let d = ordinal(n1), let found = dayMonth(m, d, year: year(i + 2)) {
                 setDate(found, exact: true); explicitDay = true; take(i, i + 1); if year(i + 2) != nil { take(i + 2) }; continue
             }
-            if let d = ordinal(t), let n1, let m = months[n1], !numbersWhat(i, month: m), let found = dayMonth(m, d, year: year(i + 2)) {
+            // ("At 9 dec 18" is at 9, on December 18.)
+            let hourFirst = w(i - 1) == "at" && n2.flatMap(ordinal) != nil
+            if let d = ordinal(t), let n1, let m = months[n1], !hourFirst, !numbersWhat(i, month: m), let found = dayMonth(m, d, year: year(i + 2)) {
                 setDate(found, exact: true); explicitDay = true; take(i, i + 1); if year(i + 2) != nil { take(i + 2) }; continue
+            }
+            if let d = ordinal(t), t.last?.isLetter == true, n1 == "of", let n2, let m = months[n2], let found = dayMonth(m, d, year: year(i + 3)) {
+                setDate(found, exact: true); explicitDay = true; take(i, i + 1, i + 2); if year(i + 3) != nil { take(i + 3) }
+                if w(i - 1) == "the" { take(i - 1) }
+                continue
+            }
+            if let d = dayNumber(i), date == nil || weekday != nil, let found = nextDay(d) {
+                setDate(found, exact: true); explicitDay = true; take(i); if w(i - 1) == "the" { take(i - 1) }; continue
             }
             let slash = t.split(separator: "/"), dash = t.split(separator: "-")
             if slash.count == 3, slash[2].count == 4, let m = Int(slash[0]), let d = Int(slash[1]), let y = Int(slash[2]), let found = make(y, m, d) {
@@ -247,8 +306,25 @@ enum QuickAdd {
             if slash.count == 2, let m = Int(slash[0]), let d = Int(slash[1]), let found = dayMonth(m, d) { setDate(found, exact: true); explicitDay = true; take(i); continue }
 
             // Times
+            if time == nil, let both = span(i) {
+                time = both.minutes
+                eitherHalf = both.either
+                for j in i..<(i + both.words) { take(j) }
+                if let p = w(i - 1), ["at", "by", "from"].contains(p) { take(i - 1) }
+                continue
+            }
+            if time == nil, let hour = bareHour(i) {
+                time = hour
+                eitherHalf = true
+                take(i); if exactly(i + 1) { take(i + 1) }
+                if i > 0, ["at", "by", ""].contains(low[i - 1]) { take(i - 1) }
+                continue
+            }
             if let tm = timeOf(t, next: n1) {
-                if time == nil { time = tm.minutes }
+                if time == nil {
+                    time = tm.minutes
+                    eitherHalf = tm.words == 1 && !t.hasPrefix("0") && !t.contains { $0.isLetter }
+                }
                 take(i); if tm.words == 2 { take(i + 1) }
                 if let p = w(i - 1), (p == "at" || p == "by"), !used[i - 1] { take(i - 1) }
                 continue
@@ -287,7 +363,12 @@ enum QuickAdd {
         var title = rest.isEmpty ? (station?.name ?? "") : rest
         if let f = title.first { title = f.uppercased() + title.dropFirst() }
 
-        let minutes = time ?? (tonight ? 21 * 60 : 23 * 60 + 59)
+        var minutes = time ?? (tonight ? 21 * 60 : 23 * 60 + 59)
+        if eitherHalf, minutes <= 12 * 60 {
+            // "Tonight at 8" is in the evening. So is "at 8", said in the afternoon, when it's about today. (12 is noon.)
+            let evening = minutes + 12 * 60, soon = (date == nil && rule == nil) || (saidToday && date == today)
+            if tonight || (soon && minutes < 12 * 60 && minutes <= nowMin && evening > nowMin) { minutes = min(evening, 23 * 60 + 59) }
+        }
         if nextWeek, let weekday {
             // "fri next week": that day in the week that starts next Monday.
             date = cal.date(byAdding: .day, value: (weekday + 5) % 7, to: nextWeekday(2, strictlyAfter: true))
@@ -326,6 +407,19 @@ enum QuickAdd {
         guard rest.isEmpty || ["st", "nd", "rd", "th"].contains(String(rest)) else { return nil }
         return Int(digits)
     }
+
+    /// When "1" or "10:30" is, in something that goes on `until` then: "1-3pm" starts in the afternoon, "11-1pm" in the morning.
+    static func start(of word: String, until end: Int, said last: String) -> Int? {
+        if word.contains(where: { $0.isLetter }) { return timeOf(word, next: nil)?.minutes }
+        if !word.contains(":"), (Int(word) ?? 0) > 12 { return nil }
+        guard let plain = timeOf(word.contains(":") ? word : word + ":00", next: nil)?.minutes else { return nil }
+        if says24(word) || says24(last) { return plain }
+        let end = end == 0 ? 24 * 60 : end, early = plain % (12 * 60)
+        return [early + 12 * 60, early].first { $0 < end }
+    }
+
+    /// "09:00" and "15:00" leave no doubt about morning or afternoon.
+    private static func says24(_ s: String) -> Bool { s.hasPrefix("0") || (Int(s.prefix { $0.isNumber }) ?? 0) > 12 }
 
     /// "3pm", "3:30pm", "3 pm", "3:30 p.m.", "3p", "15:00", "noon", "midnight".
     static func timeOf(_ word: String, next: String?) -> (minutes: Int, words: Int)? {

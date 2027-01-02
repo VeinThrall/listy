@@ -596,14 +596,21 @@ struct RoomPlate: ViewModifier {
     }
 }
 
-/// Buttons that sit straight on a room's wall get a bar of glass under them.
+/// Buttons that sit straight on a room's wall get a bar of glass under them. So do the ones on a color or picture of yours:
+/// they're see-through, and black on dark blue can't be read.
 struct RoomBar<S: InsettableShape>: ViewModifier {
     let shape: S
     let space: CGFloat
     @EnvironmentObject var store: ConfigStore
 
     func body(content: Content) -> some View {
-        if store.config.room != nil { content.padding(space).pane(shape) } else { content }
+        if store.config.room != nil {
+            content.padding(space).pane(shape)
+        } else if store.config.hasBackdrop {
+            content.background(.thickMaterial, in: shape)
+        } else {
+            content
+        }
     }
 }
 
@@ -637,12 +644,6 @@ struct RoomSwitch<Choice: Hashable>: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .fixedSize()
-            .background {
-                // (It's see-through. On a color or picture of yours you couldn't read what isn't picked.)
-                if store.config.hasBackdrop {
-                    RoundedRectangle(cornerRadius: Radius.s, style: .continuous).fill(.thickMaterial)
-                }
-            }
         } else {
             HStack(spacing: 0) {
                 ForEach(choices, id: \.self) { c in part(c) }
