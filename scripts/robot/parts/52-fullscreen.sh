@@ -23,25 +23,9 @@ other() {
     shot "fullscreen-$1"
 }
 echo "text" > "$WORK/some.txt"; open -a TextEdit "$WORK/some.txt"; other TextEdit; pkill -x TextEdit; sleep 5
-# (The smallest window there is, so it's macOS alone that takes it there.)
-cat > "$WORK/Plain.swift" <<'SWIFT'
-import AppKit
-let app = NSApplication.shared
-app.setActivationPolicy(.regular)
-let w = NSWindow(contentRect: NSRect(x: 400, y: 300, width: 600, height: 400), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
-w.title = "Plain"; w.collectionBehavior = .fullScreenPrimary; w.makeKeyAndOrderFront(nil); app.activate()
-DispatchQueue.main.asyncAfter(deadline: .now() + 3) { w.toggleFullScreen(nil) }
-for s in [4.0, 8, 16, 30] { DispatchQueue.main.asyncAfter(deadline: .now() + s) { print("   plain window after \(s) s: full screen \(w.styleMask.contains(.fullScreen)), \(Int(w.frame.width))x\(Int(w.frame.height))") ; fflush(stdout) } }
-DispatchQueue.main.asyncAfter(deadline: .now() + 31) { exit(w.frame.width >= 1900 ? 0 : 1) }
-app.run()
-SWIFT
-if swiftc -o "$WORK/Plain" "$WORK/Plain.swift"; then
-    "$WORK/Plain" & plain=$!; sleep 20; shot fullscreen-plain
-    tried="$tried Plain"; wait "$plain" && worked="$worked Plain"; sleep 4
-fi
-echo "  (full screen tried with:${tried:- nothing}. It worked with:${worked:- none of them})"
-for page in orders calendar; do
-    start --demo-page "$page"
+listy() {
+    local page="$1"
+    start --demo-page "$page"; for i in $(seq 1 "$2"); do sleep 45; shot "fullscreen-dock-$i" 700; done
     hand menu View "Enter Full Screen" || hand key ctrl+cmd+f
     (sleep 2; sample "$PID" 3 -mayDie -file "$WORK/full-$page.txt" > /dev/null 2>&1) &
     if look Listy "Listy ($page)"; then
@@ -53,11 +37,32 @@ for page in orders calendar; do
         hand menu View "Exit Full Screen" || hand key ctrl+cmd+f
         sleep 5; try 50 "and its window comes back ($page)" bash -c "! '$WORK/hand' --app Listy tree | grep -qE 'Window/StandardWindow -?[0-9]+,[0-9]+ 1920x'"
         shot "fullscreen-${page}-left"
-    elif [ -n "$tried" ] && [ -z "$worked" ]; then
-        echo "  (no other app gets there either: full screen can't be tried on this Mac)"; shot "fullscreen-${page}"
+    elif [[ "$tried" == *Plain* && "$worked" != *Plain* ]]; then
+        echo "  (a plain window doesn't get there either: full screen can't be tried on this Mac)"; shot "fullscreen-${page}"
     else
         shot "fullscreen-${page}"; try 50 "Listy fills the screen ($page), as${worked:- other apps} can" false
     fi
     wait %% 2>/dev/null; echo "::group::busy with ($page)"; busy "$WORK/full-$page.txt"; echo "::endgroup::"
     try 50 "Listy keeps running ($page)" alive
-done
+}
+# First once Listy has been up for a few minutes, then right away. (Perhaps GitHub's Macs have to have an app's icon before the Dock can
+# take its window to full screen: they take minutes for one they don't know.)
+listy calendar 5
+# (The smallest window there is, so it's macOS alone that takes it there.)
+cat > "$WORK/Plain.swift" <<'SWIFT'
+import AppKit
+let app = NSApplication.shared
+app.setActivationPolicy(.regular)
+let w = NSWindow(contentRect: NSRect(x: 400, y: 300, width: 600, height: 400), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+w.title = "Plain"; w.collectionBehavior = .fullScreenPrimary; w.makeKeyAndOrderFront(nil); app.activate()
+DispatchQueue.main.asyncAfter(deadline: .now() + 3) { w.toggleFullScreen(nil) }
+DispatchQueue.main.asyncAfter(deadline: .now() + 60) { exit(0) }
+app.run()
+SWIFT
+# (The window itself says it's in full screen at once. Whether it is, is only seen from outside.)
+if swiftc -o "$WORK/Plain" "$WORK/Plain.swift"; then
+    "$WORK/Plain" & sleep 6; tried="$tried Plain"; look Plain "a plain window" && worked="$worked Plain"
+    shot fullscreen-Plain; pkill -x Plain; sleep 5
+fi
+echo "  (full screen tried with:${tried:- nothing}. It worked with:${worked:- none of them})"
+listy orders 0
