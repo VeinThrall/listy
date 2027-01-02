@@ -154,7 +154,7 @@ struct NewTaskSheet: View {
                         .focused($titleFocused)
                 }
                 SheetButtons(save: isNew ? "Add" : "Save", canSave: !task.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                             onSave: { save(cal) }, onClose: { dismiss() })
+                             onSave: { save(cal) }, onClose: { dismiss() }, unsaved: !task.title.trimmed.isEmpty && task != opened)
             }
             Divider()
 

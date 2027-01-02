@@ -105,7 +105,14 @@ try 113 "and after another app" nofield
 hand key cmd+w; sleep 0.8
 
 # ⌘⇧N: a note on the desktop, and what you type goes there.
-hand key cmd+shift+n; sleep 2; hand type "Robot desk line"; sleep 0.5; shot keys-newnote
-hand key cmd+return; sleep 1.5
+# (It hangs in front of Listy's window while you write on it, and behind it after that.)
+front_one() { hand windows | grep -v " Item-0$" | head -1; }
+hand key cmd+shift+n; sleep 2; hand windows | head -6
+try 81 "⌘⇧N: the new note is in front" has "$(front_one)" "Listy note"
+hand type "Robot desk line"; sleep 0.5; shot keys-newnote
+hand key cmd+return; sleep 1.5; hand windows | head -6
+try 81 "and hangs behind Listy's window again" test "$(hand windows | awk '/Listy note/ && $1 > 0' | wc -l)" -eq 0
+hand key cmd+2; sleep 1.2
+try 81 "where the keyboard is now" has "$(hand tree | grep -m1 'Window/StandardWindow')" "Tasks"
 try 81 "⌘⇧N: what you type is a task" there "~Robot desk line"
 try 8 "still running" alive

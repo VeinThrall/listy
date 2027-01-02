@@ -41,7 +41,7 @@ struct SettingsView: View {
 /// changed the term's month, a reminder's time or a station's name.
 private struct FieldsWaitForYou: ViewModifier {
     let page: String
-    /// Whether you were in a field when the window lost the keyboard. You go on there.
+    /// Whether you were in a field when you went to another app. You go on there.
     @State private var wasIn = false
 
     func body(content: Content) -> some View {
@@ -49,8 +49,12 @@ private struct FieldsWaitForYou: ViewModifier {
             .onAppear(perform: leave)
             .onChange(of: page) { _, _ in leave() }
             .onReceive(Self.settings(NSWindow.willCloseNotification)) { $0.makeFirstResponder(nil) }
-            .onReceive(Self.settings(NSWindow.didResignKeyNotification)) { wasIn = Self.field(in: $0) != nil }
-            .onReceive(Self.settings(NSWindow.didBecomeKeyNotification)) { _ in if !wasIn { leave() } }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification)) { _ in
+                wasIn = OwnWindows.shared.settings.flatMap { Self.field(in: $0) } != nil
+            }
+            .onReceive(Self.settings(NSWindow.didBecomeKeyNotification)) { _ in
+                if wasIn { wasIn = false } else { leave() }
+            }
     }
 
     private static func settings(_ name: Notification.Name) -> AnyPublisher<NSWindow, Never> {
@@ -66,7 +70,7 @@ private struct FieldsWaitForYou: ViewModifier {
     static func field(in window: NSWindow) -> NSView? {
         guard let at = window.firstResponder as? NSView else { return nil }
         if let field = (at as? NSTextView)?.delegate as? NSView { return field }
-        return sequence(first: at, next: { $0.superview }).first { $0 is NSControl }
+        return sequence(first: at, next: { $0.superview }).first { $0 is NSTextField || $0 is NSDatePicker }
     }
 
     /// Out of the field, unless you've just clicked it.

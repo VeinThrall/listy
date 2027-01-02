@@ -57,19 +57,40 @@ final class NotePanel: NSPanel {
     private var own = NSWindow.Level.normal
     /// Whether Peek is what's holding it up.
     private var lifted: Bool { Peek.shared.up && own.rawValue < Peek.front.rawValue }
+    /// Whether it's in front because a menu of Listy's said "New Note".
+    private var inHand = false
+    private var place: NSWindow.Level { lifted ? Peek.front : inHand ? .floating : own }
+
+    /// You're about to write on it, from a menu. Until you're done it's in front of Listy's own window: it hung behind that, and
+    /// you typed on paper you couldn't see.
+    func write() {
+        inHand = true
+        super.level = place
+        orderFrontRegardless()
+        makeKey()
+    }
+
+    /// You're done: it hangs where it belongs, and the window you came from has the keyboard again.
+    func wrote() {
+        guard inHand else { return }
+        inHand = false
+        super.level = place
+        guard isKeyWindow, NSApp.isActive, !Peek.shared.up, let main = OwnWindows.shared.main, main.isVisible else { return }
+        (main.attachedSheet ?? main).makeKey()
+    }
 
     override var level: NSWindow.Level {
         get { super.level }
         set {
             // (While Peek is up, "on the desktop" and "in front of everything" are the same level.)
             own = newValue == Peek.front ? DeskLevel.behind : newValue
-            super.level = lifted ? Peek.front : own
+            super.level = place
         }
     }
 
     /// Peek went up or down: to the front of everything, or back where it belongs.
     func follow() {
-        super.level = lifted ? Peek.front : own
+        super.level = place
         // (Over a full-screen app too, and beside whatever Stage Manager has out.)
         if Peek.shared.up {
             collectionBehavior.insert(.canJoinAllApplications)

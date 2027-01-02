@@ -1076,7 +1076,7 @@ struct DeskNoteView: View {
                     text = ""
                     wrote = ""
                     editing = true
-                    window.window?.makeKey()
+                    (window.window as? NotePanel)?.write()
                 }
             }
     }
@@ -1182,6 +1182,7 @@ struct DeskNoteView: View {
     func save(_ g: DeadlineGroup) {
         guard editing else { return }
         editing = false
+        (window.window as? NotePanel)?.wrote()
         guard let t = DeskPick.mine(g, engine) else {
             // A task from school: what you write is your note on it (the title stays as your school wrote it). Nothing changed
             // is nothing to keep: it may say something else by now, written on your other Mac. (And one of your own that isn't

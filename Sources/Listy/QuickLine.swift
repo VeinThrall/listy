@@ -89,6 +89,9 @@ struct QuickLine: View {
     /// Where the words are kept, for a view that uses them too (Peek looks for tasks like them).
     var words: Binding<String>? = nil
     var size: CGFloat = 14
+    /// Half a task typed here is still there when you come back to the page.
+    var keeps = false
+    private static var kept = ""
     @EnvironmentObject var engine: SyncEngine
     @EnvironmentObject var store: ConfigStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -132,7 +135,9 @@ struct QuickLine: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: faded)
         // Paper is light in Dark Mode too, and so is what's printed on it.
         .environment(\.colorScheme, .light)
+        .onDisappear { if keeps { Self.kept = own } }
         .onAppear {
+            if keeps, own.isEmpty { own = Self.kept }
             guard autofocus else { return }
             // (Once its window is up.)
             runAfter(0.05) { focused = true }

@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import SwiftUI
 import Testing
 @testable import Listy
 
@@ -349,6 +350,31 @@ extension ListyUnitTests {
             #expect(abs(p.frame.minX - (300 + 500 - fast.x)) < 1.01 && abs(p.frame.minY - (400 + 430 - fast.y)) < 1.01, "it has come along")
             c.letGo()
             c.stop()
+        }
+
+        /// "New Note" from Listy's own window: you see what you type, and after that the note hangs on the desktop.
+        @Test func testANewNoteIsInFrontWhileYouWrite() {
+            let p = NotePanel(contentRect: NSRect(x: 100, y: 200, width: 200, height: 200), styleMask: [.borderless, .nonactivatingPanel],
+                              backing: .buffered, defer: false)
+            p.isReleasedWhenClosed = false
+            p.level = DeskLevel.paper
+            p.write()
+            #expect(p.level > .normal)
+            p.level = DeskLevel.paper
+            #expect(p.level > .normal, "hung again meanwhile")
+            p.wrote()
+            #expect(p.level == DeskLevel.behind)
+            p.discard()
+        }
+
+        /// `.bubble` and the forms look for the date macOS draws, to give it the keyboard.
+        @Test func testADateIsFoundByItsKind() {
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 100), styleMask: [.titled], backing: .buffered, defer: false)
+            w.isReleasedWhenClosed = false
+            w.contentView = NSHostingView(rootView: DatePicker("Due", selection: .constant(Date())).datePickerStyle(.field).padding())
+            w.contentView?.layoutSubtreeIfNeeded()
+            #expect(w.contentView?.firstInside(NSDatePicker.self) != nil)
+            w.contentView = nil
         }
 
         @Test func testAPanelKnowsWhereItsPaperIs() {

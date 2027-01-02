@@ -488,14 +488,14 @@ struct DeskRailView: View {
         guard store.config.deskView == .rail else { return DeskActions.newNote(engine: engine, store: store, near: nil) }
         guard !writing else { return }
         Sounds.play(.printLine)
-        window.window?.orderFrontRegardless()
-        window.window?.makeKey()
+        (window.window as? NotePanel)?.write()
         withAnimation(.easeOut(duration: 0.24)) { writing = true }
         Demo.log("blank ticket")
     }
 
     private func stopWriting() {
         withAnimation(.easeIn(duration: 0.16)) { writing = false }
+        (window.window as? NotePanel)?.wrote()
     }
 
     // MARK: Moving it, and more rails

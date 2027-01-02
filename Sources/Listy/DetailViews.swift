@@ -819,8 +819,11 @@ struct EventEditor: View {
     @State private var saving = false
     @State private var errorText: String?
 
+    private let opened: EventDraft
+
     init(draft: EventDraft) {
         _draft = State(initialValue: draft)
+        opened = draft
     }
 
     var body: some View {
@@ -831,7 +834,8 @@ struct EventEditor: View {
                     .font(.title2.bold())
                 Spacer()
                 if saving { ProgressView().controlSize(.small) }
-                SheetButtons(save: "Save to your calendar", canSave: !saving && !draft.title.trimmed.isEmpty, onSave: { save() }, onClose: { dismiss() })
+                SheetButtons(save: "Save to your calendar", canSave: !saving && !draft.title.trimmed.isEmpty, onSave: { save() },
+                             onClose: { dismiss() }, unsaved: !draft.title.trimmed.isEmpty && draft != opened)
             }
             .padding([.top, .horizontal], 20)
             Form {

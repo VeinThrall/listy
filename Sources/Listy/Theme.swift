@@ -552,6 +552,8 @@ struct SheetButtons: View {
     let onSave: () -> Void
     /// Leave it out where there's nothing to call off.
     var onClose: (() -> Void)?
+    /// You've typed something that isn't saved: Listy can't quit under it. (See `Sheets`.)
+    var unsaved = false
 
     var body: some View {
         HStack(spacing: Space.s) {
@@ -564,6 +566,7 @@ struct SheetButtons: View {
                 .disabled(!canSave)
         }
         .fixedSize()
+        .background(ReturnSaves(unsaved: unsaved) { if canSave { onSave() } })
     }
 }
 
