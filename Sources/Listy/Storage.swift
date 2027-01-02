@@ -318,14 +318,23 @@ enum Storage {
     }
 
     /// Deletes everything this app saved on this Mac (and in iCloud Drive): tasks, ticks, notes, downloads stay unless asked.
-    static func deleteAllData(includingPrep: Bool) {
+    /// Says what couldn't be deleted, in your words, or nil when it's all gone.
+    @discardableResult
+    static func deleteAllData(includingPrep: Bool) -> String? {
         let fm = FileManager.default
+        // (Asked first: what's known about iCloud Drive is from when it was last on.)
+        let away = demoFolder == nil && !iCloudAvailable && (current == .iCloud || WhileOff.hasFilesInDrive)
+        var left = false
+        func delete(_ url: URL) {
+            try? fm.removeItem(at: url)
+            if fm.fileExists(atPath: url.path) { left = true }
+        }
         for loc in DataLocation.allCases {
             let place = folder(for: loc)
             let there = (try? fm.contentsOfDirectory(atPath: place.path)) ?? []
             for name in dataFiles {
-                try? fm.removeItem(at: place.appendingPathComponent(name))
-                for old in there where old.hasPrefix(name + kept) { try? fm.removeItem(at: place.appendingPathComponent(old)) }
+                delete(place.appendingPathComponent(name))
+                for old in there where old.hasPrefix(name + kept) { delete(place.appendingPathComponent(old)) }
             }
         }
         seen = [:]
@@ -334,12 +343,21 @@ enum Storage {
         troubles = [:]
         tellTrouble()
         // (Sheets stay where they were saved when you change where your data is kept.)
-        if includingPrep { for loc in DataLocation.allCases { discard(prepFolder(for: loc)) } }
-        // Your background picture. (With sample data, what's outside its own folder is yours.)
-        guard demoFolder == nil else { return }
-        for name in (try? fm.contentsOfDirectory(atPath: applicationSupport.path)) ?? [] where name.hasPrefix("background-") {
-            try? fm.removeItem(at: applicationSupport.appendingPathComponent(name))
+        if includingPrep {
+            for loc in DataLocation.allCases {
+                let sheets = prepFolder(for: loc)
+                discard(sheets)
+                if fm.fileExists(atPath: sheets.path) { left = true }
+            }
         }
+        // Your background picture. (With sample data, what's outside its own folder is yours.)
+        guard demoFolder == nil else { return nil }
+        for name in (try? fm.contentsOfDirectory(atPath: applicationSupport.path)) ?? [] where name.hasPrefix("background-") {
+            delete(applicationSupport.appendingPathComponent(name))
+        }
+        if left { return "macOS didn't let Listy delete everything. What's left is in \(applicationSupport.path)" + (iCloudAvailable ? ", or in the Listy folder in iCloud Drive." : ".") }
+        if away { return "What's on this Mac is deleted. iCloud Drive is turned off here, so what's in it is still there. Turn it on and delete again, or delete the Listy folder in iCloud Drive yourself." }
+        return nil
     }
 
     /// Puts something in the Trash. (The tests use another place.)
