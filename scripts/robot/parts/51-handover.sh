@@ -8,6 +8,7 @@ for wait in 0 0.3 0.6 1 0 0.3; do
 done
 # Going to another app yourself puts it all back.
 osascript -e 'tell application "Finder" to activate' > /dev/null; sleep 1
-osascript -e 'tell application "System Settings" to activate' > /dev/null; sleep 2.5
+open -a TextEdit --args -ApplePersistenceIgnoreState YES; sleep 3
 try 104 "another app in front puts it back" gone "Quick bar" 3
-osascript -e 'tell application "System Settings" to quit' > /dev/null
+echo "     (Listy says: $(grep peek "$EVENTS" | tail -3 | tr '\n' ' '))"
+pkill -x TextEdit
