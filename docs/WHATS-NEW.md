@@ -71,6 +71,6 @@ For invited testers. You need the invite you were sent; invites for 1.2.0 alpha 
 - Days that the clocks change on are counted right, and the focus timer isn't confused by it
 - After your Mac has slept, your rail and lists are on time at once, not up to a minute later
 - Opened with VoiceOver from the menu bar, Listy's window comes up in front
-- Esc closes the focus timer's list of tickets first, and only then the timer's page
+- Esc closes every small panel that opens beside a button (how your tasks look, a due date, a station's color), and only that. In the focus timer it used to close the whole page
 
 Your tasks, notes and settings carry over. Nothing about you leaves your Mac: see Settings → Privacy.

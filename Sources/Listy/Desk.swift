@@ -1042,7 +1042,7 @@ struct DeskNoteView: View {
             .onChange(of: dragging) { _, down in if !down { putDown() } }
             .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
             .contextMenu { menu(g) }
-            .popover(isPresented: $pickingDue, arrowEdge: .bottom) { duePicker }
+            .bubble($pickingDue) { duePicker }
             // (macOS's own calendar lies over the ✓. So a day you've picked is kept however the bubble closes.)
             .onChange(of: pickingDue) { _, up in if !up, dueDraft != dueWas { CardState.move(key, to: dueDraft) } }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

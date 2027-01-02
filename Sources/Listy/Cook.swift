@@ -360,8 +360,7 @@ struct CookView: View {
         VStack(spacing: 0) {
             HStack {
                 CookButton(symbol: "chevron.left", name: cook.running ? "Back. The timer keeps running." : "Back", size: 36) {
-                    // (With the list of tickets up, Esc puts that away first.)
-                    if picking { picking = false } else { cook.showing = false }
+                    cook.showing = false
                 }
                     .keyboardShortcut(.cancelAction)
                 Spacer()
@@ -385,7 +384,7 @@ struct CookView: View {
             .buttonStyle(.plain)
             .help(cook.running ? "Pause the timer to change the ticket" : "Change ticket")
             .accessibilityLabel("Ticket: " + (cook.ticketTitle ?? "None"))
-            .popover(isPresented: $picking, arrowEdge: .bottom) {
+            .bubble($picking) {
                 TicketPicker(open: open, selected: cook.ticketKey) { g in
                     cook.pick(key: g?.taskKey, title: g?.title)
                     if let g, !completions.isFired(g) { completions.toggleFire(g) }
