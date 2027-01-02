@@ -6,15 +6,23 @@ works() { local was; was="$(events "desk ticket spiked")"; hand click --in "List
 # spaces: how many desktops there are, and the number of the one you see (asked of macOS itself).
 cat > "$WORK/spaces.m" <<'C'
 #import <Foundation/Foundation.h>
-extern int CGSMainConnectionID(void);
-extern CFArrayRef CGSCopyManagedDisplaySpaces(int);
+#include <dlfcn.h>
 int main(void) { @autoreleasepool {
-    NSDictionary *d = [(__bridge_transfer NSArray *)CGSCopyManagedDisplaySpaces(CGSMainConnectionID()) firstObject];
+    void *h = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY);
+    int (*me)(void) = dlsym(h, "SLSMainConnectionID"); CFArrayRef (*all)(int) = dlsym(h, "SLSCopyManagedDisplaySpaces");
+    if (!me || !all) { printf("unknown\n"); return 1; }
+    NSDictionary *d = [(__bridge_transfer NSArray *)all(me()) firstObject];
     NSArray *s = d[@"Spaces"]; NSUInteger at = 0;
     for (NSUInteger i = 0; i < s.count; i++) if ([s[i][@"ManagedSpaceID"] isEqual:d[@"Current Space"][@"ManagedSpaceID"]]) at = i + 1;
     printf("%lu %lu\n", (unsigned long)s.count, (unsigned long)at); } return 0; }
 C
-clang -fobjc-arc -framework Foundation -F/System/Library/PrivateFrameworks -framework SkyLight "$WORK/spaces.m" -o "$WORK/spaces" 2>&1 | grep -E "error|ndefined"
+clang -fobjc-arc -framework Foundation "$WORK/spaces.m" -o "$WORK/spaces" 2>&1 | grep -E "error|ndefined"
+cat > "$WORK/expose.c" <<'C'
+#include <CoreFoundation/CoreFoundation.h>
+extern void CoreDockSendNotification(CFStringRef, int);
+int main(void) { CoreDockSendNotification(CFSTR("com.apple.expose.awake"), 0); return 0; }
+C
+clang -framework ApplicationServices "$WORK/expose.c" -o "$WORK/expose" 2>&1 | grep error
 spaces() { "$WORK/spaces"; }
 # until SECONDS COMMAND…: waits until it's so.
 until_so() { local i t="$1"; shift; for i in $(seq 1 "$t"); do "$@" > /dev/null 2>&1 && return 0; sleep 1; done; return 1; }
@@ -23,11 +31,19 @@ desk --demo-desk --demo-desk-view both --demo-printer
 hand drag --in "$n" "Buy index cards" -300 200 0.8; sleep 1
 for w in "${all[@]}"; do echo "$w: $(win "$w")"; done | tee "$WORK/places.txt"
 echo "desktops, and which one: $(spaces)"
-hand key ctrl+up
-until_so 40 hand --app Dock find "~add desktop" && echo "Mission Control is open"
+plus() { hand --app Dock tree 2> /dev/null | grep -qi "add desktop"; }
+# (Each way gets half a minute: asked again sooner, it would only close what's just opening.)
+mission() {
+    local way
+    for way in "$WORK/expose" "hand key ctrl+up" "open -a Mission\ Control" "$WORK/expose"; do
+        eval "$way"; SECONDS=0; until_so 25 plus && { echo "Mission Control is open after $SECONDS seconds, with: $way"; return 0; }
+        echo "not open after $SECONDS seconds, with: $way"
+    done; return 1
+}
+mission
 shot desktops-mission
 hand --app Dock tree | head -30
-hand hoverat 960 12; sleep 2; hand --app Dock press "~add desktop"; sleep 3; shot desktops-added
+hand hoverat 960 12; sleep 2; shot desktops-bar; hand --app Dock press "~add desktop"; sleep 3; shot desktops-added
 echo "desktops, and which one: $(spaces)"
 try U6 "there's a second desktop" at "2 1"
 hand --app Dock press "~Desktop 2" || { hand key esc; sleep 3; hand key ctrl+right; }
