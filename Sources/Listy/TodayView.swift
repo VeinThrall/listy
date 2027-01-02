@@ -485,6 +485,7 @@ struct WeekTally: View {
             }
         }
         .padding(.horizontal, Space.xs)
+        .background { if let veil = store.cardVeil { Capsule().fill(veil) } }
         .bar(store.config.room, Capsule(), else: store.cardFill)
         .overlay { if store.config.room == nil { Capsule().strokeBorder(Theme.hairline, lineWidth: 0.75) } }
         .fixedSize()

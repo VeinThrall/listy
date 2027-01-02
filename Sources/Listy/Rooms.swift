@@ -470,7 +470,7 @@ struct RoomGlass<S: Shape>: ViewModifier {
     @EnvironmentObject var store: ConfigStore
 
     func body(content: Content) -> some View {
-        if let room = store.config.room { glass(content, room) } else { content.background(store.cardFill, in: shape) }
+        if let room = store.config.room { glass(content, room) } else { content.cardGround(store, shape) }
     }
 
     @ViewBuilder private func glass(_ content: Content, _ room: Room) -> some View {
@@ -569,7 +569,7 @@ struct PaneStyle<S: InsettableShape>: ViewModifier {
             content.background { RoomPane(room: room, shape: shape, stands: stands) }
         } else {
             content
-                .background(store.cardFill, in: shape)
+                .cardGround(store, shape)
                 .overlay { if edge { shape.strokeBorder(Theme.hairline, lineWidth: 0.75) } }
         }
     }
@@ -607,7 +607,7 @@ struct RoomBar<S: InsettableShape>: ViewModifier {
         if store.config.room != nil {
             content.padding(space).pane(shape)
         } else if store.config.hasBackdrop {
-            content.background(.thickMaterial, in: shape)
+            content.cardGround(store, shape)
         } else {
             content
         }
