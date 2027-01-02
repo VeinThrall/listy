@@ -25,6 +25,10 @@ take_out
 defaults import com.apple.dock "$list"; echo "import: $?"; echo "right after: $(tiles)"
 killall Dock; echo "kill: $?"
 for s in 1 2 3 5 10; do sleep "$s"; echo "+$s: $(tiles)"; done
+ours() { tiles | grep -q "Listy.app"; }
+if ours; then echo "-- again, and the Dock is stopped hard"; take_out; defaults import com.apple.dock "$list"; killall -KILL Dock; for s in 1 3 8; do sleep "$s"; echo "+$s: $(tiles)"; done; fi
+if ours; then echo "-- stopped hard before and after"; take_out; killall -KILL Dock; defaults import com.apple.dock "$list"; killall -KILL Dock; for s in 1 3 8; do sleep "$s"; echo "+$s: $(tiles)"; done; fi
+if ours; then echo "-- the key alone, emptied first"; take_out; defaults delete com.apple.dock persistent-apps; defaults import com.apple.dock "$list"; echo "right after: $(tiles)"; killall -KILL Dock; for s in 1 3 8; do sleep "$s"; echo "+$s: $(tiles)"; done; fi
 echo "-- the question"
 . "$HERE/real.sh"
 calendars make & sleep 9
@@ -34,6 +38,7 @@ owner="$(windows_of_macos | grep -viE "^(Listy|Dock|Window Server|Control Cent|F
 shot question-maker
 hand --app UserNotificationCenter tree 2>&1 | head -20
 osascript -e 'tell application "System Events" to tell process "UserNotificationCenter" to click button "Allow Full Access" of window 1' 2>&1
+sleep 2; if windows_of_macos | grep -q "UserNotificationCenter"; then hand --app UserNotificationCenter press "Allow Full Access" 2>&1; sleep 2; windows_of_macos | grep "UserNotificationCenter" && { echo "by place"; hand clickat 960 380 2>&1; }; fi
 sleep 3; shot question-pressed; wait; echo "again:"; calendars make; calendars list
 make_real; wipe; real; paste_invite "$(invite 30)"; sleep 2
 hand press "Allow"; sleep 4; shot question-listy; windows_of_macos | grep -v "^Listy"
