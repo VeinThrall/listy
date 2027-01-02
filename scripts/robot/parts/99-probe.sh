@@ -25,3 +25,19 @@ take_out
 defaults import com.apple.dock "$list"; echo "import: $?"; echo "right after: $(tiles)"
 killall Dock; echo "kill: $?"
 for s in 1 2 3 5 10; do sleep "$s"; echo "+$s: $(tiles)"; done
+echo "-- the question"
+. "$HERE/real.sh"
+calendars make & sleep 9
+windows_of_macos | grep -v "^Listy"; 
+for who in UserNotificationCenter universalAccessAuthWarn CoreServicesUIAgent tccd "Calendar maker" maker; do pgrep -lx "$who"; osascript -e "tell application \"System Events\" to tell process \"$who\" to get entire contents of windows" 2>&1 | head -c 1500; echo; done
+owner="$(windows_of_macos | grep -viE "^(Listy|Dock|Window Server|Control Cent|Finder|Spotlight|SystemUIServer|WindowManager|Wallpaper|Notification)" | head -3)"; echo "maybe: $owner"
+shot question-maker
+hand --app UserNotificationCenter tree 2>&1 | head -20
+osascript -e 'tell application "System Events" to tell process "UserNotificationCenter" to click button "Allow Full Access" of window 1' 2>&1
+sleep 3; shot question-pressed; wait; echo "again:"; calendars make; calendars list
+make_real; wipe; real; paste_invite "$(invite 30)"; sleep 2
+hand press "Allow"; sleep 4; shot question-listy; windows_of_macos | grep -v "^Listy"
+osascript -e 'tell application "System Events" to tell process "UserNotificationCenter" to click button "Allow Full Access" of window 1' 2>&1
+sleep 3; shot question-listy-after; hand tree | grep -iE "allow|calendar|system" | head
+echo "reset:"; tccutil reset Calendar "$ID"; real; hand tree | grep -iE "allow|calendar|system" | head
+offline
