@@ -121,7 +121,8 @@ shot notes-due-up; hand key return
 try 83 "Return saves the day" gone "Save" 3
 echo "     (due now: $(due))"; sleep 0.8; shot notes-due-saved
 on "Listy note: Buy index cards" "Buy index cards" "Due…"; there "Save"; sleep 0.8
-hand click --role datetimearea "Due"; sleep 0.8; shot notes-due-calendar; hand key down; sleep 0.5; hand key return
+# (Nothing typed here: the click is on the year, and last year's note is off the desktop.)
+hand click --role datetimearea "Due"; sleep 0.8; shot notes-due-calendar; hand key return
 try 83 "after a click on the day, one Return saves too" gone "Save" 3
 echo "     (due now: $(due))"
 # And afterwards: with a page of TextEdit in front, a day is saved with Return, and you type on. Where does it go?
