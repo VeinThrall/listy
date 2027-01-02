@@ -183,6 +183,7 @@ final class KeyBack {
 
     /// You clicked paper, or write on it from a menu: from now on it looks whether you're done there.
     func watch() {
+        Demo.log("look: clicked, menus \(menus)")
         round += 1
         look(round, still: 0, without: 0)
     }
@@ -200,7 +201,7 @@ final class KeyBack {
 
     private func look(_ n: Int, still: Int, without: Int) {
         runAfter(Self.pause) { [weak self] in
-            self.say()
+            self?.say()
             // (In front itself, Listy's windows pass the keyboard on among themselves. The quick bar does it on its own.)
             guard let self, n == self.round, NSApp?.isActive == false, !Peek.shared.up else { return }
             if self.menus > 0 || NSEvent.pressedMouseButtons != 0 { return self.look(n, still: 0, without: 0) }
