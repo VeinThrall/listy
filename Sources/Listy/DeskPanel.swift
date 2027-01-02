@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 
 // The windows that paper on the desktop lives in: sticky notes, the list, the rail, the spike, the printer and its receipts.
 
@@ -17,7 +18,7 @@ enum DeskLevel {
 
 /// A window for paper on the desktop. It can take typing without bringing the whole app forward.
 final class NotePanel: NSPanel {
-    override var canBecomeKey: Bool { true }
+    override var canBecomeKey: Bool { !KeyBack.giving }
     override var canBecomeMain: Bool { false }
 
     /// The empty room around what it shows, for shadows and swinging.
@@ -68,6 +69,7 @@ final class NotePanel: NSPanel {
         super.level = place
         orderFrontRegardless()
         makeKey()
+        KeyBack.shared.watch()
     }
 
     /// You're done: it hangs where it belongs, and the window you came from has the keyboard again.
@@ -106,12 +108,23 @@ final class NotePanel: NSPanel {
     /// Esc puts everything back, once you've finished writing.
     override func sendEvent(_ event: NSEvent) {
         if event.type == .leftMouseDown { press = (convertPoint(toScreen: event.locationInWindow), frame) }
+        if event.type == .leftMouseDown || event.type == .rightMouseDown { KeyBack.shared.watch() }
+        // (Tab: you're going over the paper with the keys, so they stay here.)
+        if event.type == .keyDown, event.keyCode == 48 { KeyBack.shared.stop() }
         defer { if event.type == .leftMouseUp { press = nil } }
         if event.type == .keyDown, event.keyCode == 53, lifted, !(firstResponder is NSText) {
             Peek.shared.drop()
         } else {
             super.sendEvent(event)
         }
+    }
+
+    /// What you're doing on it, for who gets the keyboard next.
+    var busy: KeyBack.Busy {
+        if firstResponder is NSText || childWindows?.isEmpty == false { return .writing }
+        if let words = contentView?.firstInside(NSTextView.self), words.isEditable { return .writing }
+        if let field = contentView?.firstInside(NSTextField.self), field.isEditable { return .maybe }
+        return .no
     }
 
     // MARK: Free spots
@@ -125,6 +138,95 @@ final class NotePanel: NSPanel {
     static func covers(_ paper: NSRect, _ taken: [NSRect]) -> Bool {
         let core = paper.insetBy(dx: 33, dy: 33)
         return taken.contains { $0.insetBy(dx: 33, dy: 33).intersects(core) }
+    }
+}
+
+/// You write in another app and tick something on your desktop: macOS gives the keyboard to the paper you clicked, and leaves
+/// it there, so what you typed next was lost. Once you're done on the paper, the app you're in gets the keyboard back.
+@MainActor
+final class KeyBack {
+    static let shared = KeyBack()
+    /// While the keyboard goes back, no other paper may take it.
+    fileprivate(set) static var giving = false
+
+    /// Writing (or something is open on the paper), or there's a field that may still be about to take the keyboard, or neither.
+    enum Busy { case writing, maybe, no }
+
+    private static let pause = 0.15
+    private var round = 0
+    private var menus = 0
+    private var guards: Set<AnyCancellable> = []
+
+    /// One clear dot. macOS gives the keyboard back to your app when a window that has it goes.
+    private lazy var nothing: NSPanel = {
+        let p = KeyPanel(contentRect: NSRect(x: 0, y: 0, width: 1, height: 1), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        p.isReleasedWhenClosed = false
+        p.isOpaque = false
+        p.backgroundColor = .clear
+        p.hasShadow = false
+        p.ignoresMouseEvents = true
+        p.hidesOnDeactivate = false
+        p.animationBehavior = .none
+        p.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
+        p.level = DeskLevel.behind
+        p.setAccessibilityElement(false)
+        return p
+    }()
+
+    private init() {
+        let center = NotificationCenter.default
+        center.publisher(for: NSMenu.didBeginTrackingNotification).sink { [weak self] _ in self?.menus += 1 }.store(in: &guards)
+        center.publisher(for: NSMenu.didEndTrackingNotification).sink { [weak self] _ in
+            guard let self else { return }
+            self.menus = max(0, self.menus - 1)
+        }.store(in: &guards)
+    }
+
+    /// You clicked paper, or write on it from a menu: from now on it looks whether you're done there.
+    func watch() {
+        round += 1
+        look(round, still: 0, without: 0)
+    }
+
+    func stop() { round += 1 }
+
+    /// How many looks in a row nothing may be going on, before the keyboard goes back.
+    nonisolated static func patience(_ busy: Busy) -> Int? {
+        switch busy {
+        case .writing: nil
+        case .maybe: 10
+        case .no: 2
+        }
+    }
+
+    private func look(_ n: Int, still: Int, without: Int) {
+        runAfter(Self.pause) { [weak self] in
+            // (In front itself, Listy's windows pass the keyboard on among themselves. The quick bar does it on its own.)
+            guard let self, n == self.round, NSApp?.isActive == false, !Peek.shared.up else { return }
+            if self.menus > 0 || NSEvent.pressedMouseButtons != 0 { return self.look(n, still: 0, without: 0) }
+            guard let key = NSApp.windows.first(where: { $0.isKeyWindow }) else {
+                // (Between two windows none has it for a moment. Longer: your app has it.)
+                if without < 6 { self.look(n, still: 0, without: without + 1) }
+                return
+            }
+            guard let paper = key as? NotePanel, let enough = Self.patience(paper.busy) else { return self.look(n, still: 0, without: 0) }
+            if still + 1 < enough { return self.look(n, still: still + 1, without: 0) }
+            self.giveBack()
+        }
+    }
+
+    private func giveBack() {
+        Self.giving = true
+        defer { Self.giving = false }
+        nothing.orderFrontRegardless()
+        nothing.makeKey()
+        nothing.orderOut(nil)
+        Demo.log("keyboard back")
+    }
+
+    private final class KeyPanel: NSPanel {
+        override var canBecomeKey: Bool { true }
+        override var canBecomeMain: Bool { false }
     }
 }
 

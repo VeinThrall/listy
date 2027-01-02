@@ -578,6 +578,32 @@ extension ListyUnitTests {
             #expect(panels("Listy: Undo") <= before)
         }
 
+        /// The keyboard goes back to your app once you're done on the paper, and never while you write there.
+        @Test func testTheKeyboardStaysWhileYouWrite() throws {
+            _ = NSApplication.shared
+            let p = NotePanel(contentRect: NSRect(x: 0, y: 0, width: 200, height: 200), styleMask: [.borderless], backing: .buffered, defer: true)
+            p.isReleasedWhenClosed = false
+            let room = try #require(p.contentView)
+            #expect(p.busy == .no)
+            let said = NSTextField(labelWithString: "Buy index cards")
+            room.addSubview(said)
+            #expect(p.busy == .no, "words you only read")
+            said.removeFromSuperview()
+            let field = NSTextField(string: "")
+            room.addSubview(field)
+            #expect(p.busy == .maybe, "a field you may be about to write in")
+            p.makeFirstResponder(field)
+            #expect(p.busy == .writing, "you write in it")
+            p.makeFirstResponder(nil)
+            field.removeFromSuperview()
+            room.addSubview(NSTextView(frame: NSRect(x: 0, y: 0, width: 100, height: 100)))
+            #expect(p.busy == .writing, "a note that's open for writing")
+            #expect(p.canBecomeKey)
+            #expect(KeyBack.patience(.writing) == nil)
+            let quick = try #require(KeyBack.patience(.no)), slow = try #require(KeyBack.patience(.maybe))
+            #expect(quick < slow)
+        }
+
         /// A note is taken off the desktop while it's in your hand. What carried it doesn't go on for ever.
         @Test func testPaperTakenOutOfYourHandLetsGo() async throws {
             _ = NSApplication.shared

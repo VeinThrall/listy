@@ -21,5 +21,5 @@ n="Listy note: Print NSTP waiver"
 try U11 "a note to write on" hand click --in "$n" "Print NSTP waiver"; sleep 2.5; hand type " and bring it"; sleep 2; hand type " on Monday"; sleep 1; shot typeon-note
 hand click --app TextEdit --role textarea "~tart"; sleep 1
 try U11 "all of that is on the note" there "~and bring it on Monday"
-echo "the page says: $(page)"; pkill -x TextEdit
+grep -c "keyboard back" "$EVENTS"; echo "the page says: $(page)"; pkill -x TextEdit
 try U11 "Listy keeps running" alive
