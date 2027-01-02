@@ -612,7 +612,9 @@ struct DetailSheet: View {
         }
         .padding(Space.xl)
         .frame(width: 520)
+        // (Listy can quit with them open. What's half typed is kept then too.)
         .onDisappear(perform: keepAll)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in keepAll() }
         .confirmationDialog(
             "Delete this event?",
             isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),

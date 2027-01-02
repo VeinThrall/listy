@@ -81,8 +81,9 @@ For invited testers. You need the invite you were sent; invites for 1.2.0 alpha 
 - While a form or a task's details are open, ⌘1 to ⌘6 and ⌘K no longer change the page behind them. Return in a new task's date adds the task
 - In full screen, Esc closes an open panel and leaves Listy's window as it is
 - The arrow keys turn the pages only after a click on the symbols at the side. They also did after a click on an exam, for example
-- Listy quits with a task's details or an empty form open, and no longer holds up a restart of your Mac. With words in a form that aren't saved it still waits for you
+- Listy quits with a task's details or an empty form open, and no longer holds up a restart of your Mac. What you were typing in the details is kept. With words in a form that aren't saved it still waits for you
 - Half a task typed on Today is still there when you come back from another page, and in a small window the page comes up to a new sticky note
+- A new ticket on the desktop's rail is put away when you click somewhere else, and what you wrote on it is on your list. It used to stay open and not take the keyboard any more
 - Several lines pasted into a title, a class, a step or the printer become one line
 
 Your tasks, notes and settings carry over. Nothing about you leaves your Mac: see Settings → Privacy.

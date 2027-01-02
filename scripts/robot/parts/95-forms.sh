@@ -52,6 +52,19 @@ hand dragat $((x + w - 2)) $((y + h - 2)) $((x + 700)) $((y + 500)) 1; sleep 1; 
 hand show "Sticky notes"; sleep 0.5; hand press "New note (it's a task too)"; sleep 1; hand type "Robot low note"; sleep 0.5; shot forms-note
 hand key cmd+return; sleep 1
 
+# A new ticket on the desktop's rail: a click elsewhere puts it away, and what's on it is kept.
+start --demo-page orders --demo-desk --demo-desk-view rail; sleep 1
+behind() { ! hand windows | awk '$1 > 0' | grep -q "Listy rail"; }
+hand key cmd+shift+n; sleep 1.5; hand windows | head -5; hand type "Robot rail words"; sleep 0.5; shot forms-ticket
+try 61 "⌘⇧N: the rail is in front while you write" test "$(hand windows | awk '$1 > 0' | grep -c "Listy rail")" -eq 1
+read -r x y w h <<< "$(hand windows | awk '$1 == 0 && $4 > 600 {print $2, $3, $4, $5; exit}')"
+hand clickat $((x + w / 2)) $((y + 20)); sleep 1.5; shot forms-ticket-away
+try 61 "a click on Listy's window puts the ticket away" behind
+try 61 "what was on it is on the list" there "~Robot rail words"
+hand key cmd+shift+n; sleep 1.5; hand type "Robot rail again"; sleep 0.4; hand key return; sleep 1.2
+try 61 "and the next one takes the keyboard" there "~Robot rail again"
+try 61 "then the rail is behind again" behind
+
 # Quitting: a task's details, or a form with nothing in it, don't keep Listy. Words you've typed do.
 gone_by_itself() { for _ in $(seq 1 20); do kill -0 "$PID" 2>/dev/null || { PID=""; return 0; }; sleep 0.5; done; echo "it's still running" >&2; return 1; }
 hand key cmd+n; sleep 1.2; hand type "Robot unsaved"; sleep 0.5; hand key cmd+q; sleep 3
@@ -60,5 +73,7 @@ try 26 "and so do the words" there "$field"
 hand key esc; sleep 1; hand key cmd+n; sleep 1.2; hand key cmd+q
 try 26 "⌘Q with an empty form: Listy quits" gone_by_itself
 start --demo-page orders
-menu "Email Ms. Reyes" "Details" && there "Close"; hand key cmd+q
+menu "Email Ms. Reyes" "Details" && there "Close"
+hand click "Add a step"; sleep 0.5; hand type "Robot last step"; sleep 0.4; shot forms-step; hand key cmd+q
 try 47 "⌘Q with a task's details open: Listy quits" gone_by_itself
+try 47 "and keeps the step that was half typed" grep -rqs "Robot last step" "${TMPDIR:-/tmp}" --include "*.json"

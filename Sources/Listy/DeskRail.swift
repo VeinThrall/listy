@@ -486,7 +486,11 @@ struct DeskRailView: View {
     private func write() {
         // With sticky notes on the desktop too, a task of your own is one of those.
         guard store.config.deskView == .rail else { return DeskActions.newNote(engine: engine, store: store, near: nil) }
-        guard !writing else { return }
+        guard !writing else {
+            // (There's one already: the keyboard goes back to it.)
+            (window.window as? NotePanel)?.write()
+            return
+        }
         Sounds.play(.printLine)
         (window.window as? NotePanel)?.write()
         withAnimation(.easeOut(duration: 0.24)) { writing = true }
@@ -600,6 +604,9 @@ struct DeskRailView: View {
 struct BlankTicket: View {
     let close: () -> Void
     static let width: CGFloat = 300
+    @State private var words = ""
+    @EnvironmentObject var engine: SyncEngine
+    @EnvironmentObject var store: ConfigStore
     @Environment(\.railLook) private var look
 
     var body: some View {
@@ -621,7 +628,7 @@ struct BlankTicket: View {
                     .instantName("Put it back")
                 }
                 TicketRule()
-                QuickLine(autofocus: true) { _ in close() }
+                QuickLine(autofocus: true, onAdded: { _ in close() }, words: $words)
             }
             .padding(EdgeInsets(top: 15, leading: 14, bottom: 18, trailing: 14))
             .frame(width: Self.width, alignment: .leading)
@@ -631,6 +638,12 @@ struct BlankTicket: View {
         }
         .shadow(color: Color.black.opacity(0.18), radius: 9, y: 6)
         .onExitCommand(perform: close)
+        // Click anywhere else and it's put away, like putting the pen down. What you wrote is on your list.
+        .onReceive(NotificationCenter.default.publisher(for: .listyStopWriting)) { _ in
+            _ = NewTask.add(words, engine: engine, store: store)
+            words = ""
+            close()
+        }
     }
 }
 

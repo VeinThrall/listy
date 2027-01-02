@@ -43,17 +43,19 @@ private struct FieldsWaitForYou: ViewModifier {
     let page: String
     /// Whether you were in a field when you went to another app. You go on there.
     @State private var wasIn = false
+    @State private var fields = FieldWatch()
 
     func body(content: Content) -> some View {
         content
-            .onAppear(perform: leave)
-            .onChange(of: page) { _, _ in leave() }
+            .onAppear { fields.start() }
+            .onDisappear { fields.stop() }
+            .onChange(of: page) { _, _ in fields.watch() }
             .onReceive(Self.settings(NSWindow.willCloseNotification)) { $0.makeFirstResponder(nil) }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification)) { _ in
-                wasIn = OwnWindows.shared.settings.flatMap { Self.field(in: $0) } != nil
+                wasIn = OwnWindows.shared.settings.flatMap { FieldWatch.field(in: $0) } != nil
             }
             .onReceive(Self.settings(NSWindow.didBecomeKeyNotification)) { _ in
-                if wasIn { wasIn = false } else { leave() }
+                if wasIn { wasIn = false } else { fields.watch() }
             }
     }
 
@@ -65,22 +67,73 @@ private struct FieldsWaitForYou: ViewModifier {
             }
             .eraseToAnyPublisher()
     }
+}
+
+/// For a second after Settings opens, turns to another page or gets the keyboard back, any field you didn't click yourself lets
+/// go of it. (Once isn't enough: when a station's colors close, the field only gets it after they've faded away.)
+@MainActor
+private final class FieldWatch {
+    private var monitor: Any?
+    private var until: TimeInterval = 0
+    private var looking = false
+    /// Your last click in Settings.
+    private var click: (at: NSPoint, when: TimeInterval)?
+
+    private static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+    func start() {
+        stop()
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .keyDown]) { [weak self] event in
+            MainActor.assumeIsolated { self?.saw(event) }
+            return event
+        }
+        watch()
+    }
+
+    func stop() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        until = 0
+    }
+
+    private func saw(_ event: NSEvent) {
+        guard event.window != nil, event.window === OwnWindows.shared.settings else { return }
+        if event.type == .leftMouseDown { click = (event.locationInWindow, Self.now) }
+        // (Tab goes to a field because you want to.)
+        if event.type == .keyDown, event.keyCode == 48 { until = 0 }
+    }
+
+    func watch() {
+        until = Self.now + 1.2
+        if let click, click.when < Self.now - 1 { self.click = nil }
+        guard !looking else { return }
+        looking = true
+        look()
+    }
+
+    private func look() {
+        runAfter(0.1) { [weak self] in
+            guard let self else { return }
+            guard Self.now < self.until, let window = OwnWindows.shared.settings else {
+                self.looking = false
+                return
+            }
+            if let field = Self.field(in: window) {
+                if let click = self.click, field.convert(field.bounds, to: nil).contains(click.at) {
+                    self.until = 0
+                } else {
+                    window.makeFirstResponder(nil)
+                }
+            }
+            self.look()
+        }
+    }
 
     /// The field the keyboard is in. (While you type in one, that's a view of macOS's inside it.)
     static func field(in window: NSWindow) -> NSView? {
         guard let at = window.firstResponder as? NSView else { return nil }
         if let field = (at as? NSTextView)?.delegate as? NSView { return field }
         return sequence(first: at, next: { $0.superview }).first { $0 is NSTextField || $0 is NSDatePicker }
-    }
-
-    /// Out of the field, unless you've just clicked it.
-    private func leave() {
-        let click = NSApp.currentEvent.flatMap { $0.type == .leftMouseDown || $0.type == .leftMouseUp ? $0 : nil }
-        runAfter(0.15) {
-            guard let window = OwnWindows.shared.settings, let field = Self.field(in: window) else { return }
-            if let click, click.window === window, field.convert(field.bounds, to: nil).contains(click.locationInWindow) { return }
-            window.makeFirstResponder(nil)
-        }
     }
 }
 
