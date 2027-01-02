@@ -35,11 +35,13 @@ plus() { hand --app Dock tree 2> /dev/null | grep -qi "add desktop"; }
 # (Each way gets half a minute: asked again sooner, it would only close what's just opening.)
 mission() {
     local way
-    for way in "$WORK/expose" "hand key ctrl+up" "open -a Mission\ Control" "$WORK/expose"; do
+    for way in "hand key ctrl+up" "$WORK/expose" "hand key ctrl+up"; do
         eval "$way"; SECONDS=0; until_so 25 plus && { echo "Mission Control is open after $SECONDS seconds, with: $way"; return 0; }
         echo "not open after $SECONDS seconds, with: $way"
     done; return 1
 }
+# go N: to that desktop, by clicking it in Mission Control. (The robot's ctrl+arrow does nothing on these Macs.)
+go() { mission; hand hoverat 960 12; sleep 2; hand --app Dock press "~Desktop $1"; until_so 30 at "2 $1"; sleep 4; }
 mission
 shot desktops-mission
 hand --app Dock tree | head -30
@@ -56,9 +58,9 @@ same "on the second desktop"; works "on the second desktop" "Data Privacy Notice
 hand drag --in "$n" "Buy index cards" 120 60 0.8; sleep 1.5
 for w in "${all[@]}"; do echo "$w: $(win "$w")"; done | tee "$WORK/places.txt"
 hand key ctrl+alt+space; try U5 "on the second desktop the quick bar comes" there "Quick bar"; try U6 "and macOS stays on that desktop" at "2 2"; hand key esc; sleep 1
-for i in 1 2 3; do hand key ctrl+left; until_so 15 at "2 1"; sleep 2; hand key ctrl+right; until_so 15 at "2 2"; sleep 2; done
-hand key ctrl+left; until_so 15 at "2 1"; sleep 3
+go 1
 try U6 "back on the first" at "2 1"
 shot desktops-first
 same "back on the first"; works "back on the first" "Business Case Analysis"
+go 2; try U6 "and on the second once more" at "2 2"; same "on the second once more"
 try U4 "Listy keeps running" alive
