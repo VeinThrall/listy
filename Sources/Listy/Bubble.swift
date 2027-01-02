@@ -5,9 +5,10 @@ extension View {
     /// A bubble that points at what you clicked. Use it instead of `.popover`: Esc closes it too, like a click beside it does.
     /// By itself macOS leaves the keyboard with the window behind, so Esc did nothing there, or closed what the bubble hung on.
     /// With `save`, it's for filling something in: it takes the keyboard as it opens, and Return saves, wherever in it you are.
+    /// `drop` is for Esc: what you changed goes back to how it was, before it closes.
     func bubble<Content: View>(_ shown: Binding<Bool>, edge: Edge = .bottom, save: (@MainActor () -> Void)? = nil,
-                               @ViewBuilder content: @escaping () -> Content) -> some View {
-        popover(isPresented: shown, arrowEdge: edge) { content().background(BubbleKeys(shown: shown, save: save)) }
+                               drop: (@MainActor () -> Void)? = nil, @ViewBuilder content: @escaping () -> Content) -> some View {
+        popover(isPresented: shown, arrowEdge: edge) { content().background(BubbleKeys(shown: shown, save: save, drop: drop)) }
     }
 }
 
@@ -15,17 +16,20 @@ extension View {
 private struct BubbleKeys: NSViewRepresentable {
     @Binding var shown: Bool
     let save: (@MainActor () -> Void)?
+    let drop: (@MainActor () -> Void)?
 
     func makeNSView(context: Context) -> Listener {
         let v = Listener()
         v.shown = $shown
         v.save = save
+        v.drop = drop
         return v
     }
 
     func updateNSView(_ v: Listener, context: Context) {
         v.shown = $shown
         v.save = save
+        v.drop = drop
     }
 
     static func dismantleNSView(_ v: Listener, coordinator: ()) { v.stop() }
@@ -33,6 +37,7 @@ private struct BubbleKeys: NSViewRepresentable {
     final class Listener: NSView {
         var shown: Binding<Bool>?
         var save: (@MainActor () -> Void)?
+        var drop: (@MainActor () -> Void)?
         private var monitor: Any?
 
         override func viewDidMoveToWindow() {
@@ -59,6 +64,11 @@ private struct BubbleKeys: NSViewRepresentable {
             let here = at === window || at === window.parent
             switch event.keyCode {
             case 53 where here:
+                if let drop {
+                    // (A half-typed date counts as soon as the keyboard leaves it, and goes back too.)
+                    window.makeFirstResponder(nil)
+                    drop()
+                }
                 shown.wrappedValue = false
                 return true
             // (Also in the little calendar macOS puts over a date. It kept Return for itself, and opened and closed with it.)

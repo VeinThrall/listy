@@ -35,8 +35,9 @@ sleep 1
 shot board-dated
 try 21 "Due… again" pick "Print NSTP waiver" "Due…"
 sleep 1
-hand key esc; sleep 0.8
+hand key up; sleep 0.4; hand key esc; sleep 0.8
 try 21 "esc closes it" gone "No due date"
+try 21 "and the day stays as it was" gone "~Feb " 1
 try 21 "and only that: the board is still there" there "Task note: Print NSTP waiver"
 pick "Print NSTP waiver" "Due…"; sleep 1
 try 21 "it can go without one" hand press "No due date"

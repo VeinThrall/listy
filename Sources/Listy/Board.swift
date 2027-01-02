@@ -384,8 +384,8 @@ struct BoardNoteView: View {
         .onChange(of: dragging) { _, down in if !down { putDown() } }
         .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
         .contextMenu { menu }
-        .bubble($pickingDue, save: saveDue) { duePicker }
-        // (macOS's own calendar lies over the ✓. So a day you've picked is kept however the bubble closes.)
+        .bubble($pickingDue, save: saveDue, drop: { dueDraft = dueWas }) { duePicker }
+        // (macOS's own calendar lies over the ✓. So a day you've picked is kept when you click away too, only not with Esc.)
         .onChange(of: pickingDue) { _, up in if !up, dueDraft != dueWas { onDue(dueDraft) } }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Task note: \(task.title)")

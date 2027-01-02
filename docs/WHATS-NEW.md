@@ -75,7 +75,7 @@ For invited testers. You need the invite you were sent; invites for 1.2.0 alpha 
 - After your Mac has slept, your rail and lists are on time at once, not up to a minute later
 - Opened with VoiceOver from the menu bar, Listy's window comes up in front
 - Esc closes every small panel that opens beside a button (how your tasks look, a due date, a station's color), and only that. In the focus timer it used to close the whole page
-- "Due…" on a note takes the keyboard: the arrow keys change the day, Return saves it and Esc closes it, wherever you were typing before
+- "Due…" on a note takes the keyboard: the arrow keys change the day, Return saves it, and Esc closes it and leaves the day as it was
 - In Settings, the keyboard is in a field only once you've clicked it. It used to jump to the first station's name or a reminder's time, where a key pressed by mistake changed it
 
 Your tasks, notes and settings carry over. Nothing about you leaves your Mac: see Settings → Privacy.
