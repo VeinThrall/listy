@@ -102,7 +102,8 @@ hand key cmd+w; sleep 1; hand key "cmd+,"; sleep 1.5
 try 113 "closed and opened again: in none" nofield
 osascript -e 'tell application "Finder" to activate' > /dev/null; sleep 1; open "$APP"; sleep 1.5
 try 113 "and after another app" nofield
-hand key cmd+w; sleep 0.8
+# (Opening Listy again brings its own window in front of Settings, which stays open.)
+hand key "cmd+,"; sleep 1.5; hand key cmd+w; sleep 0.8; open "$APP"; sleep 1.5
 
 # ⌘⇧N: a note on the desktop, and what you type goes there.
 # (It hangs in front of Listy's window while you write on it, and behind it after that.)

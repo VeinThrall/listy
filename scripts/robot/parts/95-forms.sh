@@ -2,7 +2,8 @@
 field="What do you need to do?"
 titled() { hand tree | grep -m1 'Window/StandardWindow'; }
 start --demo-page orders
-full() { hand tree | grep -m1 'Window/StandardWindow' | grep -qE ' 0,0 | [0-9]+x(9[0-9][0-9]|1[0-9][0-9][0-9]) '; }
+# fills: Listy's window is as wide as the screen, within a few seconds.
+fills() { for _ in $(seq 1 20); do hand windows | awk '$1 == 0 && $2 == 0 && $4 >= 1000 {found = 1} END {exit !found}' && return 0; sleep 0.5; done; hand windows | head -5 >&2; return 1; }
 
 # Return in the date. (macOS 27 opens its little calendar with it.)
 hand key cmd+n; sleep 1.2; hand type "Robot dated line"; sleep 0.5
@@ -23,7 +24,9 @@ hand key esc; sleep 1; hand key cmd+3; sleep 1
 try 50 "without it, ⌘3 opens the calendar" has "$(titled)" "Calendar"
 
 # Full screen: Esc is for what's open, and only then for the window.
-hand key cmd+2; sleep 1; echo "$(titled)"; hand key ctrl+cmd+f; sleep 4; echo "$(titled)"; hand windows | head -8
+hand key cmd+2; sleep 1; titled; hand menu View "Enter Full Screen" || hand key ctrl+cmd+f
+try 50 "Listy fills the screen" fills
+sleep 2; titled; hand windows | head -8
 large="$(titled)"; shot forms-full
 try 55 "in full screen the tasks' pictures open" hand press "How your tasks look"
 sleep 1.2; hand windows | head -8; shot forms-full-panel; hand key esc; sleep 3
@@ -32,7 +35,8 @@ try 55 "and Listy still fills the screen" is "$(titled)" "$large"
 hand key cmd+n; sleep 1.5; hand key esc; sleep 2
 try 26 "a new task there: Esc closes only that" gone "$field"
 try 26 "and Listy fills the screen" is "$(titled)" "$large"
-hand key ctrl+cmd+f; sleep 4; shot forms-full-left
+hand menu View "Exit Full Screen" || hand key ctrl+cmd+f
+sleep 4; shot forms-full-left
 
 # The arrow keys are for the symbols at the side only after a click there.
 hand key cmd+4; sleep 1.2; was="$(titled)"
