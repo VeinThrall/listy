@@ -53,26 +53,30 @@ hand key cmd+2; sleep 1.2; hand names "~Print NSTP waiver"
 
 # A task's details, and the keys behind them.
 hand key cmd+2; sleep 1
-hand press --role button "~Email Ms. Reyes"; sleep 1.2
-try 47 "a task's details open" there "Close"; shot keys-details
+try 47 "a task's details open" menu "Email Ms. Reyes" "Details"
+try 47 "with a way to close them" there "Close"; shot keys-details
 hand key cmd+k; sleep 1; hand key cmd+1; sleep 1
 hand key esc; sleep 1
 try 72 "details, ⌘K, ⌘1, Esc: no timer left over" gone "Time left"
 
-# Put away and brought back.
+# Put away and brought back. (Into the Dock takes any app 8 seconds on GitHub's Macs, and out of it again too.)
+titled() { for _ in $(seq 1 40); do has "$(hand tree | grep -m1 'Window/StandardWindow')" "$1" 2>/dev/null && return 0; sleep 0.5; done; has "$(hand tree | grep -m1 'Window/StandardWindow')" "$1"; }
 hand key cmd+4; sleep 1; hand key cmd+h; sleep 1.5
 open "$APP"; sleep 2
 try 8 "⌘H and back: still on Exam Prep" has "$(hand tree | grep -m1 'Window/StandardWindow')" "Exam Prep"
-hand key cmd+m; sleep 2; open "$APP"; sleep 2.5
-try 8 "⌘M and back" has "$(hand tree | grep -m1 'Window/StandardWindow')" "Exam Prep"
-hand key cmd+m; sleep 2; hand key cmd+k; sleep 2.5; shot keys-minimized
-try 8 "⌘K brings it out of the Dock" there "Time left"
+hand key cmd+m; sleep 9; open "$APP"
+try 8 "⌘M and back" titled "Exam Prep"
+sleep 2; hand key cmd+m; sleep 9; hand key cmd+k; sleep 2.5; shot keys-minimized
+try 8 "⌘K brings it out of the Dock" there "Time left" 20
 hand key esc; sleep 0.8
 hand key cmd+n; sleep 1; hand key cmd+w; sleep 1
 try 26 "⌘W with a new task open closes neither" there "$field"
 hand key esc; sleep 0.8
-hand key cmd+w; sleep 1; hand key cmd+n; sleep 2.5
-try 26 "⌘N with the window closed opens both" there "$field"
+# (With its window closed Listy isn't in front any more, and the keys go to the app that is.)
+hand key cmd+w; sleep 1.5; open "$APP"
+try 8 "⌘W, and Listy opened again" titled "Exam Prep"
+sleep 1; hand key cmd+n; sleep 1.2
+try 26 "⌘N works as before" there "$field"
 hand key esc; sleep 0.8
 
 # ⌘⇧N: a note on the desktop, and what you type goes there.
