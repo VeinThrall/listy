@@ -1265,6 +1265,8 @@ struct DeskNoteView: View {
             Button {
                 dueDraft = t.isUndated ? ManualTask.blank(cal: cal).due : g.start
                 dueWas = dueDraft
+                // (A right-click leaves the keyboard where it was, in Listy's window or another app. Esc and Return are for this now.)
+                window.window?.makeKey()
                 pickingDue = true
             } label: { Label("Due…", systemImage: "calendar") }
             Menu {

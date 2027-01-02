@@ -17,6 +17,7 @@
 //   hand type TEXT                  hand key cmd+shift+n      hand set NAME TEXT
 //   hand menu File "New Task"       hand choose ITEM [ITEM]   in a menu that's open (and in the one that opens from it)
 //   hand show NAME                  scrolls until it can be seen (clicks and drags do that by themselves)
+//   hand focused                    what the keyboard is in, in the app
 //   hand status                     clicks the menu bar's ticket
 //   hand opens NAME                 clicks it, and says how long Listy didn't answer then at the most, in milliseconds
 //   hand windows                    every window: layer, frame, name
@@ -817,6 +818,12 @@ case "opens":
 case "front":
     // Which app is in front.
     print(NSWorkspace.shared.frontmostApplication?.localizedName ?? "")
+case "focused":
+    guard let pid = processID() else { fail("it isn't open") }
+    var v: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(AXUIElementCreateApplication(pid), kAXFocusedUIElementAttribute as CFString, &v) == .success,
+          let v, CFGetTypeID(v) == AXUIElementGetTypeID(), let (n, _) = look(v as! AXUIElement, 0) else { print("nothing"); break }
+    print(line(n))
 case "status":
     guard let n = everything().first(where: { $0.role == "AXMenuBarItem" && $0.sub == "AXMenuExtra" }) else { fail("nothing in the menu bar") }
     click(CGPoint(x: n.frame.midX, y: n.frame.midY))

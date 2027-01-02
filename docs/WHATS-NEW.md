@@ -65,7 +65,7 @@ For invited testers. You need the invite you were sent; invites for 1.2.0 alpha 
 - What you add or change while iCloud Drive is off is on your list when it's back on
 - The rail on your desktop makes its printer sound only for a ticket you put there, not by itself
 - Open Listy from the disk image and then from Applications, and only the last one stays open
-- Paper you drag on your desktop stays right under your pointer, also when your Mac is busy
+- Paper you drag on your desktop stays right under your pointer, also when your Mac is busy, and so does a receipt you rip off quickly
 - A right-click menu on your desktop stays open until you've picked something, also while the minute turns
 - On macOS 27, a right-click on your desktop's rail opens its menu also after you've used a ticket's ··· menu
 - Listy opens with your tasks on it, not with "Nothing cooking" for a moment
@@ -75,5 +75,7 @@ For invited testers. You need the invite you were sent; invites for 1.2.0 alpha 
 - After your Mac has slept, your rail and lists are on time at once, not up to a minute later
 - Opened with VoiceOver from the menu bar, Listy's window comes up in front
 - Esc closes every small panel that opens beside a button (how your tasks look, a due date, a station's color), and only that. In the focus timer it used to close the whole page
+- "Due…" on a desktop note takes the keyboard, so Esc closes it and Return saves it wherever you were typing before
+- Settings no longer opens with the keyboard in a station's name or a reminder's time, where a key pressed by mistake changed it
 
 Your tasks, notes and settings carry over. Nothing about you leaves your Mac: see Settings → Privacy.

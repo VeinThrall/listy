@@ -594,6 +594,12 @@ enum PrinterLayout {
 
     /// How far you pull before it rips.
     static let tearPull: CGFloat = 34
+    /// Where your hand was as it ripped: from where you took hold, as far along your pull as the paper gives. (A busy Mac tells
+    /// Listy late, when the pointer is already further on.)
+    static func ripsAt(_ hold: NSPoint, way: CGSize, pull: CGFloat) -> NSPoint {
+        let part = min(1, tearPull / max(pull, 1))
+        return NSPoint(x: hold.x + way.width * part, y: hold.y - way.height * part)
+    }
     /// When each line of the totals is printed, from the start of its sound (the same recording: scripts/make-sounds.py,
     /// `printTotals`), and the last long feed.
     static let beats: [Double] = [0.09, 0.32, 0.52, 0.71, 0.90, 1.11, 1.21, 1.33]
@@ -923,7 +929,7 @@ struct DeskPrinterView: View {
                 guard out >= 1 else { return }
                 if pull == 0 { PrinterWindows.shared?.getReady(receipts.book) }
                 pull = max(0.01, max(0, v.translation.height) + abs(v.translation.width) * 0.3)
-                if pull > PrinterLayout.tearPull { ripOff() }
+                if pull > PrinterLayout.tearPull { ripOff(v.translation) }
             }
             .onEnded { _ in letGoOfPaper() }
     }
@@ -942,13 +948,15 @@ struct DeskPrinterView: View {
     func paperCorner() -> CGPoint? {
         guard let w = window.window else { return nil }
         return CGPoint(x: w.frame.minX + PrinterLayout.slot.x - PrinterLayout.paperWidth / 2,
-                       y: w.frame.maxY - (PrinterLayout.slot.y - 2 + pull * 0.45))
+                       y: w.frame.maxY - (PrinterLayout.slot.y - 2 + min(pull, PrinterLayout.tearPull) * 0.45))
     }
 
-    func ripOff() {
+    /// `way` is how far you've pulled.
+    func ripOff(_ way: CGSize) {
         guard torn == nil, let corner = paperCorner() else { return }
         Sounds.play(.tear)
-        guard let id = PrinterWindows.shared?.rip(at: corner) else { return }
+        let hand = window.window?.tookHold.map { PrinterLayout.ripsAt($0, way: way, pull: pull) }
+        guard let id = PrinterWindows.shared?.rip(at: corner, from: hand) else { return }
         torn = id
         pull = 0
     }
@@ -1350,8 +1358,9 @@ final class PrinterWindows {
         ready = nil
     }
 
-    /// It rips: the paper leaves the printer and is in your hand, in the same place, already swinging.
-    func rip(at corner: CGPoint) -> String? {
+    /// It rips: the paper leaves the printer and is in your hand, in the same place, already swinging. `hand` is where that was,
+    /// if it's known (the pointer may be further on by now).
+    func rip(at corner: CGPoint, from hand: NSPoint? = nil) -> String? {
         // Made as the pull began. If a task you finished has printed since, the sheet is made again with it on.
         let now = ready?.receipt.torn ?? ReceiptStore.now()
         if ready == nil || ready?.receipt.lines != receipts.book.current { getReady(receipts.book, at: now) }
@@ -1365,7 +1374,7 @@ final class PrinterWindows {
         l.panel.alphaValue = 1
         l.panel.orderFrontRegardless()
         loose[r.id] = l
-        l.carrier.grab(window: l.panel, jolt: 1)
+        l.carrier.grab(window: l.panel, from: hand, jolt: 1)
         Demo.log("ripped receipt")
         return r.id
     }

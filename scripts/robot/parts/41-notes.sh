@@ -98,3 +98,13 @@ try 83 "a list is open in the window" there "Close"
 try 83 "Details on a note beside it" on "Listy note: Buy index cards" "Buy index cards" "Details"
 try 83 "its card opens" event "task card open"
 sleep 0.6; shot notes-card-list
+hand key esc; sleep 0.8; hand key esc; sleep 0.8
+# A day for a note, while the keyboard is somewhere else: Esc is for that.
+for from in "Listy's window" "another app"; do
+    if [ "$from" = "another app" ]; then osascript -e 'tell application "Finder" to activate' > /dev/null; else hand clickat 560 52; fi
+    sleep 0.8
+    try 83 "Due… on a note, from ${from}" on "Listy note: Buy index cards" "Buy index cards" "Due…"
+    try 83 "its day is up" there "Save"
+    sleep 0.6; hand key esc
+    try 83 "Esc closes it" gone "Save" 3
+done

@@ -331,6 +331,26 @@ extension ListyUnitTests {
             #expect(p.tookHold == nil, "nothing's in your hand any more")
         }
 
+        /// Pull a receipt off the printer quickly and macOS says so in one jump. It comes off where the paper gives, and the
+        /// rest of the way it goes along with your hand.
+        @Test func testAReceiptPulledFastIsInYourHand() {
+            let hold = NSPoint(x: 400, y: 600), gives = PrinterLayout.tearPull
+            #expect(PrinterLayout.ripsAt(hold, way: CGSize(width: 0, height: gives + 1), pull: gives + 1).y == 600 - gives, "a slow pull: about where the pointer is")
+            let fast = PrinterLayout.ripsAt(hold, way: CGSize(width: 100, height: 170), pull: 200)
+            #expect(abs(fast.x - (400 + 100 * gives / 200)) < 0.01 && abs(fast.y - (600 - 170 * gives / 200)) < 0.01, "a fast one: still near where you took hold")
+
+            let p = NotePanel(contentRect: NSRect(x: 300, y: 400, width: 300, height: 300), styleMask: [.borderless, .nonactivatingPanel],
+                              backing: .buffered, defer: false)
+            p.isReleasedWhenClosed = false
+            let c = PaperCarrier(paper: CGSize(width: 210, height: 250), room: CGSize(width: 45, height: 25))
+            c.pointer = { NSPoint(x: 500, y: 430) }
+            c.grab(window: p, from: fast, jolt: 1)
+            c.follow()
+            #expect(abs(p.frame.minX - (300 + 500 - fast.x)) < 1.01 && abs(p.frame.minY - (400 + 430 - fast.y)) < 1.01, "it has come along")
+            c.letGo()
+            c.stop()
+        }
+
         @Test func testAPanelKnowsWhereItsPaperIs() {
             let p = NotePanel(contentRect: NSRect(x: 100, y: 200, width: 400, height: 300), styleMask: [.borderless], backing: .buffered, defer: true)
             p.isReleasedWhenClosed = false

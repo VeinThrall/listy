@@ -30,7 +30,15 @@ struct SettingsView: View {
         }
         .frame(width: 640, height: 620)
         .preferredColorScheme(store.config.scheme)
+        .onAppear(perform: noField)
+        .onChange(of: shown.wrappedValue) { _, _ in noField() }
         .onDisappear { Task { await engine.refresh() } }
+    }
+
+    /// A page would open with the keyboard in its first field (the term's month, a reminder's time, a station's name), and
+    /// whatever you typed would change that.
+    private func noField() {
+        runAfter(0.15) { OwnWindows.shared.settings?.makeFirstResponder(nil) }
     }
 }
 
@@ -111,8 +119,6 @@ struct GeneralSettings: View {
         }
         .formStyle(.grouped)
         .environment(\.timeZone, store.timeZone)
-        // (The window would open with the keyboard in the term's month, and any number you typed would change it.)
-        .onAppear { runAfter(0.15) { OwnWindows.shared.settings?.makeFirstResponder(nil) } }
         .onChange(of: store.config.refreshMinutes) { _, _ in engine.scheduleTimer() }
         .onChange(of: store.config.daysBack) { _, _ in Task { await engine.refresh() } }
         .onChange(of: store.config.daysAhead) { _, _ in Task { await engine.refresh() } }
