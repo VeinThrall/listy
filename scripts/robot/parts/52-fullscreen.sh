@@ -11,10 +11,35 @@ look() {
     done
     echo "   $2 fills the screen: ${got}"; [ "$got" != no ]
 }
-echo "text" > "$WORK/some.txt"; open -a TextEdit "$WORK/some.txt"; sleep 4
-hand --app TextEdit menu View "Enter Full Screen" || hand key ctrl+cmd+f
-if look TextEdit TextEdit; then others=yes; else others=no; fi
-shot fullscreen-textedit; pkill -x TextEdit; sleep 5
+# other APP: a window of it is up, and then in full screen. (Its window has to be there first, or this says nothing either.)
+worked=""; tried=""
+other() {
+    for _ in $(seq 1 30); do hand --app "$1" tree 2>/dev/null | grep -q '^Window/StandardWindow' && break; sleep 1; done
+    hand --app "$1" tree | grep '^Window/' | head -3
+    hand --app "$1" tree | grep -q '^Window/StandardWindow' || { echo "  ($1 has no window: no comparison)"; return; }
+    osascript -e "tell application \"$1\" to activate" > /dev/null; sleep 1
+    hand --app "$1" menu View "Enter Full Screen" || hand key ctrl+cmd+f
+    tried="$tried $1"; look "$1" "$1" && worked="$worked $1"
+    shot "fullscreen-$1"
+}
+echo "text" > "$WORK/some.txt"; open -a TextEdit "$WORK/some.txt"; other TextEdit; pkill -x TextEdit; sleep 5
+# (The smallest window there is, so it's macOS alone that takes it there.)
+cat > "$WORK/Plain.swift" <<'SWIFT'
+import AppKit
+let app = NSApplication.shared
+app.setActivationPolicy(.regular)
+let w = NSWindow(contentRect: NSRect(x: 400, y: 300, width: 600, height: 400), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+w.title = "Plain"; w.collectionBehavior = .fullScreenPrimary; w.makeKeyAndOrderFront(nil); app.activate()
+DispatchQueue.main.asyncAfter(deadline: .now() + 3) { w.toggleFullScreen(nil) }
+for s in [4.0, 8, 16, 30] { DispatchQueue.main.asyncAfter(deadline: .now() + s) { print("   plain window after \(s) s: full screen \(w.styleMask.contains(.fullScreen)), \(Int(w.frame.width))x\(Int(w.frame.height))") ; fflush(stdout) } }
+DispatchQueue.main.asyncAfter(deadline: .now() + 31) { exit(w.frame.width >= 1900 ? 0 : 1) }
+app.run()
+SWIFT
+if swiftc -o "$WORK/Plain" "$WORK/Plain.swift"; then
+    "$WORK/Plain" & plain=$!; sleep 20; shot fullscreen-plain
+    tried="$tried Plain"; wait "$plain" && worked="$worked Plain"; sleep 4
+fi
+echo "  (full screen tried with:${tried:- nothing}. It worked with:${worked:- none of them})"
 for page in orders calendar; do
     start --demo-page "$page"
     hand menu View "Enter Full Screen" || hand key ctrl+cmd+f
@@ -28,10 +53,10 @@ for page in orders calendar; do
         hand menu View "Exit Full Screen" || hand key ctrl+cmd+f
         sleep 5; try 50 "and its window comes back ($page)" bash -c "! '$WORK/hand' --app Listy tree | grep -qE 'Window/StandardWindow -?[0-9]+,[0-9]+ 1920x'"
         shot "fullscreen-${page}-left"
-    elif [ "$others" = no ]; then
-        echo "  (TextEdit can't either: full screen can't be tried on this Mac)"; shot "fullscreen-${page}"
+    elif [ -n "$tried" ] && [ -z "$worked" ]; then
+        echo "  (no other app gets there either: full screen can't be tried on this Mac)"; shot "fullscreen-${page}"
     else
-        shot "fullscreen-${page}"; try 50 "Listy fills the screen ($page), as TextEdit does" false
+        shot "fullscreen-${page}"; try 50 "Listy fills the screen ($page), as${worked:- other apps} can" false
     fi
     wait %% 2>/dev/null; echo "::group::busy with ($page)"; busy "$WORK/full-$page.txt"; echo "::endgroup::"
     try 50 "Listy keeps running ($page)" alive
