@@ -69,6 +69,12 @@ sleep 1; notice; quit; real; sleep 2
 try 7 "it opens again when it's allowed again" there "~Robot homework"
 sleep 1; notice "" ROBOT2; quit; real; sleep 2; shot switched-off
 try 3 "an invite that's switched off says so" there "~switched off"
+# One that was switched off after Listy last looked: the newest notice counts as soon as it's pasted.
+sleep 1; notice; quit; real; sleep 2
+quit; defaults delete "$ID" testerCode; real; sleep 1
+sleep 1; notice "" ROBOT2; paste_invite "$(invite 30)"
+try 3 "one that was switched off a moment ago doesn't stay in" there "~switched off" 8
+try 3 "and shows none of your tasks" gone "~Robot homework" 2
 sleep 1; notice; quit; real; sleep 2
 quit; defaults write "$ID" testerCode -string "$(invite -1)"
 real; shot ended

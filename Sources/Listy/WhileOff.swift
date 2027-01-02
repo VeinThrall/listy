@@ -36,6 +36,9 @@ enum WhileOff {
     /// Which of these files were in iCloud Drive when it was last on. (Written down in macOS's settings.)
     private static let known = "filesInICloudDrive"
 
+    /// Whether there was anything of yours in it then.
+    static var hasFilesInDrive: Bool { UserDefaults.standard.stringArray(forKey: known)?.isEmpty == false }
+
     /// Writes them down. Also as you choose iCloud Drive: it may go off before Listy looks there again.
     static func remember() {
         let place = Storage.folder(for: .iCloud), defaults = UserDefaults.standard
