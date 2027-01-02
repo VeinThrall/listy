@@ -33,7 +33,7 @@ for seed in ${only:-11 22 33}; do
     notes | sort > "$WORK/first.txt"
     on "$(notes | head -1)" "$(notes | head -1 | sed 's/^Listy note: //')" "On your desktop" "Both"; sleep 1
     for round in 1 2 3; do
-        for _ in $(seq 1 12); do step > "$WORK/said.txt"; cat "$WORK/said.txt"; watch "$(cat "$WORK/said.txt")"; done
+        for _ in $(seq 1 12); do step > "$WORK/said.txt"; cat "$WORK/said.txt"; watch "$(cat "$WORK/said.txt")"; others; done
         sleep 8
         try U3 "$seed, round $round: Listy keeps running" alive || break
         t0="$(date +%s)"; hand find "$base" > /dev/null; t1="$(date +%s)"
