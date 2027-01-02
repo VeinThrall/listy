@@ -258,7 +258,7 @@ enum Report {
         var notes: [Note] = []
         if let b = best {
             let word: String = b.value == 1 ? "ticket" : "tickets"
-            notes.append(Note(label: "Best day", text: "\(fmt.string(b.key, "EEEE")): you finished \(b.value) \(word).", color: green))
+            notes.append(Note(label: "Best day", text: "On \(fmt.string(b.key, "EEEE")) you finished \(b.value) \(word).", color: green))
         }
         if !missed.isEmpty {
             let word: String = missed.count == 1 ? "ticket" : "tickets"
