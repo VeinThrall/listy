@@ -17,6 +17,7 @@
 //   hand type TEXT                  hand key cmd+shift+n      hand set NAME TEXT
 //   hand menu File "New Task"       hand choose ITEM [ITEM]   in a menu that's open (and in the one that opens from it)
 //   hand show NAME                  scrolls until it can be seen (clicks and drags do that by themselves)
+//   hand control NAME               clicks it with Control held, which is a right-click too
 //   hand focused                    what the keyboard is in, in the app
 //   hand status                     clicks the menu bar's ticket
 //   hand opens NAME                 clicks it, and says how long Listy didn't answer then at the most, in milliseconds
@@ -655,6 +656,18 @@ case "double":
     click(spot(shown(name), 2), times: times, pause: pause)
 case "right":
     click(spot(shown(name), 2), .right)
+case "control":
+    // A click with Control held, as on a mouse with one button.
+    let p = spot(shown(name), 2), goal = counted(.leftMouseUp) + 1
+    move(p)
+    for type in [CGEventType.leftMouseDown, .leftMouseUp] {
+        guard let e = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: p, mouseButton: .left) else { continue }
+        e.flags = .maskControl
+        e.setIntegerValueField(.mouseEventClickState, value: 1)
+        e.post(tap: .cghidEventTap)
+        rest(0.08)
+    }
+    through(.leftMouseUp, goal)
 case "hover":
     move(spot(shown(name), 2))
 case "clickat", "rightat", "hoverat":

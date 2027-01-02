@@ -15,6 +15,14 @@ try 97 "a ticket's menu" has "$(hand tree | grep MenuItem)" "Hold until"
 hand key esc; sleep 0.8
 opens "right-click on the bar after that menu"
 opens "and again after that"
+hand control "Drag to move the rail"; sleep 0.8
+try 93 "a click with Control held: its menu too" has "$(hand tree | grep MenuItem)" "Another rail"
+hand key esc; sleep 0.6
+# (VoiceOver asks for a menu in its own way. The asking only comes back once the menu has closed.)
+hand act "Drag to move the rail" AXShowMenu 2> "$WORK/asked.txt" & asked=$!
+sleep 1.5; shot railmenu-voiceover
+try 93 "VoiceOver asks for it: its menu too" has "$(cat "$WORK/asked.txt"; hand tree | grep MenuItem)" "Another rail"
+hand key esc; sleep 0.6; wait $asked
 try 96 "a click on a ticket" hand click --in "$r" "Business Case Analysis"
 try 96 "starts writing" event "ticket writing"
 sleep 0.6; hand type "Ask about the appendix"; sleep 0.4
