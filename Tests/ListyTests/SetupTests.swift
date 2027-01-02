@@ -1,6 +1,7 @@
 import Combine
 import EventKit
 import Foundation
+import SwiftUI
 import Testing
 import CryptoKit
 @testable import ListyAccess
@@ -204,6 +205,19 @@ extension ListyUnitTests {
             try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
             #expect(Storage.deleteAllData(includingPrep: false) == nil)
             #expect(!fm.fileExists(atPath: file.path))
+        }
+
+        /// A color behind the pages goes with Light when it's pale, and with Dark when it's dark. Cards are thicker in the other look.
+        @Test func testWhichLookAColorGoesWith() throws {
+            for p in Backgrounds.solids + Backgrounds.gradients {
+                var bright: [CGFloat] = []
+                for color in p.colors {
+                    let c = try #require(NSColor(color).usingColorSpace(.sRGB))
+                    bright.append(0.2126 * c.redComponent + 0.7152 * c.greenComponent + 0.0722 * c.blueComponent)
+                }
+                let fits: ColorScheme? = bright.allSatisfy { $0 < 0.4 } ? .dark : (bright.allSatisfy { $0 > 0.8 } ? .light : nil)
+                #expect(p.goesWith == fits, "\(p.name)")
+            }
         }
 
         /// Your picture, your own stations and your term are about you too.

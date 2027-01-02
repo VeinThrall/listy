@@ -215,7 +215,12 @@ extension ConfigStore {
     /// they're panes of glass, and this is only its tint: see RoomPane.)
     var cardFill: AnyShapeStyle {
         if let room = config.room { return AnyShapeStyle(room.cardFill) }
-        if config.backgroundID != "none" { return AnyShapeStyle(.regularMaterial) }
+        if config.backgroundID != "none" {
+            // (Dark blue shines through a light card and turns it gray, and the small gray words on it can't be read. So the
+            // glass is thicker there.)
+            let fits = Backgrounds.preset(config.backgroundID)?.goesWith == config.appearance.scheme
+            return AnyShapeStyle(fits ? Material.regular : Material.thick)
+        }
         switch config.appearance {
         case .light, .dark: return AnyShapeStyle(Theme.card)
         case .black: return AnyShapeStyle(Color(white: 0.075))

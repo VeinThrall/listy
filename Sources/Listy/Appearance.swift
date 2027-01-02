@@ -42,6 +42,8 @@ struct BackgroundPreset: Identifiable {
     let id: String
     let name: String
     let colors: [Color]
+    /// The look it goes with: dark ones with Dark and Black, pale ones with Light. None for the ones in between.
+    var goesWith: ColorScheme?
 
     var style: AnyShapeStyle {
         if colors.count > 1 {
@@ -56,12 +58,12 @@ enum Backgrounds {
     static let none = BackgroundPreset(id: "none", name: "None", colors: [])
 
     static let solids: [BackgroundPreset] = [
-        BackgroundPreset(id: "green", name: "La Salle", colors: [Color(hex: 0x00703C)]),
-        BackgroundPreset(id: "midnight", name: "Midnight", colors: [Color(hex: 0x14213D)]),
-        BackgroundPreset(id: "slate", name: "Slate", colors: [Color(hex: 0x3A4750)]),
-        BackgroundPreset(id: "sand", name: "Sand", colors: [Color(hex: 0xE9DFC9)]),
-        BackgroundPreset(id: "blush", name: "Blush", colors: [Color(hex: 0xF2D7D9)]),
-        BackgroundPreset(id: "sky", name: "Sky", colors: [Color(hex: 0xCFE3F3)])
+        BackgroundPreset(id: "green", name: "La Salle", colors: [Color(hex: 0x00703C)], goesWith: .dark),
+        BackgroundPreset(id: "midnight", name: "Midnight", colors: [Color(hex: 0x14213D)], goesWith: .dark),
+        BackgroundPreset(id: "slate", name: "Slate", colors: [Color(hex: 0x3A4750)], goesWith: .dark),
+        BackgroundPreset(id: "sand", name: "Sand", colors: [Color(hex: 0xE9DFC9)], goesWith: .light),
+        BackgroundPreset(id: "blush", name: "Blush", colors: [Color(hex: 0xF2D7D9)], goesWith: .light),
+        BackgroundPreset(id: "sky", name: "Sky", colors: [Color(hex: 0xCFE3F3)], goesWith: .light)
     ]
 
     static let gradients: [BackgroundPreset] = [
@@ -69,8 +71,8 @@ enum Backgrounds {
         BackgroundPreset(id: "sunset", name: "Sunset", colors: [Color(hex: 0xFF7E5F), Color(hex: 0xFEB47B)]),
         BackgroundPreset(id: "ocean", name: "Ocean", colors: [Color(hex: 0x2166CC), Color(hex: 0x55D6BE)]),
         BackgroundPreset(id: "dusk", name: "Dusk", colors: [Color(hex: 0x3A1C71), Color(hex: 0xD76D77), Color(hex: 0xFFAF7B)]),
-        BackgroundPreset(id: "mist", name: "Mist", colors: [Color(hex: 0xE0EAFC), Color(hex: 0xCFDEF3)]),
-        BackgroundPreset(id: "night", name: "Night", colors: [Color(hex: 0x0F2027), Color(hex: 0x2C5364)])
+        BackgroundPreset(id: "mist", name: "Mist", colors: [Color(hex: 0xE0EAFC), Color(hex: 0xCFDEF3)], goesWith: .light),
+        BackgroundPreset(id: "night", name: "Night", colors: [Color(hex: 0x0F2027), Color(hex: 0x2C5364)], goesWith: .dark)
     ]
 
     static func preset(_ id: String) -> BackgroundPreset? {
