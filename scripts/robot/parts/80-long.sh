@@ -8,7 +8,7 @@ many() { awk -F'\t' -v w="$1" '$2 ~ w { n += $1 } END { print n + 0 }' "$2"; }
 # over WHAT TIMES COMMAND…: does it three times to warm up, and then that many times more, and says what's come on top.
 over() {
     local what="$1" times="$2" i lost=0 before after; shift 2
-    for i in 1 2 3; do "$@" > /dev/null 2>&1; done; sleep 7
+    for i in 1 2 3; do "$@" > /dev/null 2> "$WORK/why.txt" || say "  (getting warm, $what: $(tail -1 "$WORK/why.txt"))"; done; sleep 7
     before="$(memory)"; things "$WORK/before.txt"
     for i in $(seq 1 "$times"); do "$@" > /dev/null 2> "$WORK/why.txt" || { lost=$((lost + 1)); tail -1 "$WORK/why.txt"; }; done; sleep 7
     after="$(memory)"; things "$WORK/after.txt"
@@ -47,14 +47,28 @@ each=1700; over "one list and back" 8 list; each=200
 looks() { on "$s" "$base" "On your desktop" "Rail look" "Pastry case" && sleep 1.5 && on "$s" "$base" "On your desktop" "Rail look" "Kitchen" && sleep 1.5; }
 over "another look and back" 8 looks
 # (Taken back while it's in the fire: the fire goes on, and the ticket hangs on the rail again.
-# The Undo slip stays for six seconds: where the spike is has to be known before.)
+# The Undo slip stays for six seconds: where the spike is has to be known before.
+# On a slow Mac it can be gone before the robot gets there. That ticket is burned for good, as it should be, and the next one is taken.)
 burnt() {
-    local at from; read -r -a at <<< "$(middle "$s" "$base")"
-    hand click --in "$r" --by "~Business Case Analysis, due" --role button "Done" || return 1; from="$(date +%s)"
-    there "~Undo" 8 --in "Listy: Undo" && pick "${at[@]}" "Burn now" && undo && there "~Business Case Analysis, due" 6 --in "$r" && sleep 5 && return 0
-    echo "$(tail -1 "$WORK/why.txt") ($(($(date +%s) - from)) seconds after the tick)" >&2; return 1
+    local at from t took; read -r -a at <<< "$(middle "$s" "$base")"
+    for t in "Business Case Analysis" "Data Privacy Notice form" "Group case presentation" "Reflection Journal: Week 10"; do
+        there "~$t, due" 1 --in "$r" || continue
+        hand click --in "$r" --by "~$t, due" --role button "Done" || return 1; from="$(date +%s)"
+        there "~Undo" 5 --in "Listy: Undo" || { echo "no Undo slip for $t, $(($(date +%s) - from)) s after the tick" >&2; return 1; }
+        pick "${at[@]}" "Burn now" || { echo "no Burn now for $t: $(tail -1 "$WORK/why.txt")" >&2; return 1; }
+        if hand press --in "Listy: Undo" --role button "~Undo"; then
+            there "~$t, due" 6 --in "$r" && sleep 5 && return 0
+            echo "$t didn't come back, $(($(date +%s) - from)) s after the tick" >&2; return 1
+        fi
+        took=$(($(date +%s) - from)); echo "$t: the slip was gone after $took s" >> "$WORK/late.txt"
+        # (Counted from when the click was over, in whole seconds.)
+        [ "$took" -ge 5 ] || { echo "the Undo slip went too early for $t, $took s after the tick" >&2; return 1; }
+    done
+    echo "no ticket left to try" >&2; return 1
 }
+: > "$WORK/late.txt"
 over "a ticket taken back out of the fire" 6 burnt
+sed 's/^/  (/; s/$/)/' "$WORK/late.txt"
 # (From a menu on the paper that goes away with it.)
 bymenu() { on "$n" "Buy index cards" "Done" && undo && up "$n" && sleep 1; }
 over "a note done from its own menu, and brought back" 8 bymenu
