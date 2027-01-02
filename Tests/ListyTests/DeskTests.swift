@@ -298,6 +298,39 @@ extension ListyUnitTests {
             #expect(PrinterLayout.isInReach(NSPoint(x: 40, y: -300), screens: [big]), "its paper may hang below the screen")
         }
 
+        /// On a busy Mac, Listy hears that you're dragging when the pointer is already further on.
+        @Test func testPaperHangsFromWhereYouTookHold() throws {
+            func mouse(_ type: NSEvent.EventType, _ at: NSPoint, in p: NotePanel) throws -> NSEvent {
+                try #require(NSEvent.mouseEvent(with: type, location: at, modifierFlags: [], timestamp: 0, windowNumber: p.windowNumber,
+                                                context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+            }
+            let p = NotePanel(contentRect: NSRect(x: 100, y: 200, width: 300, height: 300), styleMask: [.borderless, .nonactivatingPanel],
+                              backing: .buffered, defer: false)
+            p.isReleasedWhenClosed = false
+            #expect(p.tookHold == nil)
+            p.sendEvent(try mouse(.leftMouseDown, NSPoint(x: 150, y: 120), in: p))
+            #expect(p.tookHold == NSPoint(x: 250, y: 320))
+
+            let c = PaperCarrier(paper: CGSize(width: 150, height: 150), room: CGSize(width: 75, height: 75))
+            c.pointer = { NSPoint(x: 281, y: 296) }
+            c.grab(window: p, from: p.tookHold)
+            c.follow()
+            #expect(p.frame.origin == NSPoint(x: 131, y: 176), "it's under your hand, not 31 points behind it")
+            #expect(p.tookHold == nil, "it has moved since")
+            c.letGo()
+            c.stop()
+
+            var start: (mouse: NSPoint, origin: NSPoint)?
+            p.setFrameOrigin(NSPoint(x: 100, y: 200))
+            let ref = WindowRef()
+            ref.window = p
+            WindowDrag(window: ref, place: "test").changed(&start)
+            #expect(start?.mouse == NSPoint(x: 250, y: 320), "the spike and the printer too")
+            p.sendEvent(try mouse(.leftMouseUp, NSPoint(x: 150, y: 120), in: p))
+            p.setFrameOrigin(NSPoint(x: 100, y: 200))
+            #expect(p.tookHold == nil, "nothing's in your hand any more")
+        }
+
         @Test func testAPanelKnowsWhereItsPaperIs() {
             let p = NotePanel(contentRect: NSRect(x: 100, y: 200, width: 400, height: 300), styleMask: [.borderless], backing: .buffered, defer: true)
             p.isReleasedWhenClosed = false

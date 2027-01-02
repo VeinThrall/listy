@@ -1378,7 +1378,7 @@ final class PrinterWindows {
         if !l.carrier.held {
             Sounds.play(.peel)
             l.panel.orderFrontRegardless()
-            l.carrier.grab(window: l.panel)
+            l.carrier.grab(window: l.panel, from: l.panel.tookHold)
             Demo.log("drag receipt")
         }
         l.carrier.follow()

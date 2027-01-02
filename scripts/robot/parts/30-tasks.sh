@@ -80,4 +80,9 @@ sleep 1; shot look-picker
 hand tree | grep -iE 'rail|note|both|list|each' | head -20
 try 55 "sticky notes" hand press --role button "Sticky notes"
 sleep 1; hand key esc; sleep 0.8; shot look-picked
+try 55 "esc closes the pictures after picking one" gone "On the desktop"
+hand press "How your tasks look"; sleep 1
+try 55 "they're back" there "On the desktop"
+hand key esc; sleep 0.8
+try 55 "esc closes them with nothing picked too" gone "On the desktop"
 try 55 "the page changes at once" gone "~Order spike"

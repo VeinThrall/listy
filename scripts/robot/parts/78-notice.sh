@@ -45,7 +45,7 @@ try 2 "an invite in the middle of a message, broken over lines" paste_invite "Hi
 > ${i:130}
 See you, Robot."
 shot quoted; sleep 1
-there "~Robot homework" 4 || echo "(a quoted one isn't taken)"
+try 2 "and it opens" there "~Robot homework" 6
 quit; defaults delete "$ID" testerCode 2>/dev/null; real
 paste_invite "Hi! Here's your invite: ${i:0:60}
 ${i:60:70}

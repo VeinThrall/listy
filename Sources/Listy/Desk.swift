@@ -867,6 +867,14 @@ final class DeskHosting<Content: View>: NSHostingView<Content> {
         return menu
     }
 
+    /// The menu of what you right-click opens from here. On macOS 27, once a ticket's "···" menu has been open, SwiftUI keeps every
+    /// right-click on that paper to itself and opens nothing any more. (It still knows the menu: Control-click, which macOS asks
+    /// for by itself, went on working.)
+    override func rightMouseDown(with event: NSEvent) {
+        guard let menu = menu(for: event) else { return super.rightMouseDown(with: event) }
+        NSMenu.popUpContextMenu(menu, with: event, for: self)
+    }
+
     override func didCloseMenu(_ menu: NSMenu, with event: NSEvent?) {
         super.didCloseMenu(menu, with: event)
         // (What you picked is done after this.)
@@ -905,7 +913,7 @@ struct WindowDrag {
         let mouse = NSEvent.mouseLocation
         if start == nil {
             w.stopSliding()
-            start = (mouse, w.frame.origin)
+            start = (w.tookHold ?? mouse, w.frame.origin)
             Demo.log("drag " + place)
         }
         if let s = start {
@@ -1034,7 +1042,7 @@ struct DeskNoteView: View {
             .onChange(of: dragging) { _, down in if !down { putDown() } }
             .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
             .contextMenu { menu(g) }
-            .popover(isPresented: $pickingDue, arrowEdge: .bottom) { duePicker }
+            .bubble($pickingDue) { duePicker }
             // (macOS's own calendar lies over the ✓. So a day you've picked is kept however the bubble closes.)
             .onChange(of: pickingDue) { _, up in if !up, dueDraft != dueWas { CardState.move(key, to: dueDraft) } }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1116,7 +1124,7 @@ struct DeskNoteView: View {
         Demo.log("drag note:" + key)
         // In front of the other paper while you carry it.
         w.orderFrontRegardless()
-        carrier.grab(window: w, jolt: way.jolt, clings: way.peels) {
+        carrier.grab(window: w, from: w.tookHold, jolt: way.jolt, clings: way.peels) {
             Sounds.play(.peel)
             peel = TapeSpot.held
         }

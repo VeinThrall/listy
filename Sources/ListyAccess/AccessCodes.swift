@@ -81,13 +81,14 @@ public enum AccessCodes {
     // MARK: Checking (the app: needs only the public key)
 
     /// Finds the code in whatever was pasted: the code alone, a line of it, or the whole invite message, with any
-    /// spaces and line breaks an email or chat put inside it. Nil if there's no complete code.
+    /// spaces, line breaks and ">" marks an email or chat put inside it. Nil if there's no complete code.
     public static func find(in text: String) -> String? {
         guard text.utf8.count < 200_000 else { return nil }
         // From the end: a forwarded message can have an older invite above the new one.
         var end = text.endIndex
         while let start = text.range(of: prefix, options: .backwards, range: text.startIndex..<end) {
-            if let code = complete(text[start.upperBound...]) { return code }
+            // (Only as far as the one after it. So a cut-off code takes nothing from the next, and long texts are quick.)
+            if let code = complete(text[start.upperBound..<end]) { return code }
             end = start.lowerBound
         }
         return nil
@@ -97,7 +98,7 @@ public enum AccessCodes {
         var payload = "", signature = ""
         var afterDot = false
         for ch in rest {
-            if ch.isWhitespace || ch == "\u{200B}" || ch == "\u{FEFF}" { continue }
+            if ch.isWhitespace || ch == "\u{200B}" || ch == "\u{FEFF}" || ch == ">" { continue }
             if ch == ".", !afterDot {
                 afterDot = true
                 continue

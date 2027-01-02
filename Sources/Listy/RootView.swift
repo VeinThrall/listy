@@ -676,7 +676,7 @@ private struct WhoButton: View {
             }
             .buttonStyle(RowStyle())
             .instantName(release + ", who's signed in", side: .right, wait: 0)
-            .popover(isPresented: $showing, arrowEdge: .trailing) {
+            .bubble($showing, edge: .trailing) {
                 AccessCard(gate: gate)
                     .padding(Space.l)
                     .frame(width: 300)

@@ -587,7 +587,7 @@ struct PrivacySettings: View {
         AppModel.shared.cook?.forget()
         TaskCard.shared.close()
         DeskUndo.shared.close()
-        Storage.deleteAllData(includingPrep: deleteDownloads)
+        problem = Storage.deleteAllData(includingPrep: deleteDownloads)
         // (With sample data, what's outside its own folder is yours.)
         if !Demo.isOn {
             for key in ["firedTasks", "prepSelection"] { UserDefaults.standard.removeObject(forKey: key) }
@@ -600,7 +600,7 @@ struct PrivacySettings: View {
         engine.reloadManual()
         engine.forgetEverything()
         guard !Demo.isOn else { return }
-        if !OldSignIns.forget(in: Keychain.items, codeToo: true) { problem = OldSignIns.stillThere }
+        if !OldSignIns.forget(in: Keychain.items, codeToo: true) { problem = [problem, OldSignIns.stillThere].compactMap { $0 }.joined(separator: " ") }
         Task { await engine.refresh() }
     }
 

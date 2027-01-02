@@ -125,6 +125,12 @@ extension ListyUnitTests {
             #expect(files(with: "symbolEffect").isEmpty)
         }
 
+        /// macOS's own bubbles don't hear Esc. `.bubble` does (Bubble.swift).
+        @Test func testEveryBubbleClosesWithEsc() {
+            #expect(files(with: "popover(isPresented") == ["Bubble.swift"])
+            #expect(files(with: ".popover(item").isEmpty)
+        }
+
         /// The shared one keeps copies of replies on disk. HTTP.session doesn't.
         @Test func testEveryRequestUsesTheSessionThatKeepsNothing() {
             #expect(files(with: "URLSession.shared").isEmpty)

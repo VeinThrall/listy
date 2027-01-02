@@ -17,9 +17,12 @@ complained() {
         | tail -n +2 | sed -E 's/^[0-9-]+ [0-9:.]+ +//; s/Listy\[[0-9:a-f]+\]//; s/0x[0-9a-f]+/0x…/g; s/[0-9]{3,}/#/g' | cut -c1-260 | sort | uniq -c | sort -rn | head -25
 }
 # A copy of Listy that writes down whoever throws something, and how it got there. (Without the hardened runtime, which would keep that out.)
+# Its questions have no icon: the walk doesn't press what asks one, but a click on paper behind Settings can land on it, and then Listy waits
+# minutes for these Macs' icon service (see noicons.m).
 whole="$APP"
 cp -R "$APP" "$WORK/Listy.app" && codesign --force --entitlements Support/Release.entitlements --sign - "$WORK/Listy.app" \
-    && clang -fobjc-arc -dynamiclib -framework Foundation "$HERE/thrown.m" -o "$WORK/thrown.dylib" && { APP="$WORK/Listy.app"; LOAD="$WORK/thrown.dylib"; }
+    && clang -fobjc-arc -dynamiclib -framework Foundation "$HERE/thrown.m" -o "$WORK/thrown.dylib" && clang -fobjc-arc -dynamiclib -framework AppKit "$HERE/noicons.m" -o "$WORK/noicons.dylib" \
+    && { APP="$WORK/Listy.app"; LOAD="$WORK/thrown.dylib:$WORK/noicons.dylib"; }
 try W0 "whoever throws something will be written down" test -n "${LOAD:-}"
 n=0
 while read -r name args <&3; do
