@@ -362,7 +362,7 @@ final class ReceiptStore: ObservableObject {
     @discardableResult
     func log(_ text: String, minutes: Int? = nil, cents: Int? = nil) -> Bool {
         catchUp()
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let t = text.oneLine
         guard !t.isEmpty, book.canLog else { return false }
         let line = ReceiptLine(at: Self.now(), text: String(t.prefix(40)), minutes: minutes.flatMap { $0 > 0 ? $0 : nil },
                                cents: cents.flatMap { $0 > 0 ? $0 : nil })

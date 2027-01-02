@@ -198,7 +198,7 @@ final class AppleCalendarService: ObservableObject {
             ev = EKEvent(eventStore: store)
             ev.calendar = cal
         }
-        ev.title = d.title.isEmpty ? "(No title)" : d.title
+        ev.title = d.title.oneLine.isEmpty ? "(No title)" : d.title.oneLine
         ev.isAllDay = d.allDay
         ev.startDate = onTheMac(d.start, allDay: d.allDay)
         ev.endDate = d.allDay ? onTheMac(max(d.end, d.start), allDay: true) : max(d.end, d.start.addingTimeInterval(300))

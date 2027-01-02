@@ -144,6 +144,7 @@ enum Demo {
         if let w = argument("--demo-tape"), let way = TapeWay(rawValue: w) { c.tapeWay = way }
         c.deskPrinter = CommandLine.arguments.contains("--demo-printer")
         if let a = argument("--demo-appearance"), let mode = AppearanceMode(rawValue: a) { c.appearance = mode }
+        if let b = argument("--demo-background"), Backgrounds.preset(b) != nil { c.backgroundID = b }
         if let sch = argument("--demo-school"), let t = SchoolTheme(rawValue: sch) { c.school = t }
         return c
     }

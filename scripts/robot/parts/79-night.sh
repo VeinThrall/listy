@@ -42,6 +42,7 @@ quit
 # The prep sheet of an exam that's near saves itself. (On your own Mac macOS asks first whether Listy may use your Documents folder. On
 # GitHub's Macs it lets every app.)
 sheets() { find "$HOME/Documents/Listy Prep" -name "Prep sheet.md" -exec stat -f "%i %m %N" {} \; 2>/dev/null; }
+if can_answer; then
 was_zone="$(readlink /etc/localtime | sed 's|.*zoneinfo/||')"
 sudo systemsetup -settimezone Asia/Manila 2>&1 | grep -v "^Set TimeZone\|Error:-99"
 make_real; wipe; calendars make > /dev/null; calendars paper; answer "$ID" yes
@@ -60,6 +61,7 @@ try 68 "and it's saved only once" is "$(sheets)" "$first"
 quit
 true_clock
 sudo systemsetup -settimezone "${was_zone:-GMT}" 2>&1 | grep -v "^Set TimeZone\|Error:-99"
+else echo "NOT TRIED: the prep sheet that saves itself. This Mac has no calendars for the robot."; make_real; fi
 
 # Every page without a connection, and whether Listy tries to get out at all.
 offline

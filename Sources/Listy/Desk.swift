@@ -1042,8 +1042,8 @@ struct DeskNoteView: View {
             .onChange(of: dragging) { _, down in if !down { putDown() } }
             .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hovering = h } }
             .contextMenu { menu(g) }
-            .bubble($pickingDue) { duePicker }
-            // (macOS's own calendar lies over the ✓. So a day you've picked is kept however the bubble closes.)
+            .bubble($pickingDue, save: saveDue, drop: { dueDraft = dueWas }) { duePicker }
+            // (macOS's own calendar lies over the ✓. So a day you've picked is kept when you click away too, only not with Esc.)
             .onChange(of: pickingDue) { _, up in if !up, dueDraft != dueWas { CardState.move(key, to: dueDraft) } }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .onReceive(NotificationCenter.default.publisher(for: .listyDemoFinish)) { _ in
@@ -1076,7 +1076,7 @@ struct DeskNoteView: View {
                     text = ""
                     wrote = ""
                     editing = true
-                    window.window?.makeKey()
+                    (window.window as? NotePanel)?.write()
                 }
             }
     }
@@ -1182,6 +1182,7 @@ struct DeskNoteView: View {
     func save(_ g: DeadlineGroup) {
         guard editing else { return }
         editing = false
+        (window.window as? NotePanel)?.wrote()
         guard let t = DeskPick.mine(g, engine) else {
             // A task from school: what you write is your note on it (the title stays as your school wrote it). Nothing changed
             // is nothing to keep: it may say something else by now, written on your other Mac. (And one of your own that isn't
@@ -1265,6 +1266,8 @@ struct DeskNoteView: View {
             Button {
                 dueDraft = t.isUndated ? ManualTask.blank(cal: cal).due : g.start
                 dueWas = dueDraft
+                // (A right-click leaves the keyboard where it was, in Listy's window or another app. Esc and Return are for this now.)
+                window.window?.makeKey()
                 pickingDue = true
             } label: { Label("Due…", systemImage: "calendar") }
             Menu {
@@ -1292,16 +1295,17 @@ struct DeskNoteView: View {
     var duePicker: some View {
         HStack(spacing: Space.s) {
             DuePicker(due: $dueDraft, dayOnly: group.map { $0.allDay && !$0.undated } ?? false)
-            IconButton(symbol: "checkmark", name: "Save", prominent: true, size: 28) {
-                CardState.move(key, to: dueDraft)
-                dueWas = dueDraft
-                pickingDue = false
-            }
-            .keyboardShortcut(.defaultAction)
+            IconButton(symbol: "checkmark", name: "Save", prominent: true, size: 28, action: saveDue)
         }
         .padding(Space.m)
         // (The note's window has no light or dark of its own, and would have the Mac's.)
         .preferredColorScheme(store.config.scheme)
+    }
+
+    private func saveDue() {
+        CardState.move(key, to: dueDraft)
+        dueWas = dueDraft
+        pickingDue = false
     }
 }
 

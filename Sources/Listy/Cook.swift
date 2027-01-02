@@ -474,9 +474,10 @@ struct CookView: View {
         if cook.finished {
             if let key = cook.ticketKey, let g = (engine.groups + engine.anytime).first(where: { $0.taskKey == key }), !completions.isDone(g) {
                 CookButton(symbol: "checkmark", name: "Done", primary: true) {
-                    completions.toggle(g, cal: store.calendar, spike: AppModel.shared.hasRail)
                     cook.reset()
                     cook.showing = false
+                    // (With a slip to take it back, like everywhere else.)
+                    AppModel.shared.finish(g)
                 }
             }
             CookButton(text: "+10", name: "10 more minutes", size: 48) { cook.again(10) }

@@ -9,7 +9,15 @@ osascript -e 'tell application "Finder" to close every window' > /dev/null 2>&1
 # (GitHub's Macs come with Reduce Motion on. Here things fly and slide, as on most Macs.)
 [ -n "${USUAL:-}" ] || { ./scripts/usual-mac.sh; USUAL=1; }
 # desk ARGS…: only the paper, without Listy's window.
-desk() { menus; start --demo-page today --demo-desk-only "$@" || return 1; sleep 1.5; }
+# others: closes whatever other program is open, and says which. (A click on paper that's behind the Dock opens one, and its
+# window then lies over everything that's tried after.)
+others() {
+    local pid path
+    ps -axo pid=,comm= | grep -E "/Applications/(Utilities/)?[^/]+\.app/Contents/MacOS/[^/]+$" | grep -v "Listy" | while read -r pid path; do
+        kill "$pid" 2>/dev/null && echo "closed: ${path##*/}"
+    done
+}
+desk() { others; menus; start --demo-page today --demo-desk-only "$@" || return 1; sleep 1.5; }
 # win NAME: where the window with that name is: "x y width height". (~ in front: a part of its name.)
 win() {
     local want="$1"

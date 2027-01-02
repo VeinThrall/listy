@@ -42,6 +42,8 @@ struct BackgroundPreset: Identifiable {
     let id: String
     let name: String
     let colors: [Color]
+    /// The look it goes with: dark ones with Dark and Black, pale ones with Light. None for the ones in between.
+    var goesWith: ColorScheme?
 
     var style: AnyShapeStyle {
         if colors.count > 1 {
@@ -56,12 +58,12 @@ enum Backgrounds {
     static let none = BackgroundPreset(id: "none", name: "None", colors: [])
 
     static let solids: [BackgroundPreset] = [
-        BackgroundPreset(id: "green", name: "La Salle", colors: [Color(hex: 0x00703C)]),
-        BackgroundPreset(id: "midnight", name: "Midnight", colors: [Color(hex: 0x14213D)]),
-        BackgroundPreset(id: "slate", name: "Slate", colors: [Color(hex: 0x3A4750)]),
-        BackgroundPreset(id: "sand", name: "Sand", colors: [Color(hex: 0xE9DFC9)]),
-        BackgroundPreset(id: "blush", name: "Blush", colors: [Color(hex: 0xF2D7D9)]),
-        BackgroundPreset(id: "sky", name: "Sky", colors: [Color(hex: 0xCFE3F3)])
+        BackgroundPreset(id: "green", name: "La Salle", colors: [Color(hex: 0x00703C)], goesWith: .dark),
+        BackgroundPreset(id: "midnight", name: "Midnight", colors: [Color(hex: 0x14213D)], goesWith: .dark),
+        BackgroundPreset(id: "slate", name: "Slate", colors: [Color(hex: 0x3A4750)], goesWith: .dark),
+        BackgroundPreset(id: "sand", name: "Sand", colors: [Color(hex: 0xE9DFC9)], goesWith: .light),
+        BackgroundPreset(id: "blush", name: "Blush", colors: [Color(hex: 0xF2D7D9)], goesWith: .light),
+        BackgroundPreset(id: "sky", name: "Sky", colors: [Color(hex: 0xCFE3F3)], goesWith: .light)
     ]
 
     static let gradients: [BackgroundPreset] = [
@@ -69,8 +71,8 @@ enum Backgrounds {
         BackgroundPreset(id: "sunset", name: "Sunset", colors: [Color(hex: 0xFF7E5F), Color(hex: 0xFEB47B)]),
         BackgroundPreset(id: "ocean", name: "Ocean", colors: [Color(hex: 0x2166CC), Color(hex: 0x55D6BE)]),
         BackgroundPreset(id: "dusk", name: "Dusk", colors: [Color(hex: 0x3A1C71), Color(hex: 0xD76D77), Color(hex: 0xFFAF7B)]),
-        BackgroundPreset(id: "mist", name: "Mist", colors: [Color(hex: 0xE0EAFC), Color(hex: 0xCFDEF3)]),
-        BackgroundPreset(id: "night", name: "Night", colors: [Color(hex: 0x0F2027), Color(hex: 0x2C5364)])
+        BackgroundPreset(id: "mist", name: "Mist", colors: [Color(hex: 0xE0EAFC), Color(hex: 0xCFDEF3)], goesWith: .light),
+        BackgroundPreset(id: "night", name: "Night", colors: [Color(hex: 0x0F2027), Color(hex: 0x2C5364)], goesWith: .dark)
     ]
 
     static func preset(_ id: String) -> BackgroundPreset? {
@@ -81,15 +83,40 @@ enum Backgrounds {
 
     static func imageURL(_ name: String) -> URL { folder.appendingPathComponent(name) }
 
-    /// The picture that's in use. (Kept: reading a photo again each time something on the page changes is slow.)
-    @MainActor private static var inUse: (name: String, picture: NSImage)?
+    /// The picture that's in use, and how bright it is. (Kept: reading a photo again each time something on the page changes
+    /// is slow.)
+    @MainActor private static var inUse: (name: String, picture: NSImage, bright: Double)?
 
     @MainActor static func picture(_ name: String) -> NSImage? {
         guard !name.isEmpty else { return nil }
         if let inUse, inUse.name == name { return inUse.picture }
         guard let picture = read(imageURL(name)) else { return nil }
-        inUse = (name, picture)
+        inUse = (name, picture, brightness(picture))
         return picture
+    }
+
+    /// The look that goes with what's behind the pages. None for something in between.
+    @MainActor static func goesWith(_ c: Config) -> ColorScheme? {
+        guard c.backgroundID == "image" else { return preset(c.backgroundID)?.goesWith }
+        guard picture(c.backgroundImageName) != nil, let inUse else { return nil }
+        return look(for: inUse.bright * (1 - c.backgroundDim))
+    }
+
+    /// Dark colors go with Dark and Black, pale ones with Light. (0 is black, 1 is white.)
+    static func look(for bright: Double) -> ColorScheme? { bright < 0.4 ? .dark : (bright > 0.8 ? .light : nil) }
+
+    /// How bright a picture is on the whole, from a tiny copy of it.
+    static func brightness(_ picture: NSImage) -> Double {
+        let side = 16
+        guard let image = picture.cgImage(forProposedRect: nil, context: nil, hints: nil), let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let c = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4, space: space,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return 0.5 }
+        c.interpolationQuality = .medium
+        c.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+        guard let px = c.data?.assumingMemoryBound(to: UInt8.self) else { return 0.5 }
+        var sum = 0.0
+        for i in 0..<(side * side) { sum += 0.2126 * Double(px[i * 4]) + 0.7152 * Double(px[i * 4 + 1]) + 0.0722 * Double(px[i * 4 + 2]) }
+        return sum / Double(side * side) / 255
     }
 
     /// A picture, ready to draw and no larger than a big screen shows it: a camera's photo would fill hundreds of megabytes.

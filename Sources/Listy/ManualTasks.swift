@@ -154,7 +154,7 @@ struct NewTaskSheet: View {
                         .focused($titleFocused)
                 }
                 SheetButtons(save: isNew ? "Add" : "Save", canSave: !task.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                             onSave: { save(cal) }, onClose: { dismiss() })
+                             onSave: { save(cal) }, onClose: { dismiss() }, unsaved: !task.title.trimmed.isEmpty && task != opened)
             }
             Divider()
 
@@ -202,7 +202,13 @@ struct NewTaskSheet: View {
             VStack(alignment: .leading, spacing: 0) {
                 // (Only the heading. What it opens is under it, not in it: a disclosure group grows a little at a time, and
                 // the sheet doesn't grow along, so its top and bottom were cut off.)
-                DisclosureGroup("More", isExpanded: moreAtOnce) { EmptyView() }
+                DisclosureGroup(isExpanded: moreAtOnce) { EmptyView() } label: {
+                    // (macOS only listens on the little arrow.)
+                    Text("More")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .onTapGesture { moreAtOnce.wrappedValue.toggle() }
+                }
                 if more {
                     VStack(alignment: .leading, spacing: 12) { moreFields }
                         .padding(.top, Space.s)
@@ -226,8 +232,8 @@ struct NewTaskSheet: View {
 
     private func save(_ cal: Calendar) {
         var t = task
-        t.title = t.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        t.course = t.course.map { $0.trimmingCharacters(in: .whitespaces) }.flatMap { $0.isEmpty ? nil : $0 }
+        t.title = t.title.oneLine
+        t.course = t.course.map(\.oneLine).flatMap { $0.isEmpty ? nil : $0 }
         if t.allDay { t.due = cal.startOfDay(for: t.due) }
         if !isNew, let completions = AppModel.shared.completions, let was = engine.manualTask(id: t.id) {
             Self.change(was, to: t, engine: engine, completions: completions, store: store)
@@ -303,8 +309,13 @@ struct NewTaskSheet: View {
         }
         labelled("Note") {
             TextField("Optional", text: noteBinding, axis: .vertical)
-                .textFieldStyle(.roundedBorder)
-                .lineLimit(1...4)
+                // (One with macOS's border stays one line high, whatever you write in it.)
+                .textFieldStyle(.plain)
+                .lineLimit(3, reservesSpace: true)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 4)
+                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.75))
         }
     }
 

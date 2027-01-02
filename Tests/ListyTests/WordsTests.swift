@@ -144,6 +144,65 @@ extension ListyUnitTests {
             #expect(parse("Essay fri 9:30").due == at(2026, 12, 18, 9, 30))
         }
 
+        @Test func testAnHourByItself() {
+            let lines: [(String, String, Date)] = [
+                ("Call mom at 8", "Call mom", at(2026, 12, 13, 20)), ("Call mom at 3", "Call mom", at(2026, 12, 13, 15)),
+                ("Call mom today at 8", "Call mom", at(2026, 12, 13, 20)), ("Call mom 8:30", "Call mom", at(2026, 12, 13, 20, 30)),
+                ("Call mom tomorrow at 8", "Call mom", at(2026, 12, 14, 8)), ("Call mom at 8 tomorrow", "Call mom", at(2026, 12, 14, 8)),
+                ("Call mom at 9 am", "Call mom", at(2026, 12, 14, 9)), ("Lunch at 12", "Lunch", at(2026, 12, 14, 12)),
+                ("Essay due fri by 5", "Essay", at(2026, 12, 18, 17)), ("Essay by 5 jan", "Essay", at(2027, 1, 5, 23, 59)),
+                ("Meet Ana at 9 dec 18", "Meet Ana", at(2026, 12, 18, 9)),
+                ("Study tonight at 8", "Study", at(2026, 12, 13, 20)), ("Study tonight 8:30", "Study", at(2026, 12, 13, 20, 30)),
+                ("Meet Ana @ 5 on wed", "Meet Ana", at(2026, 12, 16, 17)), ("Meet Ana @5 wed", "Meet Ana", at(2026, 12, 16, 17)),
+                ("Meet Ana at 8 o'clock fri", "Meet Ana", at(2026, 12, 18, 8)), ("Meet Ana at 5 for lunch", "Meet Ana for lunch", at(2026, 12, 13, 17)),
+                ("Gym daily at 7", "Gym", at(2026, 12, 14, 7))
+            ]
+            for (line, title, due) in lines {
+                let p = parse(line)
+                #expect(p.due == due, "\(line): \(p.due)")
+                #expect(p.title == title, "\(line): \(p.title)")
+            }
+            for line in ["Look at 3 examples", "Increase by 5 points", "Read chapter 8", "Quiz 3"] {
+                #expect(!parse(line).saysWhen, "\(line)")
+                #expect(parse(line).title == line)
+            }
+        }
+
+        @Test func testFromOneTimeToAnother() {
+            let lines: [(String, String, Int, Int)] = [
+                ("Class fri 1-3pm", "Class", 13, 0), ("Class fri 1–3 pm", "Class", 13, 0), ("Class fri 11-1pm", "Class", 11, 0),
+                ("Class fri 10-12pm", "Class", 10, 0), ("Class fri 7:30-9am", "Class", 7, 30), ("Class fri 10:00-11:30", "Class", 10, 0),
+                ("Class fri 1:00-2:30", "Class", 13, 0), ("Class fri 1 to 3 pm", "Class", 13, 0), ("Class fri 1pm - 3pm", "Class", 13, 0),
+                ("Class fri 1 p.m. to 3 p.m.", "Class", 13, 0), ("Class fri from 9:00 – 17:00", "Class", 9, 0), ("Class 1-3pm fri", "Class", 13, 0),
+                ("Chapter 2 - 3pm fri", "Chapter 2", 15, 0), ("Read pages 1-3 fri", "Read pages 1-3", 23, 59)
+            ]
+            for (line, title, hour, minute) in lines {
+                let p = parse(line)
+                #expect(p.due == at(2026, 12, 18, hour, minute), "\(line): \(p.due)")
+                #expect(p.title == title, "\(line): \(p.title)")
+            }
+        }
+
+        @Test func testADayOfTheMonth() {
+            let lines: [(String, String, Date)] = [
+                ("Pay fees on the 15th", "Pay fees", at(2026, 12, 15, 23, 59)), ("Pay fees by the 3rd", "Pay fees", at(2027, 1, 3, 23, 59)),
+                ("Pay fees on the 13th", "Pay fees", at(2026, 12, 13, 23, 59)), ("Pay fees due on the 31st, 9am", "Pay fees", at(2026, 12, 31, 9)),
+                ("Pay fees on the 15th of january at 9am", "Pay fees", at(2027, 1, 15, 9)), ("Pay fees fri the 18th", "Pay fees", at(2026, 12, 18, 23, 59)),
+                ("Review monday lecture by the 18th", "Review monday lecture", at(2026, 12, 18, 23, 59)),
+                ("Meet on the 3rd floor fri", "Meet on the 3rd floor", at(2026, 12, 18, 23, 59))
+            ]
+            for (line, title, due) in lines {
+                let p = parse(line)
+                #expect(p.due == due, "\(line): \(p.due)")
+                #expect(p.title == title, "\(line): \(p.title)")
+            }
+            let rent = parse("Rent monthly on the 1st")
+            #expect(rent.due == at(2027, 1, 1, 23, 59) && rent.repeatRule == .monthly && rent.title == "Rent")
+            #expect(!parse("Read the 2nd chapter").saysWhen)
+            let february = QuickAdd.parse("Pay fees on the 31st", now: at(2027, 2, 1, 9), cal: cal, stations: StationDef.defaults, courses: [])
+            #expect(february.due == at(2027, 3, 31, 23, 59), "the next month that has one")
+        }
+
         @Test func testAWordInCapitalsIsntAlwaysAClass() {
             for courses in [["FDNACCT"], []] {
                 let p = parse("MIDTERM FDNACCT fri 3pm", courses: courses)
@@ -273,6 +332,16 @@ extension ListyUnitTests {
             #expect(Date().timeIntervalSince(began) < 20)
             #expect(Recordings.found(in: "[Week 9 class] (https://dlsu.zoom.us/rec/share/abc)!?.").map(\.url.absoluteString) == ["https://dlsu.zoom.us/rec/share/abc"])
             #expect(Recordings.found(in: "Watch https://youtu.be/xyz...").map(\.url.absoluteString) == ["https://youtu.be/xyz"])
+        }
+
+        /// Several lines pasted where there's only one.
+        @Test func testPastedLinesBecomeOne() {
+            #expect("Robot title\nin two lines".oneLine == "Robot title in two lines")
+            #expect("  Essay \r\n\n\t draft  \n".oneLine == "Essay draft")
+            #expect("\n \u{2028} ".oneLine.isEmpty)
+            #expect("Ms. Reyes  (two spaces)".oneLine == "Ms. Reyes  (two spaces)")
+            let t = NewTask.task("Read chapter 4\nand 5", now: at(2026, 12, 13, 13, 5), cal: cal, stations: [], courses: [])
+            #expect(t?.title.contains("\n") == false)
         }
 
         // MARK: The printer's pad

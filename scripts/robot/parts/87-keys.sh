@@ -79,8 +79,41 @@ sleep 1; hand key cmd+n; sleep 1.2
 try 26 "⌘N works as before" there "$field"
 hand key esc; sleep 0.8
 
+# A page of Settings opens with the keyboard in none of its fields: what you type by mistake changes nothing.
+start --demo-page today --demo-settings general
+nofield() { local at; at="$(hand focused)"; echo "the keyboard is in $at" >&2; ! grep -qE "TextField|TextArea|Date|Time|Incrementor" <<< "$at"; }
+hand key "cmd+,"; sleep 1.5
+for page in General Reminders Stations General; do
+    hand press --role button "$page"; sleep 1.2
+    try 110 "$page: the keyboard is in no field" nofield
+done
+hand press --role button "Stations"; sleep 1.2
+try 113 "a station's color" hand press "~Color: " --nth 1
+sleep 0.8; hand click "RRGGBB"; hand key cmd+a; hand type "D0"; sleep 0.4; shot keys-hex; hand key esc
+try 113 "Esc closes it" gone "RRGGBB"
+sleep 0.5
+try 113 "and the keyboard isn't in the station's name then" nofield
+hand type "D0"; sleep 0.6; shot keys-hex-after
+try 113 "and the station keeps its name" there "Exam"
+# (In a field when you close the window: the next time it's in none.)
+hand click --role textfield "Exam"; sleep 0.5; echo "     (clicked: $(hand focused))"
+try 113 "a click puts the keyboard in a station's name" has "$(hand focused)" "TextField"
+hand key cmd+w; sleep 1; hand key "cmd+,"; sleep 1.5
+try 113 "closed and opened again: in none" nofield
+osascript -e 'tell application "Finder" to activate' > /dev/null; sleep 1; open "$APP"; sleep 1.5
+try 113 "and after another app" nofield
+# (Opening Listy again brings its own window in front of Settings, which stays open.)
+hand key "cmd+,"; sleep 1.5; hand key cmd+w; sleep 0.8; open "$APP"; sleep 1.5
+
 # ⌘⇧N: a note on the desktop, and what you type goes there.
-hand key cmd+shift+n; sleep 2; hand type "Robot desk line"; sleep 0.5; shot keys-newnote
-hand key cmd+return; sleep 1.5
+# (It hangs in front of Listy's window while you write on it, and behind it after that.)
+front_one() { hand windows | grep -v " Item-0$" | head -1; }
+hand key cmd+shift+n; sleep 2; hand windows | head -6
+try 81 "⌘⇧N: the new note is in front" has "$(front_one)" "Listy note"
+hand type "Robot desk line"; sleep 0.5; shot keys-newnote
+hand key cmd+return; sleep 1.5; hand windows | head -6
+try 81 "and hangs behind Listy's window again" test "$(hand windows | awk '/Listy note/ && $1 > 0' | wc -l)" -eq 0
+hand key cmd+2; sleep 1.2
+try 81 "where the keyboard is now" has "$(hand tree | grep -m1 'Window/StandardWindow')" "Tasks"
 try 81 "⌘⇧N: what you type is a task" there "~Robot desk line"
 try 8 "still running" alive

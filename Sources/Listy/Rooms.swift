@@ -470,7 +470,7 @@ struct RoomGlass<S: Shape>: ViewModifier {
     @EnvironmentObject var store: ConfigStore
 
     func body(content: Content) -> some View {
-        if let room = store.config.room { glass(content, room) } else { content.background(store.cardFill, in: shape) }
+        if let room = store.config.room { glass(content, room) } else { content.cardGround(store, shape) }
     }
 
     @ViewBuilder private func glass(_ content: Content, _ room: Room) -> some View {
@@ -569,7 +569,7 @@ struct PaneStyle<S: InsettableShape>: ViewModifier {
             content.background { RoomPane(room: room, shape: shape, stands: stands) }
         } else {
             content
-                .background(store.cardFill, in: shape)
+                .cardGround(store, shape)
                 .overlay { if edge { shape.strokeBorder(Theme.hairline, lineWidth: 0.75) } }
         }
     }
@@ -596,14 +596,21 @@ struct RoomPlate: ViewModifier {
     }
 }
 
-/// Buttons that sit straight on a room's wall get a bar of glass under them.
+/// Buttons that sit straight on a room's wall get a bar of glass under them. So do the ones on a color or picture of yours:
+/// they're see-through, and black on dark blue can't be read.
 struct RoomBar<S: InsettableShape>: ViewModifier {
     let shape: S
     let space: CGFloat
     @EnvironmentObject var store: ConfigStore
 
     func body(content: Content) -> some View {
-        if store.config.room != nil { content.padding(space).pane(shape) } else { content }
+        if store.config.room != nil {
+            content.padding(space).pane(shape)
+        } else if store.config.hasBackdrop {
+            content.cardGround(store, shape)
+        } else {
+            content
+        }
     }
 }
 

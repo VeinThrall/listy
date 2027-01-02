@@ -73,3 +73,11 @@ from="$(win "$p")"
 try 99 "the printer is moved" hand dragat $((w[0] + 60)) $((w[1] + 40)) $((w[0] + 260)) $((w[1] + 240)) 0.8
 sleep 0.8
 try 99 "and stays" near "$(moved "$from" 200 200)" "$(win "$p")" 4
+
+# Pulled off quickly, it's in your hand, not beside it. (At first you pull 34 points that it only gives a little.)
+read -r -a w <<< "$(win "$p")"; x=$((w[0] + 121)); y=$((w[1] + 98 + 60))
+hand click "$f"; hand type "Quick"; hand key return; sleep 1; hand press "PRINT"; sleep 3
+hand dragat $x $y $((x + 300)) $((y + 260)) 0.04; sleep 1; shot printer-quick
+r="$(hand windows | grep -oE "Listy receipt [0-9]+" | head -1)"
+read -r -a c <<< "$(win "$r")"
+try 102 "pulled off quickly, it's in your hand" near "$((x + 12 + 300 - 29)) 0" "$((c[0] + c[2] / 2)) 0" 24

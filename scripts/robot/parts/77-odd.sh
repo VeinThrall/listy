@@ -22,6 +22,8 @@ try 145 "a whole month" frozen 5
 hand press --role radiobutton "Week"; sleep 1
 try 122 "a name on two lines is there" there "~Robot first line"
 hand press --role button "~Robot first line"; sleep 1; shot odd-details; hand key esc; sleep 0.5
+# (It's nine hours from now: late on a Saturday that's next week.)
+there "~Robot no time at all" 2 > /dev/null 2>&1 || { hand press --role button "Forward"; sleep 2; }
 try 122 "one that takes no time" there "~Robot no time at all"
 try 122 "one of two months" there "~Robot two months"
 quit; real

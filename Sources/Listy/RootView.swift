@@ -434,6 +434,9 @@ struct SideRail: View {
     @FocusState private var focused: Bool
     /// You're moving along it with the keyboard, so the page you're on wears a ring.
     @State private var ring = false
+    /// The last thing you clicked in the window was on it. (macOS gives it the keyboard whenever nothing else has it. So after a
+    /// click on an exam, or with a field just closed, the arrow keys took you to another page.)
+    @State private var yours = false
     @Namespace private var marker
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -464,8 +467,17 @@ struct SideRail: View {
         .focusable()
         .focused($focused)
         .focusEffectDisabled()
-        .onMoveCommand { way in step(way) }
-        .onChange(of: focused) { _, now in ring = now && NSApp.currentEvent?.type == .keyDown }
+        .onMoveCommand { way in if yours || ring { step(way) } }
+        .onChange(of: focused) { _, now in
+            let key = NSApp.currentEvent.flatMap { $0.type == .keyDown ? $0.keyCode : nil }
+            // (By Tab, and not because Return or Esc closed what was in front.)
+            ring = now && key == 48
+            if !now { yours = false }
+        }
+        .background(ClickedElsewhere {
+            yours = false
+            ring = false
+        })
         .padding(.leading, Space.s)
         .padding(.vertical, Space.s)
         .accessibilityElement(children: .contain)
@@ -476,6 +488,7 @@ struct SideRail: View {
         page = p
         ring = false
         focused = true
+        yours = true
     }
 
     private func step(_ way: MoveCommandDirection) {
@@ -485,6 +498,37 @@ struct SideRail: View {
         default: return
         }
         ring = true
+    }
+}
+
+/// Nothing to see: behind a view, it says when you click somewhere else in the window.
+private struct ClickedElsewhere: NSViewRepresentable {
+    let then: () -> Void
+
+    func makeNSView(context: Context) -> Listener { Listener() }
+    func updateNSView(_ v: Listener, context: Context) { v.then = then }
+    static func dismantleNSView(_ v: Listener, coordinator: ()) { v.stop() }
+
+    final class Listener: NSView {
+        var then: () -> Void = {}
+        private var monitor: Any?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            stop()
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+                MainActor.assumeIsolated {
+                    if let self, event.window === self.window, !self.convert(self.bounds, to: nil).contains(event.locationInWindow) { self.then() }
+                }
+                return event
+            }
+        }
+
+        func stop() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+        }
     }
 }
 

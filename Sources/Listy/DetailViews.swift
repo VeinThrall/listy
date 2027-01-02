@@ -326,7 +326,7 @@ enum OwnWords {
 
     /// An emptied title keeps the old one.
     static func keep(title words: String, on g: DeadlineGroup) {
-        let new = words.trimmed.replacingOccurrences(of: "\n", with: " ")
+        let new = words.oneLine
         guard var t = task(g), !new.isEmpty, new != t.title else { return }
         t.title = new
         AppModel.shared.engine?.saveManual(t)
@@ -612,7 +612,9 @@ struct DetailSheet: View {
         }
         .padding(Space.xl)
         .frame(width: 520)
+        // (Listy can quit with them open. What's half typed is kept then too.)
         .onDisappear(perform: keepAll)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in keepAll() }
         .confirmationDialog(
             "Delete this event?",
             isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
@@ -819,8 +821,11 @@ struct EventEditor: View {
     @State private var saving = false
     @State private var errorText: String?
 
+    private let opened: EventDraft
+
     init(draft: EventDraft) {
         _draft = State(initialValue: draft)
+        opened = draft
     }
 
     var body: some View {
@@ -831,7 +836,8 @@ struct EventEditor: View {
                     .font(.title2.bold())
                 Spacer()
                 if saving { ProgressView().controlSize(.small) }
-                SheetButtons(save: "Save to your calendar", canSave: !saving && !draft.title.trimmed.isEmpty, onSave: { save() }, onClose: { dismiss() })
+                SheetButtons(save: "Save to your calendar", canSave: !saving && !draft.title.trimmed.isEmpty, onSave: { save() },
+                             onClose: { dismiss() }, unsaved: !draft.title.trimmed.isEmpty && draft != opened)
             }
             .padding([.top, .horizontal], 20)
             Form {

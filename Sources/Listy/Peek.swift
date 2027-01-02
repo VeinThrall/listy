@@ -195,6 +195,12 @@ final class Peek: ObservableObject {
     private var dropped = Date.distantPast
     /// Still coming up. The menu it was picked from may be closing, and pass the keyboard around while it does.
     private var opening: Bool { Date().timeIntervalSince(raised) < 0.6 }
+    /// Listy's last window was closed right before this came up. macOS then puts the app behind it in front, on a busy Mac a
+    /// second or two later, and that isn't you going somewhere else.
+    private var passedOn: Bool {
+        over == ProcessInfo.processInfo.processIdentifier && Date().timeIntervalSince(raised) < 3
+            && NSApp?.windows.contains(where: { $0.isVisible && $0.level == .normal }) != true
+    }
 
     // MARK: Starting and stopping
 
@@ -304,7 +310,7 @@ final class Peek: ObservableObject {
     }
 
     /// Everything back behind your windows, and the keyboard back to your app.
-    func drop() {
+    func drop(_ why: String = "") {
         guard up else { return }
         up = false
         dropped = Date()
@@ -323,7 +329,7 @@ final class Peek: ObservableObject {
         if NSApp?.isActive == true, let before, before.isVisible { before.makeKey() }
         before = nil
         tab?.mind()
-        Demo.log("peek down")
+        Demo.log("peek down " + why)
     }
 
     /// Every piece of paper that's out, the one at the back first, so they go on lying over each other the same way.
@@ -428,13 +434,13 @@ final class Peek: ObservableObject {
     /// Another app is in front now.
     private func switched(to app: pid_t?) {
         if up, app != over {
-            if opening { over = app } else { drop() }
+            if opening || passedOn { over = app } else { drop("another app") }
         }
         tab?.mind()
     }
 
     private func switchedSpace() {
-        drop()
+        drop("another desktop")
         tab?.mind()
         // (Going in and out of full screen takes a moment.)
         runAfter(0.7) { [weak self] in self?.tab?.mind() }
@@ -442,7 +448,7 @@ final class Peek: ObservableObject {
 
     /// A screen came, went or changed size.
     private func screensChanged() {
-        drop()
+        drop("screens changed")
         tab?.settle()
     }
 

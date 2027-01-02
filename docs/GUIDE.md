@@ -47,7 +47,7 @@ The picture button at the top right changes how your tasks look: **Rail**, **Sti
 
 **Stations** are the colored groups above the rail: Exam, Quiz, Assignment, Discussion, Deadline and Other. Change their names, colors, order and the words that send a task there in **Settings → Stations**. A ticket goes to the station you pick for it, or else to the first one its words match.
 
-**Adding a task** (⌘N). Type it the way you'd say it. Listy understands today, tonight, tomorrow, weekdays, dates like "dec 18" or "12/18", "in 3 days", times like "3pm" or "15:00", "every friday" or "monthly", "no due date", your course codes and your station names. A weekday means the next one, counting today. With no time, it's due at 11:59 PM. **More** has the course, repeats and a note.
+**Adding a task** (⌘N). Type it the way you'd say it. Listy understands today, tonight, tomorrow, weekdays, dates like "dec 18", "12/18" or "on the 15th", "in 3 days", times like "3pm", "15:00", "at 8" or "1-3pm", "every friday" or "monthly", "no due date", your course codes and your station names. A weekday means the next one, counting today. With no time, it's due at 11:59 PM. **More** has the course, repeats and a note.
 
 ## On your desktop
 

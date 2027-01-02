@@ -174,7 +174,7 @@ struct TodayView: View {
                 header.padding(.bottom, store.config.room == nil ? 0 : Space.s)
                 notice
                 rail(plan)
-                QuickLine()
+                QuickLine(keeps: true)
                     .padding(.horizontal, Space.l)
                     .padding(.top, Space.m)
                     .padding(.bottom, Space.l)
@@ -485,6 +485,7 @@ struct WeekTally: View {
             }
         }
         .padding(.horizontal, Space.xs)
+        .background { if let veil = store.cardVeil { Capsule().fill(veil) } }
         .bar(store.config.room, Capsule(), else: store.cardFill)
         .overlay { if store.config.room == nil { Capsule().strokeBorder(Theme.hairline, lineWidth: 0.75) } }
         .fixedSize()

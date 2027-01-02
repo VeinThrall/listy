@@ -261,8 +261,8 @@ struct DeskListView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: shown.map(\.id))
             .onChange(of: height, initial: true) { _, h in fit(h) }
-            .onAppear { if DeskWindows.writeOnList { write() } }
-            .onReceive(NotificationCenter.default.publisher(for: .listyNewLine)) { _ in write() }
+            .onAppear { if DeskWindows.writeOnList { write(fromMenu: true) } }
+            .onReceive(NotificationCenter.default.publisher(for: .listyNewLine)) { _ in write(fromMenu: true) }
             // Click anywhere else and what you wrote is kept, like putting the pen down.
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { notice in
                 if writing, window.sent(notice) { keep() }
@@ -405,10 +405,11 @@ struct DeskListView: View {
 
     // MARK: Writing on it
 
-    private func write() {
+    private func write(fromMenu: Bool = false) {
         DeskWindows.writeOnList = false
         window.window?.orderFrontRegardless()
         window.window?.makeKey()
+        if fromMenu { (window.window as? NotePanel)?.write() }
         if let p = window.window as? NotePanel, !carrier.held {
             // The list may have grown past the bottom of the screen: it comes up, so you see what you write. (Its own place
             // stays the one you left it in.)
@@ -431,6 +432,7 @@ struct DeskListView: View {
     private func keep() {
         guard writing else { return }
         writing = false
+        (window.window as? NotePanel)?.wrote()
         if let t = NewTask.add(text, engine: engine, store: store) { say(t) }
         text = ""
     }
