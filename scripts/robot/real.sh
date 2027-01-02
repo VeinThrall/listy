@@ -81,7 +81,22 @@ paste_invite() {
 
 # answer APP yes|no|ask: what macOS keeps about that app and the calendars, as if you'd answered its question, or it never asked.
 TCC="$HOME/Library/Application Support/com.apple.TCC/TCC.db"
+# macOS 27 keeps that list out of reach, but there its question does come up, also on GitHub's Macs: so it's asked, and pressed.
+by_hand() { [ ! -f "$TCC" ]; }
+question() { [ -x "$WORK/question" ] || swiftc -O "$HERE/question.swift" -o "$WORK/question" || return 1; "$WORK/question" "$@"; }
 answer() {
+    if by_hand; then
+        [ "$1" = "$ID" ] && quit
+        tccutil reset Calendar "$1"
+        [ "$1" = "$ID" ] && [ "$2" != ask ] || return 0
+        [ -f "$WORK/asks.dylib" ] || clang -fobjc-arc -dynamiclib -framework AppKit -framework EventKit "$HERE/asks.m" -o "$WORK/asks.dylib" || return 1
+        rm -f "$WORK/asked.txt"
+        open -n --env DYLD_INSERT_LIBRARIES="$WORK/asks.dylib" --env ASKS_TO="$WORK/asked.txt" "$REAL"
+        question "$2"
+        for _ in $(seq 1 20); do [ -f "$WORK/asked.txt" ] && break; sleep 0.25; done
+        cat "$WORK/asked.txt"; pkill -x Listy; sleep 1
+        return 0
+    fi
     sqlite3 "$TCC" "delete from access where service='kTCCServiceCalendar' and client='$1'"
     local value=2; [ "$2" = no ] && value=0
     [ "$2" = ask ] || sqlite3 "$TCC" "insert into access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags) values ('kTCCServiceCalendar', '$1', 0, $value, 3, 1, 'UNUSED', 0)"
@@ -102,6 +117,7 @@ P
     fi
     rm -f "$WORK/calendars.txt"
     open -n "$MAKER" --args "$WORK/calendars.txt" "$1"
+    by_hand && [ ! -f "$WORK/maker-asked" ] && { question yes >&2; touch "$WORK/maker-asked"; }
     for _ in $(seq 1 60); do [ -f "$WORK/calendars.txt" ] && break; sleep 0.25; done
     cat "$WORK/calendars.txt" || { pkill -x maker; return 1; }
 }

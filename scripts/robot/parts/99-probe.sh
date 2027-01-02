@@ -31,18 +31,8 @@ if ours; then echo "-- stopped hard before and after"; take_out; killall -KILL D
 if ours; then echo "-- the key alone, emptied first"; take_out; defaults delete com.apple.dock persistent-apps; defaults import com.apple.dock "$list"; echo "right after: $(tiles)"; killall -KILL Dock; for s in 1 3 8; do sleep "$s"; echo "+$s: $(tiles)"; done; fi
 echo "-- the question"
 . "$HERE/real.sh"
-calendars make & sleep 9
-windows_of_macos | grep -v "^Listy"; 
-for who in UserNotificationCenter universalAccessAuthWarn CoreServicesUIAgent tccd "Calendar maker" maker; do pgrep -lx "$who"; osascript -e "tell application \"System Events\" to tell process \"$who\" to get entire contents of windows" 2>&1 | head -c 1500; echo; done
-owner="$(windows_of_macos | grep -viE "^(Listy|Dock|Window Server|Control Cent|Finder|Spotlight|SystemUIServer|WindowManager|Wallpaper|Notification)" | head -3)"; echo "maybe: $owner"
-shot question-maker
-hand --app UserNotificationCenter tree 2>&1 | head -20
-osascript -e 'tell application "System Events" to tell process "UserNotificationCenter" to click button "Allow Full Access" of window 1' 2>&1
-sleep 2; if windows_of_macos | grep -q "UserNotificationCenter"; then hand --app UserNotificationCenter press "Allow Full Access" 2>&1; sleep 2; windows_of_macos | grep "UserNotificationCenter" && { echo "by place"; hand clickat 960 380 2>&1; }; fi
-sleep 3; shot question-pressed; wait; echo "again:"; calendars make; calendars list
-make_real; wipe; real; paste_invite "$(invite 30)"; sleep 2
-hand press "Allow"; sleep 4; shot question-listy; windows_of_macos | grep -v "^Listy"
-osascript -e 'tell application "System Events" to tell process "UserNotificationCenter" to click button "Allow Full Access" of window 1' 2>&1
-sleep 3; shot question-listy-after; hand tree | grep -iE "allow|calendar|system" | head
-echo "reset:"; tccutil reset Calendar "$ID"; real; hand tree | grep -iE "allow|calendar|system" | head
-offline
+swiftc -O "$HERE/question.swift" -o "$WORK/question"; echo "question: $?"
+clang -fobjc-arc -dynamiclib -framework AppKit -framework EventKit "$HERE/asks.m" -o "$WORK/asks.dylib"; echo "asks: $?"
+make_real; wipe
+open -n --env DYLD_INSERT_LIBRARIES="$WORK/asks.dylib" --env ASKS_TO="$WORK/asked.txt" "$REAL"
+sleep 4; shot question-listy; by_hand && question no; sleep 2; cat "$WORK/asked.txt"; pkill -x Listy; offline

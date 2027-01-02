@@ -4,7 +4,7 @@ make_real; wipe; calendars make > /dev/null
 swiftc -O "$HERE/odd.swift" -o "$WORK/odd" || exit 1
 odd() { local app="$WORK/Odd.app"; [ -d "$app" ] || { cp -R "$MAKER" "$app"; cp "$WORK/odd" "$app/Contents/MacOS/maker"
         plutil -replace CFBundleIdentifier -string local.robot.odd "$app/Contents/Info.plist"; codesign --force --sign - "$app"; answer local.robot.odd yes; }
-    rm -f "$WORK/odd.txt"; open -n "$app" --args "$WORK/odd.txt" "$1"; for _ in $(seq 1 120); do [ -f "$WORK/odd.txt" ] && break; sleep 0.5; done; cat "$WORK/odd.txt"; }
+    rm -f "$WORK/odd.txt"; open -n "$app" --args "$WORK/odd.txt" "$1"; by_hand && [ "$1" = make ] && question yes; for _ in $(seq 1 120); do [ -f "$WORK/odd.txt" ] && break; sleep 0.5; done; cat "$WORK/odd.txt"; }
 made="$(odd make)"; echo "$made"
 try 145 "1,500 events are made" has "$made" made
 answer "$ID" yes

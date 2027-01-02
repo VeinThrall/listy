@@ -1,7 +1,7 @@
 # What changes around Listy while it's open: the calendars' permission, the internet, its settings' file and its folder.
 . "$HERE/real.sh"
 connections() { hand menu Go Connections; sleep 1.2; }
-away() { open -a Finder; sleep 1.5; open "$REAL"; sleep 2.5; }
+away() { pgrep -x Listy > /dev/null || { real; return; }; open -a Finder; sleep 1.5; open "$REAL"; sleep 2.5; }
 make_real; wipe; calendars make; answer "$ID" yes
 real; paste_invite "$(invite 30)"; there "Skip the setup"; hand press "Skip the setup"; sleep 1.5
 connections

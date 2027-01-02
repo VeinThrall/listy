@@ -7,6 +7,13 @@ calendars make
 answer "$ID" ask
 real; paste_invite "$(invite 30)"; sleep 2
 try 9 "the setup is there" there "Allow"
+if by_hand; then   # (macOS 27: its question comes up.)
+    hand press "Allow"; sleep 2; shot question
+    try 12 "Allow brings macOS's question" question yes
+    sleep 2; shot question-after
+    try 12 "allowed, the setup stops asking" gone "Allow" 5
+    try 12 "and the calendars are on" saved appleEnabled true
+fi
 # (macOS's own question never comes up on GitHub's Macs: their icon service is stuck, and the question has an icon on it. So the
 # parts after this set the answer themselves, see answer in real.sh. The question was seen on a real Mac on 31 Dec 2026.)
 
