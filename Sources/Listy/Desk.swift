@@ -867,6 +867,14 @@ final class DeskHosting<Content: View>: NSHostingView<Content> {
         return menu
     }
 
+    /// The menu of what you right-click opens from here. On macOS 27, once a ticket's "···" menu has been open, SwiftUI keeps every
+    /// right-click on that paper to itself and opens nothing any more. (It still knows the menu: Control-click, which macOS asks
+    /// for by itself, went on working.)
+    override func rightMouseDown(with event: NSEvent) {
+        guard let menu = menu(for: event) else { return super.rightMouseDown(with: event) }
+        NSMenu.popUpContextMenu(menu, with: event, for: self)
+    }
+
     override func didCloseMenu(_ menu: NSMenu, with event: NSEvent?) {
         super.didCloseMenu(menu, with: event)
         // (What you picked is done after this.)
