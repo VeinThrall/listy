@@ -4,6 +4,7 @@ hand key cmd+w; sleep 1
 hand key ctrl+alt+space; sleep 1.2; shot peek
 try 104 "the keys bring everything in front" event "peek up"
 try 104 "the quick bar is there" there "Quick bar"
+echo "     (Listy says: $(grep peek "$EVENTS" | tail -3 | tr '\n' ' '))"
 hand type "midterm"; sleep 0.8; shot peek-search
 try 105 "part of a name finds the task" there "~Midterm Exam"
 hand key down; sleep 0.4; hand key return; sleep 1.5; shot card
