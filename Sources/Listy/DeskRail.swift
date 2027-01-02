@@ -618,7 +618,7 @@ struct BlankTicket: View {
                         .padding(.horizontal, 3)
                         .background(HighlighterShape().fill(look.room == nil ? Color(hex: 0xFFE66B) : Color.clear))
                     Spacer(minLength: 0)
-                    Button(action: close) {
+                    Button(action: drop) {
                         Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
                             .frame(width: 28, height: 24)
                             .contentShape(Rectangle())
@@ -637,13 +637,19 @@ struct BlankTicket: View {
             .padding(.top, -6)
         }
         .shadow(color: Color.black.opacity(0.18), radius: 9, y: 6)
-        .onExitCommand(perform: close)
+        .onExitCommand(perform: drop)
         // Click anywhere else and it's put away, like putting the pen down. What you wrote is on your list.
         .onReceive(NotificationCenter.default.publisher(for: .listyStopWriting)) { _ in
             _ = NewTask.add(words, engine: engine, store: store)
-            words = ""
-            close()
+            drop()
         }
+    }
+
+    /// Put away without what's on it. (The words go first: closing gives the keyboard back to Listy's window, and the rail
+    /// hears that as a click elsewhere, which would put them on your list after all.)
+    private func drop() {
+        words = ""
+        close()
     }
 }
 
