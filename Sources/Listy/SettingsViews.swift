@@ -57,6 +57,7 @@ private struct FieldsWaitForYou: ViewModifier {
             .onReceive(Self.settings(NSWindow.didBecomeKeyNotification)) { _ in
                 if wasIn { wasIn = false } else { fields.watch() }
             }
+            .onReceive(NotificationCenter.default.publisher(for: .listyBubbleClosed)) { _ in fields.watch() }
     }
 
     private static func settings(_ name: Notification.Name) -> AnyPublisher<NSWindow, Never> {
@@ -70,7 +71,7 @@ private struct FieldsWaitForYou: ViewModifier {
 }
 
 /// For a second after Settings opens, turns to another page or gets the keyboard back, any field you didn't click yourself lets
-/// go of it. (Once isn't enough: when a station's colors close, the field only gets it after they've faded away.)
+/// go of it. (Once isn't enough: a field can get it a moment later.)
 @MainActor
 private final class FieldWatch {
     private var monitor: Any?

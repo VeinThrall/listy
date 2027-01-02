@@ -9,7 +9,13 @@ extension View {
     func bubble<Content: View>(_ shown: Binding<Bool>, edge: Edge = .bottom, save: (@MainActor () -> Void)? = nil,
                                drop: (@MainActor () -> Void)? = nil, @ViewBuilder content: @escaping () -> Content) -> some View {
         popover(isPresented: shown, arrowEdge: edge) { content().background(BubbleKeys(shown: shown, save: save, drop: drop)) }
+            .onChange(of: shown.wrappedValue) { _, up in if !up { NotificationCenter.default.post(name: .listyBubbleClosed, object: nil) } }
     }
+}
+
+extension Notification.Name {
+    /// A bubble is about to go. (macOS doesn't say that the window under it has the keyboard again.)
+    static let listyBubbleClosed = Notification.Name("listyBubbleClosed")
 }
 
 /// Nothing to see: behind what's in a bubble, it listens for Esc, and for Return if that saves, as long as that's up.
