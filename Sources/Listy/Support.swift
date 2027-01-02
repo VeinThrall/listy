@@ -1,131 +1,49 @@
 import Foundation
-import Security
-import CryptoKit
-
-// MARK: - Keychain
-
-enum SecretKey: String, CaseIterable {
-    case canvasToken, canvasFeedURL, googleClientSecret, googleRefreshToken, googleICSURL
-    /// Your AnimoSpace sign-in, kept so you don't have to sign in every time. Only on this Mac.
-    case canvasSession
-    /// The alpha tester code for this release. Only on this Mac.
-    case accessCode
-}
-
-enum Keychain {
-    static let service = "Listy"
-
-    private static func base(_ key: SecretKey, service: String = Keychain.service) -> [String: Any] {
-        [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: key.rawValue
-        ]
-    }
-
-    static func set(_ value: String?, for key: SecretKey) {
-        SecItemDelete(base(key) as CFDictionary)
-        guard let value, !value.isEmpty, let data = value.data(using: .utf8) else { return }
-        var add = base(key)
-        add[kSecValueData as String] = data
-        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(add as CFDictionary, nil)
-    }
-
-    static func delete(_ key: SecretKey, service: String = Keychain.service) {
-        SecItemDelete(base(key, service: service) as CFDictionary)
-    }
-
-    static func get(_ key: SecretKey, service: String = Keychain.service) -> String? {
-        var q = base(key, service: service)
-        q[kSecReturnData as String] = true
-        q[kSecMatchLimit as String] = kSecMatchLimitOne
-        var out: AnyObject?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
-        let s = String(data: d, encoding: .utf8)
-        return (s?.isEmpty ?? true) ? nil : s
-    }
-}
 
 // MARK: - HTTP
 
-struct HTTPError: LocalizedError {
-    let status: Int
-    let body: String
-    var errorDescription: String? {
-        switch status {
-        case 401: return "Not authorized (401). Check the token or reconnect."
-        case 403: return "Access denied (403). Your school or account may block this."
-        default: return "Server returned \(status). \(body.prefix(160))"
-        }
-    }
-}
-
 enum HTTP {
-    static func data(_ req: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        let (d, r) = try await URLSession.shared.data(for: req)
-        guard let h = r as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-        guard (200..<300).contains(h.statusCode) else {
-            throw HTTPError(status: h.statusCode, body: String(decoding: d, as: UTF8.self))
-        }
-        return (d, h)
-    }
+    /// Every request goes through this one. It writes nothing to disk: no copies of replies,
+    /// and no cookies of its own.
+    static let session: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.urlCache = nil
+        c.httpCookieStorage = nil
+        c.httpShouldSetCookies = false
+        c.requestCachePolicy = .reloadIgnoringLocalCacheData
+        // (Else a server that sends a letter now and then could keep Listy waiting for a week, and nothing would be read anew.)
+        c.timeoutIntervalForResource = 300
+        return URLSession(configuration: c)
+    }()
 
-    static func json<T: Decodable>(_ req: URLRequest) async throws -> T {
-        let (d, _) = try await data(req)
-        return try JSONDecoder().decode(T.self, from: d)
-    }
-
-    static func text(_ req: URLRequest) async throws -> String {
-        let (d, _) = try await data(req)
-        return String(decoding: d, as: UTF8.self)
+    /// Builds before 1.2.0 could leave copies of replies in Listy's cache folder. They go.
+    static func forgetOldReplies() {
+        DispatchQueue.global(qos: .utility).async { URLCache.shared.removeAllCachedResponses() }
     }
 }
 
-enum FormEncoding {
-    static func encode(_ fields: [String: String]) -> String {
-        var allowed = CharacterSet.alphanumerics
-        allowed.insert(charactersIn: "-._~")
-        return fields.map { k, v in
-            (k.addingPercentEncoding(withAllowedCharacters: allowed) ?? k) + "=" +
-            (v.addingPercentEncoding(withAllowedCharacters: allowed) ?? v)
-        }.joined(separator: "&")
+/// Sent on to another address, a request leaves anything private behind, and it only ever goes on over https.
+final class SafeRedirects: NSObject, URLSessionTaskDelegate, Sendable {
+    static let shared = SafeRedirects()
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(Self.next(request, from: response.url))
+    }
+
+    /// The request to follow it with, or nil to stop there.
+    static func next(_ request: URLRequest, from: URL?) -> URLRequest? {
+        guard let to = request.url, to.scheme?.lowercased() == "https", let host = to.host?.lowercased() else { return nil }
+        guard host != from?.host?.lowercased() else { return request }
+        // (What a request carries in its body, like a token, never goes to another address.)
+        guard ["GET", "HEAD"].contains(request.httpMethod ?? "GET") else { return nil }
+        var clean = request
+        for header in ["Authorization", "Cookie"] { clean.setValue(nil, forHTTPHeaderField: header) }
+        return clean
     }
 }
 
 // MARK: - Dates
-
-enum ISO {
-    static let plain: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime]
-        return f
-    }()
-    static let fractional: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f
-    }()
-
-    static func parse(_ s: String?) -> Date? {
-        guard let s, !s.isEmpty else { return nil }
-        return plain.date(from: s) ?? fractional.date(from: s)
-    }
-
-    static func string(_ d: Date) -> String { plain.string(from: d) }
-}
-
-enum DayDate {
-    static func formatter(_ tz: TimeZone) -> DateFormatter {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = tz
-        f.dateFormat = "yyyy-MM-dd"
-        return f
-    }
-    static func parse(_ s: String, _ tz: TimeZone) -> Date? { formatter(tz).date(from: s) }
-    static func string(_ d: Date, _ tz: TimeZone) -> String { formatter(tz).string(from: d) }
-}
 
 struct Fmt {
     let tz: TimeZone
@@ -161,17 +79,6 @@ struct Fmt {
 
 extension String {
     var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
-
-    /// Capture groups of the first match; index 0 is the whole match.
-    func firstGroups(_ pattern: String, options: NSRegularExpression.Options = []) -> [String?]? {
-        guard let re = try? NSRegularExpression(pattern: pattern, options: options) else { return nil }
-        let ns = self as NSString
-        guard let m = re.firstMatch(in: self, range: NSRange(location: 0, length: ns.length)) else { return nil }
-        return (0..<m.numberOfRanges).map { i in
-            let r = m.range(at: i)
-            return r.location == NSNotFound ? nil : ns.substring(with: r)
-        }
-    }
 }
 
 extension Data {
@@ -189,17 +96,6 @@ extension Data {
     }
 }
 
-enum PKCE {
-    static func verifier() -> String {
-        var bytes = [UInt8](repeating: 0, count: 48)
-        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
-        return Data(bytes).base64URL
-    }
-    static func challenge(_ verifier: String) -> String {
-        Data(SHA256.hash(data: Data(verifier.utf8))).base64URL
-    }
-}
-
 /// Joins the parts that are present with " · ", e.g. "FDNACCT · Due Dec 18".
 /// Taking each part as its own argument keeps these lines quick for the compiler to check.
 func metaLine(_ parts: String?...) -> String {
@@ -213,12 +109,6 @@ func safeLink(_ u: URL?) -> URL? {
 }
 
 // MARK: - Settings
-
-enum CanvasMode: String, Codable, CaseIterable, Hashable {
-    /// Sign in with your school account inside the app (recommended): everything, including undated work and files.
-    case signIn
-    case apiToken, icsFeed
-}
 
 struct Config: Codable, Equatable {
     var timeZoneID: String = "Asia/Manila"
@@ -253,10 +143,6 @@ struct Config: Codable, Equatable {
     var cookMinutes: Int = 50
     /// Where tasks, ticks and sticky notes are kept.
     var dataLocation: DataLocation = .thisMac
-    /// Sticky notes on the desktop.
-    var notesOnDesktop: Bool = true
-    /// Task notes (the sticky board on Today) look like sticky notes or order tickets.
-    var taskNoteLook: TaskNoteLook = .sticky
     /// Task notes also show on your Mac's desktop.
     var taskNotesOnDesktop: Bool = true
     /// Your desktop: your tasks as sticky notes, a rail, or both (on or off is `taskNotesOnDesktop`). Asked once.
@@ -264,58 +150,51 @@ struct Config: Codable, Equatable {
     var deskAsked: Bool = false
     /// How many school tasks get a sticky note on the desktop (0 = all of them). Your own tasks always do.
     var deskNoteCount: Int = 8
-    /// Done on the desktop rail: false burns the ticket where it hangs, true puts it on the spike.
-    var deskDoneSpike: Bool = false
+    /// How the rail looks, wherever there is one: kitchen steel, a chef's board, or chef's whites.
+    var railLook: RailLook = .kitchen
+    /// Picking up a sticky note: its tape lifts off with the paper, or is peeled from the right or the left.
+    var tapeWay: TapeWay = .together
+    /// The shortcut that brings your notes and rail in front of everything (and puts them back).
+    var peekKey: PeekKey = .space
+    /// The little paper tab at the edge of the screen that does the same.
+    var peekTab: Bool = true
+    /// Whether Listy has been set to open when you log in (done once; after that it's yours to change).
+    var loginItemSet: Bool = false
     /// A receipt printer on the desktop: log what you did, print your day, rip it off, spike it.
     var deskPrinter: Bool = true
+    /// Your sticky notes: one for each task, or one lined list, and the list's color.
+    var notesStyle: NotesStyle = .each
+    var listPaper: UInt32 = PostIt.canary
     /// The Tasks page as a rail, sticky notes, or both. Asked the first time you open it.
     var tasksView: TasksView = .rail
     var tasksViewAsked: Bool = false
-    /// Courses whose tasks you don't want to see (by course name, as your sources write it).
-    var hiddenCourses: [String] = []
-    /// Courses you've already been asked about, so new ones (a new term) are asked about once.
-    var knownCourses: [String] = []
     /// Download each quiz's and exam's prep pack on its own once its review window starts.
     var autoPrep: Bool = true
-    var canvasEnabled: Bool = false
-    var canvasMode: CanvasMode = .signIn
-    var canvasBaseURL: String = "https://dlsu.instructure.com"
-    var classroomEnabled: Bool = false
-    var googleClientID: String = ""
-    var googleGrantedScopes: [String] = []
-    var googleEmail: String?
-    var gmailEnabled: Bool = false
-    var gmailQuery: String = "newer_than:45d (deadline OR due OR exam OR quiz OR submission OR is:starred) -category:promotions -category:social"
-    var gmailMax: Int = 40
-    var googleCalendarEnabled: Bool = false
-    var googleCalendarIDs: [String] = []
-    var googleWriteEnabled: Bool = false
-    var googleMirrorCalendarID: String?
-    var googleICSFallback: Bool = false
     var appleEnabled: Bool = false
     var appleCalendarIDs: [String] = []
     var appleWriteEnabled: Bool = false
-    var appleMirrorCalendarID: String?
 
     init() {}
 
     enum CodingKeys: String, CodingKey {
-        case timeZoneID, refreshMinutes, daysAhead, daysBack, onboardingDone, appearance, backgroundID, backgroundImageName, backgroundDim, overviewRange, termStart, termEnd, keepInMenuBar, hideDockIcon, reminderLead, soundEffects, soundVolume, school, stations, reportDay, dailyReport, dailyReportMinute, examHeadsUpDays, examHeadsUpMinute, cookMinutes, dataLocation, notesOnDesktop, taskNoteLook, taskNotesOnDesktop, tasksView, tasksViewAsked, hiddenCourses, knownCourses, deskView, deskAsked, deskNoteCount, deskDoneSpike, deskPrinter, autoPrep, canvasEnabled, canvasMode, canvasBaseURL, classroomEnabled, googleClientID, googleGrantedScopes, googleEmail, gmailEnabled, gmailQuery, gmailMax, googleCalendarEnabled, googleCalendarIDs, googleWriteEnabled, googleMirrorCalendarID, googleICSFallback, appleEnabled, appleCalendarIDs, appleWriteEnabled, appleMirrorCalendarID
+        case timeZoneID, refreshMinutes, daysAhead, daysBack, onboardingDone, appearance, backgroundID, backgroundImageName, backgroundDim, overviewRange, termStart, termEnd, keepInMenuBar, hideDockIcon, reminderLead, soundEffects, soundVolume, school, stations, reportDay, dailyReport, dailyReportMinute, examHeadsUpDays, examHeadsUpMinute, cookMinutes, dataLocation, taskNotesOnDesktop, notesStyle, listPaper, tasksView, tasksViewAsked, deskView, deskAsked, deskNoteCount, railLook, tapeWay, peekKey, peekTab, loginItemSet, deskPrinter, autoPrep, appleEnabled, appleCalendarIDs, appleWriteEnabled
     }
 
     // Missing keys fall back to defaults, so adding settings in an update never resets the user's setup.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = Config()
+        // A number that no one could have set (the file was damaged, or changed by hand) would stop Listy each time it opens.
+        func within<T: Comparable>(_ r: ClosedRange<T>, _ n: T) -> T { min(r.upperBound, max(r.lowerBound, n)) }
         timeZoneID = (try? c.decodeIfPresent(String.self, forKey: .timeZoneID)) ?? d.timeZoneID
-        refreshMinutes = (try? c.decodeIfPresent(Int.self, forKey: .refreshMinutes)) ?? d.refreshMinutes
-        daysAhead = (try? c.decodeIfPresent(Int.self, forKey: .daysAhead)) ?? d.daysAhead
-        daysBack = (try? c.decodeIfPresent(Int.self, forKey: .daysBack)) ?? d.daysBack
+        refreshMinutes = within(5...1440, (try? c.decodeIfPresent(Int.self, forKey: .refreshMinutes)) ?? d.refreshMinutes)
+        daysAhead = within(1...366, (try? c.decodeIfPresent(Int.self, forKey: .daysAhead)) ?? d.daysAhead)
+        daysBack = within(1...366, (try? c.decodeIfPresent(Int.self, forKey: .daysBack)) ?? d.daysBack)
         onboardingDone = (try? c.decodeIfPresent(Bool.self, forKey: .onboardingDone)) ?? d.onboardingDone
         appearance = (try? c.decodeIfPresent(AppearanceMode.self, forKey: .appearance)) ?? d.appearance
         backgroundID = (try? c.decodeIfPresent(String.self, forKey: .backgroundID)) ?? d.backgroundID
         backgroundImageName = (try? c.decodeIfPresent(String.self, forKey: .backgroundImageName)) ?? d.backgroundImageName
-        backgroundDim = (try? c.decodeIfPresent(Double.self, forKey: .backgroundDim)) ?? d.backgroundDim
+        backgroundDim = within(0...1, (try? c.decodeIfPresent(Double.self, forKey: .backgroundDim)) ?? d.backgroundDim)
         overviewRange = (try? c.decodeIfPresent(OverviewRange.self, forKey: .overviewRange)) ?? d.overviewRange
         termStart = try? c.decodeIfPresent(Date.self, forKey: .termStart)
         termEnd = try? c.decodeIfPresent(Date.self, forKey: .termEnd)
@@ -323,48 +202,44 @@ struct Config: Codable, Equatable {
         hideDockIcon = (try? c.decodeIfPresent(Bool.self, forKey: .hideDockIcon)) ?? d.hideDockIcon
         reminderLead = (try? c.decodeIfPresent(ReminderLead.self, forKey: .reminderLead)) ?? d.reminderLead
         soundEffects = (try? c.decodeIfPresent(Bool.self, forKey: .soundEffects)) ?? d.soundEffects
-        soundVolume = min(1, max(0, (try? c.decodeIfPresent(Double.self, forKey: .soundVolume)) ?? d.soundVolume))
+        soundVolume = within(0...1, (try? c.decodeIfPresent(Double.self, forKey: .soundVolume)) ?? d.soundVolume)
         school = (try? c.decodeIfPresent(SchoolTheme.self, forKey: .school)) ?? d.school
         stations = (try? c.decodeIfPresent([StationDef].self, forKey: .stations)) ?? d.stations
         reportDay = (try? c.decodeIfPresent(ReportDay.self, forKey: .reportDay)) ?? d.reportDay
         dailyReport = (try? c.decodeIfPresent(Bool.self, forKey: .dailyReport)) ?? d.dailyReport
-        dailyReportMinute = (try? c.decodeIfPresent(Int.self, forKey: .dailyReportMinute)) ?? d.dailyReportMinute
-        examHeadsUpDays = (try? c.decodeIfPresent(Int.self, forKey: .examHeadsUpDays)) ?? d.examHeadsUpDays
-        examHeadsUpMinute = (try? c.decodeIfPresent(Int.self, forKey: .examHeadsUpMinute)) ?? d.examHeadsUpMinute
-        cookMinutes = (try? c.decodeIfPresent(Int.self, forKey: .cookMinutes)) ?? d.cookMinutes
+        dailyReportMinute = within(0...1439, (try? c.decodeIfPresent(Int.self, forKey: .dailyReportMinute)) ?? d.dailyReportMinute)
+        examHeadsUpDays = within(0...60, (try? c.decodeIfPresent(Int.self, forKey: .examHeadsUpDays)) ?? d.examHeadsUpDays)
+        examHeadsUpMinute = within(0...1439, (try? c.decodeIfPresent(Int.self, forKey: .examHeadsUpMinute)) ?? d.examHeadsUpMinute)
+        cookMinutes = within(1...600, (try? c.decodeIfPresent(Int.self, forKey: .cookMinutes)) ?? d.cookMinutes)
         dataLocation = (try? c.decodeIfPresent(DataLocation.self, forKey: .dataLocation)) ?? d.dataLocation
-        notesOnDesktop = (try? c.decodeIfPresent(Bool.self, forKey: .notesOnDesktop)) ?? d.notesOnDesktop
-        taskNoteLook = (try? c.decodeIfPresent(TaskNoteLook.self, forKey: .taskNoteLook)) ?? d.taskNoteLook
         taskNotesOnDesktop = (try? c.decodeIfPresent(Bool.self, forKey: .taskNotesOnDesktop)) ?? d.taskNotesOnDesktop
+        notesStyle = (try? c.decodeIfPresent(NotesStyle.self, forKey: .notesStyle)) ?? d.notesStyle
+        listPaper = (try? c.decodeIfPresent(UInt32.self, forKey: .listPaper)) ?? d.listPaper
         tasksView = (try? c.decodeIfPresent(TasksView.self, forKey: .tasksView)) ?? d.tasksView
         tasksViewAsked = (try? c.decodeIfPresent(Bool.self, forKey: .tasksViewAsked)) ?? d.tasksViewAsked
-        hiddenCourses = (try? c.decodeIfPresent([String].self, forKey: .hiddenCourses)) ?? d.hiddenCourses
-        knownCourses = (try? c.decodeIfPresent([String].self, forKey: .knownCourses)) ?? d.knownCourses
         deskView = (try? c.decodeIfPresent(TasksView.self, forKey: .deskView)) ?? d.deskView
         deskAsked = (try? c.decodeIfPresent(Bool.self, forKey: .deskAsked)) ?? d.deskAsked
-        deskNoteCount = (try? c.decodeIfPresent(Int.self, forKey: .deskNoteCount)) ?? d.deskNoteCount
-        deskDoneSpike = (try? c.decodeIfPresent(Bool.self, forKey: .deskDoneSpike)) ?? d.deskDoneSpike
+        deskNoteCount = within(0...500, (try? c.decodeIfPresent(Int.self, forKey: .deskNoteCount)) ?? d.deskNoteCount)
+        railLook = (try? c.decodeIfPresent(RailLook.self, forKey: .railLook)) ?? d.railLook
+        tapeWay = (try? c.decodeIfPresent(TapeWay.self, forKey: .tapeWay)) ?? d.tapeWay
+        peekKey = (try? c.decodeIfPresent(PeekKey.self, forKey: .peekKey)) ?? d.peekKey
+        peekTab = (try? c.decodeIfPresent(Bool.self, forKey: .peekTab)) ?? d.peekTab
+        loginItemSet = (try? c.decodeIfPresent(Bool.self, forKey: .loginItemSet)) ?? d.loginItemSet
         deskPrinter = (try? c.decodeIfPresent(Bool.self, forKey: .deskPrinter)) ?? d.deskPrinter
         autoPrep = (try? c.decodeIfPresent(Bool.self, forKey: .autoPrep)) ?? d.autoPrep
-        canvasEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .canvasEnabled)) ?? d.canvasEnabled
-        canvasMode = (try? c.decodeIfPresent(CanvasMode.self, forKey: .canvasMode)) ?? d.canvasMode
-        canvasBaseURL = (try? c.decodeIfPresent(String.self, forKey: .canvasBaseURL)) ?? d.canvasBaseURL
-        classroomEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .classroomEnabled)) ?? d.classroomEnabled
-        googleClientID = (try? c.decodeIfPresent(String.self, forKey: .googleClientID)) ?? d.googleClientID
-        googleGrantedScopes = (try? c.decodeIfPresent([String].self, forKey: .googleGrantedScopes)) ?? d.googleGrantedScopes
-        googleEmail = try c.decodeIfPresent(String.self, forKey: .googleEmail)
-        gmailEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .gmailEnabled)) ?? d.gmailEnabled
-        gmailQuery = (try? c.decodeIfPresent(String.self, forKey: .gmailQuery)) ?? d.gmailQuery
-        gmailMax = (try? c.decodeIfPresent(Int.self, forKey: .gmailMax)) ?? d.gmailMax
-        googleCalendarEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .googleCalendarEnabled)) ?? d.googleCalendarEnabled
-        googleCalendarIDs = (try? c.decodeIfPresent([String].self, forKey: .googleCalendarIDs)) ?? d.googleCalendarIDs
-        googleWriteEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .googleWriteEnabled)) ?? d.googleWriteEnabled
-        googleMirrorCalendarID = try c.decodeIfPresent(String.self, forKey: .googleMirrorCalendarID)
-        googleICSFallback = (try? c.decodeIfPresent(Bool.self, forKey: .googleICSFallback)) ?? d.googleICSFallback
         appleEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .appleEnabled)) ?? d.appleEnabled
         appleCalendarIDs = (try? c.decodeIfPresent([String].self, forKey: .appleCalendarIDs)) ?? d.appleCalendarIDs
         appleWriteEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .appleWriteEnabled)) ?? d.appleWriteEnabled
-        appleMirrorCalendarID = try c.decodeIfPresent(String.self, forKey: .appleMirrorCalendarID)
+    }
+}
+
+extension Config {
+    /// The settings of a Listy that's new on this Mac: it goes by the Mac's own time. (Later on it stays with the time zone in
+    /// Settings, wherever you take your Mac.)
+    static func fresh(_ zone: TimeZone = .current) -> Config {
+        var c = Config()
+        c.timeZoneID = zone.identifier
+        return c
     }
 }
 
@@ -387,17 +262,22 @@ final class ConfigStore: ObservableObject {
                   let c = try? JSONDecoder().decode(Config.self, from: d) {
             config = c
         } else {
-            config = Config()
+            config = demo ? Config() : .fresh()
         }
         apply()
     }
 
-    /// Settings that the rest of the app reads directly: where data lives, school colors and sounds.
+    /// Settings that the rest of the app reads directly: where data lives, school colors, sounds and the time zone.
     private func apply() {
         Storage.current = config.dataLocation
         Theme.school = config.school
+        if Theme.room?.look != config.room?.look { RoomArt.keepOnly(config.room?.look) }
+        Theme.room = config.room
+        config.scheme.wear()
         Sounds.enabled = config.soundEffects
         Sounds.volume = Float(config.soundVolume)
+        Countdown.calendar = calendar
+        ReceiptFormat.zone = timeZone
     }
 
     private func save() {

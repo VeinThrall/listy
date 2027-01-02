@@ -5,17 +5,18 @@ import SwiftUI
 enum Rail {
     /// "2D 5H", "4D", "3H": how far away (or how late) a time is.
     static func span(hours: Double) -> String {
-        let h: Double = abs(hours)
-        let d: Int = Int(h / 24)
-        let rem: Int = Int(h.truncatingRemainder(dividingBy: 24).rounded())
-        if d == 0 { return "\(max(1, Int(h.rounded())))H" }
+        // (Whole hours first: 47.6 is two days, not a day and 24 hours.)
+        let h: Int = Int(abs(hours).rounded())
+        let d: Int = h / 24
+        let rem: Int = h % 24
+        if d == 0 { return "\(max(1, h))H" }
         if d < 3 && rem > 0 { return "\(d)D \(rem)H" }
         return "\(d)D"
     }
 
     /// Red when late, amber within a day, green otherwise.
     static func ageColor(late: Bool, hours: Double) -> Color {
-        if late { return Theme.red }
+        if late { return Theme.late }
         if hours <= 24 { return Color(hex: 0xC77700) }
         return Color(hex: 0x2E7D4F)
     }
@@ -24,34 +25,35 @@ enum Rail {
     static let lookBack: TimeInterval = 21 * 86_400
 
     /// Open tickets: unfinished tasks due within `daysAhead`, plus recently missed ones, minus anything held or voided.
-    /// A repeating task shows only its next open date. Missed come first, then soonest due.
+    /// A repeating task shows only its next open date, and the one you missed. Missed come first, then soonest due.
     @MainActor
     static func tickets(groups: [DeadlineGroup], completions: CompletionStore, config: Config, cal: Calendar, now: Date = Date()) -> [DeadlineGroup] {
         let horizon = cal.date(byAdding: .day, value: config.daysAhead, to: cal.startOfDay(for: now)) ?? now
         let open = groups
-            .filter { g in
-                guard g.isTask, !completions.isDone(g), !completions.isParked(g, now: now) else { return false }
-                let due = g.due(cal: cal)
-                return due > now.addingTimeInterval(-lookBack) && due < horizon
-            }
-            .sorted { $0.due(cal: cal) < $1.due(cal: cal) }
+            .filter { $0.isTask && !completions.isDone($0) && !completions.isParked($0, now: now) }
+            .map { (task: $0, due: $0.due(cal: cal, now: now)) }
+            // (An all-day one on the last day is due when that day is over.)
+            .filter { $0.due > now.addingTimeInterval(-lookBack) && $0.due <= horizon }
+            .sorted { $0.due < $1.due }
         var seenSeries = Set<String>()
-        let firstOfEach = open.filter { g in
-            guard let s = g.series else { return true }
-            return seenSeries.insert(s).inserted
+        let firstOfEach = open.filter { t in
+            guard let s = t.task.series else { return true }
+            return seenSeries.insert(t.due < now ? s + "|late" : s).inserted
         }
-        return firstOfEach.sorted { a, b in
-            let da = a.due(cal: cal), db = b.due(cal: cal)
-            if (da < now) != (db < now) { return da < now }
-            return da < db
-        }
+        // (Already soonest first, so the ones you missed are in front.)
+        return firstOfEach.map { $0.task }
     }
 
-    /// Every unfinished task whose due time has passed, leaving out held and voided ones.
+    /// Every unfinished task whose due time has passed, leaving out held and voided ones. (A repeating one counts for three
+    /// weeks back, or a daily one you've given up on would be missed hundreds of times.)
     @MainActor
     static func missed(groups: [DeadlineGroup], completions: CompletionStore, cal: Calendar, now: Date = Date()) -> [DeadlineGroup] {
-        groups.filter { $0.isTask && !completions.isDone($0) && !completions.isParked($0, now: now) && $0.due(cal: cal) < now }
-            .sorted { $0.due(cal: cal) > $1.due(cal: cal) }
+        groups
+            .filter { $0.isTask && !completions.isDone($0) && !completions.isParked($0, now: now) }
+            .map { (task: $0, due: $0.due(cal: cal, now: now)) }
+            .filter { $0.due < now && ($0.task.series == nil || $0.due > now.addingTimeInterval(-lookBack)) }
+            .sorted { $0.due > $1.due }
+            .map { $0.task }
     }
 
     /// Which of your stations (Settings → Stations) a task goes to.
@@ -61,41 +63,36 @@ enum Rail {
     static func plain(_ s: String) -> String {
         var t = s.replacingOccurrences(of: "<br\\s*/?>", with: "\n", options: [.regularExpression, .caseInsensitive])
         t = t.replacingOccurrences(of: "</p>", with: "\n", options: .caseInsensitive)
-        t = t.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+        t = t.replacingOccurrences(of: "<[^<>]+>", with: "", options: .regularExpression)
         for (a, b) in [("&nbsp;", " "), ("&amp;", "&"), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'")] {
             t = t.replacingOccurrences(of: a, with: b)
         }
+        t = linkNames(t)
         t = t.replacingOccurrences(of: "[ \\t]+", with: " ", options: .regularExpression)
         t = t.replacingOccurrences(of: "\\n\\s*\\n+", with: "\n", options: .regularExpression)
         return t.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// A stable small number per task, like an order number.
-    static func number(_ g: DeadlineGroup) -> String {
-        var h: UInt32 = 7
-        for u in g.taskKey.unicodeScalars { h = h &* 31 &+ u.value }
-        return String(format: "#%03d", Int(h % 1000))
+    /// Turns a link written as "[Week 9 class] (https://…)" into its name.
+    static func linkNames(_ s: String) -> String {
+        s.replacingOccurrences(of: #"\[([^\[\]\n]{1,200})\] ?\(https?://[^\s()]+\)"#, with: "$1", options: .regularExpression)
     }
 
-    static func tilt(_ g: DeadlineGroup) -> Double {
-        let t: [Double] = [-1.2, 0.8, -0.4, 1.2, -0.8, 0.5]
-        let n = Int(number(g).dropFirst()) ?? 0
-        return t[n % t.count]
-    }
+    /// The order number printed on a task's ticket, the same everywhere the task shows up.
+    /// (Four digits: with three, two of thirty tickets had the same one about every third time.)
+    static func number(_ seed: Int) -> String { String(format: "#%04ld", seed % 10_000) }
 
-    static func cond(_ size: CGFloat, _ weight: Font.Weight = .bold) -> Font {
-        .system(size: size, weight: weight).width(.condensed)
-    }
-
-    /// For your own task: saves the title and note you wrote on its ticket. Nil for tasks from school.
+    /// For your own task: saves the title and note you wrote on its ticket. Nil for tasks from school (one you'd also added
+    /// yourself is too: its ticket shows the school's words, and those aren't what you wrote).
     @MainActor
     static func rewrite(_ g: DeadlineGroup, engine: SyncEngine) -> ((String, String?) -> Void)? {
-        guard engine.manualTask(for: g) != nil else { return nil }
+        guard DeskPick.isMine(g), engine.manualTask(for: g) != nil else { return nil }
         return { title, note in
             guard var t = engine.manualTask(for: g) else { return }
             t.title = title
             t.note = note
             engine.saveManual(t)
+            AppModel.shared.cook?.rename(g.taskKey, to: title)
         }
     }
 
@@ -129,22 +126,25 @@ struct RailToast: Identifiable, Equatable {
     let kind: Kind
     let key: String
     let text: String
+    /// The other tasks it's about.
+    var more: [String] = []
 
+    /// What happened, for VoiceOver (the slip shows it as a symbol).
     var label: String {
         switch kind {
         case .served: return "Done"
         case .held: return "On hold"
-        case .voided: return "Removed"
+        case .voided: return "Taken off the rail"
         case .added: return "Added"
         }
     }
 
-    var color: Color {
+    var symbol: String {
         switch kind {
-        case .served: return Color(hex: 0x7BE0A8)
-        case .held: return Color(hex: 0xF2C14E)
-        case .voided: return Color(hex: 0xFF8A80)
-        case .added: return Color(hex: 0x9AD4FF)
+        case .served: return "checkmark"
+        case .held: return "pause.fill"
+        case .voided: return "eye.slash"
+        case .added: return "plus"
         }
     }
 }
@@ -162,6 +162,16 @@ struct RailView: View {
     let onCook: (DeadlineGroup) -> Void
     @State private var station = "All"
     @State private var toast: RailToast?
+    /// Places on the rails that stay free for a moment: with the others closing up at once, a quick second tick would land on
+    /// the wrong ticket.
+    @StateObject private var places = TickedLines()
+    @State private var moves = RailMoves()
+    @State private var aside = SpikeAside()
+    /// How high a room's counter is at the bottom of this window. The rails end there.
+    @State private var counter = RoomWall.counter
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var room: Room? { store.config.room }
 
     var body: some View {
         let cal = store.calendar
@@ -171,25 +181,32 @@ struct RailView: View {
         let current = list.first { $0.id == station }
         let shown = filtered(kitchen.open, current, list)
         let anytime = filtered(kitchen.anytime, current, list)
+        let hung = places.hung(shown + anytime)
+        let _ = moves.look(at: hung.map(\.id), station: station)
 
         let view = store.config.tasksView
         VStack(alignment: .leading, spacing: 0) {
-            PageHeader(title: "Tasks", subtitle: subtitle) {
-                HStack(spacing: Space.m) {
-                    CoursesMenu()
-                    TasksViewPicker()
-                }
+            HStack(spacing: Space.m) {
+                StationBar(list: list, open: kitchen.open + kitchen.anytime, current: current, room: room) { station = $0?.id ?? "All" }
+                CounterBar(
+                    served: completions.items.count,
+                    held: kitchen.heldCount,
+                    missed: kitchen.missed.count,
+                    room: room,
+                    openServed: { taskList = .completed },
+                    openHeld: { taskList = .held },
+                    openMissed: { taskList = .missing }
+                )
             }
             .padding(.horizontal, Space.page)
             .padding(.top, Space.xl)
-            StationBar(list: list, open: kitchen.open + kitchen.anytime, current: current) { station = $0?.id ?? "All" }
-                .padding(.horizontal, Space.page)
-                .padding(.top, Space.l)
             switch view {
             case .rail:
-                railArea(shown, anytime, current: current, list: list, now: now, cal: cal, fmt: fmt, bottom: 110)
+                // (Room at the bottom to scroll the last rail clear of the spike.)
+                railArea(shown, anytime, current: current, list: list, now: now, cal: cal, fmt: fmt, bottom: clear)
+                    .padding(.bottom, room == nil ? 0 : counter)
             case .notes:
-                notesArea(shown + anytime, list: list, now: now, cal: cal, horizontal: false)
+                notesArea(shown + anytime, current: current, list: list, now: now, cal: cal, horizontal: false)
                     .frame(maxHeight: .infinity, alignment: .top)
                     .padding(.top, Space.m)
             case .both:
@@ -197,39 +214,39 @@ struct RailView: View {
                 let schoolAnytime = anytime.filter { !Self.isMine($0) }
                 let mine = (shown + anytime).filter(Self.isMine)
                 VStack(alignment: .leading, spacing: 0) {
-                    railArea(school, schoolAnytime, current: current, list: list, now: now, cal: cal, fmt: fmt, bottom: Space.l)
+                    railArea(school, schoolAnytime, current: current, list: list, now: now, cal: cal, fmt: fmt,
+                             bottom: room == nil ? Space.l : SoftEnd.height, others: !mine.isEmpty)
+                        .modifier(SoftEnd(room: room, notes: !mine.isEmpty))
                     if !mine.isEmpty {
-                        Label("Your own tasks", systemImage: "note.text")
-                            .font(.headline)
-                            .padding(.horizontal, Space.page)
-                            .padding(.top, Space.s)
-                        notesArea(mine, list: list, now: now, cal: cal, horizontal: true)
-                            .frame(height: 206)
+                        notesArea(mine, current: current, list: list, now: now, cal: cal, horizontal: true)
+                            .frame(height: 214)
+                            // (It ends where the spike begins, and what's left of it fades out there.)
+                            .mask {
+                                HStack(spacing: 0) {
+                                    Rectangle()
+                                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: Space.m)
+                                }
+                            }
+                            .padding(.trailing, Space.page + RailRows.spike)
                     }
                 }
-                .padding(.bottom, 92)
+                .padding(.bottom, 64)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .overlay(alignment: .bottom) {
-            VStack(spacing: Space.s) {
-                if let t = toast {
-                    ToastView(label: t.label, color: t.color, text: t.text) { undo(t) }
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-                CounterBar(
-                    served: completions.servedCount(engine.groups + engine.anytime),
-                    held: kitchen.heldCount,
-                    missed: kitchen.missed.count,
-                    nextUp: kitchen.next.map { nextText($0, fmt: fmt, cal: cal, now: now) } ?? "Nothing else due",
-                    openServed: { taskList = .completed },
-                    openHeld: { taskList = .held },
-                    openMissed: { taskList = .missing }
-                )
+        // (Done tickets find the spike by it.)
+        .coordinateSpace(.named(SpikeFlight.page))
+        .background(SpikePage(aside: aside, room: room) { counter = (RoomWall.counter * RoomWall.scale($0)).rounded() })
+        .overlay(alignment: .bottomLeading) {
+            if let t = toast {
+                UndoSlip(text: t.text, symbol: t.symbol, label: t.label) { undo(t) }
+                    .frame(maxWidth: 280, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .padding(.leading, Space.page)
+                    .padding(.trailing, Space.page + SpikeView.size.width * 0.75)
+                    .padding(.bottom, Space.l)
             }
-            .padding(.leading, Space.page)
-            .padding(.trailing, Space.page + SpikeView.size.width * 0.75)
-            .padding(.bottom, Space.l)
         }
         .onReceive(NotificationCenter.default.publisher(for: .listyDemoServe)) { _ in
             // Demo screenshots only: the same Done as the button on a ticket.
@@ -238,85 +255,142 @@ struct RailView: View {
             }
         }
         .overlay(alignment: .bottomTrailing) {
-            // The order spike on the counter: done tickets go here, and at seven the lighter burns them.
-            SpikeView(slips: completions.spike, stripe: { slipColors($0, list).ink }, onBurned: { completions.burnSpike() })
-                .padding(.trailing, 30)
-                .padding(.bottom, Space.xs)
+            // The rail's spike: done tickets go here, and at seven the lighter burns them. (Sticky notes burn by themselves.)
+            if view != .notes { doneSpot(list).modifier(StandAside(aside: aside)) }
         }
         .animation(.easeOut(duration: 0.2), value: toast)
-        .animation(.easeInOut(duration: 0.42), value: shown.map(\.id))
+        .animation(.easeInOut(duration: SpikeFlight.seconds), value: hung.map { places.isFree($0.taskKey) ? "free " + $0.id : $0.id })
+        // (Another station's tickets, or another style: nothing's left to keep free.)
+        .onChange(of: station) { places.goNow() }
+        .onChange(of: view) { places.goNow() }
         .animation(.easeInOut(duration: 0.25), value: view)
-        .onReceive(NotificationCenter.default.publisher(for: .animoTaskAdded)) { note in
+        .onReceive(NotificationCenter.default.publisher(for: .listyTaskAdded)) { note in
             if let title = note.userInfo?["title"] as? String, let key = note.userInfo?["id"] as? String {
-                show(RailToast(kind: .added, key: key, text: title))
-            }
-        }
-        // Asked once, on top of everything else on the page.
-        .overlay {
-            if askHowItLooks {
-                ZStack {
-                    Color.black.opacity(0.16)
-                    TasksViewChooser()
-                }
-                .transition(.opacity)
+                // (One that's far off isn't on the rail yet, so it says from when.)
+                let later = engine.manualTask(id: key).flatMap { NewTask.later($0, daysAhead: store.config.daysAhead, cal: store.calendar) }
+                show(RailToast(kind: .added, key: key, text: UndoSlip.words(title, later)))
             }
         }
     }
 
-    var subtitle: String {
-        let n = kitchen.open.count
-        var parts = [n == 1 ? "1 order on the rail" : "\(n) orders on the rail"]
-        let cooking = (kitchen.open + kitchen.anytime).filter { completions.fired[$0.taskKey] != nil }.count
-        if cooking > 0 { parts.append("\(cooking) cooking") }
-        if !kitchen.anytime.isEmpty { parts.append("\(kitchen.anytime.count) anytime") }
-        if !completions.spike.isEmpty { parts.append("\(completions.spike.count) on the spike") }
-        return parts.joined(separator: " · ")
+    /// Where done tickets go: the spike, or the room's jar, box or card.
+    @ViewBuilder private func doneSpot(_ list: [StationDef]) -> some View {
+        let wait = reduceMotion ? 0 : SpikeFlight.lands
+        if let room, room.done != .spike {
+            RoomDone(room: room, slips: completions.spike, onEmptied: { completions.burnSpike($0) }, wait: wait, black: store.config.appearance == .black)
+                .padding(.trailing, RoomDone.trailing)
+        } else {
+            SpikeView(slips: completions.spike, stripe: { Rail.slipStripe($0, engine: engine, list: list) }, onBurned: { completions.burnSpike($0) }, wait: wait,
+                      apart: true)
+                .padding(.trailing, SpikeFlight.corner.width)
+                .padding(.bottom, SpikeFlight.corner.height)
+        }
     }
 
-    /// Your own tasks (made in Listy), as opposed to ones from school accounts.
+    /// Room under the last rail, to scroll its tickets clear of the spike. (In a room they end at the counter.)
+    private var clear: CGFloat {
+        guard let room else { return SpikeView.size.height + Space.xl }
+        return max(0, (room.done == .spike ? SpikeView.size.height + SpikeFlight.corner.height : room.tall) - counter) + Space.xl
+    }
+
+    /// Your own tasks (made in Listy), as opposed to ones from somewhere else.
     static func isMine(_ g: DeadlineGroup) -> Bool { g.entries.allSatisfy { $0.source == .manual } }
 
-    /// The steel rail with tickets hanging from it.
+    /// A bare rail: there's nothing, or this is why your tasks aren't on it.
+    @ViewBuilder private func emptyRail(_ current: StationDef?, others: Bool) -> some View {
+        let why = EmptyReason.now(engine: engine, store: store)
+        if why == .clear {
+            EmptyRail(text: others ? Self.fromElsewhere(current?.name) : emptyText(current))
+        } else {
+            WhyEmpty(why: why, symbol: "checkmark.seal", title: "")
+                .modifier(RoomPlate())
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    /// The rails with every ticket hanging from them. They extend with the window: a wider one fits more tickets
+    /// on each rail, and the rest hang on another rail below. (`others`: there are tasks on the notes below them.)
     func railArea(_ shown: [DeadlineGroup], _ anytime: [DeadlineGroup], current: StationDef?, list: [StationDef],
-                  now: Date, cal: Calendar, fmt: Fmt, bottom: CGFloat) -> some View {
-        VStack(spacing: 0) {
-            SteelRail()
-                .padding(.top, Space.l)
-            if shown.isEmpty && anytime.isEmpty {
-                EmptyRail(text: emptyText(current))
-            } else {
-                ScrollView(.horizontal) {
-                    LazyHStack(alignment: .top, spacing: Space.xl) {
-                        ForEach(shown) { g in ticket(g, list: list, now: now, cal: cal, fmt: fmt).transition(completions.isDone(g) ? Self.toSpike : .opacity) }
-                        if !anytime.isEmpty {
-                            LaneMarker(title: "No due date", count: anytime.count)
-                            ForEach(anytime) { g in ticket(g, list: list, now: now, cal: cal, fmt: fmt).transition(completions.isDone(g) ? Self.toSpike : .opacity) }
-                        }
-                    }
-                    .padding(.horizontal, Space.page)
-                    .padding(.bottom, bottom)
+                  now: Date, cal: Calendar, fmt: Fmt, bottom: CGFloat, others: Bool = false) -> some View {
+        let hung = places.hung(shown + anytime)
+        return Group {
+            if hung.isEmpty {
+                VStack(spacing: 0) {
+                    RailBar()
+                        .padding(.top, Space.l + (room?.above ?? 0))
+                    emptyRail(current, others: others)
                 }
-                .padding(.top, -10)
-                .frame(maxHeight: .infinity, alignment: .top)
+            } else {
+                GeometryReader { geo in
+                    let fit = RailRows.fit(width: geo.size.width)
+                    let rows = RailRows.hung(due: hung.filter { !$0.undated }, anytime: hung.filter(\.undated), per: fit.per)
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: Space.xl) {
+                            ForEach(rows) { row in
+                                VStack(alignment: .leading, spacing: 0) {
+                                    RailBar()
+                                        .overlay(alignment: .leading) {
+                                            if let label = row.label { RailPlate(text: label).padding(.leading, room?.plateStart ?? 52).offset(y: room?.plate ?? -7) }
+                                        }
+                                        .padding(.top, room?.above ?? 0)
+                                    HStack(alignment: .top, spacing: fit.gap) {
+                                        ForEach(Array(row.tickets.enumerated()), id: \.element.id) { i, g in
+                                            if places.isFree(g.taskKey) {
+                                                // (As tall as it was, so the rails below stay where they are too.)
+                                                ticket(g, list: list, now: now, cal: cal, fmt: fmt).hidden().transition(.identity)
+                                            } else {
+                                                ticket(g, list: list, now: now, cal: cal, fmt: fmt)
+                                                    .environment(\.tickLine, TickLine(key: g.taskKey, crossed: false, list: places))
+                                                    .allowsHitTesting(!places.closing)
+                                                    .onContinuousHover(coordinateSpace: .named(SpikeFlight.page)) { aside.point($0) }
+                                                    // (A ticket that goes from under the pointer doesn't say that you left it, and
+                                                    // the spike would stay see-through.)
+                                                    .onDisappear { aside.point(.ended) }
+                                                    // (It moves as one piece, not letter by letter and line by line.)
+                                                    .compositingGroup()
+                                                    .transition(PaperMove(key: g.taskKey, moves: moves, completions: completions,
+                                                                          step: TicketView.width + fit.gap, room: room, calm: reduceMotion))
+                                                    // (On its way to the spike it passes in front of the ones after it.)
+                                                    .zIndex(Double(row.tickets.count - i))
+                                            }
+                                        }
+                                    }
+                                    .padding(.horizontal, Space.page)
+                                    // (Their balls sit in the rail's groove.)
+                                    .padding(.top, -14)
+                                }
+                                // A done ticket flies to the spike in front of the rails below it.
+                                .zIndex(Double(rows.count - row.order))
+                            }
+                        }
+                        .padding(.top, Space.l)
+                        .padding(.bottom, bottom)
+                    }
+                }
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(KitchenPass().padding(.top, Space.m))
+        // (A room's wall is behind the whole window.)
+        .background { if room == nil { KitchenPass().padding(.top, Space.m) } }
         .padding(.top, Space.s)
     }
 
     /// Tasks as sticky notes: a wall (Sticky notes) or a strip under the rail (Rail + notes).
-    @ViewBuilder func notesArea(_ groups: [DeadlineGroup], list: [StationDef], now: Date, cal: Calendar, horizontal: Bool) -> some View {
+    @ViewBuilder func notesArea(_ groups: [DeadlineGroup], current: StationDef?, list: [StationDef], now: Date, cal: Calendar, horizontal: Bool) -> some View {
         if groups.isEmpty {
-            EmptyState(symbol: "note.text", title: "No sticky notes", message: "Kitchen's clean. Nothing cooking.")
+            WhyEmpty(why: EmptyReason.now(engine: engine, store: store), symbol: "note.text",
+                     title: "No sticky notes", message: emptyText(current))
+        } else if store.config.notesStyle == .list {
+            ListWall(groups: groups, now: now, cal: cal, strip: horizontal,
+                     onDone: { cross(off: $0, cal: cal) }, onOpen: { selection = $0 }, say: { show($0) })
         } else {
             StickyWall(
                 groups: groups, stations: list, now: now, cal: cal,
-                onDone: { serve($0, cal: cal) },
+                onDone: { cross(off: $0, cal: cal) },
                 onOpen: { selection = $0 },
                 onFire: { completions.toggleFire($0) },
                 onHold: { g in
-                    let tomorrow = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: Date())) ?? Date().addingTimeInterval(86_400)
+                    let tomorrow = cal.endOfDay(for: Date())
                     completions.hold(g, until: tomorrow)
                     show(RailToast(kind: .held, key: g.taskKey, text: "Until tomorrow"))
                 },
@@ -327,27 +401,6 @@ struct RailView: View {
                 horizontal: horizontal
             )
         }
-    }
-
-    /// Asked once, the first time you open Tasks (not in screenshots of sample data unless asked for).
-    var askHowItLooks: Bool {
-        !store.config.tasksViewAsked && (!engine.demo || CommandLine.arguments.contains("--demo-ask-view"))
-    }
-
-    /// A done ticket flies down toward the spike at the bottom right (held and voided ones just fade).
-    static var toSpike: AnyTransition {
-        .asymmetric(
-            insertion: .opacity.combined(with: .move(edge: .top)),
-            removal: .offset(x: 180, y: 320).combined(with: .scale(scale: 0.3, anchor: .bottomTrailing)).combined(with: .opacity)
-        )
-    }
-
-    func slipColors(_ slip: SpikeSlip, _ list: [StationDef]) -> (paper: Color, ink: Color, text: Color) {
-        let st = (engine.groups + engine.anytime).first { $0.taskKey == slip.id }.map { Rail.station($0, list) }
-            ?? list.first { $0.name.caseInsensitiveCompare(slip.kind) == .orderedSame }
-            ?? list.last
-        guard let st else { return (Color(hex: 0xFAF8F3), Theme.accent, Color(red: 0.15, green: 0.14, blue: 0.12)) }
-        return (st.paper, st.ink, st.text)
     }
 
     func filtered(_ list: [DeadlineGroup], _ current: StationDef?, _ stations: [StationDef]) -> [DeadlineGroup] {
@@ -368,7 +421,7 @@ struct RailView: View {
             onToggleStep: { completions.toggleStep(g, $0) },
             onHold: { date in
                 completions.hold(g, until: date)
-                show(RailToast(kind: .held, key: g.taskKey, text: "Until " + fmt.string(date, "EEE MMM d")))
+                show(RailToast(kind: .held, key: g.taskKey, text: "Until " + fmt.string(date, "EEE MMM d").unbroken))
             },
             onVoid: {
                 completions.void(g)
@@ -376,7 +429,7 @@ struct RailView: View {
             },
             note: completions.note(g),
             onNote: { completions.setNote(g, $0) },
-            onBoard: engine.manualTask(for: g).map { $0.board != nil },
+            onBoard: store.config.hasBoard ? engine.manualTask(for: g).map { $0.board != nil } : nil,
             onPin: { pin in
                 guard let t = engine.manualTask(for: g) else { return }
                 let taken = engine.manualTasks.compactMap(\.board)
@@ -387,16 +440,35 @@ struct RailView: View {
         )
     }
 
+    /// What a bare rail says while your own tasks are on the notes under it. (With one station picked, only that one is empty.)
+    static func fromElsewhere(_ station: String?) -> String {
+        (station.map { "No \($0.lowercased()) tickets from your calendars." } ?? "Nothing from your calendars.") + " The rest is on your notes."
+    }
+
     func emptyText(_ current: StationDef?) -> String {
-        if engine.syncing { return "Syncing…" }
         if let st = current { return "No \(st.name.lowercased()) tickets." }
         return "Kitchen's clean. Nothing cooking."
     }
 
+    /// Done: a ticket goes on the spike.
     func serve(_ g: DeadlineGroup, cal: Calendar) {
+        // (With the title it has now: you may have just changed it.)
+        let g = TaskFind.latest(g, in: engine.groups + engine.anytime)
         guard !completions.isDone(g) else { return }
+        moves.back = nil
+        aside.point(.ended)
+        places.leaveFree(g, among: places.hung(kitchen.open + kitchen.anytime))
         completions.toggle(g, cal: cal)
         show(RailToast(kind: .served, key: g.taskKey, text: g.title))
+    }
+
+    /// Done: everything you've ticked on the notes or the list, together. (Notes have burned, so there's nothing for the spike.)
+    func cross(off ticked: [DeadlineGroup], cal: Calendar) {
+        let all = TaskFind.still(ticked, engine: engine, completions: completions)
+        guard let first = all.first else { return }
+        moves.back = nil
+        for g in all { completions.toggle(g, cal: cal, spike: false) }
+        show(RailToast(kind: .served, key: first.taskKey, text: UndoSlip.done(all), more: all.dropFirst().map(\.taskKey)))
     }
 
     func show(_ t: RailToast) {
@@ -409,61 +481,90 @@ struct RailView: View {
 
     func undo(_ t: RailToast) {
         switch t.kind {
-        case .served: completions.undo(t.key)
+        case .served:
+            moves.back = t.key
+            for key in [t.key] + t.more { completions.undo(key) }
+            // (Only this once. If it leaves the rail later and returns, it doesn't come from the spike.)
+            runAfter(1) { if moves.back == t.key { moves.back = nil } }
         case .held, .voided: completions.release(t.key)
         case .added: engine.deleteManual(id: ManualTask.seriesID(of: t.key))
         }
         toast = nil
     }
 
-    func nextText(_ g: DeadlineGroup, fmt: Fmt, cal: Calendar, now: Date) -> String {
-        let days = cal.dateComponents([.day], from: cal.startOfDay(for: now), to: cal.startOfDay(for: g.start)).day ?? 0
-        let day = days == 0 ? "Today" : days == 1 ? "Tomorrow" : fmt.string(g.start, "EEE MMM d")
-        let when = g.allDay ? day : day + ", " + fmt.time(g.start)
-        return g.title + " · " + when
-    }
 }
 
 extension Notification.Name {
     /// Posted after the New task form or Siri adds a task, so the rail can say so.
-    static let animoTaskAdded = Notification.Name("animoTaskAdded")
+    static let listyTaskAdded = Notification.Name("listyTaskAdded")
 }
 
 // MARK: - Pieces
+
+/// As wide as what's in it, and never wider than there's room for.
+struct NoWider: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let own = subviews.first?.sizeThatFits(ProposedViewSize(width: nil, height: proposal.height)) else { return .zero }
+        return CGSize(width: min(own.width, proposal.width ?? own.width), height: own.height)
+    }
+
+    func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: b.origin, proposal: ProposedViewSize(b.size))
+    }
+}
 
 struct StationBar: View {
     let list: [StationDef]
     let open: [DeadlineGroup]
     let current: StationDef?
+    var room: Room?
     let pick: (StationDef?) -> Void
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Space.s) {
-                chip(label: "All", count: open.count, on: current == nil, dot: nil) { pick(nil) }
-                ForEach(list) { st in
-                    let n = open.filter { Rail.station($0, list).id == st.id }.count
-                    let on = current?.id == st.id
-                    chip(label: st.name, count: n, on: on, dot: st.ink) { pick(st) }
-                        .opacity(n > 0 || on ? 1 : 0.45)
-                }
-            }
-            .padding(.vertical, Space.xxs)
+        if let room {
+            // One piece of glass for all of them, no longer than they are. (When there's no room for it, they scroll inside.)
+            NoWider { ScrollView(.horizontal, showsIndicators: false) { chips.padding(3) } }
+                .clipShape(Capsule())
+                .bar(room, Capsule(), else: AnyShapeStyle(Color.clear))
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            ScrollView(.horizontal, showsIndicators: false) { chips.padding(.vertical, Space.xxs) }
         }
+    }
+
+    private var chips: some View {
+        let each = Self.counts(open, list)
+        return HStack(spacing: room == nil ? Space.s : 0) {
+            chip(label: "All", count: open.count, on: current == nil, dot: nil) { pick(nil) }
+            // Only stations with something on the rail.
+            ForEach(list) { st in
+                let n = each[st.id] ?? 0
+                let on = current?.id == st.id
+                if n > 0 || on { chip(label: st.name, count: n, on: on, dot: st.ink) { pick(st) } }
+            }
+        }
+    }
+
+    /// How many tickets there are for each station.
+    static func counts(_ open: [DeadlineGroup], _ list: [StationDef]) -> [String: Int] {
+        var n: [String: Int] = [:]
+        for g in open { n[Rail.station(g, list).id, default: 0] += 1 }
+        return n
     }
 
     func chip(label: String, count: Int, on: Bool, dot: Color?, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                if let dot { Circle().fill(on ? Color.white : dot).frame(width: 6, height: 6) }
+                if let dot, room == nil { Circle().fill(on ? Theme.onAccent : dot).frame(width: 6, height: 6) }
                 Text(label)
-                Text("\(count)").monospacedDigit().opacity(0.55)
+                Text("\(count)").monospacedDigit().opacity(room == nil ? 0.55 : 0.72)
             }
             .font(.system(size: 12, weight: .medium))
             .padding(.horizontal, Space.m)
             .frame(height: 28)
-            .foregroundStyle(on ? Color.white : Color.primary)
-            .background(on ? Theme.accent : Theme.fill, in: Capsule())
+            .foregroundStyle(on ? Theme.onAccent : Color.primary)
+            .background(on ? Theme.accent : (room == nil ? Theme.fill : Color.clear), in: Capsule())
+            .modifier(OwnPlate(on: room == nil))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -472,46 +573,32 @@ struct StationBar: View {
     }
 }
 
-/// The steel bar the tickets hang from.
-/// The ticket rail: a stainless bar with a groove the tickets hang from, bolted at both ends.
-struct SteelRail: View {
-    var inset: CGFloat = Space.l
+/// In a room the tickets on the rails fade out where your notes begin. (In the Kitchen their board ends there.)
+private struct SoftEnd: ViewModifier {
+    static let height: CGFloat = Space.xl
+    let room: Room?
+    let notes: Bool
 
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 3, style: .continuous)
-                .fill(LinearGradient(colors: [Color(hex: 0xF8F9FA), Color(hex: 0xD5D9DD), Color(hex: 0xAFB5BB), Color(hex: 0xC7CCD1)],
-                                     startPoint: .top, endPoint: .bottom))
-                .overlay(alignment: .top) {
-                    Rectangle().fill(Color.white.opacity(0.85)).frame(height: 1).padding(.horizontal, 3)
+    func body(content: Content) -> some View {
+        if room == nil {
+            content
+        } else {
+            content.mask {
+                VStack(spacing: 0) {
+                    Rectangle()
+                    LinearGradient(colors: [.black, notes ? .clear : .black], startPoint: .top, endPoint: .bottom).frame(height: Self.height)
                 }
-                .overlay(alignment: .bottom) {
-                    // The groove the steel balls run in.
-                    Capsule().fill(Color.black.opacity(0.3)).frame(height: 2).padding(.horizontal, 10).offset(y: -3)
-                }
-                .overlay(GrainOverlay(strength: 0.25).clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous)))
-                .frame(height: 14)
-            HStack {
-                bracket
-                Spacer()
-                bracket
             }
         }
-        .shadow(color: Color.black.opacity(0.18), radius: 2, y: 2)
-        .padding(.horizontal, inset)
-        .accessibilityHidden(true)
     }
+}
 
-    var bracket: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-                .fill(LinearGradient(colors: [Color(hex: 0xC9CED3), Color(hex: 0x8C939A)], startPoint: .top, endPoint: .bottom))
-                .frame(width: 18, height: 24)
-            Circle()
-                .fill(RadialGradient(colors: [Color(hex: 0xE6E9EC), Color(hex: 0x5C636A)], center: UnitPoint(x: 0.4, y: 0.35), startRadius: 0, endRadius: 3))
-                .frame(width: 5, height: 5)
-        }
-        .shadow(color: Color.black.opacity(0.2), radius: 1, y: 1)
+/// A chip's own plate over a background of yours. (On a room's glass it doesn't need one.)
+private struct OwnPlate: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        if on { content.plated(Capsule()) } else { content }
     }
 }
 
@@ -532,26 +619,109 @@ struct PrintedButtonStyle: ButtonStyle {
     }
 }
 
-/// Where the tickets with no due date start.
-struct LaneMarker: View {
-    let title: String
-    let count: Int
+/// A small icon printed on the ticket (the flame, the timer).
+struct PrintedIconStyle: ButtonStyle {
+    var tint: Color = Ink.print
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(tint.opacity(0.85))
+            .frame(width: 28, height: 26)
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(tint.opacity(configuration.isPressed ? 0.16 : 0.055)))
+            .contentShape(Rectangle())
+    }
+}
+
+/// The line on a ticket you're working on: since when, or the focus timer counting down right there.
+private struct OnTheStove: View {
+    let key: String
+    /// "3:20 PM", once you've started on it.
+    let since: String?
+    let stop: () -> Void
+    @EnvironmentObject var cook: CookTimer
+    @Environment(\.railLook) private var look
 
     var body: some View {
-        VStack(spacing: Space.s) {
-            Rectangle().fill(Theme.hairline).frame(width: 1, height: 48)
-            Image(systemName: "infinity")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Theme.purple)
-            Text(title)
-                .font(.system(size: 11, weight: .medium))
-                .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
-                .frame(width: 64)
-            Text("\(count)").font(.system(size: 12, weight: .semibold).monospacedDigit()).foregroundStyle(.secondary)
-            Rectangle().fill(Theme.hairline).frame(width: 1, height: 48)
+        if cook.ticketKey == key, cook.started {
+            HStack(spacing: Space.xs) {
+                if cook.running { FlickerFlame(style: look.ticket, size: 13) } else { Image(systemName: "pause.fill") }
+                TimeLeft(seconds: cook.seconds).contentTransition(.numericText(countsDown: true))
+                Spacer(minLength: 0)
+                small(cook.running ? "pause.fill" : "play.fill", cook.running ? "Pause" : "Go on") { cook.running ? cook.pause() : cook.start() }
+                small("stop.fill", "Stop the timer") { cook.stop() }
+            }
+            .font(look.ticket.font(13, weight: .bold))
+            .foregroundStyle(look.ticket.soon)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Focus timer")
+        } else if let since {
+            HStack(spacing: Space.xs) {
+                FlickerFlame(style: look.ticket, size: look.room == nil ? 10 : 11)
+                Text(look.room == nil ? since.uppercased() : "Since " + since).help("Cooking since \(since)")
+                Spacer(minLength: 0)
+                // (It comes up where "Stop the timer" was: the second half of a double click there isn't for this.)
+                small("xmark", "Stop cooking") { if !TaskListSheet.isSecondClickNow { stop() } }
+            }
+            .font(look.ticket.font(look.room == nil ? 10 : 11, weight: .bold))
+            .foregroundStyle(look.ticket.soon)
         }
-        .padding(.top, Space.xl)
+    }
+
+    private func small(_ symbol: String, _ name: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Symbol(symbol).font(.system(size: 9, weight: .bold))
+                .frame(width: 26, height: 24)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .instantName(name)
+        // (Easy to hit, without making the line taller.)
+        .padding(.vertical, -6)
+    }
+}
+
+/// One rail's worth of tickets on the Tasks page.
+struct RailRow: Identifiable {
+    let id: String
+    /// 0 for the top rail.
+    let order: Int
+    /// What's stamped on the rail's plate, if it has one.
+    let label: String?
+    let tickets: [DeadlineGroup]
+}
+
+/// How many tickets hang on each rail of the Tasks page, and which. No views here, so it can be tested.
+enum RailRows {
+    static let gap: CGFloat = Space.l
+    /// Room at the right for the spike, kept free whenever that doesn't cost a ticket on each rail.
+    static let spike: CGFloat = 158
+
+    /// How many tickets hang on each rail at this width, and the space between them: what's left over is shared out,
+    /// up to a point, so a rail looks evenly hung.
+    static func fit(width: CGFloat) -> (per: Int, gap: CGFloat) {
+        let all = width - Space.page * 2
+        let per = max(1, Int(((all + gap) / (TicketView.width + gap)).rounded(.down)))
+        guard per > 1 else { return (1, gap) }
+        let tickets = CGFloat(per) * TicketView.width
+        let beside = all - spike
+        let room = beside >= tickets + CGFloat(per - 1) * gap ? beside : all
+        return (per, min(max(gap, (room - tickets) / CGFloat(per - 1)), 110))
+    }
+
+    /// Tasks with a date first, soonest first; the ones without start a rail of their own.
+    static func hung(due: [DeadlineGroup], anytime: [DeadlineGroup], per: Int) -> [RailRow] {
+        let size = max(1, per)
+        var rows: [RailRow] = []
+        func hang(_ list: [DeadlineGroup], as name: String, label: String?) {
+            for first in stride(from: 0, to: list.count, by: size) {
+                let tickets = Array(list[first..<min(first + size, list.count)])
+                rows.append(RailRow(id: "\(name)-\(first / size)", order: rows.count, label: first == 0 ? label : nil, tickets: tickets))
+            }
+        }
+        hang(due, as: "due", label: nil)
+        hang(anytime, as: "anytime", label: "No due date")
+        return rows
     }
 }
 
@@ -578,24 +748,51 @@ struct TicketShape: Shape {
     }
 }
 
-/// The filled "Done" button on a ticket, in your school color.
-struct ServeButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 12.5, weight: .semibold))
-            .foregroundStyle(.white)
-            .padding(.horizontal, Space.m)
-            .frame(height: 30)
-            .background(Theme.accent, in: Capsule())
-            .scaleEffect(configuration.isPressed ? 0.96 : 1)
-            .opacity(configuration.isPressed ? 0.85 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-            .contentShape(Capsule())
+/// The top line of a ticket: its number and station, and how long there's left. (In a room, just the last two, in plain
+/// letters.)
+struct TicketHead: View {
+    let number: String
+    let station: StationDef
+    var pinned = false
+    let countdown: String
+    let ink: Color
+    let style: TicketStyle
+    /// On the front ticket on Today.
+    var big = false
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: big ? 6 : 5) {
+            if style.room == nil {
+                Text(number)
+                    .font(.receipt(big ? 11 : 10, weight: .semibold))
+                    .foregroundStyle(Ink.print.opacity(big ? 0.68 : 0.5))
+                Text(station.name.uppercased())
+                    .font(.receipt(big ? 11 : 10, weight: .bold))
+                    .padding(.horizontal, 3)
+                    .background(HighlighterShape().fill(station.marker))
+                    .lineLimit(1)
+            } else {
+                Text(station.name).font(style.font(big ? 13 : 11.5)).lineLimit(1)
+            }
+            Spacer(minLength: Space.xs)
+            if pinned {
+                Image(systemName: "pin.fill")
+                    .font(.system(size: 9, weight: .semibold))
+                    .opacity(0.45)
+                    .instantName("On your sticky board on Today")
+            }
+            Text(style.room == nil ? countdown.uppercased() : countdown)
+                .font(style.font(big ? 13 : (style.room == nil ? 10.5 : 11.5), weight: .bold))
+                .foregroundStyle(ink)
+                .lineLimit(1)
+                .fixedSize(horizontal: big, vertical: false)
+        }
     }
 }
 
 /// One task as a paper ticket on the rail: what it is, when it's due, and three actions.
 struct TicketView: View {
+    nonisolated static let width: CGFloat = 236
     let group: DeadlineGroup
     let station: StationDef
     let fired: Date?
@@ -625,9 +822,12 @@ struct TicketView: View {
     var onStartWriting: () -> Void = {}
     /// Demo screenshots: this ticket opens for writing when the demo says so.
     var writeOnSignal: Bool = false
+    /// Off the rail (on its way to the spike): what held it stays behind.
+    var hung: Bool = true
     /// Writing on the ticket: click it, type, and Save (or click away).
     @State private var writing = false
     @State private var draft = ""
+    @Environment(\.railLook) private var look
 
     var body: some View {
         let undated = group.undated
@@ -636,71 +836,56 @@ struct TicketView: View {
         let seed = PaperTone.seed(group.taskKey)
         let countdown: String = undated ? "Anytime" : Countdown.text(to: due, now: now)
         let stamp: String? = PaperDue.stamp(due: due, undated: undated, now: now)
+        let style = look.ticket
 
         VStack(spacing: 0) {
-            // The steel ball that holds the ticket in the rail.
-            RailBall()
+            // The ball, hook or button that holds the ticket on the rail.
+            TicketClip(station: station.id)
+                .opacity(hung ? 1 : 0)
                 .zIndex(1)
 
             VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Text(String(format: "#%03ld", seed % 1000))
-                        .font(.receipt(10, weight: .semibold))
-                        .foregroundStyle(Ink.print.opacity(0.5))
-                    Text(station.name.uppercased())
-                        .font(.receipt(10, weight: .bold))
-                        .padding(.horizontal, 3)
-                        .background(HighlighterShape().fill(station.ink.opacity(0.3)))
-                        .lineLimit(1)
-                    Spacer(minLength: Space.xs)
-                    if onBoard == true {
-                        Image(systemName: "pin.fill")
-                            .font(.system(size: 9, weight: .semibold))
-                            .opacity(0.45)
-                            .help("On your sticky board on Today")
-                    }
-                    Text(countdown.uppercased())
-                        .font(.receipt(10.5, weight: .bold))
-                        .foregroundStyle(PaperDue.ink(due: due, undated: undated, now: now))
-                        .lineLimit(1)
-                }
-                DashedRule()
+                TicketHead(number: Rail.number(seed), station: station, pinned: onBoard == true, countdown: countdown,
+                           ink: style.countdown(due: due, undated: undated, now: now), style: style)
+                TicketRule()
 
                 if writing {
                     if onRewrite == nil {
                         // A task from school keeps its title; you're writing your note under it.
                         Text(group.title)
-                            .font(.receipt(13, weight: .semibold))
+                            .font(style.font(13, weight: .semibold))
                             .lineLimit(2)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    NoteTextEditor(text: $draft, ink: Ink.print, bottom: 2,
+                    NoteTextEditor(text: $draft, ink: style.print, bottom: 2,
                                    hint: onRewrite != nil ? "First line is the title" : "Your note on this task",
-                                   font: .receipt(12.5), onSave: finishWriting)
+                                   font: style.font(12.5), onSave: finishWriting)
                         .frame(height: 138)
-                        .background(Color(hex: 0xFFFEF8).opacity(0.7), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).stroke(Ink.print.opacity(0.18), lineWidth: 1))
+                        .background(style.print.opacity(0.03), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).stroke(style.print.opacity(0.18), lineWidth: 1))
                 } else {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(group.title)
-                        .font(.receipt(14, weight: .semibold))
+                        .font(style.font(14, weight: .semibold))
                         .multilineTextAlignment(.leading)
                         .lineLimit(4)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text(metaLine(group.course, undated ? sourceLabel : dueText, group.repeatRule.map { "↻ " + $0.label }))
-                        .font(.receipt(10.5))
-                        .opacity(0.62)
+                    Text(metaLine(group.course, undated ? group.lead.source.label : dueText, group.repeatRule.map { "↻ " + $0.label }))
+                        .font(style.font(10.5))
+                        .opacity(style.faint(0.62))
                         .lineLimit(2)
                 }
+                // (Only on its words: the symbols on the ticket have names of their own.)
+                .help(onRewrite != nil ? "Click to edit" : "Click to write a note")
 
                 Group {
                 if detailLine != nil || sourceNote != nil {
                     VStack(alignment: .leading, spacing: 3) {
                         if let d = detailLine {
-                            Text(d).font(.receipt(10.5, weight: .medium)).opacity(0.78).lineLimit(2)
+                            Text(d).font(style.font(10.5, weight: .medium)).opacity(style.faint(0.78)).lineLimit(2)
                         }
                         if let n = sourceNote {
-                            Text(n).font(.receipt(10.5)).opacity(0.7).lineLimit(4)
+                            Text(n).font(style.font(10.5)).opacity(style.faint(0.7)).lineLimit(4)
                         }
                     }
                 }
@@ -708,7 +893,7 @@ struct TicketView: View {
                     // Your own note, in blue pen.
                     Text(n)
                         .font(.hand(13.5))
-                        .foregroundStyle(Ink.blue)
+                        .foregroundStyle(style.hand)
                         .multilineTextAlignment(.leading)
                         .lineLimit(5)
                         .rotationEffect(.degrees(-1), anchor: .leading)
@@ -717,75 +902,60 @@ struct TicketView: View {
 
                 if !late, let review = reviewLine(due: due) {
                     Label(review, systemImage: "book")
-                        .font(.receipt(10.5, weight: .medium))
-                        .foregroundStyle(Ink.blue)
-                }
-                if group.conflict != nil {
-                    Label("Dates differ between sources", systemImage: "exclamationmark.triangle")
-                        .font(.receipt(10.5))
-                        .foregroundStyle(Ink.soon)
+                        .font(style.font(10.5, weight: .medium))
+                        .foregroundStyle(style.hand)
                 }
                 }
                 }
 
                 if !steps.isEmpty { stepList }
 
-                if let f = fired {
-                    HStack(spacing: Space.xs) {
-                        FlickerFlame()
-                        Text("COOKING SINCE \(fmt.time(f).uppercased())")
-                        Spacer(minLength: 0)
-                        Button(action: onFire) { Image(systemName: "xmark").font(.system(size: 8, weight: .bold)) }
-                            .buttonStyle(.plain)
-                            .help("Stop")
-                    }
-                    .font(.receipt(10, weight: .bold))
-                    .foregroundStyle(Ink.soon)
-                }
+                OnTheStove(key: group.taskKey, since: fired.map { fmt.time($0) }, stop: onFire)
 
                 if let stamp {
                     // Stamped by hand in the space above the tear-off line, never over the printing.
                     HStack {
                         Spacer(minLength: 0)
-                        RubberStamp(text: stamp, angle: stamp == "LATE" ? -8 : 6)
+                        RubberStamp(text: stamp, color: style.pen, angle: stamp == "LATE" ? -8 : 6)
                             .padding(.trailing, 8)
                     }
                     .padding(.vertical, -2)
                 }
 
-                DashedRule()
+                TicketRule()
 
                 HStack(spacing: Space.s) {
-                    HandCheckButton(ink: Ink.print, tickInk: Ink.red, size: 17, label: "DONE", labelFont: .receipt(12, weight: .bold),
-                                    help: "Done: it goes on the spike", action: {
-                                        // Anything being written on it is kept first.
-                                        finishWriting()
-                                        onServe()
-                                    })
-                        .padding(.leading, -4)
+                    HandCheckButton(ink: style.print, tickInk: style.pen, size: 21, help: "Done", action: {
+                        // Anything being written on it is kept first.
+                        finishWriting()
+                        onServe()
+                    })
+                    .padding(.leading, -6)
                     Spacer(minLength: 0)
                     if fired == nil {
-                        Button(action: onFire) { Label("FIRE", systemImage: "flame") }
-                            .buttonStyle(PrintedButtonStyle())
-                            .help("Start cooking (working on it)")
+                        Button(action: onFire) { Image(systemName: "frying.pan") }
+                            .buttonStyle(PrintedIconStyle(tint: style.print))
+                            .instantName("Start cooking")
                     } else {
-                        Button(action: onCook) { Label("TIMER", systemImage: "timer") }
-                            .buttonStyle(PrintedButtonStyle(tint: Ink.soon))
-                            .help("Focus timer")
+                        Button(action: onCook) { Image(systemName: "timer") }
+                            .buttonStyle(PrintedIconStyle(tint: style.soon))
+                            .instantName("Focus timer")
                     }
                     Menu {
-                        Button("Details", action: onOpen)
-                        Button(onRewrite != nil ? "Edit" : (note?.isEmpty == false ? "Edit your note" : "Write a note")) { startWriting() }
-                        if let pinned = onBoard {
-                            Button(pinned ? "Take off the sticky board" : "Pin to the sticky board") { onPin(!pinned) }
-                        }
-                        Menu("Hold until") {
+                        Button { startWriting() } label: { Label(onRewrite != nil ? "Edit" : "Write on it", systemImage: "pencil") }
+                        Menu {
                             ForEach(Rail.holdOptions(for: group, cal: cal, now: now), id: \.self) { o in
                                 Button(o.label + " · " + fmt.string(o.date, "EEE MMM d")) { onHold(o.date) }
                             }
+                        } label: { Label("Hold until", systemImage: "pause") }
+                        if let pinned = onBoard {
+                            Button { onPin(!pinned) } label: {
+                                if pinned { Label("Take off the board", systemImage: "pin.slash") } else { Label("Pin to Today's board", systemImage: "pin") }
+                            }
                         }
+                        Button(action: onOpen) { Label("Details", systemImage: "info.circle") }
                         Divider()
-                        Button("Take off the rail", role: .destructive, action: onVoid)
+                        Button(action: onVoid) { Label("Not for me", systemImage: "eye.slash") }
                     } label: {
                         Text("···")
                             .font(.receipt(13, weight: .bold))
@@ -796,18 +966,19 @@ struct TicketView: View {
                     .buttonStyle(.plain)
                     .menuIndicator(.hidden)
                     .fixedSize()
-                    .help("More")
+                    .instantName("More")
                 }
             }
-            .padding(EdgeInsets(top: 15, leading: 14, bottom: 20, trailing: 14))
-            .frame(width: 236, alignment: .leading)
-            .foregroundStyle(Ink.print)
-            .background(ReceiptPaper(seed: seed))
+            .padding(EdgeInsets(top: 15, leading: 14, bottom: 17, trailing: 14))
+            .frame(width: Self.width, alignment: .leading)
+            .foregroundStyle(style.print)
+            .background(TicketPaper(seed: seed, wide: Self.width))
             .contentShape(Rectangle())
             // One click on the ticket (anywhere but its buttons) to write on it.
             .gesture(TapGesture().onEnded { startWriting() }, including: writing ? .subviews : .all)
-            .help(writing ? "" : (onRewrite != nil ? "Click to edit" : "Click to write a note"))
             .onReceive(NotificationCenter.default.publisher(for: .listyStopWriting)) { _ in finishWriting() }
+            // (You went to another page, or a sync moved it: what you wrote is kept all the same.)
+            .onDisappear(perform: finishWriting)
             .onReceive(NotificationCenter.default.publisher(for: .listyDemoWrite)) { _ in if writeOnSignal { startWriting() } }
             .padding(.top, -6)
         }
@@ -848,30 +1019,18 @@ struct TicketView: View {
         }
     }
 
-    /// Where it's from, when that adds something (a course name, a section, who sent the email).
+    /// Which calendar it's in, when that adds something.
     var detailLine: String? {
-        let skip: Set<String> = ["Added by you", "AnimoSpace", "Read-only calendar address", "Canvas notification"]
-        guard let d = group.entries.compactMap({ $0.detail }).map(Rail.plain).first(where: { !$0.isEmpty && !skip.contains($0) }) else { return nil }
+        guard let d = group.entries.compactMap({ $0.detail }).map(Rail.plain).first(where: { !$0.isEmpty && $0 != SourceKind.manual.label }) else { return nil }
         if let c = group.course, d.caseInsensitiveCompare(c) == .orderedSame { return nil }
         return d
     }
 
-    /// The description or status the source gave (a quiz's instructions, "Turned in").
+    /// The description the calendar gave (a quiz's instructions).
     var sourceNote: String? {
-        group.entries.compactMap { $0.note }.map(Rail.plain).first { !$0.isEmpty }
-    }
-
-    func roundButton(_ symbol: String, help: String, active: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 12, weight: .semibold))
-                .frame(width: 30, height: 30)
-                .foregroundStyle(active ? Color.white : station.text)
-                .background(active ? Theme.soon : station.text.opacity(0.07), in: Circle())
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .help(help)
+        // (Your own words are shown as you wrote them, with their "<" and their empty lines.)
+        if DeskPick.isMine(group) { return group.entries.compactMap { $0.note?.trimmed }.first { !$0.isEmpty } }
+        return group.entries.compactMap { $0.note }.map(Rail.plain).first { !$0.isEmpty }
     }
 
     func spokenLabel(late: Bool) -> String {
@@ -880,31 +1039,21 @@ struct TicketView: View {
         return group.title + ", " + state + " " + dueText
     }
 
-    var sourceLabel: String {
-        switch group.lead.source {
-        case .canvas: return "AnimoSpace"
-        case .classroom: return "Classroom"
-        case .gmail: return "Starred email"
-        case .manual: return "Added by you"
-        default: return group.lead.source.shortLabel
-        }
-    }
-
     var stepList: some View {
-        let done = steps.filter { $0.done }.count
+        let style = look.ticket
         return VStack(alignment: .leading, spacing: 5) {
             ForEach(steps.prefix(6)) { st in
                 Button { onToggleStep(st.id) } label: {
                     HStack(alignment: .center, spacing: 6) {
                         ZStack {
-                            HandBox().stroke(Ink.print.opacity(0.55), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
+                            HandBox().stroke(style.print.opacity(0.55), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
                             if st.done {
-                                HandTick().stroke(Ink.red, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+                                HandTick().stroke(style.pen, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
                             }
                         }
                         .frame(width: 11, height: 11)
                         Text(st.text)
-                            .font(.receipt(11))
+                            .font(style.font(11))
                             .strikethrough(st.done)
                             .opacity(st.done ? 0.5 : 0.9)
                             .multilineTextAlignment(.leading)
@@ -915,17 +1064,8 @@ struct TicketView: View {
                 .accessibilityAddTraits(st.done ? .isSelected : [])
             }
             if steps.count > 6 {
-                Text("+\(steps.count - 6) more").font(.receipt(10)).opacity(0.6)
+                Text("+\(steps.count - 6) more").font(style.font(10)).opacity(style.faint(0.6))
             }
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Ink.print.opacity(0.1))
-                    Capsule().fill(Ink.red.opacity(0.75))
-                        .frame(width: geo.size.width * CGFloat(done) / CGFloat(max(steps.count, 1)))
-                }
-            }
-            .frame(height: 2)
-            .padding(.top, 2)
         }
     }
 
@@ -955,78 +1095,62 @@ struct EmptyRail: View {
     let text: String
     var body: some View {
         EmptyState(symbol: "checkmark.seal", title: "Rail’s clear", message: text)
+            .modifier(RoomPlate())
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.bottom, 80)
     }
 }
 
-/// The floating counter at the bottom of the Orders page.
+/// The counter at the top of the Tasks page: how many are done, held and missed. Only what there is any of.
 struct CounterBar: View {
     let served: Int
     let held: Int
     let missed: Int
-    let nextUp: String
+    var room: Room?
     let openServed: () -> Void
     let openHeld: () -> Void
     let openMissed: () -> Void
 
     var body: some View {
-        HStack(spacing: Space.l) {
-            counter("Done", served, "checkmark.circle.fill", Theme.accent, action: openServed)
-            counter("Held", held, "pause.circle.fill", Theme.gold, action: openHeld)
-            counter("Missed", missed, "exclamationmark.circle.fill", missed > 0 ? Theme.late : .secondary, action: openMissed)
-            Rectangle().fill(Theme.hairline).frame(width: 1, height: 18)
-            HStack(spacing: Space.s) {
-                Text("Next").font(.callout).foregroundStyle(.secondary)
-                Text(nextUp).font(.system(size: 13, weight: .medium)).lineLimit(1).truncationMode(.tail)
+        if served + held + missed > 0 {
+            if let room {
+                counters.frame(height: 34).bar(room, Capsule(), else: AnyShapeStyle(Color.clear)).fixedSize()
+            } else {
+                counters
+                    .frame(height: 28)
+                    .background(Theme.fill, in: Capsule())
+                    .plated(Capsule())
+                    .fixedSize()
             }
-            Spacer(minLength: 0)
         }
-        .padding(.horizontal, Space.l)
-        .frame(height: 42)
-        .frame(maxWidth: 820)
-        .background(.regularMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(Theme.hairline))
-        .shadow(color: .black.opacity(0.08), radius: 10, y: 3)
     }
 
-    func counter(_ label: String, _ n: Int, _ symbol: String, _ color: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Image(systemName: symbol).font(.system(size: 12)).foregroundStyle(color)
-                Text("\(n)").font(.system(size: 13, weight: .semibold).monospacedDigit())
-                Text(label).font(.callout).foregroundStyle(.secondary)
-            }
-            .contentShape(Rectangle())
+    private var counters: some View {
+        HStack(spacing: 0) {
+            counter("done", served, "checkmark.circle.fill", room == nil ? Theme.accent : Theme.ink, mark: room == nil ? .white : .adaptive(0xFFFFFF, 0x1A1A1A), action: openServed)
+            counter("held", held, "pause.circle.fill", Theme.gold, action: openHeld)
+            counter("missed", missed, "exclamationmark.circle.fill", Theme.late, action: openMissed)
         }
-        .buttonStyle(.plain)
-        .help("Show \(label.lowercased()) tickets")
+        .padding(.horizontal, Space.xs)
     }
-}
 
-struct ToastView: View {
-    var label: String = "ORDER UP!"
-    var color: Color = Color(hex: 0x7BE0A8)
-    let text: String
-    let undo: () -> Void
-    var body: some View {
-        HStack(spacing: Space.m) {
-            Image(systemName: "checkmark.circle.fill").font(.system(size: 13)).foregroundStyle(color)
-            Text(label).font(.system(size: 13, weight: .semibold))
-            Text(text).font(.callout).opacity(0.8).lineLimit(1)
-            Button("Undo", action: undo)
-                .buttonStyle(.plain)
-                .font(.caption.weight(.semibold))
-                .padding(.horizontal, Space.m)
-                .frame(height: 24)
-                .background(Color.white.opacity(0.16), in: Capsule())
+    @ViewBuilder
+    func counter(_ label: String, _ n: Int, _ symbol: String, _ color: Color, mark: Color = .adaptive(0xFFFFFF, 0x1A1A1A),
+                 action: @escaping () -> Void) -> some View {
+        if n > 0 {
+            Button(action: action) {
+                HStack(spacing: 5) {
+                    // (Its mark has a color of its own: cut out, it can't be seen over a dark background.)
+                    Symbol(symbol).font(.system(size: 13)).symbolRenderingMode(.palette).foregroundStyle(mark, color)
+                    Text("\(n)").font(.system(size: 12, weight: .semibold).monospacedDigit())
+                }
+                .padding(.horizontal, Space.s)
+                .frame(height: 28)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .instantName("\(n) \(label): see them")
         }
-        .foregroundStyle(.white)
-        .padding(.leading, Space.l)
-        .padding(.trailing, Space.s)
-        .frame(height: 40)
-        .background(Color(hex: 0x1C1C1E).opacity(0.94), in: Capsule())
-        .shadow(color: .black.opacity(0.2), radius: 12, y: 6)
     }
 }
 
@@ -1041,59 +1165,149 @@ struct SyncStatusButton: View {
         Button {
             if hasError { showing.toggle() } else { Task { await engine.refresh() } }
         } label: {
-            if engine.syncing {
-                ProgressView().controlSize(.small).frame(width: 18)
-            } else if hasError {
+            if hasError {
                 Label("Needs attention", systemImage: "exclamationmark.arrow.circlepath")
                     .foregroundStyle(Theme.late)
             } else {
                 Label("Refresh", systemImage: "arrow.clockwise")
             }
         }
-        .help(hasError ? "A source needs attention" : "Refresh (⌘R)")
-        .popover(isPresented: $showing, arrowEdge: .bottom) {
+        .instantName(hasError ? "A source needs attention" : "Refresh · " + engine.subtitle, keys: hasError ? nil : "⌘R")
+        .bubble($showing) {
             VStack(spacing: 0) {
                 List {
                     SourceStatusSection()
-                    if !engine.undated.isEmpty {
-                        Section("Starred emails with no date found") {
-                            ForEach(engine.undated) { e in
-                                HStack {
-                                    Text(e.title).lineLimit(2)
-                                    Spacer()
-                                    if let u = safeLink(e.webURL) { Link("Open", destination: u).font(.caption) }
-                                }
-                            }
-                        }
-                    }
                 }
                 Divider()
                 HStack {
                     Spacer()
-                    Button("Refresh now") {
+                    IconButton(symbol: "arrow.clockwise", name: "Try again", prominent: true) {
                         showing = false
                         Task { await engine.refresh() }
                     }
-                    .buttonStyle(PillButtonStyle(prominent: true))
                 }
                 .padding(Space.m)
             }
-            .frame(width: 360, height: 340)
+            .frame(width: 360, height: 300)
             .environmentObject(engine)
         }
     }
 }
 
-
-/// A small flame that flickers while a ticket is cooking.
+/// A small flame that flickers while a ticket is cooking. macOS moves it by itself, so Listy sleeps on: moved by SwiftUI,
+/// it would keep your Mac working out picture after picture for as long as you're busy with the task.
 struct FlickerFlame: View {
-    @State private var on = false
+    let style: TicketStyle
+    let size: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
+        // (The symbol keeps the flame's place in its line, and it's what you see when nothing is to move.)
         Image(systemName: "flame.fill")
-            .scaleEffect(x: on ? 0.94 : 1.04, y: on ? 1.14 : 0.9, anchor: .bottom)
-            .opacity(on ? 1 : 0.82)
-            .animation(.easeInOut(duration: 0.32).repeatForever(autoreverses: true), value: on)
-            .onAppear { on = true }
+            .opacity(still ? 1 : 0)
+            .overlay { if !still { Flicker(look: FlameView.Look(style, size)) } }
+            .accessibilityHidden(true)
+    }
+
+    private struct Flicker: NSViewRepresentable {
+        let look: FlameView.Look
+
+        func makeNSView(context: Context) -> FlameView { FlameView() }
+        func updateNSView(_ view: FlameView, context: Context) { view.look = look }
+    }
+}
+
+/// The flame itself: one small picture, and a motion that macOS repeats. It rests while its window is covered, and the mouse
+/// goes straight through it.
+final class FlameView: NSView {
+    struct Look: Equatable {
+        let color: NSColor
+        let size: CGFloat
+        let weight: NSFont.Weight
+
+        /// As big and as bold as the words next to it.
+        init(_ style: TicketStyle, _ size: CGFloat) {
+            color = NSColor(style.soon)
+            self.size = size * (style.room?.letters.grow ?? 1)
+            weight = style.room == nil ? .bold : .semibold
+        }
+    }
+
+    var look: Look? { didSet { if look != oldValue { draw() } } }
+    let flame = CALayer()
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        // (It grows and shrinks from its foot.)
+        flame.anchorPoint = CGPoint(x: 0.5, y: 0)
+        layer?.addSublayer(flame)
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { nil }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    private func draw() {
+        guard let look else { return }
+        let kind = NSImage.SymbolConfiguration(pointSize: look.size, weight: look.weight).applying(NSImage.SymbolConfiguration(paletteColors: [look.color]))
+        guard let picture = NSImage(systemSymbolName: "flame.fill", accessibilityDescription: nil)?.withSymbolConfiguration(kind) else { return }
+        let scale = window?.backingScaleFactor ?? 2
+        atOnce {
+            flame.contentsScale = scale
+            flame.contents = picture.layerContents(forContentsScale: scale)
+            flame.bounds = CGRect(origin: .zero, size: picture.size)
+        }
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        atOnce { flame.position = CGPoint(x: bounds.midX, y: bounds.midY - flame.bounds.height / 2) }
+        flicker()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        draw()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        let changed = NSWindow.didChangeOcclusionStateNotification
+        NotificationCenter.default.removeObserver(self, name: changed, object: nil)
+        if let window { NotificationCenter.default.addObserver(self, selector: #selector(flicker), name: changed, object: window) }
+        draw()
+        flame.removeAllAnimations()
+        flicker()
+    }
+
+    /// Starts it, unless it's going already. Covered, it stops.
+    @objc private func flicker() {
+        guard window?.occlusionState.contains(.visible) == true else { return flame.removeAllAnimations() }
+        guard flame.animation(forKey: "flicker") == nil else { return }
+        let parts: [CABasicAnimation] = [("transform.scale.x", 1.04, 0.94), ("transform.scale.y", 0.9, 1.14), ("opacity", 0.82, 1)].map { what, low, high in
+            let a = CABasicAnimation(keyPath: what)
+            a.fromValue = low
+            a.toValue = high
+            a.duration = 0.32
+            return a
+        }
+        let all = CAAnimationGroup()
+        all.animations = parts
+        all.duration = 0.32
+        all.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        all.autoreverses = true
+        all.repeatCount = .infinity
+        // (Something this small doesn't need all the pictures a fast screen can show.)
+        all.preferredFrameRateRange = CAFrameRateRange(minimum: 20, maximum: 30, preferred: 30)
+        flame.add(all, forKey: "flicker")
+    }
+
+    private func atOnce(_ change: () -> Void) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        change()
+        CATransaction.commit()
     }
 }

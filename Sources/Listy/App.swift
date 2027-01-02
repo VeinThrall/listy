@@ -2,24 +2,42 @@ import SwiftUI
 import AppKit
 import Combine
 
+/// Everything Listy keeps track of, made once when it opens. Each view watches only the parts it shows, so a ticking
+/// timer or a sync redraws what it changes and nothing else.
+@MainActor
+struct Parts {
+    let store: ConfigStore
+    let apple: AppleCalendarService
+    let engine: SyncEngine
+    let completions: CompletionStore
+    let cook: CookTimer
+    let kitchen: Kitchen
+    let saver: PrepSaver
+    let receipts: ReceiptStore
+    /// Who may open Listy: nothing loads until an invite is in.
+    let gate: AccessGate
+
+    /// Gives a window all of them.
+    func reach<V: View>(_ view: V) -> some View {
+        view
+            .modifier(RailLookHere())
+            .environmentObject(store)
+            .environmentObject(apple)
+            .environmentObject(engine)
+            .environmentObject(completions)
+            .environmentObject(cook)
+            .environmentObject(kitchen)
+            .environmentObject(saver)
+            .environmentObject(receipts)
+            .environmentObject(gate)
+    }
+}
+
 @main
 struct ListyApp: App {
-    @StateObject private var store: ConfigStore
-    @StateObject private var google: GoogleAuth
-    @StateObject private var apple: AppleCalendarService
-    @StateObject private var session: CanvasSession
-    @StateObject private var library: LibraryStore
-    @StateObject private var engine: SyncEngine
-    @StateObject private var completions: CompletionStore
-    @StateObject private var cook: CookTimer
-    @StateObject private var kitchen: Kitchen
-    @StateObject private var notes: NotesStore
-    @StateObject private var downloader: PrepDownloader
-    /// The alpha lock: nothing loads until a tester code for this release is in.
-    @StateObject private var gate: AccessGate
+    private let parts: Parts
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    private let noteWindows: NoteWindows
-    /// Task notes (sticky notes or order tickets) on the desktop.
+    /// Your tasks on the desktop: sticky notes, the rail and the spike.
     private let deskWindows: DeskWindows
     /// The receipt printer on the desktop, and the receipts torn off it.
     private let printerWindows: PrinterWindows
@@ -31,195 +49,225 @@ struct ListyApp: App {
         if CommandLine.arguments.contains("--self-test") {
             exit(SelfTest.run())
         }
+        DemoSpeed.mark("first line")
+        DemoSpeed.hold()
+        Grain.warmUp()
         let demo = Demo.isOn
         self.demo = demo
-        if demo { Storage.demoFolder = Demo.prepareFolder() } else { LegacyMigration.run() }
+        // (Before anything is read: the other one may still have something to save.)
+        if !demo { OneListy.closeOthers() }
+        if demo { Storage.demoFolder = Demo.prepareFolder() }
+        if !demo { OldSignIns.clear() }
 
         let s = demo ? ConfigStore(demo: true, initial: Demo.config) : ConfigStore()
-        let g = GoogleAuth(config: s)
+        Kept.warmUp(s.config)
+        DemoYear.fill(cal: s.calendar)
         let a = AppleCalendarService()
-        let cs = CanvasSession(store: s, demo: demo)
-        let lib = LibraryStore()
-        let e = SyncEngine(config: s, google: g, apple: a, session: cs, library: lib, demo: demo)
+        let e = SyncEngine(config: s, apple: a, demo: demo)
         let done = CompletionStore(demo: demo)
         e.completions = done
         done.onChange = { [weak e] in e?.publish() }
         let ck = CookTimer(minutes: s.config.cookMinutes)
         ck.completions = done
         let k = Kitchen(engine: e, completions: done, store: s)
-        let n = NotesStore()
-        let dl = PrepDownloader()
-        let gt = AccessGate(bypass: demo, defaults: demo ? Demo.defaults : .standard)
+        DemoSpeed.mark("tasks read")
+        let sv = PrepSaver()
+        // (`--demo-sign-in` shows the sign-in screens, for screenshots.)
+        let gt = AccessGate(bypass: demo && Demo.argument("--demo-sign-in") == nil, defaults: demo ? Demo.defaults : .standard)
 
         if demo {
             let cal = s.calendar
             let now = Date()
-            lib.load(courses: Demo.library(now: now), undated: [])
-            e.loadDemo(dated: Demo.dated(cal: cal), undated: Demo.undated(now: now))
-            e.loadDemoBoard(Demo.board(cal: cal, now: now))
+            e.loadDemo(dated: Demo.dated(cal: cal) + DemoYear.dated(cal: cal))
+            e.loadDemoBoard(Demo.board(cal: cal, now: now) + DemoYear.own(cal: cal, now: now))
             done.loadDemoSpike(Demo.spike(now: now))
             // A couple of tasks already served this week, so the counts look lived-in.
             for g in e.groups.filter({ $0.title.hasPrefix("Peer") }) { done.toggle(g, cal: cal) }
             if let first = e.groups.first(where: { $0.title.hasPrefix("Quiz 4") }) { done.addStep(first, "Re-read chapter 5") }
-            if CommandLine.arguments.contains("--demo-notes") {
-                n.update(n.notes[1].id) { $0.onDesktop = true }
-            }
-            if CommandLine.arguments.contains("--demo-finishes") {
-                // Screenshots of the newer looks: frosted glass with a sticker, and a gradient with a border.
-                n.update(n.notes[0].id) { $0.style.finish = .glass; $0.style.sticker = "📌"; $0.style.bullet = .circle }
-                n.update(n.notes[1].id) { $0.style.finish = .gradient; $0.style.border = true; $0.style.align = .center }
-            }
             k.recompute()
             if let page = Demo.argument("--demo-page") { Demo.defaults.set(page, forKey: "page") }
             if let tab = Demo.argument("--demo-settings") { Demo.defaults.set(tab, forKey: "settingsTab") }
-            if let i = Demo.argument("--demo-note").flatMap(Int.init), n.notes.indices.contains(i) { n.selected = n.notes[i].id }
+            // (`--demo-started`: you've started on what's next, so its ticket has the small flame. `--demo-timer`: and the focus
+            // timer runs on it. `--demo-cook`: the timer's own page is open.)
+            let runs = CommandLine.arguments.contains("--demo-timer")
+            if let g = k.next, runs || CommandLine.arguments.contains("--demo-started") {
+                done.toggleFire(g)
+                if runs { ck.begin(key: g.taskKey, title: g.title) }
+            }
             if CommandLine.arguments.contains("--demo-cook") { ck.open(for: k.next) }
             Demo.defaults.set(k.exams.first?.taskKey ?? "", forKey: "prepSelection")
         }
 
+        DemoSpeed.mark("sample data in")
         // Made after the demo's sample tasks are marked done, so they don't print.
         let rs = ReceiptStore(demo: demo)
         if demo && CommandLine.arguments.contains("--demo-receipt") { rs.demoFill() }
 
-        _store = StateObject(wrappedValue: s)
-        _google = StateObject(wrappedValue: g)
-        _apple = StateObject(wrappedValue: a)
-        _session = StateObject(wrappedValue: cs)
-        _library = StateObject(wrappedValue: lib)
-        _engine = StateObject(wrappedValue: e)
-        _completions = StateObject(wrappedValue: done)
-        _cook = StateObject(wrappedValue: ck)
-        _kitchen = StateObject(wrappedValue: k)
-        _notes = StateObject(wrappedValue: n)
-        _downloader = StateObject(wrappedValue: dl)
-        _gate = StateObject(wrappedValue: gt)
+        let parts = Parts(store: s, apple: a, engine: e, completions: done, cook: ck,
+                          kitchen: k, saver: sv, receipts: rs, gate: gt)
+        self.parts = parts
 
-        // Sticky notes get the same data as the main window.
-        noteWindows = NoteWindows(notes: n, store: s) { view in
-            AnyView(view
-                .environmentObject(s)
-                .environmentObject(k)
-                .environmentObject(n)
-                .environmentObject(ck)
-                .environmentObject(done)
-                .environmentObject(e))
-        }
-        deskWindows = DeskWindows(engine: e, completions: done, store: s, kitchen: k) { view in
-            AnyView(view
-                .environmentObject(s)
-                .environmentObject(k)
-                .environmentObject(n)
-                .environmentObject(ck)
-                .environmentObject(done)
-                .environmentObject(e))
-        }
-        printerWindows = PrinterWindows(store: s, receipts: rs) { view in
-            AnyView(view
-                .environmentObject(s)
-                .environmentObject(rs)
-                .environmentObject(done))
-        }
-        // Desktop notes show your tasks, so they wait until Listy is unlocked.
-        gt.onOpen = { [noteWindows, deskWindows, printerWindows] in
-            noteWindows.start()
+        // The desktop's windows get the same parts as the main window.
+        let wrap: (AnyView) -> AnyView = { AnyView(parts.reach($0.modifier(SchoolPaper()))) }
+        deskWindows = DeskWindows(engine: e, completions: done, store: s, kitchen: k, wrap: wrap)
+        printerWindows = PrinterWindows(store: s, receipts: rs, wrap: wrap)
+        // Your paper shows your tasks, so it waits until someone's signed in, and goes away when they sign out. So do the card
+        // of one task, the shortcut that brings the paper forward, and the timer.
+        gt.onOpen = { [deskWindows, printerWindows] in
+            // (Your tasks are on it from the start, or it would say for a moment that there's nothing to do.)
+            e.loadCache()
+            if !demo { k.recompute() }
             deskWindows.start()
             printerWindows.start()
+            TaskCard.shared.start(wrap: wrap)
+            Peek.shared.start(store: s, kitchen: k, wrap: wrap)
+            LoginItem.start(s)
+        }
+        gt.onClose = { [deskWindows, printerWindows] in
+            Peek.shared.stop()
+            TaskCard.shared.stop()
+            deskWindows.stop()
+            printerWindows.stop()
+            DeskUndo.shared.close()
+            ck.putAway()
+        }
+        // Locked, Listy reads nothing and says nothing about your tasks: no syncing, no notices, nothing on the widgets.
+        gt.onLocked = { [weak e, weak gt] in
+            Task { @MainActor in
+                guard gt?.isOpen == false else { return }
+                e?.stop()
+            }
         }
         gt.start()
 
-        // Siri, Shortcuts, notification taps and sticky notes reach the app through this.
+        // Release checks: the menu bar's panel, or a task's card in all its states, light and dark, on the desktop.
+        if demo && CommandLine.arguments.contains("--demo-panel-sheet") {
+            runAfter(2.5) { BurnFrames.present(AnyView(parts.reach(MenuBarFrames())), title: "Listy menu bar sheet", event: "menu bar sheet shown") }
+        }
+        if demo && CommandLine.arguments.contains("--demo-card-sheet") {
+            runAfter(2.5) { BurnFrames.present(AnyView(parts.reach(CardFrames())), title: "Listy card sheet", event: "card sheet shown") }
+        }
+
+        DemoSpeed.start(k, wrap: wrap)
+
+        DemoSpeed.mark("parts made")
+        // Siri, Shortcuts, the notices, the menu bar and your paper reach the app through this.
         AppModel.shared.engine = e
         AppModel.shared.completions = done
         AppModel.shared.store = s
         AppModel.shared.cook = ck
-        AppModel.shared.notes = n
         AppModel.shared.receipts = rs
-        // Exam Prep: after each AnimoSpace read, get the packs for quizzes and exams in their review window ready.
-        AppModel.shared.autoPrepWatch = lib.$updated
+        AppModel.shared.gate = gt
+        // Exam Prep: after each read, save the prep sheets of quizzes and exams in their review window.
+        AppModel.shared.autoPrepWatch = e.$lastSync
             .dropFirst()
             .compactMap { $0 }
             .debounce(for: .seconds(2), scheduler: RunLoop.main)
-            .sink { _ in
-                Task { @MainActor [weak k, weak e] in
-                    guard let k, let e else { return }
-                    let mail = e.groups.flatMap { $0.entries }.filter { $0.source == .gmail }
-                    await AutoPrep.run(exams: k.exams, library: lib, session: cs, downloader: dl, store: s, mail: mail)
+            .sink { [weak k] _ in
+                Task { @MainActor in
+                    guard let k else { return }
+                    await AutoPrep.run(exams: k.exams, saver: sv, store: s)
                 }
             }
     }
 
+    private var defaults: UserDefaults { demo ? Demo.defaults : .standard }
+
     var body: some Scene {
-        WindowGroup("Listy", id: "main") {
-            GateView(gate: gate) { RootView() }
-                .environmentObject(completions)
-                .environmentObject(store)
-                .environmentObject(google)
-                .environmentObject(apple)
-                .environmentObject(engine)
-                .environmentObject(cook)
-                .environmentObject(kitchen)
-                .environmentObject(session)
-                .environmentObject(library)
-                .environmentObject(notes)
-                .environmentObject(downloader)
-                .environmentObject(gate)
-                .defaultAppStorage(demo ? Demo.defaults : .standard)
-                .task(id: gate.isOpen) {
-                    guard gate.isOpen else { return }
-                    engine.start()
-                    guard !demo else { return }
-                    // Reports, exam heads-ups and the timer bell all arrive as notifications.
-                    _ = await Reminders.requestPermission()
-                    engine.publish()
-                }
-                .onOpenURL { _ in NSApp.activate() }
-                // Your school's colors also tint the system controls.
-                .tint(Theme.accent)
+        // One window. (Opening Listy again, a widget or a note's Details brings this one forward.)
+        Window("Listy", id: "main") {
+            parts.reach(MainWindow(gate: parts.gate, engine: parts.engine, demo: demo))
+                .defaultAppStorage(defaults)
         }
         .defaultSize(width: 1220, height: 800)
-        .commands {
-            CommandGroup(after: .newItem) {
-                Button("New Task") { NotificationCenter.default.post(name: .animoNewTask, object: nil) }
-                    .keyboardShortcut("t")
-                Button("Refresh") { Task { await engine.refresh() } }
-                    .keyboardShortcut("r")
-            }
-        }
+        .commands { ListyCommands(gate: parts.gate, store: parts.store, completions: parts.completions) }
 
         Settings {
-            GateView(gate: gate, compact: true) { SettingsView() }
-                .environmentObject(completions)
-                .environmentObject(store)
-                .environmentObject(google)
-                .environmentObject(apple)
-                .environmentObject(engine)
-                .environmentObject(cook)
-                .environmentObject(kitchen)
-                .environmentObject(session)
-                .environmentObject(library)
-                .environmentObject(notes)
-                .defaultAppStorage(demo ? Demo.defaults : .standard)
-                .tint(Theme.accent)
-                .id(store.config.school)
+            parts.reach(GateView(gate: parts.gate, compact: true) { SettingsView() }.modifier(SchoolColors(redraw: true)))
+                .defaultAppStorage(defaults)
+                .background(WindowMark(kind: .settings))
         }
 
         MenuBarExtra {
-            GateView(gate: gate, compact: true) { MenuBarPanel() }
-                .environmentObject(completions)
-                .environmentObject(store)
-                .environmentObject(engine)
-                .environmentObject(kitchen)
-                .environmentObject(notes)
-                .tint(Theme.accent)
-                .id(store.config.school)
-                .task(id: gate.isOpen) { if gate.isOpen { engine.start() } }
+            parts.reach(GateView(gate: parts.gate, compact: true) { MenuBarPanel() }.modifier(SchoolColors(redraw: true)))
         } label: {
-            MenuBarLabel()
-                .environmentObject(completions)
-                .environmentObject(store)
-                .environmentObject(engine)
-                .environmentObject(kitchen)
+            parts.reach(MenuBarLabel().modifier(WhenOpen(gate: parts.gate) { [engine = parts.engine] in engine.start() }))
         }
         .menuBarExtraStyle(.window)
+    }
+}
+
+/// The main window: the sign-in, or every page.
+private struct MainWindow: View {
+    let gate: AccessGate
+    let engine: SyncEngine
+    let demo: Bool
+    @ObservedObject private var quiet = QuietStart.shared
+
+    var body: some View {
+        Group {
+            if quiet.on {
+                // (macOS opens an app's window by itself, even when it starts the app at login. It closes again before you
+                // see it, so nothing goes in it.)
+                Color.clear.frame(minWidth: 900, minHeight: 680)
+            } else {
+                pages
+            }
+        }
+        .background(WindowMark(kind: .main))
+        // (A click on the widget.)
+        .onOpenURL { _ in AppModel.shared.open() }
+    }
+
+    private var pages: some View {
+        GateView(gate: gate) { RootView() }
+            .modifier(SchoolColors())
+            .modifier(WhenOpen(gate: gate) {
+                engine.start()
+                guard !demo else { return }
+                // Reports, exam heads-ups and the timer bell all arrive as notifications.
+                _ = await Reminders.requestPermission()
+                engine.publish()
+            })
+    }
+}
+
+/// Your school's colors (or the room's) tint the system controls. `redraw` also draws everything again when they change.
+private struct SchoolColors: ViewModifier {
+    var redraw = false
+    @EnvironmentObject var store: ConfigStore
+
+    func body(content: Content) -> some View {
+        content
+            .tint(Theme.accent)
+            .id(redraw ? store.config.colorsID : nil)
+    }
+}
+
+/// The paper on the desktop is drawn again when you pick the other school, or a room. (Its colors aren't something it
+/// watches.)
+private struct SchoolPaper: ViewModifier {
+    @EnvironmentObject var store: ConfigStore
+
+    func body(content: Content) -> some View { content.id(store.config.colorsID) }
+}
+
+/// The rail's look you picked, for every rail in this window.
+struct RailLookHere: ViewModifier {
+    @EnvironmentObject var store: ConfigStore
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        content.railLook(store.config.lookNow, scheme, black: store.config.appearance == .black)
+    }
+}
+
+/// Does something once Listy is open to you: straight away, or after you've signed in.
+private struct WhenOpen: ViewModifier {
+    @ObservedObject var gate: AccessGate
+    let work: @MainActor () async -> Void
+
+    func body(content: Content) -> some View {
+        content.task(id: gate.isOpen) { if gate.isOpen { await work() } }
     }
 }

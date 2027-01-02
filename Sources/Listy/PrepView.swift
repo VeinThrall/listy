@@ -5,329 +5,217 @@ struct PrepView: View {
     @Binding var selection: DeadlineGroup?
     @EnvironmentObject var kitchen: Kitchen
     @EnvironmentObject var store: ConfigStore
-    @EnvironmentObject var session: CanvasSession
-    @EnvironmentObject var library: LibraryStore
     @EnvironmentObject var engine: SyncEngine
     @AppStorage("prepSelection") private var prepSelection: String = ""
 
     var body: some View {
-        HStack(spacing: 0) {
-            list
-                .frame(width: 300)
-            Divider()
-            Group {
-                if let g = current {
-                    PrepPackView(pack: pack(for: g), selection: $selection)
+        Group {
+            if let g = current {
+                HStack(spacing: 0) {
+                    list.frame(width: 272)
+                    PrepPackView(pack: pack(for: g), now: Date(), selection: $selection)
                         .id(g.taskKey)
-                } else {
-                    EmptyState(symbol: "graduationcap", title: "No quizzes or exams",
-                               message: "Prep packs appear here six weeks ahead.")
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
+            } else {
+                nothing.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .task {
-            if session.isSignedIn { await library.refresh(session: session) }
         }
     }
 
-    var current: DeadlineGroup? {
-        kitchen.exams.first { $0.taskKey == prepSelection } ?? kitchen.exams.first
+    /// No quiz or exam to show: there are none, or this is what's in the way.
+    private var nothing: some View {
+        WhyEmpty(why: EmptyReason.now(engine: engine, store: store), symbol: "graduationcap", title: "No quizzes or exams",
+                 message: "Each one gets a prep pack here, up to six weeks ahead.") { EmptyFix.run($0) }
     }
 
-    func pack(for g: DeadlineGroup) -> PrepPack {
-        let mail = engine.groups.flatMap { $0.entries }.filter { $0.source == .gmail }
-        return PrepBuilder.build(group: g, library: library.library(for: g.course), mail: mail,
-                                 headsUpDays: store.config.examHeadsUpDays, cal: store.calendar)
+    private var current: DeadlineGroup? {
+        TaskFind.group(prepSelection, in: kitchen.exams) ?? kitchen.exams.first
     }
 
-    var list: some View {
-        VStack(alignment: .leading, spacing: 0) {
+    private func pack(for g: DeadlineGroup) -> PrepPack {
+        PrepBuilder.build(group: g, headsUpDays: store.config.examHeadsUpDays, cal: store.calendar)
+    }
+
+    private var list: some View {
+        ScrollView {
             VStack(alignment: .leading, spacing: Space.xs) {
-                Text("Exam Prep").font(.pageTitle)
-                Text(statusLine).font(.callout).foregroundStyle(.secondary)
-            }
-            .padding(Space.xl)
-            if !session.isSignedIn && !engine.demo {
-                VStack(alignment: .leading, spacing: Space.s) {
-                    Text("Sign in to AnimoSpace to gather news, files and recordings.")
-                        .font(.callout)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Button("Sign in to AnimoSpace") { session.showingSignIn = true }
-                        .buttonStyle(PillButtonStyle(prominent: true))
-                }
-                .card()
-                .padding(.horizontal, Space.l)
-                .padding(.bottom, Space.l)
-            }
-            Toggle(isOn: $store.config.autoPrep) {
-                VStack(alignment: .leading, spacing: Space.xxs) {
-                    Text("Auto-download").font(.system(size: 13, weight: .medium))
-                    Text("When review days start").font(.caption).foregroundStyle(.secondary)
+                ForEach(kitchen.exams) { g in
+                    let on: Bool = g.taskKey == current?.taskKey
+                    Button { prepSelection = g.taskKey } label: { ExamListRow(group: g, selected: on, now: Date()) }
+                        .buttonStyle(RowStyle())
+                        .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
-            .toggleStyle(.switch)
-            .controlSize(.small)
-            .tint(Theme.green)
-            .padding(.horizontal, Space.xl)
-            .padding(.bottom, Space.m)
-            ScrollView {
-                VStack(spacing: Space.xs) {
-                    ForEach(kitchen.exams) { g in
-                        let on = g.taskKey == current?.taskKey
-                        Button { prepSelection = g.taskKey } label: {
-                            ExamListRow(group: g, selected: on)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, Space.m)
-                .padding(.bottom, Space.l)
-            }
+            .padding(Space.s)
         }
-    }
-
-    var statusLine: String {
-        if library.loading { return "Gathering from AnimoSpace…" }
-        if let u = library.updated { return "Gathered " + Fmt(tz: store.timeZone).string(u, "MMM d, h:mm a") }
-        return kitchen.exams.count == 1 ? "1 coming up" : "\(kitchen.exams.count) coming up"
+        .scrollIndicators(.never)
+        .pane(RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
+        .padding(Space.s)
     }
 }
 
 struct ExamListRow: View {
     let group: DeadlineGroup
     let selected: Bool
+    let now: Date
     @EnvironmentObject var store: ConfigStore
 
     var body: some View {
-        HStack(spacing: Space.m) {
+        HStack(spacing: Space.s) {
             VStack(alignment: .leading, spacing: Space.xxs) {
-                Text(group.title).font(.rounded(14, .semibold)).lineLimit(2)
+                Text(group.title).font(.system(size: 13, weight: .semibold)).lineLimit(2).multilineTextAlignment(.leading)
                 Text(metaLine(group.course, Fmt(tz: store.timeZone).string(group.start, "EEE MMM d")))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.quiet)
+                    .lineLimit(1)
             }
             Spacer(minLength: Space.s)
-            Chip(text: Countdown.text(to: group.start), color: Countdown.color(to: group.start))
+            Chip(text: Countdown.text(to: group.due(cal: store.calendar), now: now), color: Countdown.color(to: group.due(cal: store.calendar), now: now)).fixedSize()
         }
         .padding(Space.m)
-        .background(selected ? Theme.mint : Color.clear, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
-        .contentShape(Rectangle())
+        .background(selected ? Theme.accentSoft : Color.clear, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
     }
 }
 
 /// One quiz or exam's prep pack.
 struct PrepPackView: View {
     let pack: PrepPack
+    let now: Date
     @Binding var selection: DeadlineGroup?
     @EnvironmentObject var store: ConfigStore
-    @EnvironmentObject var session: CanvasSession
-    @EnvironmentObject var downloader: PrepDownloader
-    @State private var showAllFiles = false
+    @EnvironmentObject var saver: PrepSaver
 
     var body: some View {
-        let g = pack.group
         let fmt = Fmt(tz: store.timeZone)
         ScrollView {
             VStack(alignment: .leading, spacing: Space.l) {
-                VStack(alignment: .leading, spacing: Space.s) {
-                    HStack(spacing: Space.s) {
-                        Text(metaLine(g.course, g.kind)).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
-                        Text("·").foregroundStyle(.tertiary)
-                        Text(Countdown.text(to: g.start)).font(.system(size: 12, weight: .medium)).foregroundStyle(Countdown.color(to: g.start))
-                    }
-                    Text(g.title).font(.pageTitle).fixedSize(horizontal: false, vertical: true)
-                    Text(whenLine(fmt))
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                    actions
-                }
-
-                if !pack.details.isEmpty || !pack.coverage.isEmpty {
-                    VStack(alignment: .leading, spacing: Space.m) {
-                        SectionHeading("What to expect", symbol: "list.clipboard")
-                        if !pack.details.isEmpty {
-                            HStack(spacing: Space.s) {
-                                ForEach(pack.details, id: \.self) { d in Chip(text: d, color: .secondary) }
-                            }
-                        }
-                        ForEach(pack.coverage, id: \.self) { line in
-                            HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-                                Text("•").foregroundStyle(Theme.ink)
-                                Text(line).font(.callout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                    }
-                    .card()
-                }
-
-                newsSection(fmt)
-                filesSection
-                recordingsSection
-
-                if !pack.hasMaterials {
-                    if session.isSignedIn {
-                        EmptyState(symbol: "tray", title: "Nothing yet",
-                                   message: "Check back closer to the date.")
-                            .card()
-                    } else {
-                        EmptyState(symbol: "tray", title: "Nothing gathered yet",
-                                   message: "Sign in to AnimoSpace to gather material.",
-                                   actionTitle: "Sign in to AnimoSpace", action: signIn)
-                            .card()
-                    }
-                }
+                top(fmt)
+                if !pack.coverage.isEmpty { covers }
+                recordings
+                if !pack.hasMaterials { nothingYet }
             }
-            .padding(Space.page)
+            .padding(EdgeInsets(top: Space.xl, leading: Space.l, bottom: Space.page, trailing: Space.page))
             .frame(maxWidth: 860, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
-    var job: PrepDownloader.Job? { downloader.jobs[pack.id] }
+    // MARK: The top
 
-    /// The pack's folder once it's been saved: in this session, or earlier (by you or automatically).
-    func savedFolder(_ fmt: Fmt) -> URL? {
-        if let folder = job?.folder, job?.finished == true { return folder }
-        let folder = downloader.folder(for: pack, fmt: fmt)
-        return FileManager.default.fileExists(atPath: folder.appendingPathComponent("Prep sheet.md").path) ? folder : nil
-    }
-
-    func signIn() { session.showingSignIn = true }
-
-    func whenLine(_ fmt: Fmt) -> String {
+    private func top(_ fmt: Fmt) -> some View {
         let g = pack.group
-        let when: String = fmt.string(g.start, g.allDay ? "EEEE, MMMM d" : "EEEE, MMMM d 'at' h:mm a")
-        guard let r = pack.reviewFrom else { return when }
-        return when + " · start reviewing " + fmt.string(r, "EEE MMM d")
+        return VStack(alignment: .leading, spacing: Space.s) {
+            HStack(spacing: Space.s) {
+                Text(metaLine(g.course, g.kind)).font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.quiet).lineLimit(1)
+                Chip(text: Countdown.text(to: g.due(cal: store.calendar), now: now), color: Countdown.color(to: g.due(cal: store.calendar), now: now)).fixedSize()
+            }
+            Text(g.title).font(.pageTitle).foregroundStyle(Theme.title).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+            HStack(spacing: Space.l) {
+                Label(fmt.string(g.start, g.allDay ? "EEE, MMM d" : "EEE, MMM d, h:mm a"), systemImage: "calendar")
+                if let from = pack.reviewFrom { Label("Review from " + fmt.string(from, "EEE, MMM d"), systemImage: "book") }
+            }
+            .font(.callout)
+            .foregroundStyle(Theme.quiet)
+            .lineLimit(1)
+            actions(fmt)
+            if let problem = saver.problems[pack.id] { HelpText("It didn't save: " + problem, tint: Theme.late) }
+        }
+        .readable()
     }
 
-    var actions: some View {
-        let fmt = Fmt(tz: store.timeZone)
-        return HStack(spacing: Space.s) {
-            if let j = job, !j.finished {
-                ProgressView(value: Double(j.done), total: Double(max(j.total, 1)))
-                    .frame(width: 140)
-                Text("Saving \(j.done) of \(j.total)…").font(.caption).foregroundStyle(.secondary)
-            } else {
-                Button {
-                    Task { await downloader.download(pack, session: session, fmt: fmt) }
-                } label: {
-                    Label(pack.files.isEmpty ? "Save prep sheet" : "Download all (\(pack.files.count) files)", systemImage: "arrow.down.circle")
-                }
-                .buttonStyle(PillButtonStyle(prominent: true))
-                .help("Saves the files and a one-page prep sheet into a folder on this Mac")
+    /// The pack's folder once its sheet has been saved, by you or automatically.
+    private func savedFolder(_ fmt: Fmt) -> URL? {
+        let folder = saver.folder(for: pack, fmt: fmt)
+        return FileManager.default.fileExists(atPath: folder.appendingPathComponent(PrepSaver.sheetName).path) ? folder : nil
+    }
+
+    private func actions(_ fmt: Fmt) -> some View {
+        HStack(spacing: Space.s) {
+            Button { Task { await saver.save(pack, fmt: fmt) } } label: {
+                Label("Save the prep sheet", systemImage: "arrow.down.circle.fill")
             }
+            .buttonStyle(PillButtonStyle(prominent: true))
+            .help("Saves all of this on one page, in a folder on this Mac")
             if let folder = savedFolder(fmt) {
-                Button { Storage.reveal(folder) } label: { Label("Show in Finder", systemImage: "folder") }
-                    .buttonStyle(PillButtonStyle())
+                IconButton(symbol: "folder", name: "Show in Finder") { Storage.reveal(folder) }
             }
-            Button("Details") { selection = pack.group }
-                .buttonStyle(PillButtonStyle())
+            IconButton(symbol: "info.circle", name: "Details") { selection = pack.group }
         }
         .padding(.top, Space.xs)
     }
 
-    @ViewBuilder
-    func newsSection(_ fmt: Fmt) -> some View {
-        if !pack.news.isEmpty {
-            VStack(alignment: .leading, spacing: Space.m) {
-                SectionHeading(title: "News", symbol: "megaphone") {
-                    Text("\(pack.news.count)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+    // MARK: What was gathered
+
+    private var covers: some View {
+        VStack(alignment: .leading, spacing: Space.m) {
+            SectionHeading("What it covers", symbol: "list.clipboard")
+            ForEach(pack.coverage, id: \.self) { line in
+                HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                    Circle().fill(Theme.ink).frame(width: 5, height: 5).offset(y: -2).accessibilityHidden(true)
+                    Text(line).font(.callout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 }
-                ForEach(pack.news) { n in
-                    VStack(alignment: .leading, spacing: Space.xs) {
-                        HStack(spacing: Space.s) {
-                            Text(n.title).font(.rounded(14, .semibold))
-                            Spacer(minLength: Space.s)
-                            Text(metaLine(n.from, n.posted.map { fmt.string($0, "MMM d") })).font(.caption).foregroundStyle(.secondary)
-                            if let u = safeLink(n.url) {
-                                Link(destination: u) { Image(systemName: "arrow.up.right.square") }
-                            }
-                        }
-                        Text(n.text)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(6)
-                            .textSelection(.enabled)
-                    }
-                    if n.id != pack.news.last?.id { Divider() }
+            }
+        }
+        .card()
+    }
+
+    @ViewBuilder private var recordings: some View {
+        if !pack.recordings.isEmpty {
+            VStack(alignment: .leading, spacing: Space.xxs) {
+                heading("Recordings", "play.rectangle", pack.recordings.count).padding(.bottom, Space.xs)
+                ForEach(pack.recordings) { r in
+                    PrepRow(symbol: "play.circle", title: r.title, detail: r.source, link: safeLink(r.url), open: "Watch")
                 }
             }
             .card()
         }
     }
 
-    @ViewBuilder
-    var filesSection: some View {
-        if !pack.files.isEmpty || !pack.otherFiles.isEmpty {
-            VStack(alignment: .leading, spacing: Space.s) {
-                SectionHeading(title: "Files", symbol: "doc.on.doc") {
-                    Text("\(pack.files.count)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                }
-                ForEach(pack.files) { f in fileRow(f) }
-                if !pack.otherFiles.isEmpty {
-                    DisclosureGroup(isExpanded: $showAllFiles) {
-                        ForEach(pack.otherFiles) { f in fileRow(f) }
-                    } label: {
-                        Text("Other course files (\(pack.otherFiles.count))").font(.callout)
-                    }
-                }
-            }
+    private var nothingYet: some View {
+        EmptyState(symbol: "tray", title: "Nothing yet",
+                   message: "What it covers and links to recordings are read from its notes.")
             .card()
+    }
+
+    private func heading(_ title: String, _ symbol: String, _ n: Int) -> some View {
+        SectionHeading(title: title, symbol: symbol) {
+            if n > 0 { Text("\(n)").font(.caption.weight(.semibold).monospacedDigit()).foregroundStyle(Theme.quiet) }
+        }
+    }
+}
+
+/// A recording. The whole line opens it, when there's somewhere to go.
+private struct PrepRow: View {
+    let symbol: String
+    let title: String
+    let detail: String?
+    let link: URL?
+    /// What opening it does.
+    let open: String
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        if let link {
+            Button { openURL(link) } label: { line(goes: true) }
+                .buttonStyle(RowStyle())
+                .help(open)
+        } else {
+            line(goes: false)
         }
     }
 
-    func fileRow(_ f: StudyFile) -> some View {
+    private func line(goes: Bool) -> some View {
         HStack(spacing: Space.m) {
-            Image(systemName: icon(for: f.name)).foregroundStyle(Theme.ink).frame(width: 20)
+            Symbol(symbol).foregroundStyle(Theme.ink).frame(width: 20).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
-                Text(f.name).font(.callout).lineLimit(1)
-                if let m = f.module { Text(m).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                Text(title).font(.callout).lineLimit(1).truncationMode(.middle)
+                if let detail { Text(detail).font(.caption).foregroundStyle(Theme.quiet).lineLimit(1).truncationMode(.middle) }
             }
             Spacer(minLength: Space.s)
-            if let u = safeLink(f.pageURL ?? f.directURL) {
-                Link(destination: u) { Image(systemName: "arrow.up.right.square") }
-                    .help("Open in AnimoSpace")
-            }
+            if goes { Image(systemName: "arrow.up.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.quiet).accessibilityHidden(true) }
         }
-        .padding(.vertical, Space.xxs)
-    }
-
-    func icon(for name: String) -> String {
-        let n = name.lowercased()
-        if n.hasSuffix(".pdf") { return "doc.richtext" }
-        if n.hasSuffix(".ppt") || n.hasSuffix(".pptx") || n.hasSuffix(".key") { return "rectangle.on.rectangle" }
-        if n.hasSuffix(".doc") || n.hasSuffix(".docx") { return "doc.text" }
-        if n.hasSuffix(".xls") || n.hasSuffix(".xlsx") { return "tablecells" }
-        if [".mp4", ".mov", ".m4v"].contains(where: { n.hasSuffix($0) }) { return "film" }
-        return "doc"
-    }
-
-    @ViewBuilder
-    var recordingsSection: some View {
-        if !pack.recordings.isEmpty {
-            VStack(alignment: .leading, spacing: Space.s) {
-                SectionHeading(title: "Recordings", symbol: "play.rectangle") {
-                    Text("\(pack.recordings.count)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                }
-                ForEach(pack.recordings) { r in
-                    HStack(spacing: Space.m) {
-                        Image(systemName: "play.circle.fill").foregroundStyle(Theme.orange).frame(width: 20)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(r.title).font(.callout).lineLimit(1)
-                            Text(r.kind).font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: Space.s)
-                        if let u = safeLink(r.url) {
-                            Link("Watch", destination: u).font(.callout)
-                        }
-                    }
-                    .padding(.vertical, Space.xxs)
-                }
-            }
-            .card()
-        }
+        .padding(.vertical, Space.xs + 1)
+        .padding(.horizontal, Space.s)
     }
 }

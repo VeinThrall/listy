@@ -25,6 +25,29 @@ enum RepeatRule: String, Codable, CaseIterable, Identifiable {
         }
     }
 
+    /// How many of the dates after `start` are surely before `day`. (A few too few is fine: it's for skipping old ones.)
+    func dates(from start: Date, to day: Date) -> Int {
+        let days = day.timeIntervalSince(start) / 86_400
+        let each: Double
+        switch self {
+        case .daily: each = 1
+        case .weekly: each = 7
+        case .biweekly: each = 14
+        case .monthly: each = 31
+        }
+        return max(0, Int(days / each) - 2)
+    }
+
+    /// The first date after `now`.
+    func next(after now: Date, from start: Date, cal: Calendar) -> Date? {
+        var n = dates(from: start, to: now)
+        while let d = occurrence(n, from: start, cal: cal) {
+            if d > now { return d }
+            n += 1
+        }
+        return nil
+    }
+
     /// The n-th date of the series, counted from the first one. Monthly keeps the same day of the month,
     /// using the month's last day when it's shorter (Jan 31 → Feb 28).
     func occurrence(_ n: Int, from start: Date, cal: Calendar) -> Date? {
@@ -47,6 +70,8 @@ struct QuickParse: Equatable {
     var stationName: String?
     var due: Date
     var repeatRule: RepeatRule?
+    /// Whether it said anything about when. (If not, `due` is tonight.)
+    var saysWhen = false
 }
 
 /// Reads a task typed the way you'd say it. Mirrors the parser in the preview, which has tests for these examples:
@@ -77,6 +102,13 @@ enum QuickAdd {
         var explicitDay = false
         var saidToday = false
         var tonight = false
+        // When the day came from its name: which one, and where it was in the line.
+        var weekday: Int?
+        var weekdayAt = 0
+        var nextWeek = false
+        let knownCourse = courses.first { low.contains($0.lowercased()) }
+        // In a line that's all in capitals, a word in capitals says nothing.
+        let shouting = !text.contains { $0.isLowercase } && raw.filter { $0.contains { $0.isLetter } }.count > 1
 
         func w(_ i: Int) -> String? { i >= 0 && i < low.count ? low[i] : nil }
         func take(_ idx: Int...) { for i in idx where i >= 0 && i < used.count { used[i] = true } }
@@ -94,13 +126,52 @@ enum QuickAdd {
             guard let made = cal.date(from: c), cal.component(.month, from: made) == m, cal.component(.day, from: made) == d else { return nil }
             return made
         }
-        func dayMonth(_ m: Int, _ d: Int) -> Date? {
-            var y = cal.component(.year, from: today)
-            guard let first = make(y, m, d) else { return nil }
-            if first < today { y += 1 }
-            return make(y, m, d)
+        /// The next one there is, or the one in the year that was said.
+        func dayMonth(_ m: Int, _ d: Int, year: Int? = nil) -> Date? {
+            if let year { return make(year, m, d) }
+            // (This year or the next. February 29 isn't in every one.)
+            let y = cal.component(.year, from: today)
+            return [y, y + 1].compactMap { make($0, m, d) }.first { $0 >= today }
         }
-        func setDate(_ d: Date) { if date == nil { date = d } }
+        /// The first day that's said counts. A date says more than the name of a day, though ("fri jan 15").
+        func setDate(_ d: Date, exact: Bool = false) {
+            guard date == nil || (exact && weekday != nil) else { return }
+            if let weekday, cal.component(.weekday, from: d) != weekday { used[weekdayAt] = false }
+            date = d
+            weekday = nil
+        }
+        /// A year after a date, like in "jan 5 2028".
+        func year(_ i: Int) -> Int? {
+            guard let t = w(i), t.count == 4, let y = Int(t), (2020...2100).contains(y) else { return nil }
+            return y
+        }
+        /// "Quiz 3 jan 15" is quiz 3 on January 15, not a quiz on January 3.
+        func numbersWhat(_ i: Int, month m: Int) -> Bool {
+            guard i > 0, !used[i - 1], low[i - 1].last?.isLetter == true, !["on", "by", "due", "at", "before", "until"].contains(low[i - 1]),
+                  low[i].allSatisfy({ $0.isNumber }), let after = w(i + 2), let d = ordinal(after), dayMonth(m, d) != nil else { return false }
+            return !["am", "pm"].contains((w(i + 3) ?? "").replacingOccurrences(of: ".", with: ""))
+        }
+        /// Whether the line says further on which day it's due by, so the day at `i` is about something else ("Review monday
+        /// lecture by friday").
+        func dueLater(_ i: Int) -> Bool {
+            guard i + 2 < low.count, !["by", "due"].contains(w(i - 1) ?? "") else { return false }
+            for j in (i + 1)..<(low.count - 1) where ["by", "due"].contains(low[j]) {
+                var next = low[j + 1]
+                if j + 2 < low.count, ["on", "by", "this", "next"].contains(next) { next = low[j + 2] }
+                if days[next] != nil || months[next] != nil { return true }
+                if ["today", "tonight", "tomorrow", "tmr", "tmrw"].contains(next) { return true }
+                if next.contains("/"), next.first?.isNumber == true { return true }
+            }
+            return false
+        }
+
+        /// "Tom" is a friend when the line says which day further on ("Call Tom friday"), and tomorrow when it doesn't.
+        func isAName(_ i: Int) -> Bool {
+            low[i] == "tom" && low.indices.contains { j in
+                j > i && (days[low[j]] != nil || ["today", "tonight", "tdy", "tomorrow", "tmr", "tmrw"].contains(low[j])
+                    || (months[low[j]] != nil && [w(j - 1), w(j + 1)].contains { $0.flatMap(ordinal) != nil }))
+            }
+        }
 
         var i = 0
         while i < raw.count {
@@ -115,7 +186,14 @@ enum QuickAdd {
                 rule = .biweekly; take(i); if t == "every" { take(i + 1, i + 2) }; continue
             }
             if t == "monthly" || (t == "every" && n1 == "month") { rule = .monthly; take(i); if t == "every" { take(i + 1) }; continue }
-            if t == "every", let n1, let wd = days[n1] { rule = .weekly; setDate(nextWeekday(wd, strictlyAfter: false)); explicitDay = true; take(i, i + 1); continue }
+            if t == "every", let n1, let wd = days[n1], date == nil {
+                rule = .weekly; setDate(nextWeekday(wd, strictlyAfter: false)); weekday = wd; weekdayAt = i + 1
+                explicitDay = true; take(i, i + 1); continue
+            }
+            if t == "every", n1 == "other", let n2, let wd = days[n2], date == nil {
+                rule = .biweekly; setDate(nextWeekday(wd, strictlyAfter: false)); weekday = wd; weekdayAt = i + 2
+                explicitDay = true; take(i, i + 1, i + 2); continue
+            }
 
             // Relative days
             if ["today", "tonight", "tdy"].contains(t) {
@@ -123,23 +201,50 @@ enum QuickAdd {
                 if t == "tonight" { tonight = true }
                 take(i); continue
             }
-            if ["tomorrow", "tmr", "tmrw", "tom"].contains(t) { setDate(addDays(1)); explicitDay = true; take(i); continue }
-            if t == "next" && n1 == "week" { setDate(addDays(7)); explicitDay = true; take(i, i + 1); continue }
+            if ["tomorrow", "tmr", "tmrw", "tom"].contains(t), !isAName(i) { setDate(addDays(1)); explicitDay = true; take(i); continue }
+            if t == "next" && n1 == "week" {
+                nextWeek = true
+                if date == nil { setDate(addDays(7)) }
+                explicitDay = true; take(i, i + 1); continue
+            }
             if t == "next", let n1, let wd = days[n1] { setDate(nextWeekday(wd, strictlyAfter: true)); explicitDay = true; take(i, i + 1); continue }
             if let wd = days[t] {
-                setDate(nextWeekday(wd, strictlyAfter: false)); explicitDay = true; take(i)
+                if let date {
+                    if nextWeek && weekday == nil {
+                        weekday = wd
+                        weekdayAt = i
+                    } else if cal.component(.weekday, from: date) != wd {
+                        continue // Another day: it's part of what there is to do.
+                    }
+                } else {
+                    if dueLater(i) { continue }
+                    setDate(nextWeekday(wd, strictlyAfter: false))
+                    weekday = wd
+                    weekdayAt = i
+                }
+                explicitDay = true; take(i)
                 if w(i - 1) == "on" && !used[i - 1] { take(i - 1) }
                 continue
             }
-            if t == "in", let n1, let k = Int(n1), let n2, ["day", "days", "week", "weeks"].contains(n2) {
+            if t == "in", let n1, let k = Int(n1), (0...1000).contains(k), let n2, ["day", "days", "week", "weeks"].contains(n2) {
                 setDate(addDays(k * (n2.hasPrefix("week") ? 7 : 1))); explicitDay = true; take(i, i + 1, i + 2); continue
             }
 
-            // "dec 18", "18 dec", "12/18"
-            if let m = months[t], let n1, let d = ordinal(n1), let found = dayMonth(m, d) { setDate(found); explicitDay = true; take(i, i + 1); continue }
-            if let d = ordinal(t), let n1, let m = months[n1], let found = dayMonth(m, d) { setDate(found); explicitDay = true; take(i, i + 1); continue }
-            let slash = t.split(separator: "/")
-            if slash.count == 2, let m = Int(slash[0]), let d = Int(slash[1]), let found = dayMonth(m, d) { setDate(found); explicitDay = true; take(i); continue }
+            // "dec 18", "18 dec", "12/18", "1/5/2027", "2027-01-05"
+            if let m = months[t], let n1, let d = ordinal(n1), let found = dayMonth(m, d, year: year(i + 2)) {
+                setDate(found, exact: true); explicitDay = true; take(i, i + 1); if year(i + 2) != nil { take(i + 2) }; continue
+            }
+            if let d = ordinal(t), let n1, let m = months[n1], !numbersWhat(i, month: m), let found = dayMonth(m, d, year: year(i + 2)) {
+                setDate(found, exact: true); explicitDay = true; take(i, i + 1); if year(i + 2) != nil { take(i + 2) }; continue
+            }
+            let slash = t.split(separator: "/"), dash = t.split(separator: "-")
+            if slash.count == 3, slash[2].count == 4, let m = Int(slash[0]), let d = Int(slash[1]), let y = Int(slash[2]), let found = make(y, m, d) {
+                setDate(found, exact: true); explicitDay = true; take(i); continue
+            }
+            if dash.count == 3, dash[0].count == 4, let y = Int(dash[0]), let m = Int(dash[1]), let d = Int(dash[2]), let found = make(y, m, d) {
+                setDate(found, exact: true); explicitDay = true; take(i); continue
+            }
+            if slash.count == 2, let m = Int(slash[0]), let d = Int(slash[1]), let found = dayMonth(m, d) { setDate(found, exact: true); explicitDay = true; take(i); continue }
 
             // Times
             if let tm = timeOf(t, next: n1) {
@@ -153,39 +258,50 @@ enum QuickAdd {
             let bare = raw[i].trimmingCharacters(in: CharacterSet(charactersIn: ",.;"))
             if course == nil {
                 if let known = courses.first(where: { $0.lowercased() == t }) { course = known; take(i); continue }
-                if isCourseLike(bare) { course = bare.uppercased(); take(i); continue }
+                // ("MIDTERM FDNACCT" is a midterm for FDNACCT.)
+                let code = isCourseLike(bare) && !(shouting && bare.last?.isLetter == true) && !namesStation(bare, stations)
+                if knownCourse == nil, code { course = bare.uppercased(); take(i); continue }
             }
         }
 
         // Filler words left hanging next to what was taken
-        for j in raw.indices where !used[j] && ["due", "by", "at", "on"].contains(low[j]) && (j == raw.count - 1 || used[j + 1]) {
-            used[j] = true
+        // (From the end, so both go in "due by friday".)
+        for j in raw.indices.reversed() where !used[j] {
+            let last = j == raw.count - 1
+            guard last || used[j + 1] else { continue }
+            let mark = raw[j].allSatisfy { "@-–—|:,;.".contains($0) }
+            if mark || ["due", "by", "at", "on"].contains(low[j]) || (low[j] == "this" && !last) { used[j] = true }
         }
         let rest = raw.indices.filter { !used[$0] }.map { raw[$0] }.joined(separator: " ").trimmingCharacters(in: .whitespaces)
 
         // Station from the words that are left: its name (or plural), or one of its words
-        let hay = " " + rest.lowercased() + " "
+        let words = " " + rest.lowercased() + " "
         var station: StationDef?
         for s in stations where !s.catchAll {
             let nm = s.name.lowercased()
+            let hay = Stations.heard(words, for: nm)
             if !nm.isEmpty && (hay.contains(" \(nm) ") || hay.contains(" \(nm)s ") || hay.contains(" \(nm)zes ")) { station = s; break }
-            if s.keywords.contains(where: { word in
-                let k = word.trimmingCharacters(in: .whitespaces).lowercased()
-                return !k.isEmpty && hay.contains(k)
-            }) { station = s; break }
+            if s.keywords.contains(where: { Stations.says($0, in: words) }) { station = s; break }
         }
 
         var title = rest.isEmpty ? (station?.name ?? "") : rest
         if let f = title.first { title = f.uppercased() + title.dropFirst() }
 
         let minutes = time ?? (tonight ? 21 * 60 : 23 * 60 + 59)
+        if nextWeek, let weekday {
+            // "fri next week": that day in the week that starts next Monday.
+            date = cal.date(byAdding: .day, value: (weekday + 5) % 7, to: nextWeekday(2, strictlyAfter: true))
+        }
         var day = date ?? (minutes > nowMin ? today : addDays(1))
+        // "Friday 9am", said on a Friday afternoon, is the next one.
+        if weekday != nil, !nextWeek, cal.isDate(day, inSameDayAs: today), minutes <= nowMin { day = addDays(7) }
         // A time that has already passed today, with no day given, means tomorrow.
         if date != nil && cal.isDate(day, inSameDayAs: today) && minutes <= nowMin && !saidToday && !explicitDay {
             day = addDays(1)
         }
         let due = cal.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: day) ?? day
-        return QuickParse(title: title, course: course, stationID: station?.id, stationName: station?.name, due: due, repeatRule: rule)
+        return QuickParse(title: title, course: course, stationID: station?.id, stationName: station?.name, due: due, repeatRule: rule,
+                          saysWhen: date != nil || time != nil || tonight || rule != nil)
     }
 
     /// "Read chapter 4, no due date" → ("Read chapter 4", true). Also understands "no deadline" and "anytime".
@@ -211,29 +327,53 @@ enum QuickAdd {
         return Int(digits)
     }
 
-    /// "3pm", "3:30pm", "3 pm", "15:00", "noon", "midnight".
-    static func timeOf(_ t: String, next: String?) -> (minutes: Int, words: Int)? {
+    /// "3pm", "3:30pm", "3 pm", "3:30 p.m.", "3p", "15:00", "noon", "midnight".
+    static func timeOf(_ word: String, next: String?) -> (minutes: Int, words: Int)? {
+        // (The last dot is gone already.)
+        func dotless(_ s: String) -> String {
+            for m in ["a", "p"] where s.hasSuffix(m + ".m") || s.hasSuffix(m + ".m.") {
+                return s.replacingOccurrences(of: ".", with: "")
+            }
+            return s
+        }
+        let t = dotless(word), next = next.map(dotless)
         if t == "noon" { return (12 * 60, 1) }
         if t == "midnight" || t == "eod" { return (23 * 60 + 59, 1) }
         func hm(_ s: Substring) -> (Int, Int)? {
             let parts = s.split(separator: ":", omittingEmptySubsequences: false)
-            guard let h = Int(parts[0]), parts.count <= 2 else { return nil }
+            guard let h = Int(parts[0]), h >= 0, parts.count <= 2 else { return nil }
             let m = parts.count == 2 ? Int(parts[1]) : 0
             guard let m, m >= 0, m < 60, parts.count == 1 || parts[1].count == 2 else { return nil }
             return (h, m)
         }
-        for suffix in ["am", "pm", "a", "p"] where t.hasSuffix(suffix) {
+        // (Not "3a": that's far more often a part of something, like "Lab 3A".)
+        for suffix in ["am", "pm", "p"] where t.hasSuffix(suffix) {
             let body = t.dropLast(suffix.count)
             if let v = hm(body), (1...12).contains(v.0) {
                 return (((v.0 % 12) + (suffix.hasPrefix("p") ? 12 : 0)) * 60 + v.1, 1)
             }
             return nil
         }
-        if let next, ["am", "pm", "a.m.", "p.m."].contains(next), let v = hm(Substring(t)), (1...12).contains(v.0) {
+        if let next, ["am", "pm"].contains(next), let v = hm(Substring(t)), (1...12).contains(v.0) {
             return (((v.0 % 12) + (next.hasPrefix("p") ? 12 : 0)) * 60 + v.1, 2)
         }
-        if t.contains(":"), let v = hm(Substring(t)), v.0 < 24 { return (v.0 * 60 + v.1, 1) }
+        if t.contains(":"), let v = hm(Substring(t)), v.0 < 24 {
+            // Nothing's due at 3:30 in the night, and 11:59 is the end of the day. (03:30 and 15:30 are what they say.)
+            let evening = !t.hasPrefix("0") && ((1...6).contains(v.0) || v == (11, 59))
+            return ((v.0 + (evening ? 12 : 0)) * 60 + v.1, 1)
+        }
         return nil
+    }
+
+    /// A word that sends a task to a station, like MIDTERM or QUIZ, is no class.
+    private static func namesStation(_ word: String, _ stations: [StationDef]) -> Bool {
+        let word = word.lowercased()
+        return stations.contains { s in
+            ([s.name] + s.keywords).contains { k in
+                let k = k.trimmingCharacters(in: .whitespaces).lowercased()
+                return !k.isEmpty && (word == k || word == k + "s")
+            }
+        }
     }
 
     static func isCourseLike(_ s: String) -> Bool {

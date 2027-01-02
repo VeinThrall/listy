@@ -1,32 +1,17 @@
 import Foundation
 
 enum SourceKind: String, CaseIterable, Codable, Identifiable, Hashable {
-    case canvas, classroom, google, apple, gmail, manual
+    case apple, manual
 
     var id: String { rawValue }
 
-    /// The services you connect. `manual` is tasks you add yourself in the app.
-    static let services: [SourceKind] = [.canvas, .classroom, .google, .apple, .gmail]
+    /// What you can connect. `manual` is tasks you add yourself in the app.
+    static let services: [SourceKind] = [.apple]
 
     var label: String {
         switch self {
-        case .canvas: return "AnimoSpace Canvas"
-        case .classroom: return "Google Classroom"
-        case .google: return "Google Calendar"
         case .apple: return "Apple Calendar"
-        case .gmail: return "Gmail"
         case .manual: return "Added by you"
-        }
-    }
-
-    var shortLabel: String {
-        switch self {
-        case .canvas: return "Canvas"
-        case .classroom: return "Classroom"
-        case .google: return "Google"
-        case .apple: return "Apple"
-        case .gmail: return "Gmail"
-        case .manual: return "You"
         }
     }
 
@@ -44,22 +29,23 @@ struct SourceEntry: Identifiable, Hashable {
     var allDay: Bool = false
     var course: String?
     var kind: String = "Event"
-    var webURL: URL?
-    var canvasURL: URL?
     var detail: String?
     var note: String?
-    var done: Bool = false
     // Write-back information (calendar sources only)
     var calendarID: String?
     var externalID: String?
     var writable: Bool = false
-    /// Set on calendar events this app created as copies of Canvas deadlines.
-    var mirrorKey: String?
     /// For your own repeating tasks: the series this date belongs to, and how often it repeats.
     var seriesID: String?
     var repeatRule: RepeatRule?
     /// No due date (an open-ended activity). `start` then only records when it was found.
     var undated: Bool = false
+    /// Your own task that stands by itself, however much it looks like another. (Optional so older caches still load.)
+    var apart: Bool?
+    /// The station you picked for a task of your own. (Optional so older caches still load.)
+    var station: String?
+    /// Whether an event in your calendar is one date of several. (Optional so older caches still load: those don't say.)
+    var repeats: Bool?
 
     init(id: String, source: SourceKind, title: String, start: Date) {
         self.id = id
@@ -72,40 +58,52 @@ struct SourceEntry: Identifiable, Hashable {
 /// Saved in the launch cache (sources-cache.json) so tasks show before the first sync.
 extension SourceEntry: Codable {}
 
+extension SourceEntry {
+    /// Events, holidays and birthdays are shown but aren't things to finish. What you add yourself always is, even in a
+    /// station that you called "Event".
+    var isTask: Bool { source == .manual || !["Event", "Holiday", "Birthday"].contains(kind) }
+}
+
 /// The same deadline or event, possibly reported by several sources.
 struct DeadlineGroup: Identifiable, Hashable {
     var entries: [SourceEntry]
-    var conflict: String?
 
+    // (Each asks the first entry for just the one thing: taking all of `lead` along for it, thousands of times in a row, adds up.)
     var id: String { entries[0].id }
     var lead: SourceEntry { entries[0] }
-    var title: String { lead.title }
-    var start: Date { lead.start }
-    var end: Date? { lead.end }
-    var allDay: Bool { lead.allDay }
-    var kind: String { lead.kind }
-    var course: String? { entries.compactMap { $0.course }.first }
-    var done: Bool { entries.contains { $0.done } }
-    var series: String? { entries.compactMap { $0.seriesID }.first }
-    var repeatRule: RepeatRule? { entries.compactMap { $0.repeatRule }.first }
+    var title: String { entries[0].title }
+    var start: Date { entries[0].start }
+    var end: Date? { entries[0].end }
+    var allDay: Bool { entries[0].allDay }
+    var kind: String { entries[0].kind }
+    var course: String? { first { $0.course } }
+    /// The repeating task of yours that it's one date of. (One from a calendar that took one in stands by itself.)
+    var series: String? { entries[0].seriesID }
+    var repeatRule: RepeatRule? { first { $0.repeatRule } }
     /// An activity with no due date: it lives in the "No due date" lists, never on a calendar day.
-    var undated: Bool { lead.undated }
+    var undated: Bool { entries[0].undated }
+
+    /// The first of its entries that says something.
+    func first<T>(_ part: (SourceEntry) -> T?) -> T? {
+        for i in entries.indices { if let found = part(entries[i]) { return found } }
+        return nil
+    }
 
     var sources: [SourceKind] {
         var seen: [SourceKind] = []
-        for e in entries where !seen.contains(e.source) { seen.append(e.source) }
+        for i in entries.indices where !seen.contains(entries[i].source) { seen.append(entries[i].source) }
         return seen
     }
 
-    func occurs(on day: Date, cal: Calendar) -> Bool {
-        let s = cal.startOfDay(for: start)
-        if allDay {
-            let fallbackEnd = cal.date(byAdding: .day, value: 1, to: s) ?? s
-            var endExclusive = end ?? fallbackEnd
-            if endExclusive <= s { endExclusive = fallbackEnd }
-            return day >= s && day < endExclusive
-        }
-        return cal.isDate(start, inSameDayAs: day)
+    func occurs(on day: Date, cal: Calendar) -> Bool { cal.dateInterval(of: .day, for: day).map { occurs(in: $0) } ?? false }
+
+    /// The same for a day that's been worked out already, from its midnight to the next.
+    func occurs(in day: DateInterval) -> Bool {
+        guard start < day.end else { return false }
+        // An event from Friday evening to Sunday noon is on all three. (A task is on the day it's due, unless it's for whole
+        // days.)
+        if allDay || !isTask, let end, end > start { return end > day.start }
+        return start >= day.start
     }
 }
 
@@ -114,6 +112,8 @@ struct EventDraft: Identifiable {
     var target: SourceKind
     var calendarID: String
     var externalID: String?
+    /// What it goes by in Listy, before you change it.
+    var called: String?
     var originalStart: Date?
     var title: String
     var start: Date
@@ -122,19 +122,12 @@ struct EventDraft: Identifiable {
     var notes: String
 }
 
-struct FoundDate {
-    let date: Date
-    let allDay: Bool
-}
-
 enum AppError: LocalizedError {
-    case setup(String)
-    case auth(String)
     case other(String)
 
     var errorDescription: String? {
         switch self {
-        case .setup(let s), .auth(let s), .other(let s): return s
+        case .other(let s): return s
         }
     }
 }
@@ -142,14 +135,21 @@ enum AppError: LocalizedError {
 enum SourceStatus: Equatable {
     case off
     case ok(Int)
-    case warning(String)
     case error(String)
 
     var text: String {
         switch self {
         case .off: return "Off"
         case .ok(let n): return n == 1 ? "1 item" : "\(n) items"
-        case .warning(let s), .error(let s): return s
+        case .error(let s): return s
+        }
+    }
+
+    /// What went wrong the last time it was read, if anything did.
+    var trouble: String? {
+        switch self {
+        case .error(let s): return s
+        case .off, .ok: return nil
         }
     }
 
@@ -172,10 +172,19 @@ enum Grouper {
         return Set(cleaned.split(separator: " ").map(String.init).filter { !stop.contains($0) })
     }
 
-    static func similarity(_ a: String, _ b: String) -> Double {
-        let wa = words(a), wb = words(b)
+    static func similarity(_ a: String, _ b: String) -> Double { similarity(words(a), words(b)) }
+
+    private static func similarity(_ wa: Set<String>, _ wb: Set<String>) -> Double {
         guard !wa.isEmpty, !wb.isEmpty else { return 0 }
         return Double(wa.intersection(wb).count) / Double(min(wa.count, wb.count))
+    }
+
+    /// How surely two titles are about the same thing, or nil when they aren't. When each says something the other doesn't,
+    /// more of the rest has to be alike: "Module 3 Quiz" isn't "Module 3 Reflection".
+    private static func alike(_ wa: Set<String>, _ wb: Set<String>) -> Double? {
+        let alike = similarity(wa, wb)
+        let oneInTheOther = wa.isSubset(of: wb) || wb.isSubset(of: wa)
+        return alike >= (oneInTheOther ? 0.6 : 0.75) ? alike : nil
     }
 
     static func stripCourse(_ e: SourceEntry) -> String {
@@ -183,75 +192,147 @@ enum Grouper {
         return e.title.replacingOccurrences(of: c, with: "", options: .caseInsensitive)
     }
 
-    static func matches(_ g: DeadlineGroup, _ e: SourceEntry, cal: Calendar) -> Bool {
-        for x in g.entries {
-            if let a = x.canvasURL, let b = e.canvasURL, a == b { return true }
-            if let k = x.mirrorKey, k == CanvasCopy.key(e) { return true }
-            if let k = e.mirrorKey, k == CanvasCopy.key(x) { return true }
+    /// Words before a number that make it a date or a time, not which one it is.
+    private static let when: Set<String> = [
+        "jan", "january", "feb", "february", "mar", "march", "apr", "april", "may", "jun", "june", "jul", "july", "aug", "august",
+        "sep", "sept", "september", "oct", "october", "nov", "november", "dec", "december",
+        "mon", "tue", "wed", "thu", "fri", "sat", "sun", "before", "until", "from"
+    ]
+
+    /// (From the start of a word only: tried from each of its letters, a very long one takes forever.)
+    private static let numbered = try? NSRegularExpression(
+        pattern: #"(?<!\p{L})(\p{L}+)[^\p{L}\p{N}]{0,3}(\d+(?:\.\d+)*(?:(?:[-–]|\s+to\s+|\s+and\s+|\s*[,&]\s*)\d+(?:\.\d+)*)*)(?![\p{L}\p{N}])"#)
+    /// "No." and the like, between a word and its number.
+    private static let no = try? NSRegularExpression(pattern: #"\b(no|nos|num|number)\b\.?"#)
+
+    /// Each number in a title with the word it goes with: "Quiz No. 4 (Chapters 5-7)" has quiz 4 and chapters 5, 6 and 7.
+    static func numbers(_ s: String) -> [String: Set<String>] {
+        // (Most titles have none, and that's much quicker to see.)
+        guard s.unicodeScalars.contains(where: { $0.properties.generalCategory == .decimalNumber }), let find = numbered, let no else { return [:] }
+        let low = s.lowercased()
+        let plain = no.stringByReplacingMatches(in: low, range: NSRange(low.startIndex..., in: low), withTemplate: " ")
+        let text = plain as NSString
+        var out: [String: Set<String>] = [:]
+        for m in find.matches(in: plain, range: NSRange(location: 0, length: text.length)) {
+            var word = text.substring(with: m.range(at: 1))
+            if stop.contains(word) || when.contains(word) { continue }
+            if word.hasSuffix("zzes") { word.removeLast(3) } else if word.count > 3, word.hasSuffix("s") { word.removeLast() }
+            let said = text.substring(with: m.range(at: 2))
+            var all = said.components(separatedBy: CharacterSet(charactersIn: "0123456789.").inverted)
+                .filter { !$0.isEmpty }.map { n in Int(n).map(String.init) ?? n }
+            if all.count == 2, !said.contains(","), !said.contains("&"), !said.contains("and"),
+               let a = Int(all[0]), let b = Int(all[1]), a < b, b - a < 30 {
+                all = (a...b).map(String.init)
+            }
+            out[word, default: []].formUnion(all)
         }
-        let lead = g.entries[0]
-        guard cal.isDate(lead.start, inSameDayAs: e.start) else { return false }
-        if let a = lead.course, let b = e.course, a != b { return false }
-        if !lead.allDay && !e.allDay && abs(lead.start.timeIntervalSince(e.start)) > 3 * 3600 { return false }
-        if let a = lead.course, a == e.course, lead.kind == e.kind, ["Exam", "Quiz"].contains(e.kind) { return true }
-        return g.entries.contains { similarity(stripCourse($0), stripCourse(e)) >= 0.6 }
+        return out
+    }
+
+    /// Whether two titles number the same thing: the same way (true) or not (false, like Quiz 3 and Quiz 4). Nil when they
+    /// don't say.
+    static func sameNumber(_ a: String, _ b: String) -> Bool? { sameNumber(numbers(a), numbers(b)) }
+
+    private static func sameNumber(_ x: [String: Set<String>], _ y: [String: Set<String>]) -> Bool? {
+        let both = x.keys.filter { y[$0] != nil }
+        guard !both.isEmpty else { return nil }
+        return both.allSatisfy { !(x[$0] ?? []).isDisjoint(with: y[$0] ?? []) }
+    }
+
+    private static let test: Set<String> = [
+        "quiz", "quizzes", "exam", "exams", "examination", "test", "long", "short", "lt", "midterm", "midterms", "final", "finals",
+        "no", "number"
+    ]
+
+    /// A task and what its title says. (Worked out once, and only when there's another one to compare it with.)
+    private final class Said {
+        let entry: SourceEntry
+        /// Without its course.
+        private lazy var title = stripCourse(entry)
+        lazy var words = Grouper.words(title)
+        lazy var numbers = Grouper.numbers(title)
+        /// Only says that it's a quiz or an exam ("Quiz", "Midterm exam 2"), not what about.
+        lazy var isBare = words.allSatisfy { test.contains($0) || Int($0) != nil }
+
+        init(_ entry: SourceEntry) { self.entry = entry }
+    }
+
+    /// How a task can turn out to be one that's there already, the surest first.
+    private enum Match: Int { case title, test }
+
+    /// Whether `e` is the task in `g`, found in another place on the same day. When in doubt it isn't: two tickets for one task
+    /// are better than a task that's hidden in another.
+    private static func match(_ g: [Said], _ e: Said) -> Match? {
+        let lead = g[0].entry, new = e.entry
+        // (Any of them: "Quiz 3" that names no class can be there already together with FDNACCT's, and NSTP101's is another one.)
+        if let b = new.course, g.contains(where: { ($0.entry.course ?? b) != b }) { return nil }
+        // An event never takes in a task ("Christmas" and "Buy Christmas gifts"): events aren't on any list of things to do.
+        if new.isTask && !lead.isTask { return nil }
+        if !lead.allDay && !new.allDay && abs(lead.start.timeIntervalSince(new.start)) > 3 * 3600 { return nil }
+        // Two you typed in are two tasks, however alike, and so are two in the same calendar: two quizzes due the same night.
+        if new.apart == true || g.contains(where: { $0.entry.apart == true || sameList($0.entry, new) }) { return nil }
+        let same = g.map { sameNumber($0.numbers, e.numbers) }
+        if same.contains(false) { return nil }
+        // Only "Quiz" can be any class's: it's Quiz 3 when it's the same class, and nothing says so otherwise.
+        let sameClass = new.course != nil && g.contains { $0.entry.course == new.course }
+        func isAnyones(_ x: Said) -> Bool {
+            !sameClass && (e.isBare || x.isBare) && e.numbers.isEmpty != x.numbers.isEmpty
+        }
+        if g.contains(where: { alike($0.words, e.words) != nil && !isAnyones($0) }) { return .title }
+        // "FDNACCT quiz" in your calendar is the quiz you typed in for that class at that time.
+        if let a = lead.course, a == new.course, lead.kind == new.kind, ["Exam", "Quiz"].contains(new.kind),
+           same.contains(true) || e.isBare || g[0].isBare { return .test }
+        return nil
+    }
+
+    /// Both from one place that has each thing once.
+    private static func sameList(_ a: SourceEntry, _ b: SourceEntry) -> Bool {
+        guard a.source == b.source else { return false }
+        switch a.source {
+        case .manual: return true
+        case .apple: return a.calendarID == b.calendarID
+        }
+    }
+
+    /// How alike the title is to the one in the ticket that's most like it.
+    private static func closeness(_ g: [Said], _ e: Said) -> Double {
+        // (Counting all their words: "Reading log reflection" is more like itself than like "Reading log".)
+        g.map { Double($0.words.intersection(e.words).count) / Double(max(1, $0.words.union(e.words).count)) }.max() ?? 0
     }
 
     static func group(_ entries: [SourceEntry], cal: Calendar) -> [DeadlineGroup] {
-        var groups: [DeadlineGroup] = []
-        for e in entries.sorted(by: { $0.start < $1.start }) {
-            if let i = groups.firstIndex(where: { matches($0, e, cal: cal) }) {
-                groups[i].entries.append(e)
+        var groups: [[Said]] = []
+        // Where each one is already, and what's on a day. (A new one is only compared with what's on its own day: after a year of
+        // tasks, nearly all of them are on another one.)
+        var places: [String: Int] = [:], days: [Date: [Int]] = [:]
+        // Your calendars' first, and then each one you typed in goes with the one it's most surely the same as.
+        for entry in entries.sorted(by: { ($0.source.rank, $0.start) < ($1.source.rank, $1.start) }) {
+            let e = Said(entry), day = cal.startOfDay(for: entry.start)
+            var best = places[entry.id]
+            if best == nil {
+                var how: Match?
+                for i in days[day] ?? [] {
+                    guard let now = match(groups[i], e) else { continue }
+                    if let at = best, let was = how {
+                        // (Two with a title like it: the one that's most like it.)
+                        let closer = now == .title && was == .title && closeness(groups[i], e) > closeness(groups[at], e)
+                        guard now.rawValue < was.rawValue || closer else { continue }
+                    }
+                    (best, how) = (i, now)
+                }
+            }
+            if let i = best {
+                groups[i].append(e)
             } else {
-                groups.append(DeadlineGroup(entries: [e]))
+                days[day, default: []].append(groups.count)
+                groups.append([e])
             }
+            if places[entry.id] == nil { places[entry.id] = best ?? groups.count - 1 }
         }
-        for i in groups.indices {
-            groups[i].entries.sort { $0.source.rank < $1.source.rank }
-            let days = Set(groups[i].entries.map { cal.startOfDay(for: $0.start) })
-            if days.count > 1 {
-                groups[i].conflict = "Sources disagree on the date. Check each one below."
-            }
+        return groups.map { said in
+            guard said.count > 1 else { return DeadlineGroup(entries: [said[0].entry]) }
+            return DeadlineGroup(entries: said.map(\.entry).sorted { $0.source.rank < $1.source.rank })
         }
-        return groups.sorted { $0.start < $1.start }
-    }
-}
-
-// MARK: - Copies of Canvas deadlines in calendars
-
-enum CanvasCopy {
-    static let appleMarkerPrefix = "animo-key:"
-
-    static func key(_ e: SourceEntry) -> String {
-        "canvas:" + (e.canvasURL?.absoluteString ?? e.id)
-    }
-
-    static func title(_ e: SourceEntry) -> String {
-        [e.course, e.title].compactMap { $0 }.joined(separator: " · ") + " (due)"
-    }
-
-    static func appleMarker(in notes: String?) -> String? {
-        guard let notes, let r = notes.range(of: appleMarkerPrefix) else { return nil }
-        return String(notes[r.upperBound...])
-            .components(separatedBy: .newlines).first?
-            .trimmingCharacters(in: .whitespaces)
-    }
-}
-
-// MARK: - Course codes
-
-enum CourseCode {
-    /// "[1261_FDNBUSM_C08B] - BUSINESS ..." or "1261_FDNBUSM_C08B" -> "FDNBUSM"
-    static func fromCanvas(_ s: String?) -> String? {
-        guard let s, let g = s.firstGroups(#"\d{3,5}_([A-Za-z][A-Za-z0-9]{2,11})_"#), let code = g[1] else { return nil }
-        return code.uppercased()
-    }
-
-    /// Best guess for a Classroom class name such as "FDNACCT C08B - Accounting".
-    static func guess(_ name: String?) -> String? {
-        guard let name, !name.isEmpty else { return nil }
-        if let c = fromCanvas(name) { return c }
-        if let g = name.firstGroups(#"\b([A-Z]{3,8}[0-9]{0,3}[A-Z]?)\b"#), let code = g[1], code.count >= 4 { return code }
-        return String(name.prefix(18))
+        .sorted { $0.start < $1.start }
     }
 }

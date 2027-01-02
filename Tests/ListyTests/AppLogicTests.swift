@@ -1,372 +1,430 @@
-import XCTest
+import Foundation
+import Testing
 @testable import Listy
 
-/// Checks of the parts that read your sources, group duplicates, and work out dates and colors.
-/// Nothing here touches the network, your Keychain or your saved tasks. Run with `swift test`.
-final class AppLogicTests: XCTestCase {
-    let tz = TimeZone(identifier: "Asia/Manila")!
-    var cal: Calendar {
-        var c = Calendar(identifier: .gregorian)
-        c.timeZone = tz
-        return c
-    }
-    /// Sunday, Dec 13, 2026, 1:05 PM in Manila.
-    var now: Date { at(2026, 12, 13, 13, 5) }
-
-    func at(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 0, _ min: Int = 0) -> Date {
-        cal.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: min))!
-    }
-
-    func day(_ d: Date) -> String {
-        let f = DateFormatter()
-        f.calendar = cal
-        f.timeZone = tz
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd HH:mm"
-        return f.string(from: d)
-    }
-
-    func entry(_ id: String, _ source: SourceKind, _ title: String, _ start: Date, course: String? = nil, kind: String = "Assignment") -> SourceEntry {
-        var e = SourceEntry(id: id, source: source, title: title, start: start)
-        e.course = course
-        e.kind = kind
-        return e
-    }
-
-    // MARK: Course codes
-
-    func testCourseCodeFromCanvas() {
-        XCTAssertEqual(CourseCode.fromCanvas("[1261_FDNBUSM_C08B] - BUSINESS MATHEMATICS AND FINANCE"), "FDNBUSM")
-        XCTAssertEqual(CourseCode.fromCanvas("1261_NSTP101_C08B"), "NSTP101")
-        XCTAssertNil(CourseCode.fromCanvas("Business Mathematics"))
-        XCTAssertNil(CourseCode.fromCanvas(nil))
-    }
-
-    func testCourseCodeGuess() {
-        XCTAssertEqual(CourseCode.guess("FDNACCT C08B - Accounting"), "FDNACCT")
-        XCTAssertNil(CourseCode.guess(""))
-        XCTAssertEqual(CourseCode.guess("art club"), "art club")
-    }
-
-    // MARK: Grouping duplicates
-
-    func testSameDeadlineFromTwoSourcesIsOneGroup() {
-        let a = entry("canvas:1", .canvas, "Business Case Analysis", at(2026, 12, 18, 23, 59), course: "FDNBUSM")
-        let b = entry("gmail:1", .gmail, "Business Case Analysis", at(2026, 12, 18, 23, 59), course: "FDNBUSM")
-        let g = Grouper.group([b, a], cal: cal)
-        XCTAssertEqual(g.count, 1)
-        XCTAssertEqual(g[0].lead.source, .canvas, "Canvas leads the group")
-        XCTAssertEqual(g[0].sources, [.canvas, .gmail])
-    }
-
-    func testDifferentCoursesStaySeparate() {
-        let a = entry("canvas:1", .canvas, "Reflection paper", at(2026, 12, 18, 23, 59), course: "FDNECON")
-        let b = entry("canvas:2", .canvas, "Reflection paper", at(2026, 12, 18, 23, 59), course: "NSTP101")
-        XCTAssertEqual(Grouper.group([a, b], cal: cal).count, 2)
-    }
-
-    func testDifferentDaysStaySeparate() {
-        let a = entry("canvas:1", .canvas, "Quiz 4", at(2026, 12, 18, 15), course: "FDNACCT", kind: "Quiz")
-        let b = entry("canvas:2", .canvas, "Quiz 4", at(2026, 12, 19, 15), course: "FDNACCT", kind: "Quiz")
-        XCTAssertEqual(Grouper.group([a, b], cal: cal).count, 2)
-    }
-
-    func testSameCanvasLinkGroupsEvenWithDifferentTitles() {
-        var a = entry("canvas:1", .canvas, "Unit 4.7.7 Adjustments", at(2026, 12, 9, 13))
-        var b = entry("gmail:9", .gmail, "Due date changed", at(2026, 12, 10, 13))
-        a.canvasURL = URL(string: "https://dlsu.instructure.com/courses/1/assignments/2")
-        b.canvasURL = a.canvasURL
-        let g = Grouper.group([a, b], cal: cal)
-        XCTAssertEqual(g.count, 1)
-        XCTAssertNotNil(g[0].conflict, "different dates are flagged")
-    }
-
-    func testSimilarityIgnoresFillerWords() {
-        XCTAssertEqual(Grouper.similarity("Reminder: the Reflection Paper", "Reflection paper"), 1.0)
-        XCTAssertEqual(Grouper.similarity("", "Reflection"), 0)
-    }
-
-    func testGroupsAreSortedByStart() {
-        let a = entry("1", .canvas, "Later", at(2026, 12, 20))
-        let b = entry("2", .canvas, "Sooner", at(2026, 12, 15))
-        XCTAssertEqual(Grouper.group([a, b], cal: cal).map(\.title), ["Sooner", "Later"])
-    }
-
-    // MARK: Tasks and dates
-
-    func testEventsAreNotTasks() {
-        XCTAssertFalse(DeadlineGroup(entries: [entry("1", .google, "Org meeting", now, kind: "Event")]).isTask)
-        XCTAssertFalse(DeadlineGroup(entries: [entry("1", .google, "Rizal Day", now, kind: "Holiday")]).isTask)
-        XCTAssertTrue(DeadlineGroup(entries: [entry("1", .canvas, "Essay", now)]).isTask)
-    }
-
-    func testAllDayTasksAreDueAtTheEndOfTheirDay() {
-        var e = entry("1", .classroom, "Essay", at(2026, 12, 18))
-        e.allDay = true
-        XCTAssertEqual(day(DeadlineGroup(entries: [e]).due(cal: cal)), "2026-12-19 00:00")
-    }
-
-    func testTaskKeyPrefersTheCanvasLink() {
-        var e = entry("gmail:5", .gmail, "Essay", now)
-        e.canvasURL = URL(string: "https://dlsu.instructure.com/courses/1/assignments/2")
-        XCTAssertEqual(DeadlineGroup(entries: [e]).taskKey, "url:https://dlsu.instructure.com/courses/1/assignments/2")
-        XCTAssertEqual(DeadlineGroup(entries: [entry("gmail:6", .gmail, "x", now)]).taskKey, "gmail:6")
-    }
-
-    func testMultiDayEventsOccurOnEachDay() {
-        var e = entry("1", .google, "Retreat", at(2026, 12, 14), kind: "Event")
-        e.allDay = true
-        e.end = at(2026, 12, 16)
-        let g = DeadlineGroup(entries: [e])
-        XCTAssertTrue(g.occurs(on: at(2026, 12, 14), cal: cal))
-        XCTAssertTrue(g.occurs(on: at(2026, 12, 15), cal: cal))
-        XCTAssertFalse(g.occurs(on: at(2026, 12, 16), cal: cal), "the end day is exclusive")
-    }
-
-    // MARK: Canvas calendar feed
-
-    let feed = """
-    BEGIN:VCALENDAR\r
-    BEGIN:VEVENT\r
-    UID:event-assignment-2720805\r
-    DTSTART:20261218T155900Z\r
-    SUMMARY:Business Case Analysis [1261_FDNBUSM_C08B]\r
-    URL:https://dlsu.instructure.com/calendar?include_contexts=course_267912&month=12#assignment_2720805\r
-    END:VEVENT\r
-    BEGIN:VEVENT\r
-    UID:event-calendar-event-99\r
-    DTSTART;VALUE=DATE:20261221\r
-    SUMMARY:Final exam\\, room 401 [1261_FDNACCT_C08B]\r
-    DESCRIPTION:Bring a calculator\\nand two pens\r
-    END:VEVENT\r
-    BEGIN:VEVENT\r
-    UID:event-assignment-3\r
-    DTSTART;TZID=Asia/Manila:20261216T090000\r
-    SUMMARY:Discussion: Data priva\r
-     cy [1261_NSTP101_C08B]\r
-    END:VEVENT\r
-    BEGIN:VEVENT\r
-    UID:event-assignment-old\r
-    DTSTART:20250101T000000Z\r
-    SUMMARY:Last year [1261_FDNACCT_C08B]\r
-    END:VEVENT\r
-    END:VCALENDAR\r
-    """
-
-    func testICSParsing() {
-        let evs = ICS.parse(feed, defaultTZ: tz)
-        XCTAssertEqual(evs.count, 4)
-        XCTAssertEqual(day(evs[0].start!), "2026-12-18 23:59", "UTC turned into Manila time")
-        XCTAssertTrue(evs[1].allDay)
-        XCTAssertEqual(evs[1].summary, "Final exam, room 401 [1261_FDNACCT_C08B]", "escaped comma")
-        XCTAssertEqual(evs[1].description, "Bring a calculator\nand two pens")
-        XCTAssertEqual(evs[2].summary, "Discussion: Data privacy [1261_NSTP101_C08B]", "folded line joined")
-        XCTAssertEqual(day(evs[2].start!), "2026-12-16 09:00")
-    }
-
-    func testCanvasFeedEntries() {
-        let e = CanvasClient.entries(fromFeed: feed, tz: tz, from: at(2026, 12, 1), to: at(2027, 1, 31))
-        XCTAssertEqual(e.count, 3, "last year's item is outside the window")
-        XCTAssertEqual(e[0].title, "Business Case Analysis")
-        XCTAssertEqual(e[0].course, "FDNBUSM")
-        XCTAssertEqual(e[0].kind, "Assignment")
-        XCTAssertEqual(e[0].canvasURL?.absoluteString, "https://dlsu.instructure.com/courses/267912/assignments/2720805")
-        XCTAssertEqual(e[1].kind, "Exam")
-        XCTAssertEqual(e[2].kind, "Discussion")
-    }
-
-    func testCanvasNextPageLink() {
-        let h = #"<https://x.instructure.com/api/v1/courses?page=1>; rel="current", <https://x.instructure.com/api/v1/courses?page=2>; rel="next""#
-        XCTAssertEqual(CanvasClient.nextLink(h)?.absoluteString, "https://x.instructure.com/api/v1/courses?page=2")
-        XCTAssertNil(CanvasClient.nextLink(#"<https://x/a>; rel="last""#))
-    }
-
-    // MARK: Gmail
-
-    func testGmailTitleCleanup() {
-        XCTAssertEqual(GmailParser.cleanTitle("Assignment Created - Business Case Analysis , [1261_FDNBUSM_C08B] - BUSINESS MATHEMATICS"), "Business Case Analysis")
-        XCTAssertEqual(GmailParser.cleanTitle("Re: Fwd: Org fee"), "Org fee")
-        XCTAssertEqual(GmailParser.cleanTitle("[DEADLINE] Last Day!!"), "[DEADLINE] Last Day!!")
-    }
-
-    func testGmailCanvasDueDates() {
-        let sent = at(2026, 12, 5, 10)
-        let a = GmailParser.canvasDue(in: "has changed to:\n\n  Dec 9 at 1pm\n\nClick here", sent: sent, tz: tz)
-        XCTAssertEqual(day(a!.date), "2026-12-09 13:00")
-        XCTAssertFalse(a!.allDay)
-        let b = GmailParser.canvasDue(in: "due: Dec 10 at 11:59pm", sent: sent, tz: tz)
-        XCTAssertEqual(day(b!.date), "2026-12-10 23:59")
-        let c = GmailParser.canvasDue(in: "due: Jan 6", sent: sent, tz: tz)
-        XCTAssertEqual(day(c!.date), "2027-01-06 00:00", "a January date in December means next year")
-        XCTAssertTrue(c!.allDay)
-        XCTAssertNil(GmailParser.canvasDue(in: "no dates here", sent: sent, tz: tz))
-    }
-
-    func testGmailKindsAndLinks() {
-        XCTAssertEqual(GmailParser.kind(for: "FINAL EXAM schedule", fallback: "Deadline"), "Exam")
-        XCTAssertEqual(GmailParser.kind(for: "Quiz Reminder: 4", fallback: "Deadline"), "Quiz")
-        XCTAssertEqual(GmailParser.kind(for: "Org fee", fallback: "Deadline"), "Deadline")
-        XCTAssertEqual(GmailParser.canvasLink(in: "Click: https://dlsu.instructure.com/courses/268067/assignments/2599306\n")?.absoluteString,
-                       "https://dlsu.instructure.com/courses/268067/assignments/2599306")
-        XCTAssertEqual(GmailParser.displayName("\"Registrar\" <registrar@dlsu.edu.ph>"), "Registrar")
-    }
-
-    // MARK: Classroom
-
-    func testClassroomDueDates() {
-        let timed = ClassroomClient.dueDate(ClassroomClient.DateParts(year: 2026, month: 12, day: 18), ClassroomClient.TimeParts(hours: 15, minutes: 59), tz: tz)
-        XCTAssertEqual(day(timed!.date), "2026-12-18 23:59", "Classroom times are UTC")
-        let allDay = ClassroomClient.dueDate(ClassroomClient.DateParts(year: 2026, month: 12, day: 18), nil, tz: tz)
-        XCTAssertTrue(allDay!.allDay)
-        XCTAssertEqual(day(allDay!.date), "2026-12-18 00:00")
-        XCTAssertNil(ClassroomClient.dueDate(ClassroomClient.DateParts(year: nil, month: 12, day: 18), nil, tz: tz))
-    }
-
-    // MARK: Stations
-
-    func testStationsCatchByTypeAndWords() {
-        let list = StationDef.defaults
-        let exam = DeadlineGroup(entries: [entry("1", .canvas, "Midterm review", now, kind: "Assignment")])
-        XCTAssertEqual(Stations.station(for: exam, in: list).id, "exam", "the word midterm sends it to Exam")
-        let quiz = DeadlineGroup(entries: [entry("2", .canvas, "Ratio analysis", now, kind: "Quiz")])
-        XCTAssertEqual(Stations.station(for: quiz, in: list).id, "quiz")
-        let other = DeadlineGroup(entries: [entry("3", .manual, "Buy groceries", now, kind: "Errand")])
-        XCTAssertEqual(Stations.station(for: other, in: list).id, "other")
-        XCTAssertTrue(Stations.isExam(exam, in: list))
-        XCTAssertFalse(Stations.isExam(quiz, in: list))
-    }
-
-    func testStationListAlwaysEndsWithOneCatchAll() {
-        var c = Config()
-        c.stations = [StationDef(id: "x", name: "", color: 0xFFFFFF)]
-        let list = Stations.list(c)
-        XCTAssertEqual(list.count, 2)
-        XCTAssertEqual(list[0].name, "Untitled")
-        XCTAssertTrue(list.last!.catchAll)
-    }
-
-    func testColorMathRoundTrips() {
-        for hex: UInt32 in [0xFFD9DF, 0xD6E9FF, 0x00703C, 0x3A4750, 0xF29F05] {
-            let v = StationColor.hsl(hex)
-            let back = StationColor.fromHSL(v.h, v.s, v.l)
-            let (r1, g1, b1) = StationColor.rgb(hex)
-            let (r2, g2, b2) = StationColor.rgb(back)
-            XCTAssertLessThan(abs(r1 - r2) + abs(g1 - g2) + abs(b1 - b2), 0.03, String(format: "%06X", hex))
-        }
-        XCTAssertNotEqual(StationColor.ink(0xFBFAF5), 0xFBFAF5, "light paper gets a deeper ink")
-    }
-
-    // MARK: Small helpers
-
-    func testRailSpanText() {
-        XCTAssertEqual(Rail.span(hours: 0.2), "1H")
-        XCTAssertEqual(Rail.span(hours: 5), "5H")
-        XCTAssertEqual(Rail.span(hours: 29), "1D 5H")
-        XCTAssertEqual(Rail.span(hours: 72), "3D")
-        XCTAssertEqual(Rail.span(hours: -30), "1D 6H")
-    }
-
-    func testDurationText() {
-        XCTAssertEqual(Report.duration(0), "0m")
-        XCTAssertEqual(Report.duration(45), "45m")
-        XCTAssertEqual(Report.duration(60), "1h")
-        XCTAssertEqual(Report.duration(135), "2h 15m")
-    }
-
-    func testMetaLineSkipsMissingParts() {
-        XCTAssertEqual(metaLine("FDNACCT", nil, "Due Dec 18"), "FDNACCT · Due Dec 18")
-        XCTAssertEqual(metaLine(nil, ""), "")
-    }
-
-    func testOnlyHttpsLinksOpen() {
-        XCTAssertNotNil(safeLink(URL(string: "https://dlsu.instructure.com")))
-        XCTAssertNil(safeLink(URL(string: "http://example.com")))
-        XCTAssertNil(safeLink(URL(string: "file:///etc/passwd")))
-        XCTAssertNil(safeLink(nil))
-    }
-
-    func testPKCEMatchesTheStandardExample() {
-        // RFC 7636, appendix B.
-        XCTAssertEqual(PKCE.challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
-        XCTAssertGreaterThanOrEqual(PKCE.verifier().count, 43)
-    }
-
-    func testBase64URLRoundTrip() {
-        let d = Data([0xfb, 0xff, 0x3e, 0x00, 0x10])
-        XCTAssertFalse(d.base64URL.contains("+") || d.base64URL.contains("/") || d.base64URL.contains("="))
-        XCTAssertEqual(Data(base64URL: d.base64URL), d)
-    }
-
-    func testFormEncoding() {
-        XCTAssertEqual(FormEncoding.encode(["a": "x y&z"]), "a=x%20y%26z")
-    }
-
-    // MARK: Settings and reminders
-
-    func testOldSettingsStillLoad() throws {
-        let old = #"{"timeZoneID":"Asia/Manila","canvasEnabled":true}"#.data(using: .utf8)!
-        let c = try JSONDecoder().decode(Config.self, from: old)
-        XCTAssertTrue(c.canvasEnabled)
-        XCTAssertEqual(c.cookMinutes, 50, "settings added later fall back to their defaults")
-        XCTAssertEqual(c.stations.count, StationDef.defaults.count)
-        let again = try JSONDecoder().decode(Config.self, from: JSONEncoder().encode(c))
-        XCTAssertEqual(again, c)
-    }
-
-    func testReminderOffsets() {
-        XCTAssertEqual(ReminderLead.off.offsets, [])
-        XCTAssertEqual(ReminderLead.both.offsets, [86_400, 3600])
-    }
-
-    func testOverviewWindows() {
-        var c = Config()
-        c.overviewRange = .week
-        let w = Overview.window(c, cal: cal, now: now)
-        XCTAssertEqual(w.duration, 7 * 86_400)
-        XCTAssertTrue(w.contains(now))
-        c.overviewRange = .term
-        c.termStart = at(2026, 9, 1)
-        c.termEnd = at(2026, 12, 19)
-        let t = Overview.window(c, cal: cal, now: now)
-        XCTAssertEqual(day(t.start), "2026-09-01 00:00")
-        XCTAssertEqual(day(t.end), "2026-12-20 00:00", "the last day of term counts")
-    }
-
-    func testRepeatRulesStepCorrectly() {
-        let start = at(2026, 12, 18, 23, 59)
-        XCTAssertEqual(day(RepeatRule.daily.occurrence(3, from: start, cal: cal)!), "2026-12-21 23:59")
-        XCTAssertEqual(day(RepeatRule.weekly.occurrence(2, from: start, cal: cal)!), "2027-01-01 23:59")
-        XCTAssertEqual(day(RepeatRule.biweekly.occurrence(1, from: start, cal: cal)!), "2027-01-01 23:59")
-    }
-
-    func testQuickAddPieces() {
-        XCTAssertEqual(QuickAdd.ordinal("18th"), 18)
-        XCTAssertNil(QuickAdd.ordinal("181"))
-        XCTAssertEqual(QuickAdd.timeOf("3:30pm", next: nil)?.minutes, 15 * 60 + 30)
-        XCTAssertEqual(QuickAdd.timeOf("12am", next: nil)?.minutes, 0)
-        XCTAssertEqual(QuickAdd.timeOf("9", next: "pm")?.words, 2)
-        XCTAssertNil(QuickAdd.timeOf("pizza", next: nil))
-        XCTAssertTrue(QuickAdd.isCourseLike("NSTP101"))
-        XCTAssertTrue(QuickAdd.isCourseLike("FDNACCT"))
-        XCTAssertFalse(QuickAdd.isCourseLike("LAB"))
-        XCTAssertFalse(QuickAdd.isCourseLike("Essay"))
-    }
-
+extension ListyUnitTests {
+    /// Checks of the parts that read your sources, group duplicates, and work out dates and colors.
+    /// Nothing here touches the network, your Keychain or your saved tasks. Run with `swift test`.
     @MainActor
-    func testTimerClock() {
-        XCTAssertEqual(CookTimer.clock(50 * 60), "50:00")
-        XCTAssertEqual(CookTimer.clock(3725), "1:02:05")
-        XCTAssertEqual(CookTimer.clock(0), "00:00")
-    }
+    struct AppLogicTests {
+        let tz = TimeZone(identifier: "Asia/Manila")!
+        var cal: Calendar {
+            var c = Calendar(identifier: .gregorian)
+            c.timeZone = tz
+            return c
+        }
+        /// Sunday, Dec 13, 2026, 1:05 PM in Manila.
+        var now: Date { at(2026, 12, 13, 13, 5) }
 
-    func testWidgetSnapshotRoundTrip() throws {
-        let enc = JSONEncoder()
-        enc.dateEncodingStrategy = .iso8601
-        let dec = JSONDecoder()
-        dec.dateDecodingStrategy = .iso8601
-        let s = WidgetSnapshot.sample
-        let back = try dec.decode(WidgetSnapshot.self, from: enc.encode(s))
-        XCTAssertEqual(back.upcoming.map(\.id), s.upcoming.map(\.id))
-        XCTAssertEqual(back.total, 8)
+        func at(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 0, _ min: Int = 0) -> Date {
+            cal.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: min))!
+        }
+
+        func day(_ d: Date) -> String {
+            let f = DateFormatter()
+            f.calendar = cal
+            f.timeZone = tz
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.dateFormat = "yyyy-MM-dd HH:mm"
+            return f.string(from: d)
+        }
+
+        func entry(_ id: String, _ source: SourceKind, _ title: String, _ start: Date, course: String? = nil, kind: String = "Assignment") -> SourceEntry {
+            var e = SourceEntry(id: id, source: source, title: title, start: start)
+            e.course = course
+            e.kind = kind
+            return e
+        }
+
+        // MARK: Grouping duplicates
+
+        @Test func testSameDeadlineFromTwoSourcesIsOneGroup() {
+            let a = entry("apple:1", .apple, "Business Case Analysis", at(2026, 12, 18, 23, 59), course: "FDNBUSM")
+            let b = entry("manual:1", .manual, "Business Case Analysis", at(2026, 12, 18, 23, 59), course: "FDNBUSM")
+            let g = Grouper.group([b, a], cal: cal)
+            #expect(g.count == 1)
+            #expect(g[0].lead.source == .apple, "your calendar leads the group")
+            #expect(g[0].sources == [.apple, .manual])
+        }
+
+        @Test func testDifferentCoursesStaySeparate() {
+            let a = entry("apple:1", .apple, "Reflection paper", at(2026, 12, 18, 23, 59), course: "FDNECON")
+            let b = entry("apple:2", .apple, "Reflection paper", at(2026, 12, 18, 23, 59), course: "NSTP101")
+            #expect(Grouper.group([a, b], cal: cal).count == 2)
+        }
+
+        @Test func testDifferentDaysStaySeparate() {
+            let a = entry("apple:1", .apple, "Quiz 4", at(2026, 12, 18, 15), course: "FDNACCT", kind: "Quiz")
+            let b = entry("apple:2", .apple, "Quiz 4", at(2026, 12, 19, 15), course: "FDNACCT", kind: "Quiz")
+            #expect(Grouper.group([a, b], cal: cal).count == 2)
+        }
+
+        // MARK: One task never hides another
+
+        @Test func testQuizzesWithOtherNumbersStaySeparate() {
+            let four = entry("apple:1", .apple, "Quiz 4: Ratio Analysis", at(2026, 12, 18, 15), course: "FDNACCT", kind: "Quiz")
+            func together(_ title: String, hour: Int = 15) -> Bool {
+                Grouper.group([four, entry("x", .manual, title, at(2026, 12, 18, hour), course: "FDNACCT", kind: "Quiz")], cal: cal).count == 1
+            }
+            #expect(!together("Quiz 3"))
+            #expect(!together("Quiz No. 3: Ratio Analysis"), "however alike the rest is")
+            #expect(!together("FDNACCT long quiz #5"))
+            #expect(!together("Quiz: Journal entries"), "it says what it's about, and that's something else")
+            // The same one, found somewhere else.
+            #expect(together("FDNACCT quiz"))
+            #expect(together("Quiz", hour: 16))
+            #expect(together("Quiz 4"))
+            #expect(together("Quiz #04 (Chapters 5-6)"))
+            #expect(together("Ratio analysis quiz"))
+        }
+
+        @Test func testWorkWithOtherNumbersStaysSeparate() {
+            let ten = entry("apple:1", .apple, "Reflection Journal: Week 10", at(2026, 12, 18, 23, 59), course: "FDNECON")
+            let nine = entry("manual:1", .manual, "Reflection Journal: Week 9", at(2026, 12, 18, 23, 59), course: "FDNECON")
+            #expect(Grouper.group([ten, nine], cal: cal).count == 2)
+            #expect(Grouper.sameNumber("Problem set 2", "Problem Set 2 (due 11:59 PM)") == true)
+            #expect(Grouper.sameNumber("Quizzes 3 & 4", "Quiz 4") == true)
+            #expect(Grouper.sameNumber("Quiz 4", "Quiz on Dec 18") == nil, "a date isn't which quiz it is")
+            // Only "Quiz", and nothing says of which class.
+            let three = entry("apple:3", .apple, "Quiz 3", at(2026, 12, 18, 15), course: "FDNACCT", kind: "Quiz")
+            func tickets(_ title: String, _ course: String?) -> Int {
+                Grouper.group([three, entry("g", .manual, title, at(2026, 12, 18, 15), course: course, kind: "Quiz")], cal: cal).count
+            }
+            #expect(tickets("Quiz", nil) == 2)
+            #expect(tickets("Quiz", "FDNACCT") == 1)
+            #expect(tickets("Quiz 3", nil) == 1)
+            #expect(Grouper.sameNumber("Essay due 11:59 PM", "Essay due 5:00 PM") == nil, "and neither is a time")
+            #expect(Grouper.sameNumber("Quiz 4 - 45 points", "Quiz 5") == false)
+            #expect(Grouper.numbers("Quiz No. 4 (Chapters 5-7)") == ["quiz": ["4"], "chapter": ["5", "6", "7"]])
+        }
+
+        /// Everything in one calendar is its own task, and so is everything you type in.
+        @Test func testTwoTasksFromOnePlaceAreTwoTasks() {
+            func two(_ source: SourceKind, _ a: String, _ b: String) -> [DeadlineGroup] {
+                Grouper.group([entry("\(source):1", source, a, at(2026, 12, 18, 23, 59), course: "FDNACCT", kind: "Quiz"),
+                               entry("\(source):2", source, b, at(2026, 12, 18, 23, 59), course: "FDNACCT", kind: "Quiz")], cal: cal)
+            }
+            #expect(two(.apple, "Quiz: Ratios", "Quiz: Ledgers").count == 2)
+            #expect(two(.manual, "Quiz", "Quiz").count == 2)
+            // One you typed in goes with the one it's about, whichever comes first.
+            let typed = entry("manual:1", .manual, "Quiz: Ledgers", at(2026, 12, 18, 23, 0), course: "FDNACCT", kind: "Quiz")
+            let all = Grouper.group([typed] + two(.apple, "Quiz: Ratios", "Quiz: Ledgers").flatMap(\.entries), cal: cal)
+            #expect(all.count == 2)
+            #expect(all.first { $0.entries.contains(typed) }?.title == "Quiz: Ledgers")
+        }
+
+        @Test func testOneThatStandsApartIsNeverTakenForAnother() {
+            var mine = entry("manual:1", .manual, "Quiz 4", at(2026, 12, 18, 15), course: "FDNACCT", kind: "Quiz")
+            let four = entry("apple:1", .apple, "Quiz 4", at(2026, 12, 18, 15), course: "FDNACCT", kind: "Quiz")
+            #expect(Grouper.group([mine, four], cal: cal).count == 1)
+            mine.apart = true
+            #expect(Grouper.group([mine, four], cal: cal).count == 2)
+        }
+
+        /// Events aren't on any list of things to do, so what you add never goes into one.
+        @Test func testAnEventNeverTakesInATask() {
+            func event(_ title: String, _ hour: Int, allDay: Bool = false, kind: String = "Event") -> SourceEntry {
+                var e = entry("apple:1", .apple, title, at(2026, 12, 25, hour), kind: kind)
+                e.allDay = allDay
+                return e
+            }
+            for (theirs, yours) in [(event("Thesis meeting", 15), "Thesis"), (event("Christmas", 0, allDay: true, kind: "Holiday"), "Buy Christmas gifts")] {
+                let all = Grouper.group([theirs, entry("manual:1", .manual, yours, at(2026, 12, 25, 16), kind: "Other")], cal: cal)
+                #expect(all.count == 2)
+                #expect(all.filter(\.isTask).map(\.title) == [yours])
+            }
+            // Your own in a station that you called "Event" is one too.
+            #expect(DeadlineGroup(entries: [entry("manual:1", .manual, "Booth", at(2026, 12, 25, 16), kind: "Event")]).isTask)
+        }
+
+        /// The same words twice, with no due date: finishing one never finishes the other.
+        @Test func testTwoOfYoursWithNoDueDateAreTwo() {
+            func undated(_ id: String) -> SourceEntry {
+                var e = entry(id, .manual, "Buy milk", at(2026, 12, 18))
+                e.undated = true
+                return e
+            }
+            #expect(SyncEngine.anytimeGroups([undated("manual:1"), undated("manual:2")]).count == 2)
+        }
+
+        // MARK: Repeating tasks
+
+        private func repeating(_ rule: RepeatRule, from first: Date, until: Date, now: Date) -> [DeadlineGroup] {
+            var t = ManualTask(id: "manual:log", due: first)
+            t.title = "Reading log"
+            t.repeatRule = rule
+            return t.entries(stations: StationDef.defaults, until: until, cal: cal, now: now).map { DeadlineGroup(entries: [$0]) }
+        }
+
+        /// Missing one date doesn't hide today's.
+        @Test func testAMissedDateDoesntHideTheNextOne() {
+            let before = Storage.demoFolder
+            Storage.demoFolder = FileManager.default.temporaryDirectory.appendingPathComponent("listy-repeat-\(UUID().uuidString)")
+            defer { Storage.demoFolder = before }
+            let now = at(2026, 12, 18, 12)
+            let days = repeating(.daily, from: at(2026, 12, 16, 20), until: at(2026, 12, 25), now: now)
+            let hung = Rail.tickets(groups: days, completions: CompletionStore(demo: true), config: Config(), cal: cal, now: now)
+            #expect(hung.map(\.start) == [at(2026, 12, 16, 20), at(2026, 12, 18, 20)], "the one you missed, and tonight's")
+
+            // One from a calendar that took in one of yours stands by itself.
+            var school = days[1]
+            school.entries.insert(entry("apple:1", .apple, "Reading log", at(2026, 12, 17, 20)), at: 0)
+            #expect(school.series == nil)
+        }
+
+        /// A daily task from long ago: today's is there, and not every day since then.
+        @Test func testAnOldRepeatingTaskGoesOn() {
+            let now = at(2026, 12, 18, 12)
+            let rules: [(RepeatRule, Int)] = [(.daily, 100), (.weekly, 20), (.biweekly, 12), (.monthly, 8)]
+            for (rule, most) in rules {
+                let first = rule.occurrence(rule == .daily ? -900 : -30, from: at(2026, 12, 18, 20), cal: cal)!
+                let days = repeating(rule, from: first, until: at(2027, 1, 20), now: now)
+                #expect(days.first?.start == first, "its first date names the task")
+                #expect(days.contains { $0.start == at(2026, 12, 18, 20) }, "\(rule)")
+                #expect(days.count <= most, "\(rule): \(days.count)")
+                #expect(Set(days.map(\.id)).count == days.count)
+                // None is skipped on the way: the same as counting from the start.
+                let all = (0..<2000).compactMap { rule.occurrence($0, from: first, cal: cal) }.filter { $0 >= at(2026, 11, 1) && $0 <= at(2027, 1, 20) }
+                #expect(days.map(\.start).filter { $0 >= at(2026, 11, 1) } == all, "\(rule)")
+            }
+            let before = Storage.demoFolder
+            Storage.demoFolder = FileManager.default.temporaryDirectory.appendingPathComponent("listy-old-\(UUID().uuidString)")
+            defer { Storage.demoFolder = before }
+            let days = repeating(.daily, from: at(2026, 1, 1, 20), until: at(2026, 12, 25), now: now)
+            #expect(Rail.missed(groups: days, completions: CompletionStore(demo: true), cal: cal, now: now).count == 21, "three weeks back")
+        }
+
+        // MARK: Your Mac's calendars
+
+        /// A date read in the Mac's time zone, for someone with another one in Listy.
+        @Test func testADateMeansYourTimeZone() {
+            let la = TimeZone(identifier: "America/Los_Angeles")!
+            var there = Calendar(identifier: .gregorian)
+            there.timeZone = la
+            let noon = there.date(from: DateComponents(year: 2026, month: 12, day: 28, hour: 12))!
+            #expect(AppleCalendarService.sameClock(noon, from: la, in: tz) == at(2026, 12, 28, 12))
+            #expect(AppleCalendarService.sameClock(at(2026, 12, 28, 12), from: tz, in: la) == noon)
+        }
+
+        /// A repeating event that has gone isn't its first date.
+        @Test func testARepeatingEventIsTheDateYouPicked() {
+            #expect(!AppleCalendarService.isTheOne(repeats: true, picked: Date()))
+            #expect(AppleCalendarService.isTheOne(repeats: false, picked: Date()))
+            #expect(AppleCalendarService.isTheOne(repeats: true, picked: nil))
+        }
+
+        // MARK: Alike
+
+        @Test func testSimilarityIgnoresFillerWords() {
+            #expect(Grouper.similarity("Reminder: the Reflection Paper", "Reflection paper") == 1.0)
+            #expect(Grouper.similarity("", "Reflection") == 0)
+        }
+
+        @Test func testGroupsAreSortedByStart() {
+            let a = entry("1", .apple, "Later", at(2026, 12, 20))
+            let b = entry("2", .apple, "Sooner", at(2026, 12, 15))
+            #expect(Grouper.group([a, b], cal: cal).map(\.title) == ["Sooner", "Later"])
+        }
+
+        // MARK: Tasks and dates
+
+        @Test func testEventsAreNotTasks() {
+            #expect(!DeadlineGroup(entries: [entry("1", .apple, "Org meeting", now, kind: "Event")]).isTask)
+            #expect(!DeadlineGroup(entries: [entry("1", .apple, "Rizal Day", now, kind: "Holiday")]).isTask)
+            #expect(DeadlineGroup(entries: [entry("1", .apple, "Essay", now)]).isTask)
+        }
+
+        @Test func testAllDayTasksAreDueAtTheEndOfTheirDay() {
+            var e = entry("1", .apple, "Essay", at(2026, 12, 18))
+            e.allDay = true
+            #expect(day(DeadlineGroup(entries: [e]).due(cal: cal)) == "2026-12-19 00:00")
+        }
+
+        @Test func testMultiDayEventsOccurOnEachDay() {
+            var e = entry("1", .apple, "Retreat", at(2026, 12, 14), kind: "Event")
+            e.allDay = true
+            e.end = at(2026, 12, 16)
+            let g = DeadlineGroup(entries: [e])
+            #expect(g.occurs(on: at(2026, 12, 14), cal: cal))
+            #expect(g.occurs(on: at(2026, 12, 15), cal: cal))
+            #expect(!g.occurs(on: at(2026, 12, 16), cal: cal), "the end day is exclusive")
+        }
+
+        // MARK: Stations
+
+        @Test func testStationsCatchByTypeAndWords() {
+            let list = StationDef.defaults
+            let exam = DeadlineGroup(entries: [entry("1", .apple, "Midterm review", now, kind: "Assignment")])
+            #expect(Stations.station(for: exam, in: list).id == "exam", "the word midterm sends it to Exam")
+            let quiz = DeadlineGroup(entries: [entry("2", .apple, "Ratio analysis", now, kind: "Quiz")])
+            #expect(Stations.station(for: quiz, in: list).id == "quiz")
+            let other = DeadlineGroup(entries: [entry("3", .manual, "Buy groceries", now, kind: "Errand")])
+            #expect(Stations.station(for: other, in: list).id == "other")
+            #expect(Stations.isExam(exam, in: list))
+            #expect(!Stations.isExam(quiz, in: list))
+        }
+
+        @Test func testStationListAlwaysEndsWithOneCatchAll() {
+            var c = Config()
+            c.stations = [StationDef(id: "x", name: "", color: 0xFFFFFF)]
+            let list = Stations.list(c)
+            #expect(list.count == 2)
+            #expect(list[0].name == "Untitled")
+            #expect(list.last!.catchAll)
+        }
+
+        /// Three quick clicks on Deadline's upper arrow move it three up, although Discussion is under the pointer after the first.
+        @Test func testQuickClicksGoOnWithTheSameStation() {
+            let now = Date(timeIntervalSince1970: 1_800_000_000), here = CGPoint(x: 700, y: 400)
+            func step(_ id: String, _ by: Int, after seconds: Double, at place: CGPoint, last: StationStep?) -> String {
+                StationStep.station(id, by: by, at: now.addingTimeInterval(seconds), place: place, after: last)
+            }
+            let first = StationStep(id: "deadline", by: -1, at: now, place: here)
+            #expect(step("deadline", -1, after: 0, at: here, last: nil) == "deadline")
+            #expect(step("discussion", -1, after: 0.4, at: here, last: first) == "deadline")
+            #expect(step("discussion", -1, after: 0.4, at: CGPoint(x: 702, y: 401), last: first) == "deadline", "a hand is never quite still")
+            #expect(step("discussion", -1, after: 1.5, at: here, last: first) == "discussion", "later on it's a new click")
+            #expect(step("discussion", 1, after: 0.4, at: here, last: first) == "discussion", "the other arrow")
+            #expect(step("quiz", -1, after: 0.4, at: CGPoint(x: 700, y: 340), last: first) == "quiz", "another row")
+        }
+
+        @Test func testColorMathRoundTrips() {
+            for hex: UInt32 in [0xFFD9DF, 0xD6E9FF, 0x00703C, 0x3A4750, 0xF29F05] {
+                let v = StationColor.hsl(hex)
+                let back = StationColor.fromHSL(v.h, v.s, v.l)
+                let (r1, g1, b1) = StationColor.rgb(hex)
+                let (r2, g2, b2) = StationColor.rgb(back)
+                let drift = abs(r1 - r2) + abs(g1 - g2) + abs(b1 - b2)
+                #expect(drift < 0.03, Comment(rawValue: String(format: "%06X", hex)))
+            }
+            #expect(StationColor.ink(0xFBFAF5) != 0xFBFAF5, "light paper gets a deeper ink")
+        }
+
+        // MARK: Small helpers
+
+        @Test func testRailSpanText() {
+            #expect(Rail.span(hours: 0.2) == "1H")
+            #expect(Rail.span(hours: 5) == "5H")
+            #expect(Rail.span(hours: 29) == "1D 5H")
+            #expect(Rail.span(hours: 72) == "3D")
+            #expect(Rail.span(hours: -30) == "1D 6H")
+        }
+
+        @Test func testDurationText() {
+            #expect(Report.duration(0) == "0m")
+            #expect(Report.duration(45) == "45m")
+            #expect(Report.duration(60) == "1h")
+            #expect(Report.duration(135) == "2h 15m")
+        }
+
+        /// The daily report's notice is written ahead, in the morning say, and goes by the time it shows.
+        @Test func testTheDailyNoticeGoesByWhenItShows() {
+            // (An empty folder, never your own ticks.)
+            let before = Storage.demoFolder
+            Storage.demoFolder = FileManager.default.temporaryDirectory.appendingPathComponent("listy-notice-\(UUID().uuidString)")
+            defer { Storage.demoFolder = before }
+            let done = CompletionStore(demo: true)
+            let groups = Grouper.group([
+                entry("apple:1", .apple, "Afternoon quiz", at(2026, 12, 18, 17, 0)),
+                entry("apple:2", .apple, "Essay", at(2026, 12, 18, 23, 59)),
+                entry("apple:3", .apple, "Reading", at(2026, 12, 19, 9, 0))
+            ], cal: cal)
+            func words(_ shows: Date, incomplete: Bool = false) -> String {
+                Reminders.dailyWords(groups: groups, completions: done, cal: cal, now: at(2026, 12, 18, 8, 0), shows: shows, incomplete: incomplete)
+            }
+            let evening = words(at(2026, 12, 18, 21, 0))
+            #expect(evening.contains("1 still due later today, and 1 slipped past its time."), "\(evening)")
+            #expect(evening.hasSuffix("Tomorrow: Reading."))
+            #expect(words(at(2026, 12, 18, 12, 0)).contains("2 still due later today."), "at noon neither has slipped")
+            #expect(words(at(2026, 12, 18, 21, 0), incomplete: true).contains("something may be missing"))
+            #expect(!words(at(2026, 12, 19, 21, 0)).contains("slipped"), "tomorrow's says nothing yet")
+        }
+
+        @Test func testMetaLineSkipsMissingParts() {
+            #expect(metaLine("FDNACCT", nil, "Due Dec 18") == "FDNACCT · Due Dec 18")
+            #expect(metaLine(nil, "") == "")
+        }
+
+        @Test func testOnlyHttpsLinksOpen() {
+            #expect(safeLink(URL(string: "https://dlsu.instructure.com")) != nil)
+            #expect(safeLink(URL(string: "http://example.com")) == nil)
+            #expect(safeLink(URL(string: "file:///etc/passwd")) == nil)
+            #expect(safeLink(nil) == nil)
+        }
+
+        @Test func testBase64URLRoundTrip() {
+            let d = Data([0xfb, 0xff, 0x3e, 0x00, 0x10])
+            #expect(!(d.base64URL.contains("+") || d.base64URL.contains("/") || d.base64URL.contains("=")))
+            #expect(Data(base64URL: d.base64URL) == d)
+        }
+
+        // MARK: Settings and reminders
+
+        @Test func testOldSettingsStillLoad() throws {
+            let old = #"{"timeZoneID":"Asia/Manila","appleEnabled":true}"#.data(using: .utf8)!
+            let c = try JSONDecoder().decode(Config.self, from: old)
+            #expect(c.appleEnabled)
+            #expect(c.cookMinutes == 50, "settings added later fall back to their defaults")
+            #expect(c.stations.count == StationDef.defaults.count)
+            let again = try JSONDecoder().decode(Config.self, from: JSONEncoder().encode(c))
+            #expect(again == c)
+        }
+
+        @Test func testReminderOffsets() {
+            #expect(ReminderLead.off.offsets == [])
+            #expect(ReminderLead.both.offsets == [86_400, 3600])
+        }
+
+        @Test func testOverviewWindows() {
+            var c = Config()
+            c.overviewRange = .week
+            let w = Overview.window(c, cal: cal, now: now)
+            #expect(w.duration == 7 * 86_400)
+            #expect(w.contains(now))
+            c.overviewRange = .term
+            c.termStart = at(2026, 9, 1)
+            c.termEnd = at(2026, 12, 19)
+            let t = Overview.window(c, cal: cal, now: now)
+            #expect(day(t.start) == "2026-09-01 00:00")
+            #expect(day(t.end) == "2026-12-20 00:00", "the last day of term counts")
+        }
+
+        @Test func testRepeatRulesStepCorrectly() {
+            let start = at(2026, 12, 18, 23, 59)
+            #expect(day(RepeatRule.daily.occurrence(3, from: start, cal: cal)!) == "2026-12-21 23:59")
+            #expect(day(RepeatRule.weekly.occurrence(2, from: start, cal: cal)!) == "2027-01-01 23:59")
+            #expect(day(RepeatRule.biweekly.occurrence(1, from: start, cal: cal)!) == "2027-01-01 23:59")
+        }
+
+        @Test func testQuickAddPieces() {
+            #expect(QuickAdd.ordinal("18th") == 18)
+            #expect(QuickAdd.ordinal("181") == nil)
+            #expect(QuickAdd.timeOf("3:30pm", next: nil)?.minutes == 15 * 60 + 30)
+            #expect(QuickAdd.timeOf("12am", next: nil)?.minutes == 0)
+            #expect(QuickAdd.timeOf("9", next: "pm")?.words == 2)
+            #expect(QuickAdd.timeOf("pizza", next: nil) == nil)
+            #expect(QuickAdd.isCourseLike("NSTP101"))
+            #expect(QuickAdd.isCourseLike("FDNACCT"))
+            #expect(!QuickAdd.isCourseLike("LAB"))
+            #expect(!QuickAdd.isCourseLike("Essay"))
+        }
+
+        @MainActor
+        @Test func testTimerClock() {
+            #expect(CookTimer.clock(50 * 60) == "50:00")
+            #expect(CookTimer.clock(3725) == "1:02:05")
+            #expect(CookTimer.clock(0) == "00:00")
+        }
+
+        @Test func testWidgetSnapshotRoundTrip() throws {
+            let enc = JSONEncoder()
+            enc.dateEncodingStrategy = .iso8601
+            let dec = JSONDecoder()
+            dec.dateDecodingStrategy = .iso8601
+            let s = WidgetSnapshot.sample
+            let back = try dec.decode(WidgetSnapshot.self, from: enc.encode(s))
+            #expect(back.upcoming.map(\.id) == s.upcoming.map(\.id))
+            #expect(back.total == 8)
+        }
     }
 }

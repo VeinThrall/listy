@@ -1,287 +1,256 @@
 import SwiftUI
 import EventKit
 
-/// One page to connect everything: sign in to AnimoSpace, allow calendars, and (optionally) Gmail and Classroom.
+/// Your calendars: how they're doing, and one button. The rest of what you can change is behind the sliders.
 struct ConnectionsView: View {
-    var compact = false
+    @EnvironmentObject var store: ConfigStore
+    @EnvironmentObject var engine: SyncEngine
+    /// The settings as they were when you came here.
+    @State private var before: Config?
+
+    /// Listy only reads, unless you let it add events.
+    private var promise: String {
+        store.config.appleWriteEnabled ? "Listy reads them, and adds events when you ask it to. Everything stays on this Mac."
+                                       : "Listy only reads them. Everything stays on this Mac."
+    }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Space.xl) {
-                if !compact {
-                    PageHeader("Connections", subtitle: "Read-only. Everything stays on this Mac.")
-                }
-                SchoolCard()
-                CalendarsCard()
-                GoogleCard()
-                if !compact { PrivacyCard() }
+            VStack(alignment: .leading, spacing: Space.l) {
+                CalendarsRow()
+                    .card(padding: 0)
+                Label(promise, systemImage: "lock.shield")
+                    .font(.callout)
+                    .foregroundStyle(Theme.quiet)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .readable()
+                    .padding(.horizontal, Space.l)
             }
-            .padding(compact ? Space.xl : Space.page)
-            .frame(maxWidth: 860, alignment: .leading)
+            .padding(Space.page)
+            .frame(maxWidth: 820, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .onAppear { before = store.config }
+        // What you changed here shows when you leave, not at the next sync.
+        .onDisappear {
+            guard let before, before != store.config else { return }
+            Task { await engine.refresh() }
+        }
     }
 }
 
-/// The numbered heading on each connection card.
-struct StepHeader: View {
-    let number: Int
-    let title: String
-    let status: String
+// MARK: - A row
+
+/// How a source is doing: a symbol, and a word or two.
+private struct SourceMood {
+    let symbol: String
+    let name: String
     let color: Color
 
+    static func on(_ name: String) -> SourceMood { SourceMood(symbol: "checkmark.circle.fill", name: name, color: Theme.accent) }
+    static func off(_ name: String) -> SourceMood { SourceMood(symbol: "circle.dashed", name: name, color: Theme.quiet) }
+    static func trouble(_ name: String) -> SourceMood { SourceMood(symbol: "exclamationmark.circle.fill", name: name, color: Theme.late) }
+}
+
+/// A source as one row: what it is, how it's doing, the one thing to do next, and the sliders for its options.
+private struct ConnectionRow<Action: View, Options: View>: View {
+    let symbol: String
+    let title: String
+    let state: SourceMood
+    /// What went wrong.
+    var problem: String? = nil
+    @Binding var open: Bool
+    @ViewBuilder let action: () -> Action
+    @ViewBuilder let options: () -> Options
+
     var body: some View {
-        HStack(spacing: Space.m) {
-            Text("\(number)")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Theme.ink)
-                .frame(width: 24, height: 24)
-                .background(Theme.accentSoft, in: Circle())
-            Text(title).font(.system(size: 16, weight: .semibold))
-            Spacer()
-            HStack(spacing: 5) {
-                Circle().fill(color).frame(width: 6, height: 6)
-                Text(status).font(.caption).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: Space.m) {
+            HStack(spacing: Space.m) {
+                Symbol(symbol)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Theme.ink)
+                    .frame(width: 36, height: 36)
+                    .background(Theme.accentSoft, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.system(size: 15, weight: .semibold))
+                    HStack(spacing: 5) {
+                        Symbol(state.symbol).foregroundStyle(state.color)
+                        Text(state.name).foregroundStyle(Theme.quiet)
+                    }
+                    .font(.system(size: 12.5))
+                    .accessibilityElement(children: .combine)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: Space.m)
+                action()
+                IconButton(symbol: "slider.horizontal.3", name: open ? "Hide the options" : "Options", tint: open ? Theme.accent : nil) {
+                    withAnimation(.easeOut(duration: 0.18)) { open.toggle() }
+                }
+            }
+            if let problem {
+                Text(problem).font(.callout).foregroundStyle(Theme.gold).fixedSize(horizontal: false, vertical: true)
+            }
+            if open {
+                options()
+                    .font(.callout)
+                    .padding(.top, Space.xs)
+                    .transition(.opacity)
             }
         }
+        .padding(Space.l)
     }
 }
 
-// MARK: - AnimoSpace
-
-struct SchoolCard: View {
-    @EnvironmentObject var store: ConfigStore
-    @EnvironmentObject var session: CanvasSession
-    @EnvironmentObject var engine: SyncEngine
-    @EnvironmentObject var library: LibraryStore
-    @State private var other = false
-    @State private var feed = ""
-    @State private var token = ""
-    @State private var result: String?
-    @State private var testing = false
+/// An option you turn on or off: its symbol, its name, and one line about it when there's something to know.
+private struct OptionSwitch: View {
+    let title: String
+    let symbol: String
+    var detail: String? = nil
+    @Binding var on: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.l) {
-            StepHeader(number: 1, title: "AnimoSpace", status: statusText, color: statusColor)
-            Text("Assignments, quizzes, undated work, news, files and recordings.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            if session.isSignedIn {
-                HStack(spacing: Space.s) {
-                    Image(systemName: "checkmark.seal.fill").foregroundStyle(Theme.ink)
-                    Text(session.statusText).font(.rounded(14, .semibold))
-                    Spacer()
-                    Button {
-                        Task {
-                            await library.refresh(session: session, force: true)
-                            await engine.refresh()
-                        }
-                    } label: { Label(library.loading ? "Reading…" : "Refresh", systemImage: "arrow.clockwise") }
-                        .buttonStyle(PillButtonStyle())
-                        .disabled(library.loading)
-                    Button("Sign out") { Task { await session.signOut(); library.clear() } }
-                        .buttonStyle(PillButtonStyle(tint: Theme.red))
+        Toggle(isOn: $on) {
+            HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+                Symbol(symbol).foregroundStyle(Theme.ink).frame(width: 20)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                    if let detail { HelpText(detail) }
                 }
-                if let p = library.problem {
-                    Text(p).font(.caption).foregroundStyle(Theme.gold)
-                }
-            } else {
-                Button { session.showingSignIn = true } label: {
-                    Label(session.state == .expired ? "Sign in again" : "Sign in", systemImage: "person.crop.circle.badge.checkmark")
-                }
-                .buttonStyle(PillButtonStyle(prominent: true))
-                .controlSize(.large)
             }
-
-            Toggle("Show AnimoSpace work", isOn: $store.config.canvasEnabled)
-                .toggleStyle(.switch)
-                .controlSize(.small)
-
-            DisclosureGroup("Other ways to connect", isExpanded: $other) {
-                VStack(alignment: .leading, spacing: Space.m) {
-                    TextField("School AnimoSpace address", text: $store.config.canvasBaseURL)
-                        .textFieldStyle(.roundedBorder)
-                    Picker("Connect with", selection: $store.config.canvasMode) {
-                        Text("School sign-in (recommended)").tag(CanvasMode.signIn)
-                        Text("Calendar feed link").tag(CanvasMode.icsFeed)
-                        Text("Access token").tag(CanvasMode.apiToken)
-                    }
-                    .pickerStyle(.radioGroup)
-                    if store.config.canvasMode == .icsFeed {
-                        SecureField("Calendar feed link (…/feeds/calendars/user_….ics)", text: $feed)
-                            .textFieldStyle(.roundedBorder)
-                        HelpText("AnimoSpace → Calendar → Calendar Feed. Due dates only.")
-                    }
-                    if store.config.canvasMode == .apiToken {
-                        SecureField("Access token", text: $token)
-                            .textFieldStyle(.roundedBorder)
-                        HelpText("Account → Settings → New Access Token (if your school allows it).")
-                    }
-                    HStack {
-                        Button(testing ? "Testing…" : "Test connection") {
-                            testing = true
-                            Task {
-                                result = await engine.testCanvas()
-                                testing = false
-                            }
-                        }
-                        .disabled(testing)
-                        if let result { Text(result).font(.caption).foregroundStyle(.secondary).lineLimit(3) }
-                    }
-                }
-                .padding(.top, Space.s)
-            }
-            .font(.callout)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .card(padding: Space.xl)
-        .onAppear {
-            feed = Keychain.get(.canvasFeedURL) ?? ""
-            token = Keychain.get(.canvasToken) ?? ""
-        }
-        .onChange(of: feed) { _, v in Keychain.set(v.trimmed, for: .canvasFeedURL) }
-        .onChange(of: token) { _, v in Keychain.set(v.trimmed, for: .canvasToken) }
-    }
-
-    var statusText: String {
-        if !store.config.canvasEnabled { return "Off" }
-        switch session.state {
-        case .signedIn: return "Connected"
-        case .checking: return "Checking"
-        case .expired: return "Sign in again"
-        case .signedOut: return store.config.canvasMode == .signIn ? "Not connected" : "Using \(store.config.canvasMode == .icsFeed ? "feed" : "token")"
-        }
-    }
-
-    var statusColor: Color {
-        if !store.config.canvasEnabled { return .secondary }
-        switch session.state {
-        case .signedIn: return Theme.green
-        case .expired: return Theme.red
-        default: return store.config.canvasMode == .signIn ? Theme.gold : Theme.green
-        }
+        .toggleStyle(.switch)
+        .controlSize(.small)
+        .tint(Theme.accent)
     }
 }
 
 // MARK: - Calendars
 
-struct CalendarsCard: View {
+struct CalendarsRow: View {
     @EnvironmentObject var store: ConfigStore
     @EnvironmentObject var apple: AppleCalendarService
     @EnvironmentObject var engine: SyncEngine
+    @State private var open = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.l) {
-            StepHeader(number: 2, title: "Calendars", status: statusText, color: apple.hasAccess && store.config.appleEnabled ? Theme.green : .secondary)
-            Text("iCloud, Google and Outlook, through your Mac's Calendar app.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            if !apple.hasAccess {
-                HStack(spacing: Space.s) {
-                    if apple.status == .denied || apple.status == .restricted {
-                        Button("Open Privacy & Security") { AppleCalendarService.openPrivacySettings() }
-                            .buttonStyle(PillButtonStyle(prominent: true))
-                        Text("Turn on Listy under Calendars.").font(.caption).foregroundStyle(.secondary)
-                    } else {
-                        Button {
-                            Task {
-                                await apple.requestAccess()
-                                if apple.hasAccess { store.config.appleEnabled = true }
-                                await engine.refresh()
-                            }
-                        } label: { Label("Allow Calendar access", systemImage: "calendar.badge.checkmark") }
-                            .buttonStyle(PillButtonStyle(prominent: true))
-                    }
-                }
-            } else {
-                Toggle("Show calendar events", isOn: $store.config.appleEnabled)
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                if store.config.appleEnabled {
-                    calendarChips
-                }
-            }
-
-            HStack(spacing: Space.s) {
-                Button {
-                    if let u = URL(string: "x-apple.systempreferences:com.apple.Internet-Accounts-Settings.extension") {
-                        NSWorkspace.shared.open(u)
-                    }
-                } label: { Label("Add Google or Outlook…", systemImage: "person.badge.plus") }
-                    .buttonStyle(PillButtonStyle())
-                    .help("Opens System Settings → Internet Accounts. Add the account and turn on Calendars.")
-            }
-
-            if apple.hasAccess && store.config.appleEnabled {
-                Toggle("Let Listy add and edit events", isOn: $store.config.appleWriteEnabled)
-                    .font(.callout)
-            }
+        ConnectionRow(symbol: "calendar", title: "Calendars", state: state, problem: engine.status[.apple]?.trouble, open: $open, action: { button }) {
+            options
         }
-        .card(padding: Space.xl)
     }
 
-    var statusText: String {
-        if !apple.hasAccess { return "Not allowed yet" }
-        return store.config.appleEnabled ? "Connected" : "Off"
+    private var denied: Bool { apple.isDenied }
+
+    private var state: SourceMood {
+        if denied { return .trouble("Not allowed") }
+        if !apple.hasAccess { return .off("Not connected") }
+        if !store.config.appleEnabled { return .off("Off") }
+        let n = store.config.appleCalendarIDs.count
+        return .on(n == 0 ? "All calendars" : (n == 1 ? "1 calendar" : "\(n) calendars"))
     }
 
-    var calendarChips: some View {
+    @ViewBuilder private var button: some View {
+        if apple.hasAccess {
+            Toggle("Show calendar events", isOn: $store.config.appleEnabled)
+                .toggleStyle(.switch)
+                .labelsHidden()
+                .tint(Theme.accent)
+                .help("Show your calendar events in Listy")
+        } else if denied {
+            Button("Open System Settings") { AppleCalendarService.openPrivacySettings() }
+                .buttonStyle(PillButtonStyle(prominent: true))
+                .help("Turn on Listy under Privacy & Security, Calendars")
+        } else {
+            Button("Allow") {
+                Task {
+                    await apple.requestAccess()
+                    if apple.hasAccess { store.config.appleEnabled = true }
+                    await engine.refresh()
+                }
+            }
+            .buttonStyle(PillButtonStyle(prominent: true))
+        }
+    }
+
+    private var options: some View {
         let cals = apple.calendars()
+        return VStack(alignment: .leading, spacing: Space.m) {
+            if apple.hasAccess && store.config.appleEnabled {
+                chips(cals)
+                OptionSwitch(title: "Let Listy add and edit events", symbol: "square.and.pencil", on: $store.config.appleWriteEnabled)
+            }
+            Button { addAccount() } label: { Label("Add Google or Outlook", systemImage: "plus") }
+                .buttonStyle(PillButtonStyle())
+                .help("In System Settings → Internet Accounts. Its calendars show up here by themselves.")
+        }
+    }
+
+    private func addAccount() {
+        guard let u = URL(string: "x-apple.systempreferences:com.apple.Internet-Accounts-Settings.extension") else { return }
+        NSWorkspace.shared.open(u)
+    }
+
+    private func chips(_ cals: [EKCalendar]) -> some View {
         let accounts = Dictionary(grouping: cals) { ($0.source as EKSource?)?.title ?? "Other" }
+        let picked = store.config.appleCalendarIDs
         return VStack(alignment: .leading, spacing: Space.s) {
-            Text(store.config.appleCalendarIDs.isEmpty ? "All calendars · tap to choose" : "Your picks")
-                .font(.caption)
-                .foregroundStyle(.secondary)
             ForEach(accounts.keys.sorted(), id: \.self) { account in
                 VStack(alignment: .leading, spacing: Space.xs) {
-                    Text(account).font(.caption.weight(.semibold))
+                    Text(account).font(.caption.weight(.semibold)).foregroundStyle(Theme.quiet)
                     FlowChips(items: accounts[account] ?? []) { c in
-                        let on = store.config.appleCalendarIDs.isEmpty || store.config.appleCalendarIDs.contains(c.calendarIdentifier)
-                        Button { toggle(c.calendarIdentifier, all: cals) } label: {
-                            HStack(spacing: Space.xs) {
-                                Circle().fill(Color(nsColor: c.color ?? .gray)).frame(width: 8, height: 8)
-                                Text(c.title).lineLimit(1)
-                            }
-                            .font(.system(size: 12, weight: .medium))
-                            .padding(.horizontal, Space.m)
-                            .frame(height: 26)
-                            .background(on ? Theme.accentSoft : Theme.fill, in: Capsule())
-                            .overlay(Capsule().strokeBorder(on ? Theme.accent.opacity(0.35) : Color.clear))
-                            .opacity(on ? 1 : 0.55)
+                        CalendarChip(name: c.title, color: Color(nsColor: c.color ?? .gray),
+                                     on: picked.isEmpty || picked.contains(c.calendarIdentifier)) {
+                            toggle(c.calendarIdentifier, all: cals)
                         }
-                        .buttonStyle(.plain)
                     }
                 }
             }
         }
     }
 
-    /// The first tap picks just that calendar; later taps add or remove.
-    func toggle(_ id: String, all: [EKCalendar]) {
-        var ids = store.config.appleCalendarIDs
-        if ids.isEmpty {
-            ids = all.map(\.calendarIdentifier).filter { $0 != id }
-        } else if let i = ids.firstIndex(of: id) {
-            ids.remove(at: i)
-        } else {
-            ids.append(id)
+    private func toggle(_ id: String, all: [EKCalendar]) {
+        let now = AppleCalendarService.picking(id, picked: store.config.appleCalendarIDs, there: all.map(\.calendarIdentifier))
+        store.config.appleCalendarIDs = now.ids
+        if !now.on { store.config.appleEnabled = false }
+    }
+}
+
+/// A calendar to show or not: its color, its name, and a check mark when it shows.
+private struct CalendarChip: View {
+    let name: String
+    let color: Color
+    let on: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Symbol(on ? "checkmark.circle.fill" : "circle").foregroundStyle(color)
+                Text(name).lineLimit(1).truncationMode(.middle)
+            }
+            .font(.system(size: 12, weight: .medium))
+            .padding(.horizontal, Space.s + 2)
+            .frame(height: 26)
+            .background(on ? Theme.accentSoft : Theme.fill, in: Capsule())
+            .overlay(Capsule().strokeBorder(on ? Theme.accent.opacity(0.35) : Color.clear))
+            .contentShape(Capsule())
         }
-        if ids.count == all.count { ids = [] }
-        store.config.appleCalendarIDs = ids
+        .buttonStyle(.plain)
+        .help(name)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
 /// Chips that wrap onto new lines.
-struct FlowChips<Item: Hashable, Content: View>: View {
+struct FlowChips<Item: Hashable, Face: View>: View {
     let items: [Item]
-    @ViewBuilder let content: (Item) -> Content
+    @ViewBuilder let chip: (Item) -> Face
 
     var body: some View {
         FlowLayout(spacing: Space.s) {
-            ForEach(items, id: \.self) { content($0) }
+            ForEach(items, id: \.self) { chip($0) }
         }
     }
 }
@@ -318,122 +287,6 @@ struct FlowLayout: Layout {
             s.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
             x += size.width + spacing
             row = max(row, size.height)
-        }
-    }
-}
-
-// MARK: - Gmail and Classroom
-
-struct GoogleCard: View {
-    @EnvironmentObject var store: ConfigStore
-    @EnvironmentObject var google: GoogleAuth
-    @EnvironmentObject var engine: SyncEngine
-    @State private var secret = ""
-    @State private var message: String?
-    @State private var steps = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Space.l) {
-            StepHeader(number: 3, title: "Gmail & Classroom", status: statusText, color: google.isConnected ? Theme.green : .secondary)
-            Text("Optional: deadlines from email, and Classroom work you've turned in.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: Space.xl) {
-                Toggle("Gmail", isOn: $store.config.gmailEnabled)
-                Toggle("Classroom", isOn: $store.config.classroomEnabled)
-            }
-            .toggleStyle(.switch)
-            .controlSize(.small)
-
-            if store.config.gmailEnabled || store.config.classroomEnabled || store.config.googleCalendarEnabled {
-                DisclosureGroup("Set up a free Google sign-in key (about 10 minutes)", isExpanded: $steps) {
-                    Instructions(items: [
-                        "Open Google Cloud Console and create a project, like “Listy”.",
-                        "In APIs & Services → Library, turn on the Gmail API and the Google Classroom API.",
-                        "In Google Auth Platform → Branding, enter an app name and your email.",
-                        "In Audience, choose External and add your Google address as a test user.",
-                        "In Clients, click Create client and choose Desktop app.",
-                        "Copy the Client ID and Client secret into the boxes below."
-                    ])
-                    .padding(.top, Space.s)
-                }
-                .font(.callout)
-                HStack(spacing: Space.s) {
-                    TextField("Client ID", text: $store.config.googleClientID).textFieldStyle(.roundedBorder)
-                    SecureField("Client secret", text: $secret).textFieldStyle(.roundedBorder)
-                }
-                HStack(spacing: Space.s) {
-                    Button(google.isConnected ? (google.needsReconnect ? "Reconnect to update access" : "Reconnect") : "Connect Google account") { connect() }
-                        .buttonStyle(PillButtonStyle(prominent: !google.isConnected))
-                        .disabled(google.busy || store.config.googleClientID.trimmed.isEmpty || secret.trimmed.isEmpty)
-                    if google.isConnected {
-                        Label(google.email ?? "Connected", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.ink).font(.callout)
-                        Spacer()
-                        Button("Disconnect") {
-                            Task {
-                                await google.disconnect()
-                                await engine.refresh()
-                            }
-                        }
-                        .buttonStyle(PillButtonStyle(tint: Theme.red))
-                    }
-                    Link("Open Google Cloud Console", destination: URL(string: "https://console.cloud.google.com/apis/credentials")!)
-                        .font(.caption)
-                }
-                if let message { Text(message).font(.caption).foregroundStyle(.secondary) }
-            }
-        }
-        .card(padding: Space.xl)
-        .onAppear { secret = Keychain.get(.googleClientSecret) ?? "" }
-        .onChange(of: secret) { _, v in Keychain.set(v.trimmed, for: .googleClientSecret) }
-    }
-
-    var statusText: String {
-        if !(store.config.gmailEnabled || store.config.classroomEnabled) { return "Off" }
-        if google.isConnected { return google.needsReconnect ? "Reconnect" : "Connected" }
-        return "Not connected"
-    }
-
-    func connect() {
-        Keychain.set(secret.trimmed, for: .googleClientSecret)
-        message = "Finish signing in with your browser…"
-        Task {
-            do {
-                try await google.connect()
-                message = "Connected."
-                await engine.refresh()
-            } catch {
-                message = error.localizedDescription
-            }
-        }
-    }
-}
-
-// MARK: - Privacy
-
-struct PrivacyCard: View {
-    @EnvironmentObject var store: ConfigStore
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Space.m) {
-            SectionHeading("Your data stays with you", symbol: "lock.shield")
-            VStack(alignment: .leading, spacing: Space.s) {
-                bullet(store.config.dataLocation == .iCloud ? "Kept on this Mac and your iCloud Drive" : "Kept on this Mac")
-                bullet("Sign-ins in your Keychain")
-                bullet("Only talks to AnimoSpace, Google and Calendar")
-                bullet("Read-only: never posts or submits")
-            }
-            SettingsLink { Text("Privacy settings…") }
-                .font(.callout)
-        }
-        .card()
-    }
-
-    func bullet(_ s: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-            Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.ink)
-            Text(s).font(.callout).fixedSize(horizontal: false, vertical: true)
         }
     }
 }

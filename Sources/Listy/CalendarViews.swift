@@ -6,76 +6,181 @@ enum CalMode: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+/// Which days the calendar shows. No views here, so it can be tested.
+enum CalDays {
+    /// The seven days of the week `day` is in.
+    static func week(of day: Date, cal: Calendar) -> [Date] {
+        let start = cal.dateInterval(of: .weekOfYear, for: day)?.start ?? cal.startOfDay(for: day)
+        return (0..<7).compactMap { cal.date(byAdding: .day, value: $0, to: start) }
+    }
+
+    /// Whole weeks that hold the month `day` is in: as many as it needs, four to six.
+    static func month(of day: Date, cal: Calendar) -> [Date] {
+        let month = cal.dateInterval(of: .month, for: day)
+        let first = month?.start ?? cal.startOfDay(for: day)
+        let end = month?.end ?? first
+        var out: [Date] = []
+        var from = cal.dateInterval(of: .weekOfYear, for: first)?.start ?? first
+        while from < end, out.count < 42 {
+            out += week(of: from, cal: cal)
+            guard let next = cal.date(byAdding: .day, value: 7, to: from) else { break }
+            from = next
+        }
+        return out
+    }
+
+    /// What's on a day.
+    static func things(on day: Date, _ groups: [DeadlineGroup], cal: Calendar) -> [DeadlineGroup] {
+        guard let whole = cal.dateInterval(of: .day, for: day) else { return [] }
+        return groups.filter { $0.occurs(in: whole) }
+    }
+
+    /// Whether there's nothing at all on these days.
+    static func areBare(_ days: [Date], _ groups: [DeadlineGroup], cal: Calendar) -> Bool {
+        let whole = days.compactMap { cal.dateInterval(of: .day, for: $0) }
+        return !groups.contains { g in whole.contains { g.occurs(in: $0) } }
+    }
+
+    /// Whether today is among the days being shown.
+    static func showsToday(_ day: Date, mode: CalMode, cal: Calendar, now: Date) -> Bool {
+        cal.isDate(day, equalTo: now, toGranularity: mode == .week ? .weekOfYear : .month)
+    }
+}
+
+/// What's on days further off than Listy reads for its lists, kept until something changes. (Reading them takes a moment, and
+/// the page is drawn again each time you point at something.)
+final class FarDays {
+    private struct Key: Equatable {
+        let days: DateInterval
+        let read: Date?
+        let own: [ManualTask]
+        let config: Config
+    }
+    private var key: Key?
+    private var found: [DeadlineGroup]?
+
+    /// Nil when they were read with everything else.
+    @MainActor func groups(_ days: DateInterval, engine: SyncEngine, store: ConfigStore) -> [DeadlineGroup]? {
+        let now = Key(days: days, read: engine.lastSync, own: engine.manualTasks, config: store.config)
+        if now != key {
+            key = now
+            found = engine.further(days)
+        }
+        return found
+    }
+}
+
 struct CalendarPane: View {
     @EnvironmentObject var store: ConfigStore
+    @EnvironmentObject var engine: SyncEngine
     let groups: [DeadlineGroup]
+    /// Whether where a task came from is switched on for this page.
+    let isShown: (DeadlineGroup) -> Bool
     @Binding var selection: DeadlineGroup?
+    /// The week or month around this day is showing.
+    @Binding var day: Date
     @State private var mode: CalMode = .week
-    @State private var anchor = Date()
+    @State private var far = FarDays()
 
     var body: some View {
         let cal = store.calendar
         let fmt = Fmt(tz: store.timeZone)
+        let groups = on(days(cal), cal: cal)
+        let bare = CalDays.areBare(days(cal), groups, cal: cal)
         VStack(alignment: .leading, spacing: Space.l) {
-            HStack(alignment: .center, spacing: Space.m) {
-                VStack(alignment: .leading, spacing: Space.xxs) {
-                    Text(title(cal: cal, fmt: fmt)).font(.pageTitle)
-                    Text("Times in \(store.timeZone.identifier)").font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Picker("View", selection: $mode) {
-                    ForEach(CalMode.allCases) { m in Text(m.rawValue).tag(m) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 160)
-                HStack(spacing: Space.xs) {
-                    Button { step(-1) } label: { Image(systemName: "chevron.left").frame(width: 22, height: 22) }
-                        .keyboardShortcut(.leftArrow, modifiers: [.command])
-                        .help("Back")
-                    Button("Today") { anchor = Date() }
-                    Button { step(1) } label: { Image(systemName: "chevron.right").frame(width: 22, height: 22) }
-                        .keyboardShortcut(.rightArrow, modifiers: [.command])
-                        .help("Forward")
-                }
-                .buttonStyle(.bordered)
-            }
-            if mode == .week {
-                WeekGrid(days: weekDays(cal), groups: groups, cal: cal, fmt: fmt, selection: $selection)
-            } else {
-                let m = monthDays(cal)
-                MonthGrid(month: m.month, days: m.days, groups: groups, cal: cal, fmt: fmt, selection: $selection)
-            }
+            top(cal: cal, fmt: fmt)
+            // (With nothing on these days, the middle of the page says it.)
+            if !bare, !engine.demo, let why = engine.problem { TroubleStrip(why: why) }
+            grid(groups, cal: cal, fmt: fmt)
+                .overlay { if bare { nothing } }
         }
         .padding(Space.page)
     }
 
-    func title(cal: Calendar, fmt: Fmt) -> String {
-        if mode == .month { return fmt.string(anchor, "MMMM yyyy") }
-        let days = weekDays(cal)
+    /// The days that are showing.
+    private func days(_ cal: Calendar) -> [Date] {
+        mode == .week ? CalDays.week(of: day, cal: cal) : CalDays.month(of: day, cal: cal)
+    }
+
+    /// Everything on them, also when they're further off than Listy looks for its lists.
+    private func on(_ days: [Date], cal: Calendar) -> [DeadlineGroup] {
+        guard let first = days.first, let last = days.last, let end = cal.date(byAdding: .day, value: 1, to: last) else { return groups }
+        return far.groups(DateInterval(start: first, end: end), engine: engine, store: store)?.filter(isShown) ?? groups
+    }
+
+    @ViewBuilder private func grid(_ groups: [DeadlineGroup], cal: Calendar, fmt: Fmt) -> some View {
+        if mode == .week {
+            WeekGrid(days: days(cal), groups: groups, cal: cal, fmt: fmt, selection: $selection)
+        } else {
+            MonthGrid(month: cal.component(.month, from: day), days: days(cal), groups: groups, cal: cal, fmt: fmt,
+                      selection: $selection) { d in
+                day = d
+                mode = .week
+            }
+        }
+    }
+
+    /// In the middle of days with nothing on them: that it's coming, what's in the way, or that it's a quiet week.
+    @ViewBuilder private var nothing: some View {
+        let why = EmptyReason.now(engine: engine, store: store)
+        if why == .reading {
+            WaitingLine(text: "Reading your calendars…").card(padding: Space.m).fixedSize()
+        } else if why != .clear || mode == .week {
+            // (An empty month speaks for itself.)
+            WhyEmpty(why: why, symbol: "cup.and.saucer", title: "A quiet week")
+                .frame(width: why == .clear ? 210 : 280)
+                .modifier(OverDays())
+                .allowsHitTesting(why != .clear)
+        }
+    }
+
+    private func top(cal: Calendar, fmt: Fmt) -> some View {
+        HStack(spacing: Space.m) {
+            VStack(alignment: .leading, spacing: Space.xxs) {
+                Text(title(cal: cal, fmt: fmt)).font(.pageTitle).foregroundStyle(Theme.title).lineLimit(1).minimumScaleFactor(0.75).accessibilityAddTraits(.isHeader)
+                if let elsewhere { Text(elsewhere).font(.caption).foregroundStyle(Theme.quiet) }
+            }
+            .readable()
+            Spacer(minLength: Space.s)
+            HStack(spacing: Space.s) {
+                // (Only when today isn't already in view. It's left of both arrows, so they stay where they are when it comes
+                // up: between them, it took the second of two clicks on the left one.)
+                if !CalDays.showsToday(day, mode: mode, cal: cal, now: Date()) {
+                    Button("Today") { day = Date() }.buttonStyle(PillButtonStyle())
+                }
+                IconButton(symbol: "chevron.left", name: "Back", keys: "⌘←") { step(-1) }
+                    .keyboardShortcut(.leftArrow, modifiers: [.command])
+                IconButton(symbol: "chevron.right", name: "Forward", keys: "⌘→") { step(1) }
+                    .keyboardShortcut(.rightArrow, modifiers: [.command])
+            }
+            .modifier(RoomBar(shape: Capsule(), space: 3))
+            RoomSwitch(name: "View", choices: CalMode.allCases, picked: $mode, title: \.rawValue)
+                .modifier(RoomBar(shape: RoundedRectangle(cornerRadius: 11, style: .continuous), space: 5))
+        }
+    }
+
+    private func title(cal: Calendar, fmt: Fmt) -> String {
+        if mode == .month { return fmt.string(day, "MMMM yyyy") }
+        let days = CalDays.week(of: day, cal: cal)
         guard let first = days.first, let last = days.last else { return "" }
-        return fmt.string(first, "MMM d") + " – " + fmt.string(last, "MMM d, yyyy")
+        let sameMonth: Bool = cal.component(.month, from: first) == cal.component(.month, from: last)
+        return fmt.string(first, "MMM d") + " – " + fmt.string(last, sameMonth ? "d, yyyy" : "MMM d, yyyy")
     }
 
-    func step(_ n: Int) {
-        anchor = store.calendar.date(byAdding: mode == .week ? .weekOfYear : .month, value: n, to: anchor) ?? anchor
+    /// Where the times are, only when it isn't your Mac's own time.
+    private var elsewhere: String? {
+        let tz = store.timeZone
+        guard tz.secondsFromGMT(for: day) != TimeZone.current.secondsFromGMT(for: day) else { return nil }
+        let city = tz.identifier.components(separatedBy: "/").last ?? tz.identifier
+        return "Times in " + city.replacingOccurrences(of: "_", with: " ")
     }
 
-    func weekDays(_ cal: Calendar) -> [Date] {
-        let start = cal.dateInterval(of: .weekOfYear, for: anchor)?.start ?? cal.startOfDay(for: anchor)
-        return (0..<7).compactMap { cal.date(byAdding: .day, value: $0, to: start) }
-    }
-
-    func monthDays(_ cal: Calendar) -> (month: Int, days: [Date]) {
-        let monthStart = cal.dateInterval(of: .month, for: anchor)?.start ?? cal.startOfDay(for: anchor)
-        let gridStart = cal.dateInterval(of: .weekOfYear, for: monthStart)?.start ?? monthStart
-        let days = (0..<42).compactMap { cal.date(byAdding: .day, value: $0, to: gridStart) }
-        return (cal.component(.month, from: monthStart), days)
+    private func step(_ n: Int) {
+        day = store.calendar.date(byAdding: mode == .week ? .weekOfYear : .month, value: n, to: day) ?? day
     }
 }
 
 struct WeekGrid: View {
-    @EnvironmentObject var store: ConfigStore
     let days: [Date]
     let groups: [DeadlineGroup]
     let cal: Calendar
@@ -84,142 +189,211 @@ struct WeekGrid: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: Space.s) {
-            ForEach(days, id: \.self) { day in
-                let isToday = cal.isDateInToday(day)
-                VStack(alignment: .leading, spacing: Space.s) {
-                    HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
-                        Text(fmt.string(day, "EEE").uppercased())
-                            .font(.system(size: 11, weight: .bold, design: .rounded))
-                            .foregroundStyle(isToday ? Theme.green : Color.secondary)
-                        Text(fmt.string(day, "d"))
-                            .font(.rounded(15, .bold))
-                            .foregroundStyle(isToday ? Color.white : Color.primary)
-                            .frame(minWidth: 26, minHeight: 26)
-                            .background(isToday ? Theme.green : Color.clear, in: Circle())
-                    }
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: Space.xs) {
-                            ForEach(groups.filter { $0.occurs(on: day, cal: cal) }) { g in
-                                EventChip(group: g, fmt: fmt, wrap: true)
-                                    .onTapGesture { selection = g }
-                            }
+            // (By their places: another week changes what's on the days, which is less work than all new ones.)
+            ForEach(Array(days.enumerated()), id: \.offset) { _, day in column(day) }
+        }
+        .modifier(RoomBehind())
+    }
+
+    private func column(_ day: Date) -> some View {
+        let today: Bool = cal.isDateInToday(day)
+        let items = CalDays.things(on: day, groups, cal: cal)
+        return VStack(alignment: .leading, spacing: Space.s) {
+            HStack(spacing: Space.xs) {
+                Text(fmt.string(day, "EEE"))
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(today ? Theme.ink : Theme.quiet)
+                DayNumber(text: fmt.string(day, "d"), size: 15, today: today, faint: false)
+                Spacer(minLength: 0)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            ScrollViewReader { list in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Space.xs) {
+                        ForEach(Array(items.enumerated()), id: \.offset) { _, g in
+                            EventChip(group: g, fmt: fmt, wrap: true, begins: cal.isDate(g.start, inSameDayAs: day)) { selection = g }
                         }
                     }
                 }
-                .padding(Space.s)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .background(isToday ? Theme.mint : Color.clear, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
-                .card(padding: Space.xs)
+                .scrollIndicators(.never)
+                // (Another day's list begins at its top.)
+                .onChange(of: day) { _, _ in list.scrollTo(0, anchor: .top) }
             }
+        }
+        .padding(Space.s)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .card(padding: 0)
+        .overlay {
+            if today { RoundedRectangle(cornerRadius: Radius.l, style: .continuous).strokeBorder(Theme.ink, lineWidth: 1.5) }
         }
     }
 }
 
-struct MonthGrid: View {
+/// What the words in the middle of empty days are on: something the days don't show through.
+private struct OverDays: ViewModifier {
     @EnvironmentObject var store: ConfigStore
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Radius.l, style: .continuous)
+        if store.config.room != nil { content.pane(shape) } else { content.background(.regularMaterial, in: shape) }
+    }
+}
+
+struct MonthGrid: View {
     let month: Int
     let days: [Date]
     let groups: [DeadlineGroup]
     let cal: Calendar
     let fmt: Fmt
     @Binding var selection: DeadlineGroup?
+    /// Click a day (or the number of things that didn't fit) for its week.
+    let open: (Date) -> Void
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: Space.xs), count: 7)
+    private static let columns: [GridItem] = Array(repeating: GridItem(.flexible(), spacing: Space.xs), count: 7)
 
     var body: some View {
         VStack(spacing: Space.xs) {
-            LazyVGrid(columns: columns, spacing: Space.xs) {
+            LazyVGrid(columns: Self.columns, spacing: Space.xs) {
                 ForEach(Array(days.prefix(7)), id: \.self) { d in
-                    Text(fmt.string(d, "EEE").uppercased())
-                        .font(.system(size: 11, weight: .bold, design: .rounded))
-                        .foregroundStyle(.secondary)
+                    Text(fmt.string(d, "EEE"))
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Theme.quiet)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, Space.s)
                 }
             }
-            LazyVGrid(columns: columns, spacing: Space.xs) {
-                ForEach(days, id: \.self) { day in
-                    let inMonth = cal.component(.month, from: day) == month
-                    let isToday = cal.isDateInToday(day)
-                    let items = groups.filter { $0.occurs(on: day, cal: cal) }
-                    VStack(alignment: .leading, spacing: Space.xs) {
-                        Text(fmt.string(day, "d"))
-                            .font(.rounded(12, .bold))
-                            .frame(minWidth: 22, minHeight: 22)
-                            .background(isToday ? Theme.green : Color.clear, in: Circle())
-                            .foregroundStyle(isToday ? Color.white : (inMonth ? Color.primary : Color.secondary))
-                        ForEach(items.prefix(3)) { g in
-                            EventChip(group: g, fmt: fmt).onTapGesture { selection = g }
-                        }
-                        if items.count > 3 {
-                            Text("+\(items.count - 3) more").font(.caption2).foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: 0)
+            .readable()
+            GeometryReader { room in
+                let tall = Self.row(in: room.size.height, weeks: days.count / 7)
+                ScrollView {
+                    LazyVGrid(columns: Self.columns, spacing: Space.xs) {
+                        // (By their places, like a week's.)
+                        ForEach(Array(days.enumerated()), id: \.offset) { _, day in cell(day, tall: tall) }
                     }
-                    .frame(maxWidth: .infinity, minHeight: 96, alignment: .topLeading)
-                    .card(padding: Space.s)
-                    .opacity(inMonth ? 1 : 0.55)
+                    .modifier(RoomBehind())
+                    .padding(.bottom, Space.s)
                 }
+                .scrollIndicators(.never)
             }
         }
+    }
+
+    /// How tall a week is: a little less in a month that has six of them, so its last one isn't cut off.
+    static func row(in room: CGFloat, weeks: Int) -> CGFloat {
+        guard weeks > 0 else { return 104 }
+        let each = (room - Space.s - Space.xs * CGFloat(weeks - 1)) / CGFloat(weeks)
+        return min(104, max(76, each.rounded(.down)))
+    }
+
+    private func cell(_ day: Date, tall: CGFloat) -> some View {
+        let inMonth: Bool = cal.component(.month, from: day) == month
+        let today: Bool = cal.isDateInToday(day)
+        let items = CalDays.things(on: day, groups, cal: cal)
+        return VStack(alignment: .leading, spacing: 3) {
+            Button { open(day) } label: {
+                DayNumber(text: fmt.string(day, "d"), size: 12, today: today, faint: !inMonth)
+            }
+            .buttonStyle(RowStyle(radius: 11))
+            .instantName(fmt.string(day, "EEE MMM d") + ", see its week")
+            ForEach(Array(items.prefix(3).enumerated()), id: \.offset) { _, g in
+                EventChip(group: g, fmt: fmt, begins: cal.isDate(g.start, inSameDayAs: day)) { selection = g }
+            }
+            if items.count > 3 {
+                Button { open(day) } label: {
+                    Text("+\(items.count - 3)")
+                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(Theme.quiet)
+                        .padding(.horizontal, Space.xs)
+                        .frame(height: 18)
+                }
+                .buttonStyle(RowStyle(radius: Radius.s))
+                .instantName("\(items.count - 3) more, see its week")
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(Space.xs + 2)
+        .frame(maxWidth: .infinity, minHeight: tall, alignment: .topLeading)
+        .card(padding: 0)
+        .opacity(inMonth ? 1 : 0.62)
     }
 }
 
-struct EventChip: View {
-    let group: DeadlineGroup
-    let fmt: Fmt
-    var wrap = false
+/// A day's number; today's is on your school's color.
+private struct DayNumber: View {
+    let text: String
+    let size: CGFloat
+    let today: Bool
+    let faint: Bool
 
     var body: some View {
-        HStack(alignment: .top, spacing: Space.xs + 1) {
-            RoundedRectangle(cornerRadius: 1.5)
-                .fill(group.chipColor)
-                .frame(width: 3)
-            if wrap {
-                VStack(alignment: .leading, spacing: 1) {
-                    if !group.allDay {
-                        Text(fmt.time(group.start)).font(.rounded(10, .semibold)).foregroundStyle(.secondary)
-                    }
-                    Text(titleLine)
-                        .font(.rounded(11.5, .semibold))
-                        .lineLimit(3)
-                        .strikethrough(group.done)
-                    if let c = group.course {
-                        Text(c).font(.rounded(10, .medium)).foregroundStyle(group.chipColor).liftInDark(0.25).lineLimit(1)
-                    }
+        Text(text)
+            .font(.system(size: size, weight: .bold).monospacedDigit())
+            .foregroundStyle(today ? Theme.onAccent : (faint ? Theme.quiet : Color.primary))
+            .frame(minWidth: size + 11, minHeight: size + 11)
+            .background(today ? Theme.accent : Color.clear, in: Circle())
+    }
+}
+
+/// One thing on the calendar, tinted in the color of where it came from. Click it for its details.
+struct EventChip: View {
+    @EnvironmentObject var completions: CompletionStore
+    let group: DeadlineGroup
+    let fmt: Fmt
+    /// With its time and course on lines of their own (the week); otherwise one short line (the month).
+    var wrap = false
+    /// Whether this is the day it begins. (An event of several days has its time only there.)
+    var begins = true
+    let open: () -> Void
+
+    private var time: String? { group.allDay || !begins ? nil : fmt.time(group.start) }
+
+    var body: some View {
+        let done: Bool = completions.isDone(group)
+        Button(action: open) {
+            Group {
+                if wrap { tall(done) } else { short(done) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, wrap ? 6 : 3)
+            .padding(.horizontal, wrap ? 7 : 5)
+            .background(group.chipColor.opacity(0.12), in: RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
+            .opacity(done ? 0.62 : 1)
+        }
+        .buttonStyle(RowStyle(radius: Radius.s))
+        .help(from)
+        .accessibilityLabel(metaLine(group.title, group.course, time))
+        .accessibilityValue(done ? "Done" : "")
+    }
+
+    private func tall(_ done: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if let time {
+                HStack(spacing: Space.xs) {
+                    Circle().fill(group.chipColor).frame(width: 6, height: 6)
+                    Text(time).font(.system(size: 10.5, weight: .medium).monospacedDigit()).foregroundStyle(Theme.quiet)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                Text(label)
-                    .font(.caption)
-                    .lineLimit(1)
-                    .strikethrough(group.done)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Text(title).font(.system(size: 12, weight: .semibold)).lineLimit(3).strikethrough(done).multilineTextAlignment(.leading)
+            if let c = group.course {
+                Text(c).font(.system(size: 10.5, weight: .medium)).foregroundStyle(group.chipColor).lineLimit(1)
             }
         }
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.vertical, wrap ? 5 : 3)
-        .padding(.horizontal, Space.xs + 1)
-        .background(group.chipColor.opacity(0.12))
-        .clipShape(RoundedRectangle(cornerRadius: Radius.s, style: .continuous))
-        .contentShape(Rectangle())
-        .help(helpText)
     }
 
-    var helpText: String {
-        let names: String = group.sources.map { $0.label }.joined(separator: ", ")
-        return group.title + " (" + names + ")"
+    private func short(_ done: Bool) -> some View {
+        HStack(spacing: Space.xs) {
+            Circle().fill(group.chipColor).frame(width: 6, height: 6)
+            Text(title).font(.system(size: 11, weight: .medium)).lineLimit(1).strikethrough(done)
+        }
     }
 
-    var titleLine: String {
+    private var title: String {
         group.entries.count > 1 ? group.title + " (\(group.entries.count))" : group.title
     }
 
-    var label: String {
-        var s = group.allDay ? "" : fmt.time(group.start) + " "
-        if let c = group.course { s += c + " · " }
-        s += group.title
-        if group.entries.count > 1 { s += " (\(group.entries.count))" }
-        return s
+    /// The whole title, when, and where it came from.
+    private var from: String {
+        metaLine(group.title, group.course, time, group.sources.map { $0.label }.joined(separator: ", "))
     }
 }

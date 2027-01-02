@@ -1,12 +1,16 @@
 import AppKit
+import AVFoundation
 
-/// Listy's own interface sounds (in Support/Sounds, made by scripts/make-sounds.py): short, soft, and all tuned to
-/// one key, so they sound like a set. Turn them off or change the volume in Settings → General → Sounds.
+/// Listy's sounds: short pieces of real recordings (a pencil, a ticket printer, a counter bell, paper, cards), put
+/// together by scripts/make-sounds.py. Who recorded them is in Support/Sounds/CREDITS.md and in the About window.
+/// Turn them off or change the volume in Settings → General → Sounds.
 enum SoundEffect: String, CaseIterable {
     /// Ticking a step.
     case tap
-    /// A switch turned on or off.
+    /// A switch turned on or off, or a choice made.
     case toggleOn, toggleOff
+    /// The rail catching, one ticket longer or shorter.
+    case notch
     /// A new task.
     case add
     /// Starting a task ("Fire").
@@ -39,35 +43,6 @@ enum SoundEffect: String, CaseIterable {
     case printLine, printTotals
     /// A receipt ripped off the printer.
     case tear
-
-    /// The name shown in Settings when you try the sounds.
-    var label: String {
-        switch self {
-        case .tap: return "Tap"
-        case .toggleOn: return "Switch on"
-        case .toggleOff: return "Switch off"
-        case .add: return "New task"
-        case .fire: return "Start a task"
-        case .serve: return "Done"
-        case .undo: return "Undo"
-        case .hold: return "Hold"
-        case .void: return "Remove"
-        case .note: return "New note"
-        case .timerStart: return "Timer start"
-        case .timerDone: return "Timer done"
-        case .allDone: return "All done for today"
-        case .error: return "Couldn't do that"
-        case .spike: return "On the spike"
-        case .peel: return "Note lifted"
-        case .stick: return "Note stuck down"
-        case .crumple: return "Note finished"
-        case .lighter: return "Lighter"
-        case .burn: return "Tickets burning"
-        case .printLine: return "Receipt line"
-        case .printTotals: return "Receipt printing"
-        case .tear: return "Receipt torn off"
-        }
-    }
 }
 
 @MainActor
@@ -76,35 +51,91 @@ enum Sounds {
     static var enabled = true
     static var volume: Float = 0.7
 
-    private static var cache: [SoundEffect: NSSound] = [:]
-    private static var lastPlayed: [SoundEffect: Date] = [:]
+    private static let player = SoundPlayer()
+    private static var files: [SoundEffect: [URL]] = [:]
+    private static var lastPlayed: [SoundEffect: (at: Date, take: Int)] = [:]
+    /// When each was last asked for, also with the sounds off.
+    static var asked: [SoundEffect: Date] = [:]
 
-    static func url(_ effect: SoundEffect) -> URL? {
-        Bundle.main.url(forResource: effect.rawValue, withExtension: "caf", subdirectory: "Sounds")
-            ?? Bundle.main.url(forResource: effect.rawValue, withExtension: "caf")
+    static func url(_ effect: SoundEffect, take: Int = 1) -> URL? {
+        let name = take == 1 ? effect.rawValue : "\(effect.rawValue)-\(take)"
+        return Bundle.main.url(forResource: name, withExtension: "caf", subdirectory: "Sounds")
+            ?? Bundle.main.url(forResource: name, withExtension: "caf")
     }
 
-    private static func sound(_ effect: SoundEffect) -> NSSound? {
-        if let s = cache[effect] { return s }
-        guard let u = url(effect), let s = NSSound(contentsOf: u, byReference: false) else { return nil }
-        cache[effect] = s
-        return s
+    /// Every recording of a sound. The ones you hear often have two or three: `tap`, `tap-2`, `tap-3`.
+    static func takes(_ effect: SoundEffect) -> [URL] {
+        if let f = files[effect] { return f }
+        var found: [URL] = []
+        while let u = url(effect, take: found.count + 1) { found.append(u) }
+        files[effect] = found
+        return found
     }
 
-    /// Loads every sound ahead of time, so the first one plays without a delay.
+    /// Opens every sound ahead of time, so the first one plays without a delay. (Once Listy is on the screen: there are a few
+    /// dozen, and they'd hold up its window.)
     static func preload() {
-        for e in SoundEffect.allCases { _ = sound(e) }
+        runAfter(4) { player.open(SoundEffect.allCases.flatMap(takes)) }
     }
 
-    static func play(_ effect: SoundEffect, force: Bool = false) {
-        guard force || (enabled && volume > 0) else { return }
+    /// Whether you've just done something that puts a task on your list: a new one, or one you took back. A ticket that comes up
+    /// by itself (a calendar that's read again, a new day, your Mac waking up) is none of those, and comes without a sound.
+    static func broughtByYou(now: Date = Date()) -> Bool {
+        [.add, .undo].contains { (e: SoundEffect) in asked[e].map { abs(now.timeIntervalSince($0)) < 2 } ?? false }
+    }
+
+    static func play(_ effect: SoundEffect) {
+        asked[effect] = Date()
+        guard enabled && volume > 0 else { return }
         // One click can change two things at once: the same sound twice within 60 ms plays once.
-        let now = Date()
-        if let last = lastPlayed[effect], now.timeIntervalSince(last) < 0.06 { return }
-        lastPlayed[effect] = now
-        guard let s = sound(effect) else { return }
-        if s.isPlaying { s.stop() }
-        s.volume = max(0.05, volume)
-        s.play()
+        let now = Date(), last = lastPlayed[effect]
+        if let last, now.timeIntervalSince(last.at) < 0.06 { return }
+        let all = takes(effect)
+        guard !all.isEmpty else { return }
+        let take = another(than: last?.take, of: all.count)
+        lastPlayed[effect] = (now, take)
+        // A little louder or softer each time, like the real thing.
+        player.play(all[take], volume: max(0.05, volume * Float.random(in: 0.86...1)))
+    }
+
+    /// Any take but the one you heard last.
+    nonisolated static func another(than last: Int?, of count: Int) -> Int {
+        guard count > 1 else { return 0 }
+        guard let last, (0..<count).contains(last) else { return Int.random(in: 0..<count) }
+        return (last + Int.random(in: 1..<count)) % count
+    }
+}
+
+/// Plays on a queue of its own: waking the speakers can take a tenth of a second, and a note you've just picked up
+/// shouldn't wait for them.
+private final class SoundPlayer: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "local.listy.sounds", qos: .utility)
+    /// Touched only on the queue.
+    private var players: [URL: AVAudioPlayer] = [:]
+
+    /// One after the other, so a sound that's asked for meanwhile waits for one of them at most.
+    func open(_ urls: [URL]) {
+        guard let next = urls.first else { return }
+        queue.async {
+            _ = self.player(next)
+            self.open(Array(urls.dropFirst()))
+        }
+    }
+
+    func play(_ url: URL, volume: Float) {
+        queue.async(qos: .userInitiated, flags: .enforceQoS) {
+            guard let p = self.player(url) else { return }
+            if p.isPlaying { p.stop() }
+            p.currentTime = 0
+            p.volume = volume
+            p.play()
+        }
+    }
+
+    private func player(_ url: URL) -> AVAudioPlayer? {
+        if let p = players[url] { return p }
+        let p = try? AVAudioPlayer(contentsOf: url)
+        players[url] = p
+        return p
     }
 }

@@ -4,8 +4,13 @@ import PackageDescription
 let package = Package(
     name: "Listy",
     platforms: [.macOS(.v14)],
+    products: [
+        .executable(name: "Listy", targets: ["Listy"]),
+        // (For the admin's own app, a separate package in the Admin folder.)
+        .library(name: "ListyAccess", targets: ["ListyAccess"])
+    ],
     targets: [
-        // Tester codes and the update notice: shared by the app and the developer's code tool.
+        // Who may open Listy: reads invites and the update notice, and checks their signatures. It can't make any.
         .target(
             name: "ListyAccess",
             path: "Sources/ListyAccess"
@@ -14,12 +19,6 @@ let package = Package(
             name: "Listy",
             dependencies: ["ListyAccess"],
             path: "Sources/Listy"
-        ),
-        // Listy Codes: makes tester codes. For the developer's own Mac only.
-        .executableTarget(
-            name: "ListyCodes",
-            dependencies: ["ListyAccess"],
-            path: "Sources/ListyCodes"
         ),
         // Run with `swift test`: checks Quick add, repeats and report windows.
         .testTarget(

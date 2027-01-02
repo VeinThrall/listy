@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import ImageIO
 import UniformTypeIdentifiers
 
 enum AppearanceMode: String, Codable, CaseIterable, Identifiable {
@@ -16,6 +17,17 @@ enum AppearanceMode: String, Codable, CaseIterable, Identifiable {
     }
 
     var scheme: ColorScheme { self == .light ? .light : .dark }
+}
+
+extension ColorScheme {
+    /// What macOS puts up for Listy (a date's little calendar, menus, questions) is light or dark with Listy, not with the Mac.
+    @MainActor
+    func wear() {
+        let name: NSAppearance.Name = self == .light ? .aqua : .darkAqua
+        // (While Listy is starting there's no app to ask yet, and in the tests there never is.)
+        guard let app = NSApp, app.appearance?.name != name else { return }
+        app.appearance = NSAppearance(named: name)
+    }
 }
 
 extension Color {
@@ -65,13 +77,29 @@ enum Backgrounds {
         (solids + gradients).first { $0.id == id }
     }
 
-    static var folder: URL {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSHomeDirectory())
-        return base.appendingPathComponent("Listy", isDirectory: true)
-    }
+    static var folder: URL { Storage.applicationSupport }
 
     static func imageURL(_ name: String) -> URL { folder.appendingPathComponent(name) }
+
+    /// The picture that's in use. (Kept: reading a photo again each time something on the page changes is slow.)
+    @MainActor private static var inUse: (name: String, picture: NSImage)?
+
+    @MainActor static func picture(_ name: String) -> NSImage? {
+        guard !name.isEmpty else { return nil }
+        if let inUse, inUse.name == name { return inUse.picture }
+        guard let picture = read(imageURL(name)) else { return nil }
+        inUse = (name, picture)
+        return picture
+    }
+
+    /// A picture, ready to draw and no larger than a big screen shows it: a camera's photo would fill hundreds of megabytes.
+    static func read(_ url: URL, longest: Int = 4096) -> NSImage? {
+        let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                       kCGImageSourceThumbnailMaxPixelSize: longest, kCGImageSourceShouldCacheImmediately: true] as [CFString: Any]
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return NSImage(contentsOf: url) }
+        return NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
+    }
 
     /// Lets the user pick a picture and keeps a private copy, so moving or deleting the original doesn't break it.
     @MainActor
@@ -94,82 +122,79 @@ enum Backgrounds {
         }
     }
 
-    static func removeImage(_ name: String) {
+    @MainActor static func removeImage(_ name: String) {
         guard !name.isEmpty else { return }
+        inUse = nil
         try? FileManager.default.removeItem(at: imageURL(name))
     }
 }
 
 /// Fills the area behind the calendar with the chosen color, gradient or picture.
 struct DashboardBackground: View {
+    /// Another look than the one that's on, while it opens.
+    var look: RailLook?
+    /// Told how much bigger than painted a room's wall is shown.
+    var onScale: (CGFloat) -> Void = { _ in }
     @EnvironmentObject var store: ConfigStore
 
     var body: some View {
         let c = store.config
+        let room = look.map { $0.room } ?? c.room
         ZStack {
-            if c.appearance == .black {
-                Color.black
+            if let room {
+                RoomWall(room: room, black: c.appearance == .black, onScale: onScale)
             } else {
-                Theme.page
-            }
-            if c.backgroundID == "image", let img = NSImage(contentsOf: Backgrounds.imageURL(c.backgroundImageName)) {
-                Image(nsImage: img)
-                    .resizable()
-                    .scaledToFill()
-                Color.black.opacity(c.backgroundDim)
-            } else if let p = Backgrounds.preset(c.backgroundID) {
-                Rectangle().fill(p.style)
+                plain(c)
             }
         }
         .clipped()
         .ignoresSafeArea()
     }
-}
 
-/// Card surface for calendar cells and headers: plain, see-through over a background, or near-black in Black mode.
-struct Surface: ViewModifier {
-    @EnvironmentObject var store: ConfigStore
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        let c = store.config
-        if c.backgroundID != "none" {
-            content.background(.regularMaterial)
-        } else if c.appearance == .black {
-            content.background(Color(white: 0.06))
+    @ViewBuilder private func plain(_ c: Config) -> some View {
+        if c.appearance == .black {
+            Color.black
         } else {
-            content.background(Color(nsColor: .controlBackgroundColor))
+            Theme.page(in: nil)
+        }
+        if c.backgroundID == "image", let img = Backgrounds.picture(c.backgroundImageName) {
+            Image(nsImage: img)
+                .resizable()
+                .scaledToFill()
+            Color.black.opacity(c.backgroundDim)
+        } else if let p = Backgrounds.preset(c.backgroundID) {
+            Rectangle().fill(p.style)
         }
     }
 }
 
-extension View {
-    func surface() -> some View { modifier(Surface()) }
-}
-
 // MARK: - Settings controls
 
+/// Light, dark or black, each as a small window.
 struct AppearancePicker: View {
     @EnvironmentObject var store: ConfigStore
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(alignment: .top, spacing: Space.m) {
             ForEach(AppearanceMode.allCases) { mode in
-                let selected = store.config.appearance == mode
+                let on = store.config.appearance == mode
+                let shape = RoundedRectangle(cornerRadius: Radius.s + 1, style: .continuous)
                 Button {
                     store.config.appearance = mode
+                    Sounds.play(.toggleOn)
                 } label: {
-                    VStack(spacing: 6) {
+                    VStack(spacing: 5) {
                         ModeThumbnail(mode: mode)
-                            .frame(width: 120, height: 70)
-                            .overlay(RoundedRectangle(cornerRadius: 8)
-                                .stroke(selected ? Theme.green : Color.secondary.opacity(0.35), lineWidth: selected ? 3 : 1))
-                        Text(mode.label).font(.callout.weight(selected ? .semibold : .regular))
+                            .frame(width: 84, height: 52)
+                            .clipShape(shape)
+                            .overlay(shape.strokeBorder(on ? Theme.accent : Color.secondary.opacity(0.35), lineWidth: on ? 2.5 : 0.8))
+                        Text(mode.label).font(.system(size: 12, weight: on ? .semibold : .regular)).foregroundStyle(on ? Theme.ink : Color.primary)
                     }
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(mode.label)
-                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
     }
@@ -177,82 +202,121 @@ struct AppearancePicker: View {
 
 private struct ModeThumbnail: View {
     let mode: AppearanceMode
+
     var body: some View {
-        let win: Color = mode == .light ? .white : (mode == .dark ? Color(hex: 0x1E2220) : .black)
-        let side: Color = mode == .light ? Color(hex: 0xF3F6F4) : (mode == .dark ? Color(hex: 0x262B28) : Color(hex: 0x0B0B0B))
+        let window: Color = mode == .light ? .white : (mode == .dark ? Color(hex: 0x1E2220) : .black)
+        let side: Color = mode == .light ? Color(hex: 0xEDF1EF) : (mode == .dark ? Color(hex: 0x2A302D) : Color(hex: 0x141414))
         let ink: Color = mode == .light ? Color(hex: 0x10231A) : Color(hex: 0xE8EEEA)
-        let line: Color = mode == .light ? Color(hex: 0xD5DDD9) : (mode == .dark ? Color(hex: 0x46504B) : Color(hex: 0x333333))
+        let line: Color = mode == .light ? Color(hex: 0xD5DDD9) : (mode == .dark ? Color(hex: 0x46504B) : Color(hex: 0x3A3A3A))
         HStack(spacing: 0) {
-            side.frame(width: 36)
-            VStack(alignment: .leading, spacing: 6) {
-                Capsule().fill(ink).frame(width: 46, height: 6)
-                Capsule().fill(line).frame(width: 66, height: 6)
-                Capsule().fill(Theme.green).frame(width: 34, height: 6)
+            side.frame(width: 22)
+            VStack(alignment: .leading, spacing: 5) {
+                Capsule().fill(ink).frame(width: 28, height: 4.5)
+                Capsule().fill(line).frame(width: 44, height: 4.5)
+                Capsule().fill(Theme.accent).frame(width: 22, height: 4.5)
             }
-            .padding(10)
+            .padding(8)
             Spacer(minLength: 0)
         }
-        .background(win)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .frame(maxHeight: .infinity)
+        .background(window)
     }
 }
 
+/// What's behind every page: nothing, a color, two colors, or a picture of yours. Their names show when you point at them.
 struct BackgroundPicker: View {
     @EnvironmentObject var store: ConfigStore
 
+    private static let columns: [GridItem] = Array(repeating: GridItem(.fixed(42), spacing: Space.s), count: 7)
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Solid colors").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            swatches([Backgrounds.none] + Backgrounds.solids)
-            Text("Gradients").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            swatches(Backgrounds.gradients)
-            HStack(spacing: 12) {
-                Button("Choose your own image…") {
-                    if let name = Backgrounds.importImage(replacing: store.config.backgroundImageName) {
-                        store.config.backgroundImageName = name
-                        store.config.backgroundID = "image"
-                    }
+        VStack(alignment: .trailing, spacing: Space.m) {
+            // (Seven to a row: nothing and the plain colors, then your picture and the blended ones.)
+            LazyVGrid(columns: Self.columns, alignment: .leading, spacing: Space.s) {
+                swatch(Backgrounds.none)
+                ForEach(Backgrounds.solids) { p in swatch(p) }
+                picture
+                ForEach(Backgrounds.gradients) { p in swatch(p) }
+            }
+            .fixedSize()
+            if store.config.backgroundID == "image" { pictureOptions }
+        }
+    }
+
+    private func swatch(_ p: BackgroundPreset) -> some View {
+        let on = store.config.backgroundID == p.id
+        return Button {
+            store.config.backgroundID = p.id
+        } label: {
+            tile(on: on) {
+                if p.colors.isEmpty {
+                    Image(systemName: "circle.slash").font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
+                } else {
+                    Rectangle().fill(p.style)
                 }
-                if store.config.backgroundID == "image" {
-                    Slider(value: $store.config.backgroundDim, in: 0...0.7) { Text("Dim") }
-                        .frame(width: 180)
-                    Button("Remove image", role: .destructive) {
-                        Backgrounds.removeImage(store.config.backgroundImageName)
-                        store.config.backgroundImageName = ""
-                        store.config.backgroundID = "none"
-                    }
-                }
+            }
+        }
+        .buttonStyle(.plain)
+        .instantName(p.name)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    /// Your own picture: picked again if you have one, chosen from your files if you don't.
+    private var picture: some View {
+        let on = store.config.backgroundID == "image"
+        return Button {
+            if on || store.config.backgroundImageName.isEmpty { choose() } else { store.config.backgroundID = "image" }
+        } label: {
+            tile(on: on) { Image(systemName: "photo.on.rectangle.angled").font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.ink) }
+        }
+        .buttonStyle(.plain)
+        .instantName("Your own picture")
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private func tile<Inside: View>(on: Bool, @ViewBuilder _ inside: () -> Inside) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+        return ZStack {
+            shape.fill(Theme.fill)
+            inside()
+        }
+        .frame(width: 42, height: 30)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(on ? Theme.accent : Color.secondary.opacity(0.3), lineWidth: on ? 2.5 : 0.8))
+        .overlay(alignment: .bottomTrailing) {
+            if on {
+                Image(systemName: "checkmark.circle.fill")
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(Theme.onAccent, Theme.accent)
+                    .font(.system(size: 13, weight: .semibold))
+                    .offset(x: 4, y: 4)
+            }
+        }
+        .contentShape(shape)
+        .contentShape(.focusEffect, shape)
+    }
+
+    /// How dark it is, and taking it away.
+    private var pictureOptions: some View {
+        HStack(spacing: Space.s) {
+            Image(systemName: "sun.max").foregroundStyle(.secondary).accessibilityHidden(true)
+            Slider(value: $store.config.backgroundDim, in: 0...0.7)
+                .controlSize(.small)
+                .frame(width: 150)
+                .help("How dark the picture is")
+                .accessibilityLabel("How dark the picture is")
+            Image(systemName: "moon").foregroundStyle(.secondary).accessibilityHidden(true)
+            IconButton(symbol: "trash", name: "Remove the picture", size: 28) {
+                Backgrounds.removeImage(store.config.backgroundImageName)
+                store.config.backgroundImageName = ""
+                store.config.backgroundID = "none"
             }
         }
     }
 
-    /// Thick when picked; dashed for "None" so it reads as empty.
-    func outline(_ p: BackgroundPreset, selected: Bool) -> StrokeStyle {
-        let dash: [CGFloat] = (p.colors.isEmpty && !selected) ? [4, 3] : []
-        return StrokeStyle(lineWidth: selected ? 3 : 1, dash: dash)
-    }
-
-    func swatches(_ items: [BackgroundPreset]) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.fixed(58), spacing: 10), count: 7), alignment: .leading, spacing: 10) {
-            ForEach(items) { p in
-                let selected = store.config.backgroundID == p.id
-                Button {
-                    store.config.backgroundID = p.id
-                } label: {
-                    VStack(spacing: 4) {
-                        RoundedRectangle(cornerRadius: 7)
-                            .fill(p.style)
-                            .frame(width: 56, height: 36)
-                            .overlay(RoundedRectangle(cornerRadius: 7)
-                                .stroke(selected ? Theme.green : Color.secondary.opacity(0.3), style: outline(p, selected: selected)))
-                        Text(p.name).font(.caption2).lineLimit(1)
-                    }
-                }
-                .buttonStyle(.plain)
-                .help(p.name)
-                .accessibilityLabel(p.name + " background")
-                .accessibilityAddTraits(selected ? .isSelected : [])
-            }
-        }
+    private func choose() {
+        guard let name = Backgrounds.importImage(replacing: store.config.backgroundImageName) else { return }
+        store.config.backgroundImageName = name
+        store.config.backgroundID = "image"
     }
 }

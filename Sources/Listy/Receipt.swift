@@ -37,11 +37,27 @@ struct TornReceipt: Codable, Hashable, Identifiable {
     var started: Date
     var printed: Date
     var lines: [ReceiptLine]
-    /// Where it lies on the desktop (its window's bottom-left corner).
+    /// When it was ripped off.
+    var torn: Date?
+    /// Where the paper's top-left corner is on the desktop (screen points, y going up).
+    var left: Double?
+    var top: Double?
+    /// Builds before the bending receipt saved its window's bottom-left corner instead.
     var x: Double?
     var y: Double?
 
     var totals: ReceiptTotals { ReceiptTotals(lines) }
+
+    /// Where it lies. A place saved by an earlier build is worked out from the window it had then.
+    var corner: CGPoint? {
+        if let left, let top { return CGPoint(x: left, y: top) }
+        guard let x, let y else { return nil }
+        let oldHeight = min(328 + Double(lines.count) * 19.5, 900)
+        return CGPoint(x: x + 64, y: y + oldHeight - 30)
+    }
+
+    /// How crooked it lies when it's put down, always the same for the same receipt.
+    var restTilt: Double { Double((number * 37) % 9) - 4 }
 }
 
 /// Items, focus time and money spent.
@@ -81,7 +97,7 @@ struct ReceiptBook: Codable, Equatable {
         finished = (try? c.decodeIfPresent(Bool.self, forKey: .finished)) ?? false
         printedAt = try? c.decodeIfPresent(Date.self, forKey: .printedAt)
         waiting = (try? c.decodeIfPresent([ReceiptLine].self, forKey: .waiting)) ?? []
-        nextNumber = max(1, (try? c.decodeIfPresent(Int.self, forKey: .nextNumber)) ?? 1)
+        nextNumber = min(1_000_000, max(1, (try? c.decodeIfPresent(Int.self, forKey: .nextNumber)) ?? 1))
         loose = (try? c.decodeIfPresent([TornReceipt].self, forKey: .loose)) ?? []
     }
 
@@ -117,7 +133,14 @@ struct ReceiptBook: Codable, Equatable {
         waiting.removeAll { $0.taskKey == taskKey }
         if !finished { current.removeAll { $0.taskKey == taskKey } }
         if current.isEmpty && !finished { started = nil }
-        return current.count + waiting.count != before
+        let gone = current.count + waiting.count != before
+        fill()
+        return gone
+    }
+
+    /// There's room on the paper again: what waited because it was full prints now, in its turn.
+    private mutating func fill() {
+        while !finished, current.count < Self.maxLines, !waiting.isEmpty { add(waiting.removeFirst()) }
     }
 
     /// PRINT: the totals go on and the receipt is ready to tear off.
@@ -128,11 +151,11 @@ struct ReceiptBook: Codable, Equatable {
     }
 
     /// Rips the paper off. Returns the torn receipt (nil with nothing printed).
-    mutating func tear(at now: Date = Date(), x: Double? = nil, y: Double? = nil) -> TornReceipt? {
+    mutating func tear(at now: Date = Date(), left: Double? = nil, top: Double? = nil) -> TornReceipt? {
         guard !current.isEmpty else { return nil }
         let r = TornReceipt(id: "receipt-\(nextNumber)-\(Int(now.timeIntervalSince1970))", number: nextNumber,
                             started: started ?? current.first?.at ?? now, printed: printedAt ?? now,
-                            lines: current, x: x, y: y)
+                            lines: current, torn: now, left: left, top: top)
         nextNumber += 1
         loose.append(r)
         current = []
@@ -146,10 +169,19 @@ struct ReceiptBook: Codable, Equatable {
         return r
     }
 
-    mutating func move(_ id: String, x: Double, y: Double) {
+    /// The receipt you'd get by ripping the paper off now (nil with nothing printed). Nothing changes.
+    func preview(at now: Date = Date()) -> TornReceipt? {
+        var copy = self
+        return copy.tear(at: now)
+    }
+
+    /// Puts a torn receipt's top-left corner here on the desktop.
+    mutating func move(_ id: String, left: Double, top: Double) {
         guard let i = loose.firstIndex(where: { $0.id == id }) else { return }
-        loose[i].x = x
-        loose[i].y = y
+        loose[i].left = left
+        loose[i].top = top
+        loose[i].x = nil
+        loose[i].y = nil
     }
 
     @discardableResult
@@ -171,14 +203,17 @@ enum ReceiptFormat {
     private static let clock = formatter("h:mma")
     private static let day = formatter("EEE dd MMM yyyy")
 
+    /// The time zone you chose. Kept in step with Settings by ConfigStore.
+    static var zone = TimeZone.current
+
     /// "8:15PM"
-    static func time(_ d: Date, tz: TimeZone = .current) -> String {
+    static func time(_ d: Date, tz: TimeZone = ReceiptFormat.zone) -> String {
         clock.timeZone = tz
         return clock.string(from: d).uppercased()
     }
 
     /// "WED 09 DEC 2026"
-    static func date(_ d: Date, tz: TimeZone = .current) -> String {
+    static func date(_ d: Date, tz: TimeZone = ReceiptFormat.zone) -> String {
         day.timeZone = tz
         return day.string(from: d).uppercased()
     }
@@ -218,21 +253,37 @@ enum ReceiptFormat {
 
     /// Reads "$8", "8.50", "₱120" or "120" as cents; nil when it isn't an amount.
     static func cents(from text: String) -> Int? {
-        let cleaned = text.filter { "0123456789.,".contains($0) }.replacingOccurrences(of: ",", with: "")
-        guard !cleaned.isEmpty, let v = Double(cleaned), v >= 0, v < 1_000_000 else { return nil }
+        let digits = "0123456789.,"
+        let s = text.lowercased().trimmed
+        guard let first = s.firstIndex(where: { digits.contains($0) }), let last = s.lastIndex(where: { digits.contains($0) }) else { return nil }
+        // Around it there can only be the currency. ("20k", "-50" and "50+30" aren't what they'd look like without the rest.)
+        let around = [s[..<first], s[s.index(after: last)...]].map { String($0).trimmed }
+        let words: Set<String> = ["", "php", "p", "peso", "pesos", "usd", "us$", "dollar", "dollars", "eur", "euro", "euros"]
+        guard around.allSatisfy({ w in words.contains(w) || w.unicodeScalars.allSatisfy { $0.properties.generalCategory == .currencySymbol } }) else { return nil }
+        // A comma only goes before three digits: "1,200", and "8,50" isn't 850.
+        let number = String(s[first...last])
+        guard number.range(of: #"^(\d{1,3}(,\d{3})+|\d+)?(\.\d*)?$"#, options: .regularExpression) != nil else { return nil }
+        guard let v = Double(number.replacingOccurrences(of: ",", with: "")), v >= 0, v < 1_000_000 else { return nil }
         return Int((v * 100).rounded())
     }
 
-    /// Reads "45", "45m", "1h", "1h 30m" or "1:30" as minutes; nil when it isn't a time.
+    /// Reads "45", "45m", "30 min", "1h", "1.5h", "1h 30m" or "1:30" as minutes; nil when it isn't a time.
     static func minutes(from text: String) -> Int? {
-        let s = text.lowercased().replacingOccurrences(of: " ", with: "")
-        guard !s.isEmpty else { return nil }
+        var s = text.lowercased().replacingOccurrences(of: " ", with: "")
+        for word in ["hours", "hour", "hrs", "hr"] { s = s.replacingOccurrences(of: word, with: "h") }
+        for word in ["minutes", "minute", "mins", "min"] { s = s.replacingOccurrences(of: word, with: "m") }
+        // (No day is longer than that, and a number without end is more than a Mac can count.)
+        guard !s.isEmpty, s.count <= 8 else { return nil }
+        if s.hasSuffix("h"), s.contains("."), let h = Double(s.dropLast()) {
+            return h > 0 && h <= 24 ? max(1, Int((h * 60).rounded())) : nil
+        }
         if s.contains(":") {
             let p = s.split(separator: ":", omittingEmptySubsequences: false)
             guard p.count == 2, let h = Int(p[0]), let m = Int(p[1]), h >= 0, (0..<60).contains(m) else { return nil }
-            return h * 60 + m
+            let all = h * 60 + m
+            return all > 0 && all <= 24 * 60 ? all : nil
         }
-        var total = 0, number = "", sawUnit = false
+        var total = 0, number = ""
         for ch in s {
             if ch.isNumber { number.append(ch); continue }
             guard let n = Int(number) else { return nil }
@@ -242,14 +293,12 @@ enum ReceiptFormat {
             default: return nil
             }
             number = ""
-            sawUnit = true
         }
         if !number.isEmpty {
             // A bare number (or the end of "1h30") is minutes.
             guard let n = Int(number) else { return nil }
             total += n
         }
-        _ = sawUnit
         return total > 0 && total <= 24 * 60 ? total : nil
     }
 
@@ -303,9 +352,16 @@ final class ReceiptStore: ObservableObject {
         Storage.save(book, to: "receipt.json")
     }
 
+    /// Something printed on another Mac since it was read here (iCloud Drive): start from that, so it isn't lost.
+    private func catchUp() {
+        guard Storage.changedElsewhere("receipt.json"), let latest = Storage.load(ReceiptBook.self, from: "receipt.json") else { return }
+        book = latest
+    }
+
     /// Something you did. Returns false when there's nothing to print or the paper is full.
     @discardableResult
     func log(_ text: String, minutes: Int? = nil, cents: Int? = nil) -> Bool {
+        catchUp()
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, book.canLog else { return false }
         let line = ReceiptLine(at: Self.now(), text: String(t.prefix(40)), minutes: minutes.flatMap { $0 > 0 ? $0 : nil },
@@ -320,6 +376,7 @@ final class ReceiptStore: ObservableObject {
     func taskFinished(key: String, title: String, minutes: Int?) {
         // With the printer put away, nothing prints.
         guard AppModel.shared.store?.config.deskPrinter ?? true else { return }
+        catchUp()
         // A task already on the paper (or waiting for the next one) doesn't print twice.
         guard !(book.current + book.waiting).contains(where: { $0.taskKey == key }) else { return }
         let line = ReceiptLine(id: "task:" + key, at: Self.now(), text: String(title.prefix(40)),
@@ -332,33 +389,38 @@ final class ReceiptStore: ObservableObject {
     }
 
     func taskUnfinished(key: String) {
+        catchUp()
         if book.remove(taskKey: key) { save() }
     }
 
     /// PRINT.
     func printReceipt() {
+        catchUp()
         guard !book.current.isEmpty, !book.finished else { return }
         book.finish(at: Self.now())
         save()
         if demo { Demo.log("receipt printed") }
     }
 
-    /// Rips the paper off; it lies on the desktop at x, y (screen coordinates of its window's corner).
+    /// Rips the paper off; its top-left corner is at left, top on the screen.
     @discardableResult
-    func tear(x: Double?, y: Double?) -> TornReceipt? {
-        guard let r = book.tear(at: Self.now(), x: x, y: y) else { return nil }
+    func tear(at now: Date = ReceiptStore.now(), left: Double?, top: Double?) -> TornReceipt? {
+        catchUp()
+        guard let r = book.tear(at: now, left: left, top: top) else { return nil }
         save()
         if demo { Demo.log("receipt torn") }
         return r
     }
 
-    func move(_ id: String, x: Double, y: Double) {
-        book.move(id, x: x, y: y)
+    func move(_ id: String, left: Double, top: Double) {
+        catchUp()
+        book.move(id, left: left, top: top)
         save()
     }
 
     /// Onto the spike: it joins the stack of done tickets (and burns with them at seven).
     func spike(_ id: String) {
+        catchUp()
         guard let r = book.takeLoose(id) else { return }
         save()
         AppModel.shared.completions?.spikeReceipt(id: r.id, title: ReceiptFormat.spikeTitle(r.totals))
@@ -367,8 +429,17 @@ final class ReceiptStore: ObservableObject {
 
     /// Into the bin.
     func throwAway(_ id: String) {
+        catchUp()
         guard book.takeLoose(id) != nil else { return }
         save()
+    }
+
+    /// Burnt: gone for good (it was only paper).
+    func burn(_ id: String) {
+        catchUp()
+        guard book.takeLoose(id) != nil else { return }
+        save()
+        if demo { Demo.log("receipt burned") }
     }
 
     /// Demo screenshots: a few things done today, like the receipt in the video.

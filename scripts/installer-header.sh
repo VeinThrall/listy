@@ -12,8 +12,6 @@ set -uo pipefail
 
 VERSION="__VERSION__"
 APP_NAME="Listy"
-# The app used to be called "Animo Deadlines". Updating replaces that copy, its Dock tile and its Desktop shortcut.
-OLD_NAME="Animo Deadlines"
 SELF="${BASH_SOURCE[0]}"
 SOURCE_DIR="$HOME/Library/Application Support/Listy/Installer/source"
 
@@ -33,12 +31,6 @@ ask() {
 }
 fail()  { bold "Something went wrong."; echo "  $1"; alert "$1"; exit 1; }
 quit_app() {
-    # The app's program used to be called AnimoDeadlines: quit that too when updating from it.
-    if pgrep -x AnimoDeadlines >/dev/null 2>&1; then
-        pkill -TERM -x AnimoDeadlines >/dev/null 2>&1 || true
-        for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -x AnimoDeadlines >/dev/null 2>&1 || break; sleep 1; done
-        pkill -KILL -x AnimoDeadlines >/dev/null 2>&1 || true
-    fi
     if pgrep -x Listy >/dev/null 2>&1; then
         # Ask it to quit (SIGTERM, like Quit from the Dock), then wait up to 10 seconds.
         pkill -TERM -x Listy >/dev/null 2>&1 || true
@@ -49,80 +41,59 @@ quit_app() {
 installed_app() {
     for d in "/Applications" "$HOME/Applications"; do
         [ -d "$d/$APP_NAME.app" ] && { echo "$d/$APP_NAME.app"; return 0; }
-        [ -d "$d/$OLD_NAME.app" ] && { echo "$d/$OLD_NAME.app"; return 0; }
     done
     return 1
 }
-remove_old_app() {
-    # The same app under its old name: take it away so only Listy is left. Your data and sign-ins are kept.
-    local found=""
-    for d in "/Applications" "$HOME/Applications"; do
-        if [ -d "$d/$OLD_NAME.app" ]; then rm -rf "$d/$OLD_NAME.app"; found=1; fi
-    done
-    # Remember its shortcuts, so Listy gets the same ones.
-    if [ -L "$HOME/Desktop/$OLD_NAME" ]; then rm -f "$HOME/Desktop/$OLD_NAME"; found=1; OLD_HAD_DESKTOP=1; fi
-    if defaults read com.apple.dock persistent-apps 2>/dev/null | grep -q "/Animo%20Deadlines.app/"; then OLD_HAD_DOCK=1; fi
-    remove_from_dock "Animo%20Deadlines.app"
-    [ -n "$found" ] && ok "Replaced the old Animo Deadlines app (your tasks and settings are kept)"
-    return 0
-}
-
 remove_from_dock() {
-    # Rebuilds the Dock list without this app's tile (or the tile named in $1). Leaves every other tile as it was.
-    local tile="${1:-Listy.app}"
-    local plist="$HOME/Library/Preferences/com.apple.dock.plist"
-    [ -f "$plist" ] || return 0
+    # Takes this app's tile out of the Dock, leaving every other tile as it was. (macOS is asked for the Dock's list and given
+    # it back: the file on the disk can be older than the list macOS holds, and stopping macOS's settings service to make it
+    # read the file again once brought the app's own settings back after they were deleted.)
+    local tile="$APP_NAME.app"
     defaults read com.apple.dock persistent-apps 2>/dev/null | grep -q "/$tile/" || return 0
-    local n i url
-    n="$(/usr/libexec/PlistBuddy -c "Print :persistent-apps" "$plist" 2>/dev/null | grep -c "tile-data" || true)"
-    for ((i = n - 1; i >= 0; i--)); do
-        url="$(/usr/libexec/PlistBuddy -c "Print :persistent-apps:$i:tile-data:file-data:_CFURLString" "$plist" 2>/dev/null || true)"
-        case "$url" in */"$tile"/*) /usr/libexec/PlistBuddy -c "Delete :persistent-apps:$i" "$plist" >/dev/null 2>&1 ;; esac
-    done
-    killall cfprefsd >/dev/null 2>&1 || true
-    killall Dock >/dev/null 2>&1 || true
+    local list n i url
+    list="$(mktemp -d)/dock.plist"
+    if defaults export com.apple.dock "$list" 2>/dev/null; then
+        n="$(/usr/libexec/PlistBuddy -c "Print :persistent-apps" "$list" 2>/dev/null | grep -a -c "tile-data" || true)"
+        for ((i = n - 1; i >= 0; i--)); do
+            url="$(/usr/libexec/PlistBuddy -c "Print :persistent-apps:$i:tile-data:file-data:_CFURLString" "$list" 2>/dev/null || true)"
+            case "$url" in */"$tile"/*) /usr/libexec/PlistBuddy -c "Delete :persistent-apps:$i" "$list" >/dev/null 2>&1 ;; esac
+        done
+        defaults import com.apple.dock "$list" >/dev/null 2>&1 && killall Dock >/dev/null 2>&1 || true
+    fi
+    rm -f "$list"
 }
 
 uninstall() {
     bold "Removing ${APP_NAME}…"
     quit_app
-    rm -rf "/Applications/$APP_NAME.app" "$HOME/Applications/$APP_NAME.app"
+    rm -rf "/Applications/$APP_NAME.app" "$HOME/Applications/$APP_NAME.app" 2>/dev/null
+    # (Another account on this Mac may have put it there, or macOS may keep Terminal from removing apps.)
+    local left
+    left="$(installed_app)" && fail "macOS didn't let this remove $left. Drag it to the Trash in Finder, then run this again. Nothing you saved was deleted."
     [ -L "$HOME/Desktop/$APP_NAME" ] && rm -f "$HOME/Desktop/$APP_NAME"
     remove_from_dock
-    remove_old_app
-    rm -rf "$HOME/Library/Application Support/Listy" "$HOME/Library/Application Support/AnimoDeadlines"
+    rm -rf "$HOME/Library/Application Support/Listy"
     defaults delete local.listy.app >/dev/null 2>&1 || true
-    defaults delete local.animodeadlines.app >/dev/null 2>&1 || true
-    for item in canvasSession canvasToken canvasFeedURL googleClientSecret googleRefreshToken googleICSURL; do
+    rm -f "$HOME/Library/Preferences/local.listy.app.plist"
+    # What macOS keeps for Listy: its web cache, and what earlier versions kept of the AnimoSpace sign-in.
+    rm -rf "$HOME/Library/Caches/local.listy.app" "$HOME/Library/WebKit/local.listy.app" \
+        "$HOME/Library/HTTPStorages/local.listy.app" "$HOME/Library/HTTPStorages/local.listy.app.binarycookies" \
+        "$HOME/Library/Saved Application State/local.listy.app.savedState"
+    for item in sign-ins sign-ins-saving accessCode canvasSession canvasToken canvasFeedURL googleClientSecret googleRefreshToken googleICSURL; do
         security delete-generic-password -s "Listy" -a "$item" >/dev/null 2>&1 || true
         security delete-generic-password -s "AnimoDeadlines" -a "$item" >/dev/null 2>&1 || true
     done
+    for left in "$HOME/Library/Mobile Documents/com~apple~CloudDocs/Listy" "$HOME/Documents/Listy Prep"; do
+        [ -d "$left" ] && echo "  Still there, in case you need it: $left"
+    done
     ok "Removed the app, its settings and everything it saved on this Mac."
-    echo "  To also remove its Google access, visit myaccount.google.com/permissions."
+    echo "  If you had connected Google to an earlier Listy, you can end that at myaccount.google.com/permissions."
     alert "$APP_NAME has been removed."
     exit 0
 }
 
 # Everything below runs from one function. Bash reads the whole function before starting it,
 # so nothing the installer does while running (building, making the disk image) can disturb how the rest is read.
-move_old_folder() {
-    # Animo Deadlines kept its data in Application Support/AnimoDeadlines. Listy uses Application Support/Listy.
-    local old="$HOME/Library/Application Support/AnimoDeadlines" new="$HOME/Library/Application Support/Listy"
-    [ -d "$old" ] || return 0
-    if [ ! -e "$new" ]; then
-        mv "$old" "$new" && ok "Moved your saved tasks and notes over to Listy"
-    else
-        local f
-        for f in "$old"/* "$old"/.[!.]*; do
-            [ -e "$f" ] || continue
-            [ -e "$new/$(basename "$f")" ] || mv "$f" "$new/"
-        done
-        rm -rf "$old/Installer"   # only an old build cache
-        rmdir "$old" >/dev/null 2>&1 || true
-    fi
-    chmod 700 "$new" >/dev/null 2>&1 || true
-}
-
 main() {
     clear 2>/dev/null || true
     bold "$APP_NAME installer · version $VERSION"
@@ -136,8 +107,6 @@ main() {
             *) echo "  Nothing changed."; exit 0 ;;
         esac
     fi
-
-    move_old_folder
 
     # 1. macOS 14 or later
     os="$(sw_vers -productVersion)"
@@ -230,7 +199,6 @@ main() {
         mkdir -p "$dest_dir"
     fi
     dest="$dest_dir/$APP_NAME.app"
-    remove_old_app
     rm -rf "$dest"
     cp -R "build/$APP_NAME.app" "$dest_dir/" || fail "Couldn't copy the app to $dest_dir."
     # Built on this Mac, so it doesn't need the downloaded-app warning.
@@ -267,10 +235,6 @@ main() {
             "Desktop only") add_to_desktop ;;
             *) echo "  No shortcuts added. Find it in Launchpad or Applications." ;;
         esac
-    else
-        # Updating from Animo Deadlines: put Listy where the old shortcuts were.
-        if [ -n "${OLD_HAD_DESKTOP:-}" ]; then add_to_desktop; fi
-        if [ -n "${OLD_HAD_DOCK:-}" ]; then add_to_dock; fi
     fi
 
     # 7. A disk image (DMG) to copy the app to another Mac

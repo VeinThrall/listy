@@ -1,86 +1,91 @@
 import Foundation
-import Network
-
-// MARK: - Courses
-
-/// A course found in your sources, for the "Which courses?" picker.
-struct CourseInfo: Identifiable, Hashable {
-    let name: String
-    let sources: [SourceKind]
-    let count: Int
-
-    var id: String { name }
-
-    /// "AnimoSpace", "AnimoSpace · Gmail"…
-    var from: String { sources.map(\.label).joined(separator: " · ") }
-
-    /// Every course named in these entries (your own tasks aren't counted), A to Z.
-    static func found(in entries: [SourceEntry]) -> [CourseInfo] {
-        var kinds: [String: Set<SourceKind>] = [:]
-        var counts: [String: Int] = [:]
-        for e in entries where e.source != .manual {
-            guard let c = e.course?.trimmingCharacters(in: .whitespacesAndNewlines), !c.isEmpty else { continue }
-            kinds[c, default: []].insert(e.source)
-            counts[c, default: 0] += 1
-        }
-        return kinds.keys.sorted().map { name in
-            let set = kinds[name] ?? []
-            return CourseInfo(name: name, sources: SourceKind.allCases.filter { set.contains($0) }, count: counts[name] ?? 0)
-        }
-    }
-
-    /// Leaves out tasks from hidden courses. Your own tasks always stay.
-    static func visible(_ entries: [SourceEntry], hiding hidden: Set<String>) -> [SourceEntry] {
-        guard !hidden.isEmpty else { return entries }
-        return entries.filter { e in
-            guard e.source != .manual, let c = e.course?.trimmingCharacters(in: .whitespacesAndNewlines) else { return true }
-            return !hidden.contains(c)
-        }
-    }
-}
 
 // MARK: - The last update, kept on this Mac
 
-/// What the sources sent last time, so Listy shows your tasks the moment it opens (and while offline) instead of
-/// an empty rail. Saved in your data folder (on this Mac or in your iCloud Drive), never anywhere else.
+/// What the sources sent last time, so Listy shows your tasks the moment it opens instead of
+/// an empty rail. Always on this Mac, also when your own tasks and notes are in iCloud Drive.
 struct SourceCache: Codable {
     var dated: [SourceEntry]
-    var undated: [SourceEntry]
     var saved: Date
 
     static let file = "sources-cache.json"
 
+    enum CodingKeys: String, CodingKey { case dated, saved }
+
     static func load() -> SourceCache? { Storage.load(SourceCache.self, from: file) }
 
-    static func save(_ c: SourceCache) { Storage.save(c, to: file) }
+    static func save(_ c: SourceCache) { Storage.save(c.bare, to: file) }
+
+    /// Without the notes on your calendar's events: macOS guards those, and this is a plain file. It's only there to show
+    /// what's due until your calendars are read again.
+    var bare: SourceCache {
+        SourceCache(dated: dated.map { e in
+            var e = e
+            if e.source == .apple { e.note = nil }
+            return e
+        }, saved: saved)
+    }
 }
 
-// MARK: - Internet coming back
+extension SourceCache {
+    /// One that can't be read (from a place Listy doesn't know) is left out, and the rest still shows.
+    private struct OneEntry: Decodable {
+        let entry: SourceEntry?
+        init(from decoder: Decoder) throws { entry = try? decoder.singleValueContainer().decode(SourceEntry.self) }
+    }
 
-/// Tells Listy when the internet comes back after being off, so it can sync right away.
-@MainActor
-final class Connectivity {
-    static let shared = Connectivity()
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(dated: try c.decode([OneEntry].self, forKey: .dated).compactMap(\.entry), saved: try c.decode(Date.self, forKey: .saved))
+    }
+}
 
-    var onReturn: (() -> Void)?
-    private let monitor = NWPathMonitor()
-    private var offline = false
-    private var started = false
+// MARK: - Why there's nothing
 
-    func start() {
-        guard !started else { return }
-        started = true
-        monitor.pathUpdateHandler = { [weak self] path in
-            let online = path.status == .satisfied
-            Task { @MainActor in self?.update(online: online) }
+/// Why a list of tasks is empty. "All clear" is only for when everything could be read: a connection that failed must never
+/// look like it.
+enum EmptyReason: Equatable {
+    /// There's really nothing.
+    case clear
+    /// It hasn't all been read yet.
+    case reading
+    /// Something couldn't be read, and what it said.
+    case trouble(String)
+
+    var title: String {
+        switch self {
+        case .clear: return "All clear"
+        case .reading: return "Reading your tasks…"
+        case .trouble: return "Couldn't read all your tasks"
         }
-        monitor.start(queue: DispatchQueue(label: "local.listy.network"))
     }
 
-    private func update(online: Bool) {
-        if online && offline { onReturn?() }
-        offline = !online
+    var detail: String {
+        switch self {
+        case .clear, .reading: return ""
+        case .trouble(let why): return why
+        }
     }
+
+    /// `anySource`: whether there's anything to read. (With only tasks of your own, nothing can go wrong.)
+    static func of(anySource: Bool, everRead: Bool, problem: String?) -> EmptyReason {
+        guard anySource else { return .clear }
+        if let problem { return .trouble(problem) }
+        return everRead ? .clear : .reading
+    }
+
+    @MainActor static func now(engine: SyncEngine, store: ConfigStore) -> EmptyReason {
+        // (Sample data is always all there.)
+        guard !engine.demo else { return .clear }
+        // (Your own tasks count too, also with nothing connected.)
+        if let why = StorageTrouble.shared.tasks { return .trouble(why) }
+        return of(anySource: store.config.readsAnything, everRead: engine.lastSync != nil, problem: engine.problem)
+    }
+}
+
+extension Config {
+    /// Whether any source is on.
+    var readsAnything: Bool { appleEnabled }
 }
 
 // MARK: - How the Tasks page looks
@@ -105,7 +110,7 @@ enum TasksView: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .rail: return "Every task is an order ticket on the kitchen rail."
         case .notes: return "Every task is a sticky note on a board."
-        case .both: return "School tasks on the rail, your own tasks as sticky notes."
+        case .both: return "Your calendars on the rail, your own tasks as sticky notes."
         }
     }
 
